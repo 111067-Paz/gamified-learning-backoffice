@@ -84,20 +84,45 @@ Usamos dos escenarios principales de desarrollo:
 docker compose -f .compose/docker-compose.yml up -d --build
 ```
 
-**Qué incluye el entorno completo (I0b):**
-- Contenedor de **PostgreSQL** con dos esquemas lógicos inicializados (`administration` y `reporting`).
-- Broker de **Apache Kafka** (modo KRaft) para eventos asíncronos y Transactional Outbox.
-- Contenedor de la **App**, conectado por red interna (`backoffice-network`).
-- Conexión configurable hacia Eureka Server (`EUREKA_URL`).
+**Qué pasa:**
+- Levanta el contenedor de **PostgreSQL 16** con los esquemas lógicos `administration` y `reporting` inicializados.
+- Levanta el broker de **Apache Kafka 7.6.0** (modo KRaft) para eventos asíncronos y Transactional Outbox.
+- Compila y levanta el microservicio **backoffice-service** como contenedor separado.
+- Todos los componentes se comunican por la red interna `backoffice-network`.
+- La app arranca con el perfil `prod` conectándose a Postgres y Kafka.
 
-**Accesos previstos del entorno completo:**
+> [!NOTE]
+> **Credenciales de desarrollo:** Se mantienen contraseñas y valores por defecto (`postgres/postgres`) de forma temporal para facilitar el desarrollo local e integración del equipo. Se reemplazarán por variables de entorno seguras una vez definidos los secretos de producción.
+
+> [!WARNING]
+> **Kafka es un servicio externo (a modo de prueba local):**
+> La infraestructura central de Apache Kafka, el catálogo de topics y la convención de eventos son administrados por el microservicio externo de **Tema 11 (Social y Notificaciones)**.  
+> El broker de Kafka incluido en este compose es **estrictamente a modo de prueba local** (simulador auxiliar) para permitir el testeo desconectado del Transactional Outbox (US-02) y de los consumidores.  
+> **Para probar Kafka como corresponde en un entorno integrado real**, se debe hablar y coordinar la actualización de datos, esquemas de eventos y topics directamente con el equipo responsable de Kafka (Tema 11).
+
+**Accesos:**
 - **App:** [http://localhost:8080](http://localhost:8080)
 - **Swagger UI:** [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
-- **Healthcheck:** [http://localhost:8080/ping](http://localhost:8080/ping)
+- **Healthcheck / Ping:** [http://localhost:8080/ping](http://localhost:8080/ping)
 - **PostgreSQL externo (desde host):** `localhost:5432`
-- **Kafka broker externo (host):** `localhost:9092`
+- **PostgreSQL interno (desde contenedor):** `postgres:5432`
+- **Kafka broker interno (desde contenedor):** `kafka:9092`
+- **Kafka broker externo (desde host / IDE):** `localhost:9094`
 
-**Verificar esquemas y tablas una vez levantado:**
+**Conexión manual a PostgreSQL dentro del contenedor:**
+
+```bash
+docker exec -it backoffice-postgres psql -U postgres -d backoffice_db
+```
+
+**Conexión desde tu host (DBeaver / DataGrip / pgAdmin / CLI):**
+- **Host:** `localhost`
+- **Port:** `5432`
+- **User:** `postgres`
+- **Password:** `postgres`
+- **Database:** `backoffice_db`
+
+**Verificar esquemas y tablas una vez levantado (en `psql`):**
 
 ```sql
 -- Ver los esquemas creados
@@ -108,6 +133,53 @@ docker compose -f .compose/docker-compose.yml up -d --build
 
 -- Ver tablas del esquema reporting
 \dt reporting.*
+```
+
+**Cuándo usar:**
+- Testing completo de integración del sistema.
+- Validación de persistencia real y migraciones Flyway.
+- Pruebas del ciclo Transactional Outbox hacia Kafka y Consumers.
+- Demos o despliegues en un entorno reproducible e idéntico a producción.
+
+---
+
+## 🛠️ Comandos útiles
+
+**Ver contenedores activos:**
+
+```bash
+docker ps
+```
+
+**Ver logs de la aplicación:**
+
+```bash
+docker compose -f .compose/docker-compose.yml logs -f backoffice-service
+```
+
+**Ver logs de PostgreSQL:**
+
+```bash
+docker compose -f .compose/docker-compose.yml logs -f postgres
+```
+
+**Ver logs de Apache Kafka:**
+
+```bash
+docker compose -f .compose/docker-compose.yml logs -f kafka
+```
+
+**Detener todo el entorno:**
+
+```bash
+docker compose -f .compose/docker-compose.yml down
+```
+
+**Reconstruir desde cero (incluye recreación limpia de base de datos y volúmenes):**
+
+```bash
+docker compose -f .compose/docker-compose.yml down -v
+docker compose -f .compose/docker-compose.yml up -d --build
 ```
 
 ---
@@ -154,3 +226,82 @@ Antes de enviar un Pull Request o solicitar revisión:
 .\mvnw.cmd pmd:check
 .\mvnw.cmd checkstyle:check
 ```
+
+---
+
+## 🚀 Inicio rápido para nuevos desarrolladores
+
+**Requisitos:**
+- Docker Desktop
+- Java 21
+- Maven 3.9+ (o usar los wrappers `./mvnw` / `.\mvnw.cmd`)
+
+**Primeros pasos:**
+
+```bash
+# 1. Clonar el repositorio
+git clone <url-repo>
+cd tpi-backoffice
+
+# 2. Opción A – Desarrollo rápido (H2 en memoria, sin Docker)
+# Windows
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
+# Linux / macOS
+./mvnw spring-boot:run "-Dspring-boot.run.profiles=dev"
+
+# 2. Opción B – Todo en Docker (App + PostgreSQL multi-esquema + Kafka KRaft)
+docker compose -f .compose/docker-compose.yml up -d --build
+```
+
+---
+
+## 🐛 Troubleshooting
+
+**Puerto 5432 ocupado (PostgreSQL local en el host):**
+
+Si ya tenés un servicio de PostgreSQL corriendo en tu máquina física:
+
+```bash
+# Windows
+netstat -ano | findstr :5432
+taskkill /PID <PID> /F
+
+# Linux / macOS
+sudo lsof -ti:5432 | xargs kill -9
+```
+*Alternativa recomendada:* Configurar `POSTGRES_PORT=5433` en `.compose/.env` para mapear a otro puerto en el host sin cerrar tu base de datos local.
+
+**Puerto 8080 ocupado (App):**
+
+```bash
+# Windows
+netstat -ano | findstr :8080
+taskkill /PID <PID> /F
+
+# Linux / macOS
+sudo lsof -ti:8080 | xargs kill -9
+```
+*Alternativa recomendada:* Configurar `BACKOFFICE_PORT=8081` en `.compose/.env`.
+
+**Puerto 9092 o 9094 ocupado (Kafka):**
+
+```bash
+# Windows
+netstat -ano | findstr :9092
+# Linux / macOS
+sudo lsof -ti:9092 | xargs kill -9
+```
+
+**Errores de conexión a PostgreSQL:**
+
+```bash
+# 1. Verificar estado y healthcheck de los contenedores
+docker ps
+
+# 2. Revisar logs del contenedor postgres
+docker compose -f .compose/docker-compose.yml logs postgres
+
+# 3. Probar conexión manual con psql dentro del contenedor
+docker exec -it backoffice-postgres psql -U postgres -d backoffice_db
+```
+
