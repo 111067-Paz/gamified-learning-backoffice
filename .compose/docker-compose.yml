@@ -1,0 +1,112 @@
+# ==============================================================================
+# Docker Compose — Backoffice Service (Tema 12)
+# Grupo 2W2-G06 · UTN FRC
+#
+# Convenciones de nombres alineadas con API Gateway (Tema 01 / idea.md):
+#   - Repositorio: tpi-backoffice
+#   - ServiceId (Eureka): backoffice-service
+#   - Prefijo Gateway: /api/backoffice/**
+#
+# ⚠️ NOTA CRÍTICA SOBRE APACHE KAFKA (SERVICIO EXTERNO DE PLATAFORMA):
+#   - Kafka NO es un servicio propio del Backoffice. La infraestructura central
+#     del cluster, la gobernanza de topics y la convención de eventos son
+#     administradas y provistas por el microservicio externo de Tema 11
+#     (Social y Notificaciones).
+#   - El contenedor 'kafka' definido en este docker-compose es ESTRICTAMENTE A MODO
+#     DE PRUEBA LOCAL (mock/simulador aislado), pensado para que los desarrolladores
+#     del Backoffice puedan testear el Transactional Outbox (US-02) y los listeners
+#     sin depender de que la red externa de la plataforma esté levantada.
+#   - Para probar Kafka como corresponde en un entorno integrado real de plataforma,
+#     se DEBE hablar y coordinar la actualización de datos, topics, contratos y
+#     credenciales de conexión con el equipo responsable del microservicio de Kafka
+#     (Tema 11).
+# ==============================================================================
+
+services:
+  # Base de datos PostgreSQL con soporte multi-esquema (administration y reporting)
+  postgres:
+    image: postgres:16-alpine
+    container_name: backoffice-postgres
+    restart: unless-stopped
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432" # Puerto host a definir / configurable para evitar colisiones
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-backoffice_db}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-scripts:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB:-backoffice_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - backoffice-network
+
+  # ----------------------------------------------------------------------------
+  # KAFKA (A MODO DE PRUEBA LOCAL):
+  # Servicio externo a la plataforma. Este contenedor es SOLO un mock auxiliar
+  # local para pruebas del equipo. Para pruebas integradas reales, coordinar y
+  # actualizar datos/topics con el microservicio responsable de Kafka (Tema 11).
+  # ----------------------------------------------------------------------------
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: backoffice-kafka
+    restart: unless-stopped
+    ports:
+      - "${KAFKA_PORT:-9092}:9092" # Puerto a definir por infraestructura de Tema 11 / configurable
+      - "${KAFKA_HOST_PORT:-9094}:9094" # Puerto host local a definir para desarrollo desde IDE
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9094'
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka:9093'
+      KAFKA_LISTENERS: 'PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,PLAINTEXT_HOST://0.0.0.0:9094'
+      KAFKA_INTER_BROKER_LISTENER_NAME: 'PLAINTEXT'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      KAFKA_LOG_DIRS: '/tmp/kraft-combined-logs'
+      CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk'
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - backoffice-network
+
+  # Microservicio Backoffice (Nombre canónico según idea.md: backoffice-service)
+  backoffice-service:
+    container_name: backoffice-service
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${BACKOFFICE_PORT:-8080}:8080" # Puerto a definir por Gateway (Tema 01) / cátedra (privado en red de plataforma)
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-backoffice_db}?currentSchema=administration,reporting
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-postgres}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+      EUREKA_CLIENT_ENABLED: ${EUREKA_CLIENT_ENABLED:-false}
+      EUREKA_URL: ${EUREKA_URL:-http://eureka-server:8761/eureka/}
+    networks:
+      - backoffice-network
+
+volumes:
+  postgres_data:
+  kafka_data:
+
+networks:
+  backoffice-network:
+    driver: bridge
