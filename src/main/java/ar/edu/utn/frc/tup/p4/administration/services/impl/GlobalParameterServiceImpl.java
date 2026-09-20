@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 
 /**
  * Implementación del caso de uso de gestión y versionado de parámetros globales (US-01).
@@ -23,8 +24,20 @@ import java.util.NoSuchElementException;
 @RequiredArgsConstructor
 public class GlobalParameterServiceImpl implements GlobalParameterService {
 
+    /**
+     * Repositorio de parametros globales.
+     */
     private final GlobalParameterRepository globalParameterRepository;
+
+    /**
+     * Mapper para convertir entidades a DTOs de respuesta.
+     */
     private final ModelMapper modelMapper;
+
+    /**
+     * Cache de Idempotency-Key para el endpoint PUT (US-01 T12).
+     */
+    private final IdempotencyKeyGuard idempotencyKeyGuard;
 
     /**
      * Retorna el catálogo completo de parámetros vigentes.
@@ -70,6 +83,11 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Transactional
     public ParameterResponseDto update(String key, UpdateParameterRequestDto request, String idempotencyKey,
                                        String actorId) {
+        Optional<ParameterResponseDto> cached = idempotencyKeyGuard.findCached(idempotencyKey);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+
         GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
                 .orElseThrow(() -> new NoSuchElementException("Parámetro no encontrado con la clave: " + key));
 
@@ -81,7 +99,10 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         parameter.setUpdatedAt(LocalDateTime.now());
 
         GlobalParameter saved = globalParameterRepository.save(parameter);
-        return toDto(saved);
+        ParameterResponseDto response = toDto(saved);
+
+        idempotencyKeyGuard.remember(idempotencyKey, key, response);
+        return response;
     }
 
     /**

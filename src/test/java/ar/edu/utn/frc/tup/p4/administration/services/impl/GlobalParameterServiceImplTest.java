@@ -26,15 +26,19 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("Tests unitarios de dominio para GlobalParameterServiceImpl (US-01 T7)")
+@DisplayName("Tests unitarios de dominio para GlobalParameterServiceImpl (US-01 T7 / T12)")
 class GlobalParameterServiceImplTest {
 
     @Mock
     private GlobalParameterRepository globalParameterRepository;
+
+    @Mock
+    private IdempotencyKeyGuard idempotencyKeyGuard;
 
     @Spy
     private ModelMapper modelMapper = new ModelMapper();
@@ -376,5 +380,47 @@ class GlobalParameterServiceImplTest {
 
         // WHEN & THEN
         assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, request, "k", "admin"));
+    }
+
+    @Test
+    @DisplayName("update debe devolver la respuesta cacheada por el guard sin tocar el registro (US-01 T12)")
+    void update_idempotencyKeyConRespuestaCacheada_retornaEsaRespuestaSinModificarNada() {
+        // GIVEN: el guard ya tiene una respuesta registrada para esta clave
+        String idempotencyKey = "uuid-idem-existente";
+        ParameterResponseDto respuestaOriginal = ParameterResponseDto.builder()
+                .key("PAR-13").value(99).version(7).build();
+        when(idempotencyKeyGuard.findCached(idempotencyKey)).thenReturn(Optional.of(respuestaOriginal));
+
+        // WHEN: se reenvia la misma clave con un body distinto (value 999 en vez de 99)
+        UpdateParameterRequestDto reintento = UpdateParameterRequestDto.builder()
+                .value(999).reason("Reintento con body distinto").build();
+        ParameterResponseDto result = globalParameterService.update("PAR-13", reintento, idempotencyKey, "admin");
+
+        // THEN: se devuelve el resultado cacheado, sin tocar el registro de parametros ni el guard
+        assertEquals(99, result.getValue());
+        assertEquals(7, result.getVersion());
+        verify(globalParameterRepository, never()).findByParamKey(any());
+        verify(globalParameterRepository, never()).save(any());
+        verify(idempotencyKeyGuard, never()).remember(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("update exitoso debe registrar la respuesta en el guard de Idempotency-Key (US-01 T12)")
+    void update_exitoso_registraLaRespuestaEnElGuard() {
+        // GIVEN: el guard no tiene ninguna respuesta previa para esta clave
+        String idempotencyKey = "uuid-idem-nueva";
+        String key = "PAR-13";
+        when(idempotencyKeyGuard.findCached(idempotencyKey)).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(8).reason("Primer pedido con esta clave").build();
+        ParameterResponseDto result = globalParameterService.update(key, request, idempotencyKey, "admin");
+
+        // THEN: se aplica el cambio y se le pide al guard que recuerde la clave con la respuesta resultante
+        assertEquals(8, result.getValue());
+        verify(idempotencyKeyGuard).remember(idempotencyKey, key, result);
     }
 }
