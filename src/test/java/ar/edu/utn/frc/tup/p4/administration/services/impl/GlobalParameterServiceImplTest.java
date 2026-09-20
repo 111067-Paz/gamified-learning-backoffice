@@ -30,7 +30,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("Tests unitarios para GlobalParameterServiceImpl")
+@DisplayName("Tests unitarios de dominio para GlobalParameterServiceImpl (US-01 T7)")
 class GlobalParameterServiceImplTest {
 
     @Mock
@@ -54,7 +54,7 @@ class GlobalParameterServiceImplTest {
                 .value(3)
                 .version(1)
                 .updatedBy("SYSTEM_SEED")
-                .updatedAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now().minusDays(1))
                 .build();
     }
 
@@ -141,26 +141,225 @@ class GlobalParameterServiceImplTest {
         assertNotNull(result);
         assertEquals("PAR-13", result.getKey());
         assertEquals(5, result.getValue());
-        assertEquals(2, result.getVersion()); // Versión incrementada de 1 a 2
+        assertEquals(2, result.getVersion());
         assertEquals(actorId, sampleParameter.getUpdatedBy());
         verify(globalParameterRepository).findByParamKey(key);
         verify(globalParameterRepository).save(sampleParameter);
     }
 
     @Test
-    @DisplayName("update debe lanzar NoSuchElementException si la clave no existe")
+    @DisplayName("update debe inicializar versión en 1 si la versión previa era nula")
+    void update_versionPreviaNula_inicializaVersionEnUno() {
+        // GIVEN
+        String key = "PAR-13";
+        sampleParameter.setVersion(null);
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(4)
+                .reason("Ajuste de versión inicial")
+                .build();
+
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.update(key, request, "idem-key", "admin");
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(1, result.getVersion());
+    }
+
+    @Test
+    @DisplayName("update debe permitir porcentaje en límites válidos 0 y 100")
+    void update_porcentajeLimitesValidos_actualizaCorrectamente() {
+        // GIVEN
+        String key = "PAR-04";
+        GlobalParameter param04 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(15)
+                .version(1)
+                .build();
+
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param04));
+        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN: Límite 0%
+        UpdateParameterRequestDto requestMin = UpdateParameterRequestDto.builder().value(0).reason("Sin variacion").build();
+        ParameterResponseDto resultMin = globalParameterService.update(key, requestMin, "k1", "admin");
+
+        // THEN
+        assertEquals(0, resultMin.getValue());
+        assertEquals(2, resultMin.getVersion());
+
+        // WHEN: Límite 100%
+        UpdateParameterRequestDto requestMax = UpdateParameterRequestDto.builder().value(100.0).reason("Maxima variacion").build();
+        ParameterResponseDto resultMax = globalParameterService.update(key, requestMax, "k2", "admin");
+
+        // THEN
+        assertEquals(100.0, resultMax.getValue());
+        assertEquals(3, resultMax.getVersion());
+    }
+
+    @Test
+    @DisplayName("update debe lanzar IllegalArgumentException si porcentaje es menor a 0 o mayor a 100")
+    void update_porcentajeFueraDeRango_lanzaIllegalArgumentException() {
+        // GIVEN
+        String key = "PAR-05";
+        GlobalParameter param05 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(20)
+                .version(1)
+                .build();
+
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param05));
+
+        // WHEN & THEN: Caso < 0
+        UpdateParameterRequestDto reqNegativo = UpdateParameterRequestDto.builder().value(-0.01).reason("Negativo").build();
+        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqNegativo, "k", "admin"));
+
+        // WHEN & THEN: Caso > 100
+        UpdateParameterRequestDto reqExceso = UpdateParameterRequestDto.builder().value(100.01).reason("Exceso").build();
+        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqExceso, "k", "admin"));
+    }
+
+    @Test
+    @DisplayName("update debe validar enteros positivos (PAR-08, PAR-16, PAR-17, PAR-18)")
+    void update_enterosPositivos_validaLimites() {
+        // GIVEN
+        String key = "PAR-18";
+        GlobalParameter param18 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(5)
+                .version(1)
+                .build();
+
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param18));
+        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN & THEN: Valor cero o negativo inválido
+        UpdateParameterRequestDto reqCero = UpdateParameterRequestDto.builder().value(0).reason("Cero respuestas").build();
+        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqCero, "k", "admin"));
+
+        UpdateParameterRequestDto reqNeg = UpdateParameterRequestDto.builder().value(-5).reason("Negativo").build();
+        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqNeg, "k", "admin"));
+
+        // WHEN: Valor positivo válido (1)
+        UpdateParameterRequestDto reqValido = UpdateParameterRequestDto.builder().value(1).reason("Minimo valido").build();
+        ParameterResponseDto result = globalParameterService.update(key, reqValido, "k", "admin");
+
+        // THEN
+        assertEquals(1, result.getValue());
+    }
+
+    @Test
+    @DisplayName("update debe soportar strings numéricos válidos en parámetros de porcentaje o enteros")
+    void update_stringNumericoValido_parseaYActualiza() {
+        // GIVEN
+        String key = "PAR-10";
+        GlobalParameter param10 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(10)
+                .version(1)
+                .build();
+
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param10));
+        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value("25.5").reason("String valido").build();
+        ParameterResponseDto result = globalParameterService.update(key, request, "k", "admin");
+
+        // THEN
+        assertEquals("25.5", result.getValue());
+        assertEquals(2, result.getVersion());
+    }
+
+    @Test
+    @DisplayName("update debe lanzar IllegalArgumentException ante string no numérico en parámetro numérico")
+    void update_stringNoNumerico_lanzaIllegalArgumentException() {
+        // GIVEN
+        String key = "PAR-10";
+        GlobalParameter param10 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(10)
+                .version(1)
+                .build();
+
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param10));
+
+        // WHEN & THEN
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value("abc").reason("String invalido").build();
+        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, request, "k", "admin"));
+    }
+
+    @Test
+    @DisplayName("update debe validar estructura de mapa en parámetros compuestos (PAR-01, PAR-02, PAR-09, PAR-14)")
+    void update_mapaEstructura_validaCorrectamente() {
+        // GIVEN
+        String key = "PAR-01";
+        GlobalParameter param01 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(Map.of("easy", 100, "medium", 250, "hard", 500))
+                .version(1)
+                .build();
+
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
+        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN: Mapa con datos válido
+        Map<String, Integer> nuevoMapa = Map.of("easy", 150, "medium", 300, "hard", 600);
+        UpdateParameterRequestDto reqValido = UpdateParameterRequestDto.builder().value(nuevoMapa).reason("Aumento de XP").build();
+        ParameterResponseDto result = globalParameterService.update(key, reqValido, "k", "admin");
+
+        // THEN
+        assertEquals(nuevoMapa, result.getValue());
+
+        // WHEN & THEN: Mapa vacío inválido
+        UpdateParameterRequestDto reqVacio = UpdateParameterRequestDto.builder().value(Map.of()).reason("Vacio").build();
+        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqVacio, "k", "admin"));
+
+        // WHEN & THEN: Tipo no admitido (ej: número en lugar de mapa o json string)
+        UpdateParameterRequestDto reqTipoInvalido = UpdateParameterRequestDto.builder().value(12345).reason("Invalido").build();
+        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqTipoInvalido, "k", "admin"));
+    }
+
+    @Test
+    @DisplayName("update debe permitir actualización en parámetros sin reglas específicas (PAR-15)")
+    void update_parametroSinReglaEspecifica_actualizaCorrectamente() {
+        // GIVEN
+        String key = "PAR-15";
+        GlobalParameter param15 = GlobalParameter.builder()
+                .paramKey(key)
+                .value("mensual")
+                .version(1)
+                .build();
+
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param15));
+        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value("trimestral").reason("Ajuste periodo").build();
+        ParameterResponseDto result = globalParameterService.update(key, request, "k", "admin");
+
+        // THEN
+        assertEquals("trimestral", result.getValue());
+        assertEquals(2, result.getVersion());
+    }
+
+    @Test
+    @DisplayName("update debe lanzar NoSuchElementException si el parámetro no existe")
     void update_claveInexistente_lanzaNoSuchElementException() {
         // GIVEN
         String key = "PAR-99";
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
                 .value(10)
-                .reason("Ajuste inexistente")
+                .reason("Inexistente")
                 .build();
 
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.empty());
 
         // WHEN & THEN
-        assertThrows(NoSuchElementException.class, () -> globalParameterService.update(key, request, "idem-1", "admin"));
+        assertThrows(NoSuchElementException.class, () -> globalParameterService.update(key, request, "k", "admin"));
     }
 
     @Test
@@ -170,86 +369,12 @@ class GlobalParameterServiceImplTest {
         String key = "PAR-13";
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
                 .value(null)
-                .reason("Intento de valor nulo")
+                .reason("Nulo")
                 .build();
 
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
 
         // WHEN & THEN
-        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, request, "idem-1", "admin"));
-    }
-
-    @Test
-    @DisplayName("update debe lanzar IllegalArgumentException si el porcentaje es menor a 0 o mayor a 100")
-    void update_porcentajeInvalido_lanzaIllegalArgumentException() {
-        // GIVEN
-        String key = "PAR-04";
-        GlobalParameter param04 = GlobalParameter.builder()
-                .paramKey(key)
-                .value(15)
-                .version(1)
-                .build();
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
-                .value(150) // Porcentaje inválido (> 100)
-                .reason("Ajuste fuera de rango")
-                .build();
-
-        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param04));
-
-        // WHEN & THEN
-        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, request, "idem-1", "admin"));
-    }
-
-    @Test
-    @DisplayName("update debe lanzar IllegalArgumentException si reintentos es menor o igual a 0")
-    void update_reintentosNegativos_lanzaIllegalArgumentException() {
-        // GIVEN
-        String key = "PAR-13";
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
-                .value(0) // Inválido (debe ser > 0)
-                .reason("Reintentos cero")
-                .build();
-
-        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
-
-        // WHEN & THEN
-        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, request, "idem-1", "admin"));
-    }
-
-    @Test
-    @DisplayName("update debe lanzar IllegalArgumentException si estructura de mapa está vacía")
-    void update_mapaVacio_lanzaIllegalArgumentException() {
-        // GIVEN
-        String key = "PAR-01";
-        GlobalParameter param01 = GlobalParameter.builder()
-                .paramKey(key)
-                .value(Map.of("easy", 100))
-                .version(1)
-                .build();
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
-                .value(Map.of()) // Mapa vacío
-                .reason("Mapa sin entradas")
-                .build();
-
-        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
-
-        // WHEN & THEN
-        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, request, "idem-1", "admin"));
-    }
-
-    @Test
-    @DisplayName("update debe lanzar IllegalArgumentException si se pasa un tipo no numérico a un parámetro numérico")
-    void update_tipoNoNumerico_lanzaIllegalArgumentException() {
-        // GIVEN
-        String key = "PAR-13";
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
-                .value(new Object())
-                .reason("Objeto invalido")
-                .build();
-
-        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
-
-        // WHEN & THEN
-        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, request, "idem-1", "admin"));
+        assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, request, "k", "admin"));
     }
 }
