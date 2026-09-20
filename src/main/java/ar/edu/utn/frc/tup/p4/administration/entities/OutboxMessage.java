@@ -64,4 +64,12 @@ public class OutboxMessage {
     /** Instant when the broker acknowledged the event. */
     @Column(name = "published_at")
     private OffsetDateTime publishedAt;
+
+    /** Number of publication attempts already performed (0 = not retried yet). */
+    @Column(name = "retry_count", nullable = false)
+    private Integer retryCount = 0;
+
+    /** Instant after which the next attempt is allowed (null = ready now). */
+    @Column(name = "next_attempt_at")
+    private OffsetDateTime nextAttemptAt;
 }

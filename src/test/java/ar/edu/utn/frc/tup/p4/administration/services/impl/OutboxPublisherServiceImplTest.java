@@ -36,6 +36,7 @@ import static org.mockito.Mockito.when;
 class OutboxPublisherServiceImplTest {
 
     private static final String TOPIC = "administration.events";
+    private static final String DLT_TOPIC = "administration.events.dlt";
     private static final String PARAM_KEY = "xp_base_dificultad";
     private static final String OTHER_PARAM_KEY = "reintentos_max";
     private static final String PAYLOAD = "{\"eventId\":\"a9b1c2d3-e4f5-4678-90ab-cdef12345678\","
@@ -44,6 +45,9 @@ class OutboxPublisherServiceImplTest {
             + "\"payload\":{\"paramKey\":\"xp_base_dificultad\",\"version\":2}}";
     private static final int BATCH_SIZE = 100;
     private static final long SEND_TIMEOUT_MS = 10000L;
+    private static final int MAX_RETRIES = 5;
+    private static final long BACKOFF_BASE_MS = 2000L;
+    private static final long BACKOFF_MAX_MS = 120000L;
 
     @Mock
     private OutboxMessageRepository outboxMessageRepository;
@@ -59,6 +63,10 @@ class OutboxPublisherServiceImplTest {
         properties.setTopic(TOPIC);
         properties.setBatchSize(BATCH_SIZE);
         properties.setSendTimeoutMs(SEND_TIMEOUT_MS);
+        properties.setMaxRetries(MAX_RETRIES);
+        properties.setBackoffBaseMs(BACKOFF_BASE_MS);
+        properties.setBackoffMaxMs(BACKOFF_MAX_MS);
+        properties.setDltTopic(DLT_TOPIC);
         outboxPublisherService =
                 new OutboxPublisherServiceImpl(outboxMessageRepository, kafkaTemplate, properties);
     }
@@ -72,6 +80,7 @@ class OutboxPublisherServiceImplTest {
         message.setEventType("GLOBAL-CONFIGURATION-CHANGED");
         message.setPayload(PAYLOAD);
         message.setStatus(OutboxStatus.PENDING);
+        message.setRetryCount(0);
         message.setCreatedAt(OffsetDateTime.now());
         return message;
     }
@@ -87,14 +96,15 @@ class OutboxPublisherServiceImplTest {
     @Test
     @DisplayName("No pending rows: Kafka is never contacted")
     void publishPendingMessages_noPendingRows_doesNotCallKafkaTemplate() {
-        // Arrange
-        when(outboxMessageRepository.findByStatusOrderByCreatedAtAsc(eq(OutboxStatus.PENDING), any(Pageable.class)))
+        // GIVEN
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(Collections.emptyList());
 
-        // Act
+        // WHEN
         outboxPublisherService.publishPendingMessages();
 
-        // Assert
+        // THEN
         verifyNoInteractions(kafkaTemplate);
         verify(outboxMessageRepository, never()).save(any(OutboxMessage.class));
     }
@@ -102,17 +112,18 @@ class OutboxPublisherServiceImplTest {
     @Test
     @DisplayName("Pending rows are queried as PENDING with the configured batch size")
     void publishPendingMessages_always_queriesPendingRowsWithTheConfiguredBatchSize() {
-        // Arrange
+        // GIVEN
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-        when(outboxMessageRepository.findByStatusOrderByCreatedAtAsc(eq(OutboxStatus.PENDING), any(Pageable.class)))
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(Collections.emptyList());
 
-        // Act
+        // WHEN
         outboxPublisherService.publishPendingMessages();
 
-        // Assert
+        // THEN
         verify(outboxMessageRepository)
-                .findByStatusOrderByCreatedAtAsc(eq(OutboxStatus.PENDING), pageableCaptor.capture());
+                .findReadyToPublish(eq(OutboxStatus.PENDING), any(OffsetDateTime.class), pageableCaptor.capture());
         assertThat(pageableCaptor.getValue().getPageSize()).isEqualTo(BATCH_SIZE);
         assertThat(pageableCaptor.getValue().getPageNumber()).isZero();
     }
@@ -120,32 +131,34 @@ class OutboxPublisherServiceImplTest {
     @Test
     @DisplayName("The parameter key is used as the Kafka partition key (CA4)")
     void publishPendingMessages_withPendingRow_publishesUsingParamKeyAsPartitionKey() {
-        // Arrange
+        // GIVEN
         OutboxMessage message = pendingMessage(PARAM_KEY);
-        when(outboxMessageRepository.findByStatusOrderByCreatedAtAsc(eq(OutboxStatus.PENDING), any(Pageable.class)))
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
         when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(acknowledged());
 
-        // Act
+        // WHEN
         outboxPublisherService.publishPendingMessages();
 
-        // Assert
+        // THEN
         verify(kafkaTemplate).send(TOPIC, PARAM_KEY, PAYLOAD);
     }
 
     @Test
     @DisplayName("An acknowledged row is marked PUBLISHED and its instant is stored")
     void publishPendingMessages_brokerAcknowledges_marksRowAsPublishedAndStoresTheInstant() {
-        // Arrange
+        // GIVEN
         OutboxMessage message = pendingMessage(PARAM_KEY);
-        when(outboxMessageRepository.findByStatusOrderByCreatedAtAsc(eq(OutboxStatus.PENDING), any(Pageable.class)))
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
         when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(acknowledged());
 
-        // Act
+        // WHEN
         outboxPublisherService.publishPendingMessages();
 
-        // Assert
+        // THEN
         ArgumentCaptor<OutboxMessage> savedCaptor = ArgumentCaptor.forClass(OutboxMessage.class);
         verify(outboxMessageRepository).save(savedCaptor.capture());
         assertThat(savedCaptor.getValue().getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
@@ -153,41 +166,88 @@ class OutboxPublisherServiceImplTest {
     }
 
     @Test
-    @DisplayName("A failing row stays PENDING and the batch keeps going")
-    void publishPendingMessages_kafkaFailsOnTheFirstRow_leavesItPendingAndPublishesTheNextOne() {
-        // Arrange
+    @DisplayName("A failing row within the retry budget is scheduled with exponential backoff")
+    void publishPendingMessages_failureWithinBudget_schedulesBackoffRetry() {
+        // GIVEN
         OutboxMessage failing = pendingMessage(PARAM_KEY);
         OutboxMessage succeeding = pendingMessage(OTHER_PARAM_KEY);
-        when(outboxMessageRepository.findByStatusOrderByCreatedAtAsc(eq(OutboxStatus.PENDING), any(Pageable.class)))
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(failing, succeeding));
         when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(rejected());
         when(kafkaTemplate.send(TOPIC, OTHER_PARAM_KEY, PAYLOAD)).thenReturn(acknowledged());
+        OffsetDateTime before = OffsetDateTime.now();
 
-        // Act
+        // WHEN
         outboxPublisherService.publishPendingMessages();
 
-        // Assert
+        // THEN
         assertThat(failing.getStatus()).isEqualTo(OutboxStatus.PENDING);
-        assertThat(failing.getPublishedAt()).isNull();
+        assertThat(failing.getRetryCount()).isEqualTo(1);
+        assertThat(failing.getNextAttemptAt()).isAfter(before);
+        verify(outboxMessageRepository, times(1)).save(failing);
         assertThat(succeeding.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
         verify(outboxMessageRepository, times(1)).save(succeeding);
-        verify(outboxMessageRepository, never()).save(failing);
+    }
+
+    @Test
+    @DisplayName("After the retry budget the row is forwarded to the DLT and marked DEAD_LETTER")
+    void publishPendingMessages_exhaustsRetries_forwardsToDltAndMarksDeadLetter() {
+        // GIVEN
+        OutboxMessage message = pendingMessage(PARAM_KEY);
+        message.setRetryCount(MAX_RETRIES - 1);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message));
+        when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(rejected());
+        when(kafkaTemplate.send(DLT_TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(acknowledged());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        verify(kafkaTemplate).send(DLT_TOPIC, PARAM_KEY, PAYLOAD);
+        ArgumentCaptor<OutboxMessage> savedCaptor = ArgumentCaptor.forClass(OutboxMessage.class);
+        verify(outboxMessageRepository).save(savedCaptor.capture());
+        assertThat(savedCaptor.getValue().getStatus()).isEqualTo(OutboxStatus.DEAD_LETTER);
+        assertThat(savedCaptor.getValue().getPublishedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("If the DLT is unavailable the row stays PENDING to be retried on the next cycle")
+    void publishPendingMessages_dltUnavailable_keepsRowPending() {
+        // GIVEN
+        OutboxMessage message = pendingMessage(PARAM_KEY);
+        message.setRetryCount(MAX_RETRIES - 1);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message));
+        when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(rejected());
+        when(kafkaTemplate.send(DLT_TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(rejected());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        assertThat(message.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        verify(outboxMessageRepository, never()).save(any(OutboxMessage.class));
     }
 
     @Test
     @DisplayName("An interrupted send restores the interrupt flag and leaves the row PENDING")
     void publishPendingMessages_sendIsInterrupted_restoresTheInterruptFlagAndKeepsTheRowPending() {
-        // Arrange
+        // GIVEN
         OutboxMessage message = pendingMessage(PARAM_KEY);
-        when(outboxMessageRepository.findByStatusOrderByCreatedAtAsc(eq(OutboxStatus.PENDING), any(Pageable.class)))
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
         when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(new CompletableFuture<>());
         Thread.currentThread().interrupt();
 
-        // Act
+        // WHEN
         outboxPublisherService.publishPendingMessages();
 
-        // Assert
+        // THEN
         assertThat(Thread.interrupted()).isTrue();
         assertThat(message.getStatus()).isEqualTo(OutboxStatus.PENDING);
         verify(outboxMessageRepository, never()).save(any(OutboxMessage.class));
@@ -196,13 +256,14 @@ class OutboxPublisherServiceImplTest {
     @Test
     @DisplayName("A Kafka failure never escapes towards the scheduler")
     void publishPendingMessages_kafkaFails_doesNotPropagateTheExceptionToTheScheduler() {
-        // Arrange
+        // GIVEN
         OutboxMessage message = pendingMessage(PARAM_KEY);
-        when(outboxMessageRepository.findByStatusOrderByCreatedAtAsc(eq(OutboxStatus.PENDING), any(Pageable.class)))
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
         when(kafkaTemplate.send(anyString(), anyString(), anyString())).thenReturn(rejected());
 
-        // Act + Assert
+        // WHEN + THEN
         assertThatCode(() -> outboxPublisherService.publishPendingMessages()).doesNotThrowAnyException();
     }
 }

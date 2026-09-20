@@ -13,6 +13,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -38,7 +39,8 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     private final OutboxPublisherProperties outboxPublisherProperties;
 
     /**
-     * Publishes the pending batch, from the oldest row to the newest.
+     * Publishes the pending batch, from the oldest row to the newest one.
+     * Only rows whose backoff window has elapsed are picked.
      */
     @Override
     @Scheduled(
@@ -46,8 +48,8 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
             fixedDelayString = "${outbox.publisher.fixed-delay-ms}")
     public void publishPendingMessages() {
         Pageable batch = PageRequest.of(0, outboxPublisherProperties.getBatchSize());
-        List<OutboxMessage> pendingMessages =
-                outboxMessageRepository.findByStatusOrderByCreatedAtAsc(OutboxStatus.PENDING, batch);
+        List<OutboxMessage> pendingMessages = outboxMessageRepository.findReadyToPublish(
+                OutboxStatus.PENDING, OffsetDateTime.now(), batch);
         for (OutboxMessage pendingMessage : pendingMessages) {
             publishOne(pendingMessage);
         }
@@ -71,8 +73,67 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
             log.error("Interrupted while publishing outbox message {}",
                     message.getId(), interruptedException);
         } catch (ExecutionException | TimeoutException | RuntimeException publishFailure) {
-            log.error("Failed to publish outbox message {} with key {}",
+            log.warn("Failed to publish outbox message {} with key {}",
                     message.getId(), message.getParamKey(), publishFailure);
+            handleFailedPublish(message);
         }
+    }
+
+    /**
+     * Applies the exponential backoff or forwards the row to the Dead Letter Topic
+     * once the retry budget is exhausted.
+     *
+     * @param message the row that failed to be published.
+     */
+    private void handleFailedPublish(OutboxMessage message) {
+        int nextAttempt = message.getRetryCount() + 1;
+        if (nextAttempt < outboxPublisherProperties.getMaxRetries()) {
+            message.setRetryCount(nextAttempt);
+            message.setNextAttemptAt(OffsetDateTime.now().plus(Duration.ofMillis(backoffDelayMillis(nextAttempt))));
+            outboxMessageRepository.save(message);
+            return;
+        }
+        sendToDeadLetterTopic(message);
+    }
+
+    /**
+     * Forwards the row to the Dead Letter Topic. If the DLT is also unavailable,
+     * the row keeps the PENDING state so the next cycle retries the DLT.
+     *
+     * @param message the row that exhausted the retry budget.
+     */
+    private void sendToDeadLetterTopic(OutboxMessage message) {
+        try {
+            kafkaTemplate
+                    .send(outboxPublisherProperties.getDltTopic(), message.getParamKey(), message.getPayload())
+                    .get(outboxPublisherProperties.getSendTimeoutMs(), TimeUnit.MILLISECONDS);
+            message.setStatus(OutboxStatus.DEAD_LETTER);
+            message.setPublishedAt(OffsetDateTime.now());
+            log.warn("Outbox message {} forwarded to DLT {}", message.getId(),
+                    outboxPublisherProperties.getDltTopic());
+            outboxMessageRepository.save(message);
+        } catch (InterruptedException interruptedException) {
+            Thread.currentThread().interrupt();
+            log.error("Interrupted while forwarding outbox message {} to DLT {}",
+                    message.getId(), outboxPublisherProperties.getDltTopic(), interruptedException);
+        } catch (ExecutionException | TimeoutException | RuntimeException dltFailure) {
+            log.error("Failed to forward outbox message {} to DLT {}",
+                    message.getId(), outboxPublisherProperties.getDltTopic(), dltFailure);
+        }
+    }
+
+    /**
+     * Computes the exponential backoff delay for the given attempt, capped at the
+     * configured maximum to avoid overflow and unbounded waits.
+     *
+     * @param attempt the attempt number (1 = first retry).
+     * @return the delay in milliseconds.
+     */
+    private long backoffDelayMillis(int attempt) {
+        long backoff = outboxPublisherProperties.getBackoffBaseMs();
+        for (int i = 1; i < attempt && backoff < outboxPublisherProperties.getBackoffMaxMs(); i++) {
+            backoff = Math.min(backoff * 2L, outboxPublisherProperties.getBackoffMaxMs());
+        }
+        return Math.min(backoff, outboxPublisherProperties.getBackoffMaxMs());
     }
 }
