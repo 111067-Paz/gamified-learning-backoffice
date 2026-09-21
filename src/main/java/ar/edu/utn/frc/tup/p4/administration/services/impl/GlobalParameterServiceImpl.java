@@ -128,6 +128,10 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
     /**
      * Emits the parameter changed audit event towards Tema 01.
+     *
+     * @param saved the saved parameter entity
+     * @param previousValue the value prior to update
+     * @param actorId identifier of the actor
      */
     private void publishAuditEvent(GlobalParameter saved, Object previousValue, String actorId) {
         ParameterAuditPayloadDto auditPayload = ParameterAuditPayloadDto.builder()
