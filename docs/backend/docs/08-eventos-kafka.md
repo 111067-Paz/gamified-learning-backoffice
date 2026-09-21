@@ -2,22 +2,23 @@
 
 Broker elegido: **Kafka** (ADR-003). **RabbitMQ** queda como alternativa. Mismos patrones de confiabilidad: **Outbox + at-least-once + idempotencia**.
 
-## Envelope común
+## Envelope común (`EventEnvelope<T>`)
+
+Todos los eventos de la plataforma se publican en el Value de Kafka serializados en JSON bajo el contrato canónico acordado con Tema 11 (Notificaciones):
 
 ```json
 {
-  "eventId": "uuid",
-  "eventType": "ModelProviderChanged",
-  "occurredAt": "2026-08-28T12:00:00Z",
-  "correlationId": "uuid",
-  "actorId": "uuid",
-  "role": "ADMIN",
-  "source": "administration-service",
+  "eventId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "eventType": "GLOBAL_CONFIGURATION_CHANGED",
+  "eventVersion": 1,
+  "timestamp": "2026-09-20T14:30:00Z",
+  "producer": "tema-12-backoffice",
   "payload": {}
 }
 ```
 
-> **Contrato T01:** `role` se agrega al envelope como **estándar de plataforma** (T01 lo confirma formalmente). Los eventos de auditoría que publica Tema 01 también lo llevan.
+> **Metadatos de Transporte (Headers de Kafka):** `traceparent`, `X-Request-Id`, `actorId` y `role` no van en el body; viajan en los **headers del registro de Kafka** para separar contexto de transporte de la carga útil de negocio.
+
 
 ## Topics y particiones
 
