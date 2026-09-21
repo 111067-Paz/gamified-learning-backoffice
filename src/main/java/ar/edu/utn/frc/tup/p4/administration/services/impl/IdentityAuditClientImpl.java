@@ -5,31 +5,34 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.IdentityServiceException;
 import ar.edu.utn.frc.tup.p4.administration.services.IdentityAuditClient;
+import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.util.UriBuilder;
 
 import java.net.URI;
 import java.util.UUID;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 /**
  * Cliente REST del historial de auditoria del Tema 01 (US-03 T2).
- * Llama a T01 a traves del Gateway propagando el contexto de identidad
- * y la correlacion de la peticion en curso.
+ * Llama a T01 a traves del Gateway reenviando el token del operador y
+ * la correlacion de la peticion en curso. El Gateway deriva la identidad
+ * del JWT: este cliente no propaga headers de identidad.
  */
 @Service
 @RequiredArgsConstructor
@@ -74,14 +77,13 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     /** Desplazamiento inicial por defecto. */
     private static final int DEFAULT_OFFSET = 0;
 
-    /** Tipo de actor usado al delegar la identidad de una persona. */
-    private static final String PRINCIPAL_TYPE_USER = "user";
+    /** Mensaje generico ante un rechazo de T01 sin cuerpo. */
+    private static final String DEFAULT_REJECTION_MESSAGE =
+            "El servicio de identidad rechazo la operacion";
 
-    /** Prefijo que Spring Security agrega a los roles. */
-    private static final String ROLE_PREFIX = "ROLE_";
-
-    /** Separador de roles en el header de identidad. */
-    private static final String ROLE_SEPARATOR = ",";
+    /** Mensaje generico ante un fallo interno de T01. */
+    private static final String DEFAULT_UPSTREAM_ERROR_MESSAGE =
+            "El servicio de identidad respondio con un error";
 
     /** Cliente HTTP apuntado al Gateway de plataforma. */
     private final RestClient identityRestClient;
@@ -96,7 +98,7 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
         AuditQueryDto effectiveQuery = query == null ? AuditQueryDto.builder().build() : query;
         return execute(() -> identityRestClient.get()
                 .uri(uriBuilder -> buildAuditUri(uriBuilder, effectiveQuery))
-                .headers(this::applyDelegatedContext)
+                .headers(this::applyOutboundContext)
                 .retrieve()
                 .body(AuditPageDto.class));
     }
@@ -113,7 +115,7 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
         }
         return execute(() -> identityRestClient.get()
                 .uri(AUDIT_BY_ID_PATH, eventId)
-                .headers(this::applyDelegatedContext)
+                .headers(this::applyOutboundContext)
                 .retrieve()
                 .body(AuditEntryDto.class));
     }
@@ -177,18 +179,15 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     }
 
     /**
-     * Propaga identidad y correlacion hacia el Gateway.
+     * Reenvia el token del operador y la correlacion al Gateway.
+     * No propaga headers de identidad: el anti-spoofing del Gateway los
+     * descarta y los regenera a partir del JWT.
      * @param headers cabeceras de la llamada saliente
      */
-    private void applyDelegatedContext(HttpHeaders headers) {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null && authentication.isAuthenticated()) {
-            headers.set(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, PRINCIPAL_TYPE_USER);
-            headers.set(GatewayAuthenticationFilter.HEADER_USER_ID, authentication.getName());
-            String roles = delegatedRoles(authentication);
-            if (StringUtils.hasText(roles)) {
-                headers.set(GatewayAuthenticationFilter.HEADER_USER_ROLES, roles);
-            }
+    private void applyOutboundContext(HttpHeaders headers) {
+        String authorization = currentRequestHeader(HttpHeaders.AUTHORIZATION);
+        if (StringUtils.hasText(authorization)) {
+            headers.set(HttpHeaders.AUTHORIZATION, authorization);
         }
         headers.set(GatewayAuthenticationFilter.HEADER_REQUEST_ID, currentRequestId());
         String traceparent = MDC.get(GatewayAuthenticationFilter.MDC_TRACEPARENT);
@@ -198,16 +197,17 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     }
 
     /**
-     * Reconstruye los roles sin el prefijo de Spring Security.
-     * @param authentication identidad local derivada del borde
-     * @return roles separados por coma, vacio si no hay ninguno
+     * Lee un header del request en curso sin retenerlo en memoria.
+     * @param name nombre del header a recuperar
+     * @return el valor recibido o null si no hay request o no viene
      */
-    private String delegatedRoles(Authentication authentication) {
-        return authentication.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .filter(authority -> authority.startsWith(ROLE_PREFIX))
-                .map(authority -> authority.substring(ROLE_PREFIX.length()))
-                .collect(Collectors.joining(ROLE_SEPARATOR));
+    private String currentRequestHeader(String name) {
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (attributes instanceof ServletRequestAttributes servletAttributes) {
+            HttpServletRequest request = servletAttributes.getRequest();
+            return request.getHeader(name);
+        }
+        return null;
     }
 
     /**
@@ -244,10 +244,28 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     private IdentityServiceException translate(RestClientResponseException upstreamError) {
         HttpStatusCode status = upstreamError.getStatusCode();
         if (status.is4xxClientError()) {
-            return new IdentityServiceException(status,
-                    "El servicio de identidad rechazo la operacion", upstreamError);
+            String businessMessage = upstreamMessage(upstreamError);
+            String reason = businessMessage == null ? DEFAULT_REJECTION_MESSAGE : businessMessage;
+            return new IdentityServiceException(status, reason, upstreamError);
         }
         return new IdentityServiceException(HttpStatus.BAD_GATEWAY,
-                "El servicio de identidad respondio con un error", upstreamError);
+                DEFAULT_UPSTREAM_ERROR_MESSAGE, upstreamError);
+    }
+
+    /**
+     * Extrae el mensaje de negocio del ErrorApi devuelto por T01.
+     * @param upstreamError respuesta de error devuelta por T01
+     * @return el mensaje recibido o null si no vino informado
+     */
+    private String upstreamMessage(RestClientResponseException upstreamError) {
+        try {
+            ErrorApi body = upstreamError.getResponseBodyAs(ErrorApi.class);
+            if (body != null && StringUtils.hasText(body.getMessage())) {
+                return body.getMessage();
+            }
+        } catch (RestClientException | IllegalStateException conversionError) {
+            return null;
+        }
+        return null;
     }
 }
