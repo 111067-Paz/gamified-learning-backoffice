@@ -67,7 +67,7 @@ public class ChallengeEventConsumer {
             return;
         }
 
-        if (!processedEventRegistry.shouldProcess(eventId, CONSUMER_NAME)) {
+        if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), CONSUMER_NAME)) {
             log.debug("Discarded duplicate challenges.results eventId={}", eventId);
             return;
         }

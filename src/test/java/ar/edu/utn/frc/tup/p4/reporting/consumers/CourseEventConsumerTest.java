@@ -58,20 +58,20 @@ class CourseEventConsumerTest {
     @DisplayName("A ROSTER_UPDATED envelope is evaluated by the idempotency registry")
     void onCourseEvent_rosterUpdated_evaluatesIdempotency() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
 
         // THEN
         verify(processedEventRegistry)
-                .shouldProcess("29d0e1f2-a3b4-4567-89cd-012345678901", CONSUMER_NAME);
+                .shouldProcess("29d0e1f2-a3b4-4567-89cd-012345678901", "ROSTER_UPDATED", TOPIC, CONSUMER_NAME);
     }
 
     @Test
     @DisplayName("A SURVEY_SUBMITTED envelope is accepted without throwing")
     void onCourseEvent_surveySubmitted_doesNotThrow() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE)))
                 .doesNotThrowAnyException();
     }
@@ -79,7 +79,7 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("A duplicate eventId is discarded without throwing")
     void onCourseEvent_duplicateEventId_doesNotThrow() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(false);
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
         assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE)))
                 .doesNotThrowAnyException();
     }
@@ -105,7 +105,7 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("A valid event is never sent to the DLT")
     void onCourseEvent_validEvent_neverSendsToDlt() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
     }

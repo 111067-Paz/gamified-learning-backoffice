@@ -69,21 +69,21 @@ class ChallengeEventConsumerTest {
     @DisplayName("A valid CHALLENGE_COMPLETED envelope is evaluated by the idempotency registry")
     void onChallengeEvent_validChallengeCompleted_evaluatesIdempotency() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
 
         // THEN
         verify(processedEventRegistry)
-                .shouldProcess("18c9d0e1-f2a3-4456-78bc-901234567890", CONSUMER_NAME);
+                .shouldProcess("18c9d0e1-f2a3-4456-78bc-901234567890", "CHALLENGE_COMPLETED", TOPIC, CONSUMER_NAME);
     }
 
     @Test
     @DisplayName("A duplicate eventId is discarded without throwing")
     void onChallengeEvent_duplicateEventId_doesNotThrow() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(false);
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
 
         // WHEN & THEN
         assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE)))
@@ -93,7 +93,7 @@ class ChallengeEventConsumerTest {
     @Test
     @DisplayName("An envelope without eventVersion (legacy 5-field format) is still accepted")
     void onChallengeEvent_envelopeWithoutEventVersion_doesNotThrow() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", LEGACY_ENVELOPE_NO_VERSION)))
                 .doesNotThrowAnyException();
     }
@@ -101,7 +101,7 @@ class ChallengeEventConsumerTest {
     @Test
     @DisplayName("An unhandled eventType is logged and does not throw")
     void onChallengeEvent_unhandledEventType_doesNotThrow() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", UNHANDLED_EVENT_TYPE)))
                 .doesNotThrowAnyException();
     }
@@ -128,7 +128,7 @@ class ChallengeEventConsumerTest {
     @DisplayName("A payload that cannot be mapped to ChallengeCompletedPayload is logged, sent to the DLT "
             + "and does not throw")
     void onChallengeEvent_malformedPayload_sendsToDlt() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD)))
                 .doesNotThrowAnyException();
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MALFORMED_PAYLOAD), anyString());
@@ -137,7 +137,7 @@ class ChallengeEventConsumerTest {
     @Test
     @DisplayName("A valid event is never sent to the DLT")
     void onChallengeEvent_validEvent_neverSendsToDlt() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
     }

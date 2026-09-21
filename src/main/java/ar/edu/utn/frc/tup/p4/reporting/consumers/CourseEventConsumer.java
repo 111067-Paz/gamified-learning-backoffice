@@ -65,7 +65,7 @@ public class CourseEventConsumer {
             return;
         }
 
-        if (!processedEventRegistry.shouldProcess(eventId, CONSUMER_NAME)) {
+        if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), CONSUMER_NAME)) {
             log.debug("Discarded duplicate courses.lifecycle eventId={}", eventId);
             return;
         }
