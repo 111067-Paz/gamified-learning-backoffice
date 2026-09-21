@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.Instant;
 import java.util.HashSet;
@@ -57,7 +61,13 @@ class ParameterChangeRecorderImplTest {
                 .paramKey("PAR-13")
                 .value(5)
                 .version(2)
+                .updatedBy("usr-admin-1")
                 .build();
+    }
+
+    @AfterEach
+    void tearDown() {
+        RequestContextHolder.resetRequestAttributes();
     }
 
     @Test
@@ -83,8 +93,8 @@ class ParameterChangeRecorderImplTest {
     }
 
     @Test
-    @DisplayName("record should serialize an envelope with exactly the five platform fields")
-    void record_cambioValido_serializaEnvelopeDeCincoCampos() throws JsonProcessingException {
+    @DisplayName("record should serialize an envelope with exactly the six agreed fields")
+    void record_cambioValido_serializaEnvelopeDeSeisCampos() throws JsonProcessingException {
         // GIVEN
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
@@ -96,9 +106,12 @@ class ParameterChangeRecorderImplTest {
         JsonNode envelope = objectMapper.readTree(captor.getValue().getPayload());
         Set<String> fieldNames = new HashSet<>();
         envelope.fieldNames().forEachRemaining(fieldNames::add);
-        assertEquals(Set.of("eventId", "eventType", "timestamp", "producer", "payload"), fieldNames);
+        assertEquals(
+                Set.of("eventId", "eventType", "eventVersion", "timestamp", "producer", "payload"), fieldNames);
         assertEquals("GLOBAL_CONFIGURATION_CHANGED", envelope.get("eventType").asText());
-        assertEquals("backoffice-service", envelope.get("producer").asText());
+        assertEquals(1, envelope.get("eventVersion").asInt());
+        assertTrue(envelope.get("eventVersion").isInt());
+        assertEquals("tema-12-backoffice-service", envelope.get("producer").asText());
         assertNotNull(UUID.fromString(envelope.get("eventId").asText()));
         assertNotNull(Instant.parse(envelope.get("timestamp").asText()));
     }
@@ -119,6 +132,72 @@ class ParameterChangeRecorderImplTest {
         assertEquals(5, payload.get("value").asInt());
         assertEquals(2, payload.get("version").asInt());
         assertEquals(1, payload.get("previousVersion").asInt());
+    }
+
+    @Test
+    @DisplayName("record should put the actor and its role in the event payload")
+    void record_cambioValido_incluyeActorYRolEnElPayload() throws JsonProcessingException {
+        // GIVEN
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 1);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertEquals("usr-admin-1", payload.get("actorId").asText());
+        assertEquals("ADMIN", payload.get("role").asText());
+    }
+
+    @Test
+    @DisplayName("record should take the correlationId from the X-Request-Id header of the current request")
+    void record_conRequestHttp_incluyeCorrelationIdDelHeader() throws JsonProcessingException {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Request-Id", "req-123");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 1);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertEquals("req-123", payload.get("correlationId").asText());
+    }
+
+    @Test
+    @DisplayName("record should serialize a null correlationId when there is no current request")
+    void record_sinRequestHttp_serializaCorrelationIdNulo() throws JsonProcessingException {
+        // GIVEN
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 1);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertTrue(payload.has("correlationId"));
+        assertTrue(payload.get("correlationId").isNull());
+    }
+
+    @Test
+    @DisplayName("record should serialize a null correlationId when the request has no X-Request-Id header")
+    void record_requestSinHeader_serializaCorrelationIdNulo() throws JsonProcessingException {
+        // GIVEN
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 1);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertTrue(payload.get("correlationId").isNull());
     }
 
     @Test

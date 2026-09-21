@@ -12,6 +12,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -39,9 +42,25 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
     public static final String EVENT_TYPE = "GLOBAL_CONFIGURATION_CHANGED";
 
     /**
-     * Canonical producer name: the value of spring.application.name.
+     * Version of the event contract, as agreed with T11: only version 1 is emitted.
      */
-    public static final String PRODUCER = "backoffice-service";
+    public static final int EVENT_VERSION = 1;
+
+    /**
+     * Canonical producer name agreed with T11 (convention tema-XX-service-name).
+     * It is a constant on purpose: it differs from the value of spring.application.name.
+     */
+    public static final String PRODUCER = "tema-12-backoffice-service";
+
+    /**
+     * Role of the actor. Only ADMIN can modify a parameter, so it is always ADMIN.
+     */
+    public static final String ACTOR_ROLE = "ADMIN";
+
+    /**
+     * Header of the current request that carries the correlation identifier.
+     */
+    private static final String REQUEST_ID_HEADER = "X-Request-Id";
 
     /**
      * Outbox rows repository.
@@ -75,6 +94,9 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
                 .value(savedParameter.getValue())
                 .version(savedParameter.getVersion())
                 .previousVersion(previousVersion)
+                .actorId(savedParameter.getUpdatedBy())
+                .role(ACTOR_ROLE)
+                .correlationId(currentRequestId())
                 .build();
 
         OutboxMessage message = new OutboxMessage();
@@ -90,13 +112,14 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
     }
 
     /**
-     * Builds the five-field platform envelope and serializes it as JSON.
-     * When the official EventoDTO class is available, this is the only method to replace.
+     * Builds the six-field platform envelope and serializes it as JSON.
+     * When the official envelope class is available, this is the only method to replace.
      */
     private String buildEnvelope(GlobalConfigurationChangedPayloadDto payload) {
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("eventId", UUID.randomUUID().toString());
         envelope.put("eventType", EVENT_TYPE);
+        envelope.put("eventVersion", EVENT_VERSION);
         envelope.put("timestamp", Instant.now().toString());
         envelope.put("producer", PRODUCER);
         envelope.put("payload", payload);
@@ -105,5 +128,16 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("The parameter change event could not be serialized", e);
         }
+    }
+
+    /**
+     * Reads the correlation identifier from the current HTTP request, if there is one.
+     */
+    private String currentRequestId() {
+        RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
+        if (requestAttributes instanceof ServletRequestAttributes servletAttributes) {
+            return servletAttributes.getRequest().getHeader(REQUEST_ID_HEADER);
+        }
+        return null;
     }
 }
