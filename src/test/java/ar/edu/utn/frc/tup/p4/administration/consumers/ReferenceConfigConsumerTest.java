@@ -24,7 +24,7 @@ class ReferenceConfigConsumerTest {
     private static final String VALID_ENVELOPE = "{"
             + "\"eventId\":\"evt-1\",\"eventType\":\"GLOBAL-CONFIGURATION-CHANGED\","
             + "\"eventVersion\":1,"
-            + "\"timestamp\":\"2026-09-19T14:30:00Z\",\"producer\":\"backoffice-service\","
+            + "\"timestamp\":\"2026-09-19T14:30:00Z\",\"producer\":\"tema-12-backoffice-service\","
             + "\"payload\":{\"paramKey\":\"xp_base_dificultad\",\"version\":2}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
 

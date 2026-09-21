@@ -36,12 +36,12 @@ import static org.mockito.Mockito.when;
 class OutboxPublisherServiceImplTest {
 
     private static final String TOPIC = "administration.events";
-    private static final String DLT_TOPIC = "administration.events.dlt";
+    private static final String DLT_TOPIC = "administration.events.DLT";
     private static final String PARAM_KEY = "xp_base_dificultad";
     private static final String OTHER_PARAM_KEY = "reintentos_max";
     private static final String PAYLOAD = "{\"eventId\":\"a9b1c2d3-e4f5-4678-90ab-cdef12345678\","
             + "\"eventType\":\"GLOBAL-CONFIGURATION-CHANGED\",\"eventVersion\":1,"
-            + "\"timestamp\":\"2026-09-19T14:30:00Z\",\"producer\":\"backoffice-service\","
+            + "\"timestamp\":\"2026-09-19T14:30:00Z\",\"producer\":\"tema-12-backoffice-service\","
             + "\"payload\":{\"paramKey\":\"xp_base_dificultad\",\"version\":2}}";
     private static final int BATCH_SIZE = 100;
     private static final long SEND_TIMEOUT_MS = 10000L;
