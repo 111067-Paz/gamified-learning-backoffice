@@ -32,6 +32,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+/**
+ * Unit tests for the Outbox publisher service (US-02 T1b / T3).
+ */
 @ExtendWith(MockitoExtension.class)
 class OutboxPublisherServiceImplTest {
 
