@@ -32,7 +32,7 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     /** Access to the Outbox rows. */
     private final OutboxMessageRepository outboxMessageRepository;
 
-    /** Kafka publication client. */
+    /** Kafka publication client using StringSerializer. */
     private final KafkaTemplate<String, String> kafkaTemplate;
 
     /** Settings of this publisher. */
