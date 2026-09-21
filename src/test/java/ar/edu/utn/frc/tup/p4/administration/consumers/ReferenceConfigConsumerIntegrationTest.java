@@ -32,7 +32,7 @@ import static org.mockito.Mockito.verify;
  * by Testcontainers, deserializes it using StringDeserializer, dispatches it to the KafkaListener,
  * and evaluates idempotency.
  */
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
 @Tag("integration")
 class ReferenceConfigConsumerIntegrationTest {
