@@ -42,6 +42,7 @@ public class ReferenceConfigConsumer {
         try {
             JsonNode envelope = objectMapper.readTree(record.value());
             String eventId = envelope.path("eventId").asText(null);
+            int eventVersion = envelope.path("eventVersion").asInt(0);
             String paramKey = record.key() != null
                     ? record.key()
                     : envelope.path("payload").path("paramKey").asText(null);
@@ -49,11 +50,11 @@ public class ReferenceConfigConsumer {
                     ? envelope.path("payload").path("version").asInt()
                     : null;
             if (processedEventRegistry.shouldProcess(eventId, paramKey, version)) {
-                log.info("Reference consumer accepted event {} for parameter {}",
-                        eventId, paramKey);
+                log.info("Reference consumer accepted event {} (v{}) for parameter {}",
+                        eventId, eventVersion, paramKey);
             } else {
-                log.debug("Reference consumer discarded duplicate event {} for parameter {}",
-                        eventId, paramKey);
+                log.debug("Reference consumer discarded duplicate event {} (v{}) for parameter {}",
+                        eventId, eventVersion, paramKey);
             }
         } catch (JsonProcessingException jsonProcessingException) {
             log.error("Malformed envelope in topic {}: {}", outboxPublisherProperties.getTopic(),
