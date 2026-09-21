@@ -23,7 +23,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("Tests unitarios de IdempotencyKeyGuard (US-01 T12)")
+@DisplayName("Unit tests for IdempotencyKeyGuard (US-01 T12)")
 class IdempotencyKeyGuardTest {
 
     @Mock
@@ -36,9 +36,9 @@ class IdempotencyKeyGuardTest {
     private IdempotencyKeyGuard idempotencyKeyGuard;
 
     @Test
-    @DisplayName("findCached debe devolver la respuesta si la clave existe y no vencio (TTL 24hs)")
+    @DisplayName("findCached should return the response when the key exists and has not expired (TTL 24h)")
     void findCached_claveVigente_devuelveRespuestaDeserializada() throws Exception {
-        // GIVEN: una clave usada hace 1 hora (dentro del TTL de 24hs)
+        // GIVEN: a key used 1 hour ago (within the 24h TTL)
         String idempotencyKey = "uuid-idem-1";
         ParameterResponseDto respuestaOriginal = ParameterResponseDto.builder()
                 .key("PAR-13").value(99).version(7).build();
@@ -60,9 +60,9 @@ class IdempotencyKeyGuardTest {
     }
 
     @Test
-    @DisplayName("findCached debe devolver vacio si la clave vencio (mas de 24hs)")
+    @DisplayName("findCached should return empty when the key has expired (more than 24h)")
     void findCached_claveVencida_devuelveVacio() throws Exception {
-        // GIVEN: una clave usada hace 25 horas (paso el TTL de 24hs)
+        // GIVEN: a key used 25 hours ago (past the 24h TTL)
         String idempotencyKey = "uuid-idem-2";
         ParameterResponseDto respuestaVieja = ParameterResponseDto.builder()
                 .key("PAR-13").value(1).version(1).build();
@@ -82,7 +82,7 @@ class IdempotencyKeyGuardTest {
     }
 
     @Test
-    @DisplayName("findCached debe devolver vacio si la clave no existe")
+    @DisplayName("findCached should return empty when the key does not exist")
     void findCached_claveInexistente_devuelveVacio() {
         // GIVEN
         String idempotencyKey = "uuid-idem-inexistente";
@@ -96,7 +96,7 @@ class IdempotencyKeyGuardTest {
     }
 
     @Test
-    @DisplayName("remember debe guardar la clave con el paramKey y la respuesta serializada")
+    @DisplayName("remember should save the key with its paramKey and serialized response")
     void remember_guardaEntradaConIdParamKeyYRespuestaSerializada() {
         // GIVEN
         String idempotencyKey = "uuid-idem-nueva";

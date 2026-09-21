@@ -31,7 +31,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("Tests unitarios de dominio para GlobalParameterServiceImpl (US-01 T7 / T12)")
+@DisplayName("Unit tests for GlobalParameterServiceImpl (US-01 T7 / T12)")
 class GlobalParameterServiceImplTest {
 
     @Mock
@@ -63,7 +63,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("findAll debe retornar la lista mapeada de parámetros existentes")
+    @DisplayName("findAll should return the mapped list of existing parameters")
     void findAll_conRegistros_retornaListaMapeada() {
         // GIVEN
         when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
@@ -81,7 +81,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("findAll debe retornar una lista vacía si no hay parámetros")
+    @DisplayName("findAll should return an empty list when there are no parameters")
     void findAll_sinRegistros_retornaListaVacia() {
         // GIVEN
         when(globalParameterRepository.findAll()).thenReturn(List.of());
@@ -96,7 +96,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("findByKey debe retornar el DTO correspondiente si el parámetro existe")
+    @DisplayName("findByKey should return the matching DTO when the parameter exists")
     void findByKey_claveExistente_retornaDto() {
         // GIVEN
         when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
@@ -113,7 +113,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("findByKey debe lanzar NoSuchElementException si el parámetro no existe")
+    @DisplayName("findByKey should throw NoSuchElementException when the parameter does not exist")
     void findByKey_claveInexistente_lanzaNoSuchElementException() {
         // GIVEN
         when(globalParameterRepository.findByParamKey("PAR-99")).thenReturn(Optional.empty());
@@ -124,7 +124,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update debe incrementar la versión, actualizar campos y retornar el DTO con nueva versión")
+    @DisplayName("update should bump the version, update fields and return the DTO with the new version")
     void update_valorValido_incrementaVersionYRetornaDto() {
         // GIVEN
         String key = "PAR-13";
@@ -152,7 +152,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update debe inicializar versión en 1 si la versión previa era nula")
+    @DisplayName("update should initialize the version at 1 when the previous version was null")
     void update_versionPreviaNula_inicializaVersionEnUno() {
         // GIVEN
         String key = "PAR-13";
@@ -174,7 +174,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update debe permitir porcentaje en límites válidos 0 y 100")
+    @DisplayName("update should allow percentages at the valid boundaries 0 and 100")
     void update_porcentajeLimitesValidos_actualizaCorrectamente() {
         // GIVEN
         String key = "PAR-04";
@@ -187,7 +187,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param04));
         when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        // WHEN: Límite 0%
+        // WHEN: lower bound 0%
         UpdateParameterRequestDto requestMin = UpdateParameterRequestDto.builder().value(0).reason("Sin variacion").build();
         ParameterResponseDto resultMin = globalParameterService.update(key, requestMin, "k1", "admin");
 
@@ -195,7 +195,7 @@ class GlobalParameterServiceImplTest {
         assertEquals(0, resultMin.getValue());
         assertEquals(2, resultMin.getVersion());
 
-        // WHEN: Límite 100%
+        // WHEN: upper bound 100%
         UpdateParameterRequestDto requestMax = UpdateParameterRequestDto.builder().value(100.0).reason("Maxima variacion").build();
         ParameterResponseDto resultMax = globalParameterService.update(key, requestMax, "k2", "admin");
 
@@ -205,7 +205,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update debe lanzar IllegalArgumentException si porcentaje es menor a 0 o mayor a 100")
+    @DisplayName("update should throw IllegalArgumentException when the percentage is below 0 or above 100")
     void update_porcentajeFueraDeRango_lanzaIllegalArgumentException() {
         // GIVEN
         String key = "PAR-05";
@@ -217,17 +217,17 @@ class GlobalParameterServiceImplTest {
 
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param05));
 
-        // WHEN & THEN: Caso < 0
+        // WHEN & THEN: below 0
         UpdateParameterRequestDto reqNegativo = UpdateParameterRequestDto.builder().value(-0.01).reason("Negativo").build();
         assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqNegativo, "k", "admin"));
 
-        // WHEN & THEN: Caso > 100
+        // WHEN & THEN: above 100
         UpdateParameterRequestDto reqExceso = UpdateParameterRequestDto.builder().value(100.01).reason("Exceso").build();
         assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqExceso, "k", "admin"));
     }
 
     @Test
-    @DisplayName("update debe validar enteros positivos (PAR-08, PAR-16, PAR-17, PAR-18)")
+    @DisplayName("update should validate positive integers (PAR-08, PAR-16, PAR-17, PAR-18)")
     void update_enterosPositivos_validaLimites() {
         // GIVEN
         String key = "PAR-18";
@@ -240,14 +240,14 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param18));
         when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        // WHEN & THEN: Valor cero o negativo inválido
+        // WHEN & THEN: zero or negative value is invalid
         UpdateParameterRequestDto reqCero = UpdateParameterRequestDto.builder().value(0).reason("Cero respuestas").build();
         assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqCero, "k", "admin"));
 
         UpdateParameterRequestDto reqNeg = UpdateParameterRequestDto.builder().value(-5).reason("Negativo").build();
         assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqNeg, "k", "admin"));
 
-        // WHEN: Valor positivo válido (1)
+        // WHEN: valid positive value (1)
         UpdateParameterRequestDto reqValido = UpdateParameterRequestDto.builder().value(1).reason("Minimo valido").build();
         ParameterResponseDto result = globalParameterService.update(key, reqValido, "k", "admin");
 
@@ -256,7 +256,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update debe soportar strings numéricos válidos en parámetros de porcentaje o enteros")
+    @DisplayName("update should support valid numeric strings for percentage or integer parameters")
     void update_stringNumericoValido_parseaYActualiza() {
         // GIVEN
         String key = "PAR-10";
@@ -279,7 +279,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update debe lanzar IllegalArgumentException ante string no numérico en parámetro numérico")
+    @DisplayName("update should throw IllegalArgumentException for a non-numeric string on a numeric parameter")
     void update_stringNoNumerico_lanzaIllegalArgumentException() {
         // GIVEN
         String key = "PAR-10";
@@ -297,7 +297,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update debe validar estructura de mapa en parámetros compuestos (PAR-01, PAR-02, PAR-09, PAR-14)")
+    @DisplayName("update should validate the map structure for composite parameters (PAR-01, PAR-02, PAR-09, PAR-14)")
     void update_mapaEstructura_validaCorrectamente() {
         // GIVEN
         String key = "PAR-01";
@@ -310,7 +310,7 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
         when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        // WHEN: Mapa con datos válido
+        // WHEN: valid map value
         Map<String, Integer> nuevoMapa = Map.of("easy", 150, "medium", 300, "hard", 600);
         UpdateParameterRequestDto reqValido = UpdateParameterRequestDto.builder().value(nuevoMapa).reason("Aumento de XP").build();
         ParameterResponseDto result = globalParameterService.update(key, reqValido, "k", "admin");
@@ -318,17 +318,17 @@ class GlobalParameterServiceImplTest {
         // THEN
         assertEquals(nuevoMapa, result.getValue());
 
-        // WHEN & THEN: Mapa vacío inválido
+        // WHEN & THEN: empty map is invalid
         UpdateParameterRequestDto reqVacio = UpdateParameterRequestDto.builder().value(Map.of()).reason("Vacio").build();
         assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqVacio, "k", "admin"));
 
-        // WHEN & THEN: Tipo no admitido (ej: número en lugar de mapa o json string)
+        // WHEN & THEN: unsupported type (e.g. a number instead of a map or JSON string)
         UpdateParameterRequestDto reqTipoInvalido = UpdateParameterRequestDto.builder().value(12345).reason("Invalido").build();
         assertThrows(IllegalArgumentException.class, () -> globalParameterService.update(key, reqTipoInvalido, "k", "admin"));
     }
 
     @Test
-    @DisplayName("update debe permitir actualización en parámetros sin reglas específicas (PAR-15)")
+    @DisplayName("update should allow changes to parameters with no specific rule (PAR-15)")
     void update_parametroSinReglaEspecifica_actualizaCorrectamente() {
         // GIVEN
         String key = "PAR-15";
@@ -351,7 +351,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update debe lanzar NoSuchElementException si el parámetro no existe")
+    @DisplayName("update should throw NoSuchElementException when the parameter does not exist")
     void update_claveInexistente_lanzaNoSuchElementException() {
         // GIVEN
         String key = "PAR-99";
@@ -367,7 +367,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update debe lanzar IllegalArgumentException si el valor es nulo")
+    @DisplayName("update should throw IllegalArgumentException when the value is null")
     void update_valorNulo_lanzaIllegalArgumentException() {
         // GIVEN
         String key = "PAR-13";
@@ -383,20 +383,20 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update debe devolver la respuesta cacheada por el guard sin tocar el registro (US-01 T12)")
+    @DisplayName("update should return the guard's cached response without touching the registry (US-01 T12)")
     void update_idempotencyKeyConRespuestaCacheada_retornaEsaRespuestaSinModificarNada() {
-        // GIVEN: el guard ya tiene una respuesta registrada para esta clave
+        // GIVEN: the guard already has a cached response for this key
         String idempotencyKey = "uuid-idem-existente";
         ParameterResponseDto respuestaOriginal = ParameterResponseDto.builder()
                 .key("PAR-13").value(99).version(7).build();
         when(idempotencyKeyGuard.findCached(idempotencyKey)).thenReturn(Optional.of(respuestaOriginal));
 
-        // WHEN: se reenvia la misma clave con un body distinto (value 999 en vez de 99)
+        // WHEN: the same key is replayed with a different body (value 999 instead of 99)
         UpdateParameterRequestDto reintento = UpdateParameterRequestDto.builder()
                 .value(999).reason("Reintento con body distinto").build();
         ParameterResponseDto result = globalParameterService.update("PAR-13", reintento, idempotencyKey, "admin");
 
-        // THEN: se devuelve el resultado cacheado, sin tocar el registro de parametros ni el guard
+        // THEN: the cached result is returned, without touching the parameter registry or the guard
         assertEquals(99, result.getValue());
         assertEquals(7, result.getVersion());
         verify(globalParameterRepository, never()).findByParamKey(any());
@@ -405,9 +405,9 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update exitoso debe registrar la respuesta en el guard de Idempotency-Key (US-01 T12)")
+    @DisplayName("a successful update should register the response with the Idempotency-Key guard (US-01 T12)")
     void update_exitoso_registraLaRespuestaEnElGuard() {
-        // GIVEN: el guard no tiene ninguna respuesta previa para esta clave
+        // GIVEN: the guard has no previous response for this key
         String idempotencyKey = "uuid-idem-nueva";
         String key = "PAR-13";
         when(idempotencyKeyGuard.findCached(idempotencyKey)).thenReturn(Optional.empty());
@@ -419,7 +419,7 @@ class GlobalParameterServiceImplTest {
                 .value(8).reason("Primer pedido con esta clave").build();
         ParameterResponseDto result = globalParameterService.update(key, request, idempotencyKey, "admin");
 
-        // THEN: se aplica el cambio y se le pide al guard que recuerde la clave con la respuesta resultante
+        // THEN: the change is applied and the guard is asked to remember the key with the resulting response
         assertEquals(8, result.getValue());
         verify(idempotencyKeyGuard).remember(idempotencyKey, key, result);
     }
