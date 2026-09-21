@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.kafka.core.KafkaTemplate;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.eq;
@@ -21,6 +22,7 @@ import static org.mockito.Mockito.when;
 class ReferenceConfigConsumerTest {
 
     private static final String TOPIC = "administration.events";
+    private static final String DLT_TOPIC = "administration.events.DLT";
     private static final String VALID_ENVELOPE = "{"
             + "\"eventId\":\"evt-1\",\"eventType\":\"GLOBAL-CONFIGURATION-CHANGED\","
             + "\"eventVersion\":1,"
@@ -31,14 +33,18 @@ class ReferenceConfigConsumerTest {
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
 
+    @Mock
+    private KafkaTemplate<String, String> kafkaTemplate;
+
     private ReferenceConfigConsumer referenceConfigConsumer;
 
     @BeforeEach
     void setUp() {
         OutboxPublisherProperties properties = new OutboxPublisherProperties();
         properties.setTopic(TOPIC);
+        properties.setDltTopic(DLT_TOPIC);
         referenceConfigConsumer =
-                new ReferenceConfigConsumer(processedEventRegistry, new ObjectMapper(), properties);
+                new ReferenceConfigConsumer(processedEventRegistry, new ObjectMapper(), properties, kafkaTemplate);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -60,8 +66,8 @@ class ReferenceConfigConsumerTest {
     }
 
     @Test
-    @DisplayName("A malformed envelope is logged and never reaches the registry")
-    void onConfigurationChanged_malformedEnvelope_doesNotReachTheRegistry() {
+    @DisplayName("A malformed envelope is forwarded to the DLT and never reaches the registry")
+    void onConfigurationChanged_malformedEnvelope_forwardsToDltAndNeverReachesTheRegistry() {
         // GIVEN
         // WHEN
         assertThatCode(() ->
@@ -70,5 +76,6 @@ class ReferenceConfigConsumerTest {
 
         // THEN
         verifyNoInteractions(processedEventRegistry);
+        verify(kafkaTemplate).send(DLT_TOPIC, null, MALFORMED_ENVELOPE);
     }
 }

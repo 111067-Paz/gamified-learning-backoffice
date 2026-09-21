@@ -230,7 +230,8 @@ class OutboxPublisherServiceImplTest {
 
         // THEN
         assertThat(message.getStatus()).isEqualTo(OutboxStatus.PENDING);
-        verify(outboxMessageRepository, never()).save(any(OutboxMessage.class));
+        assertThat(message.getNextAttemptAt()).isNotNull();
+        verify(outboxMessageRepository, times(1)).save(message);
     }
 
     @Test

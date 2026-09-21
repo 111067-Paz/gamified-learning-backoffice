@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -49,7 +50,7 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     public void publishPendingMessages() {
         Pageable batch = PageRequest.of(0, outboxPublisherProperties.getBatchSize());
         List<OutboxMessage> pendingMessages = outboxMessageRepository.findReadyToPublish(
-                OutboxStatus.PENDING, OffsetDateTime.now(), batch);
+                OutboxStatus.PENDING, OffsetDateTime.now(ZoneOffset.UTC), batch);
         for (OutboxMessage pendingMessage : pendingMessages) {
             publishOne(pendingMessage);
         }
@@ -66,7 +67,7 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
                     .send(outboxPublisherProperties.getTopic(), message.getParamKey(), message.getPayload())
                     .get(outboxPublisherProperties.getSendTimeoutMs(), TimeUnit.MILLISECONDS);
             message.setStatus(OutboxStatus.PUBLISHED);
-            message.setPublishedAt(OffsetDateTime.now());
+            message.setPublishedAt(OffsetDateTime.now(ZoneOffset.UTC));
             outboxMessageRepository.save(message);
         } catch (InterruptedException interruptedException) {
             Thread.currentThread().interrupt();
@@ -89,7 +90,7 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
         int nextAttempt = message.getRetryCount() + 1;
         if (nextAttempt < outboxPublisherProperties.getMaxRetries()) {
             message.setRetryCount(nextAttempt);
-            message.setNextAttemptAt(OffsetDateTime.now().plus(Duration.ofMillis(backoffDelayMillis(nextAttempt))));
+            message.setNextAttemptAt(OffsetDateTime.now(ZoneOffset.UTC).plus(Duration.ofMillis(backoffDelayMillis(nextAttempt))));
             outboxMessageRepository.save(message);
             return;
         }
@@ -108,7 +109,7 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
                     .send(outboxPublisherProperties.getDltTopic(), message.getParamKey(), message.getPayload())
                     .get(outboxPublisherProperties.getSendTimeoutMs(), TimeUnit.MILLISECONDS);
             message.setStatus(OutboxStatus.DEAD_LETTER);
-            message.setPublishedAt(OffsetDateTime.now());
+            message.setPublishedAt(OffsetDateTime.now(ZoneOffset.UTC));
             log.warn("Outbox message {} forwarded to DLT {}", message.getId(),
                     outboxPublisherProperties.getDltTopic());
             outboxMessageRepository.save(message);
@@ -119,6 +120,9 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
         } catch (ExecutionException | TimeoutException | RuntimeException dltFailure) {
             log.error("Failed to forward outbox message {} to DLT {}",
                     message.getId(), outboxPublisherProperties.getDltTopic(), dltFailure);
+            message.setNextAttemptAt(OffsetDateTime.now(ZoneOffset.UTC)
+                    .plus(Duration.ofMillis(outboxPublisherProperties.getBackoffMaxMs())));
+            outboxMessageRepository.save(message);
         }
     }
 
