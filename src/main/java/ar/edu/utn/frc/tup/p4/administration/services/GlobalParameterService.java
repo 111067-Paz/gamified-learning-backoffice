@@ -7,10 +7,7 @@ import java.util.List;
 
 /**
  * Use case port for the global parameters registry (HU01).
- *
- * <p>PROVISIONAL: this signature was defined on the controller side (#236) so the REST layer can be built
- * and tested with mocks. It must be agreed with the owner of the use case (#235) and adjusted to his
- * definitive signature. The implementation belongs in {@code services/impl}.</p>
+ * Consumed by the REST layer and implemented in {@code services/impl}.
  */
 public interface GlobalParameterService {
 

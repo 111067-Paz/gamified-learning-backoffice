@@ -20,9 +20,9 @@ import lombok.Setter;
 public class ParameterResponseDto {
 
     /**
-     * Parameter identifier, e.g. "PAR-01" (provisional format, to be confirmed with the seed owner).
+     * Parameter identifier in the registry, e.g. "PAR-01".
      */
-    @Schema(description = "Identificador del parametro (PAR-XX, provisional)", example = "PAR-13")
+    @Schema(description = "Identificador del parametro en el registro (PAR-XX)", example = "PAR-13")
     private String key;
 
     /**

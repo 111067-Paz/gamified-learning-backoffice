@@ -5,8 +5,9 @@ info:
   description: |
     Contrato REST de los parametros globales del Backoffice (Tema 12), HU01 - Modificacion y versionado.
 
-    **ESTADO: BORRADOR PROVISIONAL - NO CONGELADO.**
-    Se congela cuando teammate (dueno del seed #229) confirme el formato de `{key}` y la longitud minima del motivo.
+    **ESTADO: BORRADOR - NO CONGELADO.**
+    El formato de `{key}` (`PAR-XX`) ya esta confirmado por el seed del registro (#229). Se congela cuando se
+    confirme la longitud minima del motivo (hoy 10 caracteres, provisional).
 
     Reglas generales:
     - El Gateway de T01 valida el JWT y propaga el contexto (`X-User-Id`, `X-User-Roles`, `traceparent`,
@@ -47,7 +48,10 @@ paths:
                   $ref: '#/components/schemas/ParameterResponse'
               example:
                 - key: PAR-01
-                  value: [100, 250, 500]
+                  value:
+                    easy: 100
+                    medium: 250
+                    hard: 500
                   version: 3
                 - key: PAR-13
                   value: 3
@@ -91,9 +95,9 @@ paths:
         Crea una nueva version del parametro con el valor indicado. Rol: solo `ADMIN`.
 
         - **CA1** - Cambio valido: `200 OK` con el valor y la version resultantes. Aplica de inmediato, hacia adelante.
-        - **CA2** - Si se reenvia la misma `Idempotency-Key`, se devuelve el resultado anterior sin crear otra version.
-          La persistencia de claves y su TTL son de la tarea #1623 (Team Member 02); este endpoint solo exige el header y
-          lo propaga.
+        - **CA2** - Si se reenvia la misma `Idempotency-Key` dentro del TTL (24 h), se devuelve el resultado anterior sin
+          crear otra version. La clave identifica la operacion: no se compara con el parametro ni con el cuerpo del
+          reintento. Pasado el TTL, se procesa como una solicitud nueva.
         - **CA3** - Un `PROFESOR` (o cualquier rol distinto de `ADMIN`) recibe `403` y no se modifica nada.
         - **CA4** - Valor fuera de rango: `400` con un mensaje claro. (El `422` para validacion semantica queda
           pendiente hasta que se mapee la excepcion correspondiente.)
@@ -135,26 +139,33 @@ paths:
                 $ref: '#/components/schemas/ErrorApi'
               examples:
                 missingIdempotencyKey:
-                  summary: Falta el header Idempotency-Key
+                  summary: Falta el header Idempotency-Key (mensaje indicativo, lo define el handler centralizado)
                   value:
                     timestamp: '2026-09-19T10:15:30.123'
                     status: 400
                     error: Bad Request
                     message: El header Idempotency-Key es obligatorio
                 invalidBody:
-                  summary: Cuerpo invalido
+                  summary: Cuerpo invalido (si fallan varias validaciones, los mensajes se unen con "; ")
                   value:
                     timestamp: '2026-09-19T10:15:30.123'
                     status: 400
                     error: Bad Request
-                    message: El motivo es obligatorio
-                outOfRange:
-                  summary: Valor fuera de rango
+                    message: El motivo debe tener al menos 10 caracteres
+                outOfRangePercentage:
+                  summary: Valor fuera de rango (parametro porcentual)
                   value:
                     timestamp: '2026-09-19T10:15:30.123'
                     status: 400
                     error: Bad Request
-                    message: El valor del parametro PAR-13 esta fuera del rango permitido
+                    message: El valor para PAR-04 debe ser un porcentaje entre 0 y 100
+                outOfRangePositiveInteger:
+                  summary: Valor fuera de rango (entero positivo)
+                  value:
+                    timestamp: '2026-09-19T10:15:30.123'
+                    status: 400
+                    error: Bad Request
+                    message: El valor para PAR-13 debe ser un número entero mayor a 0
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -169,7 +180,6 @@ components:
       required: true
       description: |
         Identificador del parametro en el registro, con el formato `PAR-XX` (ej. `PAR-01`).
-        **PROVISIONAL**: a confirmar con teammate (#229, seed del registro).
       schema:
         type: string
         example: PAR-13
@@ -191,7 +201,7 @@ components:
       properties:
         key:
           type: string
-          description: Identificador del parametro (`PAR-XX`, provisional).
+          description: Identificador del parametro en el registro (`PAR-XX`).
           example: PAR-13
         value:
           description: |
@@ -263,7 +273,7 @@ components:
             timestamp: '2026-09-19T10:15:30.123'
             status: 404
             error: Not Found
-            message: Parametro no encontrado
+            message: 'Parámetro no encontrado con la clave: PAR-99'
     InternalServerError:
       description: Error interno del servidor.
       content:

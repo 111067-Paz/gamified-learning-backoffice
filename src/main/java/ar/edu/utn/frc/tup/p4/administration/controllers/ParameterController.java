@@ -92,7 +92,7 @@ public class ParameterController {
     @PreAuthorize("hasAnyRole('ADMIN', 'PROFESOR')")
     @GetMapping("/{key}")
     public ParameterResponseDto findByKey(
-            @Parameter(description = "Identificador del parametro (PAR-XX, provisional)", example = "PAR-13")
+            @Parameter(description = "Identificador del parametro en el registro (PAR-XX)", example = "PAR-13")
             @PathVariable("key") String key) {
         return parameterService.findByKey(key);
     }
@@ -134,7 +134,7 @@ public class ParameterController {
     @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{key}")
     public ParameterResponseDto update(
-            @Parameter(description = "Identificador del parametro (PAR-XX, provisional)", example = "PAR-13")
+            @Parameter(description = "Identificador del parametro en el registro (PAR-XX)", example = "PAR-13")
             @PathVariable("key") String key,
             @Parameter(description = "Clave de idempotencia generada por el cliente (se recomienda UUID v4)")
             @RequestHeader("Idempotency-Key") String idempotencyKey,
