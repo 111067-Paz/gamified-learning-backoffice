@@ -1,15 +1,21 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.audit.ParameterAuditPayloadDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -44,6 +50,11 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      * Records the change event in the outbox, inside the transaction of the change (US-01 T4).
      */
     private final ParameterChangeRecorder parameterChangeRecorder;
+
+    /**
+     * Publishes parameter change audit events to Kafka for Tema 01 (US-01 T11).
+     */
+    private final ParameterAuditPublisher parameterAuditPublisher;
 
     /**
      * Retorna el catálogo completo de parámetros vigentes.
@@ -100,6 +111,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         validateParameterValue(key, request.getValue());
 
         Integer previousVersion = parameter.getVersion();
+        Object previousValue = parameter.getValue();
         parameter.setValue(request.getValue());
         parameter.setVersion(parameter.getVersion() != null ? parameter.getVersion() + 1 : 1);
         parameter.setUpdatedBy(actorId);
@@ -107,10 +119,39 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
         GlobalParameter saved = globalParameterRepository.save(parameter);
         parameterChangeRecorder.record(saved, previousVersion);
+        publishAuditEvent(saved, previousValue, actorId);
         ParameterResponseDto response = toDto(saved);
 
         idempotencyKeyGuard.remember(idempotencyKey, key, response);
         return response;
+    }
+
+    /**
+     * Emits the parameter changed audit event towards Tema 01.
+     */
+    private void publishAuditEvent(GlobalParameter saved, Object previousValue, String actorId) {
+        ParameterAuditPayloadDto auditPayload = ParameterAuditPayloadDto.builder()
+                .action("UPDATE")
+                .target("GlobalParameter")
+                .targetKey(saved.getParamKey())
+                .oldValue(previousValue)
+                .newValue(saved.getValue())
+                .version(saved.getVersion())
+                .actorId(actorId)
+                .actorRole("ADMIN")
+                .build();
+
+        String traceparent = null;
+        String requestId = null;
+        RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
+        if (requestAttributes instanceof ServletRequestAttributes servletAttributes) {
+            HttpServletRequest httpRequest = servletAttributes.getRequest();
+            traceparent = httpRequest.getHeader("traceparent");
+            requestId = httpRequest.getHeader("X-Request-Id");
+            auditPayload.setClientIp(httpRequest.getRemoteAddr());
+        }
+
+        parameterAuditPublisher.publishParameterChangedAudit(auditPayload, traceparent, requestId);
     }
 
     /**

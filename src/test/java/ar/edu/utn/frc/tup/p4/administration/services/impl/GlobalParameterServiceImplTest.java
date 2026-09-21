@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -43,6 +44,9 @@ class GlobalParameterServiceImplTest {
 
     @Mock
     private ParameterChangeRecorder parameterChangeRecorder;
+
+    @Mock
+    private ParameterAuditPublisher parameterAuditPublisher;
 
     @Spy
     private ModelMapper modelMapper = new ModelMapper();
@@ -153,6 +157,7 @@ class GlobalParameterServiceImplTest {
         assertEquals(actorId, sampleParameter.getUpdatedBy());
         verify(globalParameterRepository).findByParamKey(key);
         verify(globalParameterRepository).save(sampleParameter);
+        verify(parameterAuditPublisher).publishParameterChangedAudit(any(), any(), any());
     }
 
     @Test

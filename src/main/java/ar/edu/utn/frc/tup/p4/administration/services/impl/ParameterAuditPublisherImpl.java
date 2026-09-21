@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AuditKafkaEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.ParameterAuditPayloadDto;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
@@ -35,17 +37,22 @@ public class ParameterAuditPublisherImpl implements ParameterAuditPublisher {
     /**
      * Standard event type name.
      */
-    public static final String EVENT_TYPE_PARAMETER_CHANGED = "ParameterChanged";
+    public static final String EVENT_TYPE_PARAMETER_CHANGED = "PARAMETER_CHANGED";
 
     /**
      * Canonical producer name.
      */
-    public static final String PRODUCER_NAME = "tema-12-backoffice";
+    public static final String PRODUCER_NAME = "backoffice-service";
 
     /**
      * KafkaTemplate dependency injected via constructor.
      */
-    private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final KafkaTemplate<String, String> kafkaTemplate;
+
+    /**
+     * JSON mapper used to serialize the event envelope into a JSON string.
+     */
+    private final ObjectMapper objectMapper;
 
     /**
      * Publishes a ParameterChanged audit event to the
@@ -67,13 +74,21 @@ public class ParameterAuditPublisherImpl implements ParameterAuditPublisher {
         AuditKafkaEventDto<ParameterAuditPayloadDto> event = AuditKafkaEventDto.<ParameterAuditPayloadDto>builder()
                 .eventId(eventId)
                 .eventType(EVENT_TYPE_PARAMETER_CHANGED)
+                .eventVersion(1)
                 .timestamp(timestamp)
                 .producer(PRODUCER_NAME)
                 .payload(payload)
                 .build();
 
+        String eventJson;
+        try {
+            eventJson = objectMapper.writeValueAsString(event);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize audit event to JSON", e);
+        }
+
         String partitionKey = payload.getActorId();
-        ProducerRecord<String, Object> record = new ProducerRecord<>(TOPIC_AUDIT_EVENTS, partitionKey, event);
+        ProducerRecord<String, String> record = new ProducerRecord<>(TOPIC_AUDIT_EVENTS, partitionKey, eventJson);
 
         if (traceparent != null && !traceparent.isBlank()) {
             record.headers().add("traceparent", traceparent.getBytes(StandardCharsets.UTF_8));

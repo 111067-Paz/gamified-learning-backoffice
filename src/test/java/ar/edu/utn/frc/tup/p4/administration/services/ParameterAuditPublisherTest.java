@@ -1,8 +1,9 @@
 package ar.edu.utn.frc.tup.p4.administration.services;
 
-import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AuditKafkaEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.ParameterAuditPayloadDto;
 import ar.edu.utn.frc.tup.p4.administration.services.impl.ParameterAuditPublisherImpl;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.DisplayName;
@@ -12,6 +13,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.kafka.core.KafkaTemplate;
 
@@ -31,18 +33,21 @@ import static org.mockito.Mockito.verify;
 public class ParameterAuditPublisherTest {
 
     @Mock
-    private KafkaTemplate<String, Object> kafkaTemplate;
+    private KafkaTemplate<String, String> kafkaTemplate;
+
+    @Spy
+    private ObjectMapper objectMapper = new ObjectMapper();
 
     @InjectMocks
     private ParameterAuditPublisherImpl publisher;
 
     @Captor
-    private ArgumentCaptor<ProducerRecord<String, Object>> recordCaptor;
+    private ArgumentCaptor<ProducerRecord<String, String>> recordCaptor;
 
     /**
      * Helper to read Kafka header string value.
      */
-    private String getHeaderValue(ProducerRecord<String, Object> record, String headerKey) {
+    private String getHeaderValue(ProducerRecord<String, String> record, String headerKey) {
         Header header = record.headers().lastHeader(headerKey);
         return header != null ? new String(header.value(), StandardCharsets.UTF_8) : null;
     }
@@ -52,7 +57,7 @@ public class ParameterAuditPublisherTest {
      */
     @Test
     @DisplayName("publishParameterChangedAudit publishes record with headers and partition key when data is valid")
-    public void publishParameterChangedAudit_datosValidos_publicaEnTopicAuditEventsConHeadersYClaveActorId() {
+    public void publishParameterChangedAudit_datosValidos_publicaEnTopicAuditEventsConHeadersYClaveActorId() throws Exception {
         // GIVEN
         ParameterAuditPayloadDto payload = ParameterAuditPayloadDto.builder()
                 .action("UPDATE")
@@ -73,7 +78,7 @@ public class ParameterAuditPublisherTest {
 
         // THEN
         verify(kafkaTemplate).send(recordCaptor.capture());
-        ProducerRecord<String, Object> capturedRecord = recordCaptor.getValue();
+        ProducerRecord<String, String> capturedRecord = recordCaptor.getValue();
 
         assertEquals(ParameterAuditPublisherImpl.TOPIC_AUDIT_EVENTS, capturedRecord.topic());
         assertEquals("usr-admin-8831", capturedRecord.key());
@@ -83,15 +88,18 @@ public class ParameterAuditPublisherTest {
         assertEquals("ADMIN", getHeaderValue(capturedRecord, "role"));
 
         assertNotNull(capturedRecord.value());
-        @SuppressWarnings("unchecked")
-        AuditKafkaEventDto<ParameterAuditPayloadDto> event =
-                (AuditKafkaEventDto<ParameterAuditPayloadDto>) capturedRecord.value();
+        JsonNode node = objectMapper.readTree(capturedRecord.value());
 
-        assertEquals(ParameterAuditPublisherImpl.EVENT_TYPE_PARAMETER_CHANGED, event.getEventType());
-        assertEquals(ParameterAuditPublisherImpl.PRODUCER_NAME, event.getProducer());
-        assertNotNull(event.getEventId());
-        assertNotNull(event.getTimestamp());
-        assertEquals(payload, event.getPayload());
+        assertEquals(ParameterAuditPublisherImpl.EVENT_TYPE_PARAMETER_CHANGED, node.get("eventType").asText());
+        assertEquals("PARAMETER_CHANGED", node.get("eventType").asText());
+        assertEquals(ParameterAuditPublisherImpl.PRODUCER_NAME, node.get("producer").asText());
+        assertEquals("backoffice-service", node.get("producer").asText());
+        assertEquals(1, node.get("eventVersion").asInt());
+        assertNotNull(node.get("eventId").asText());
+        assertNotNull(node.get("timestamp").asText());
+        assertEquals("UPDATE", node.get("payload").get("action").asText());
+        assertEquals("GlobalParameter", node.get("payload").get("target").asText());
+        assertEquals("xp_base_dificultad", node.get("payload").get("targetKey").asText());
     }
 
     /**
@@ -117,7 +125,7 @@ public class ParameterAuditPublisherTest {
 
         // THEN
         verify(kafkaTemplate).send(recordCaptor.capture());
-        ProducerRecord<String, Object> capturedRecord = recordCaptor.getValue();
+        ProducerRecord<String, String> capturedRecord = recordCaptor.getValue();
 
         assertEquals(ParameterAuditPublisherImpl.TOPIC_AUDIT_EVENTS, capturedRecord.topic());
         assertEquals("usr-admin-9999", capturedRecord.key());
