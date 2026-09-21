@@ -30,9 +30,9 @@ public class ParameterAuditPublisherImpl implements ParameterAuditPublisher {
 
     /**
      * Destination Kafka topic for audit records according
-     * to cross-team contract.
+     * to cross-team contract (Security & Audit, T01).
      */
-    public static final String TOPIC_AUDIT_EVENTS = "audit.events";
+    public static final String TOPIC_AUDIT_EVENTS = "identity.audit";
 
     /**
      * Standard event type name.
@@ -40,9 +40,9 @@ public class ParameterAuditPublisherImpl implements ParameterAuditPublisher {
     public static final String EVENT_TYPE_PARAMETER_CHANGED = "PARAMETER_CHANGED";
 
     /**
-     * Canonical producer name.
+     * Canonical producer name according to platform convention.
      */
-    public static final String PRODUCER_NAME = "backoffice-service";
+    public static final String PRODUCER_NAME = "tema-12-backoffice-service";
 
     /**
      * KafkaTemplate dependency injected via constructor.
@@ -56,7 +56,7 @@ public class ParameterAuditPublisherImpl implements ParameterAuditPublisher {
 
     /**
      * Publishes a ParameterChanged audit event to the
-     * audit.events topic in Kafka.
+     * identity.audit topic in Kafka.
      *
      * @param payload parameter change details
      * @param traceparent distributed trace header value
@@ -95,12 +95,6 @@ public class ParameterAuditPublisherImpl implements ParameterAuditPublisher {
         }
         if (requestId != null && !requestId.isBlank()) {
             record.headers().add("X-Request-Id", requestId.getBytes(StandardCharsets.UTF_8));
-        }
-        if (payload.getActorId() != null && !payload.getActorId().isBlank()) {
-            record.headers().add("actorId", payload.getActorId().getBytes(StandardCharsets.UTF_8));
-        }
-        if (payload.getActorRole() != null && !payload.getActorRole().isBlank()) {
-            record.headers().add("role", payload.getActorRole().getBytes(StandardCharsets.UTF_8));
         }
 
         LOG.info("Publishing audit event {} to topic {} for actorId {}",

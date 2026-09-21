@@ -81,11 +81,12 @@ public class ParameterAuditPublisherTest {
         ProducerRecord<String, String> capturedRecord = recordCaptor.getValue();
 
         assertEquals(ParameterAuditPublisherImpl.TOPIC_AUDIT_EVENTS, capturedRecord.topic());
+        assertEquals("identity.audit", capturedRecord.topic());
         assertEquals("usr-admin-8831", capturedRecord.key());
         assertEquals(traceparent, getHeaderValue(capturedRecord, "traceparent"));
         assertEquals(requestId, getHeaderValue(capturedRecord, "X-Request-Id"));
-        assertEquals("usr-admin-8831", getHeaderValue(capturedRecord, "actorId"));
-        assertEquals("ADMIN", getHeaderValue(capturedRecord, "role"));
+        assertNull(getHeaderValue(capturedRecord, "actorId"));
+        assertNull(getHeaderValue(capturedRecord, "role"));
 
         assertNotNull(capturedRecord.value());
         JsonNode node = objectMapper.readTree(capturedRecord.value());
@@ -93,7 +94,7 @@ public class ParameterAuditPublisherTest {
         assertEquals(ParameterAuditPublisherImpl.EVENT_TYPE_PARAMETER_CHANGED, node.get("eventType").asText());
         assertEquals("PARAMETER_CHANGED", node.get("eventType").asText());
         assertEquals(ParameterAuditPublisherImpl.PRODUCER_NAME, node.get("producer").asText());
-        assertEquals("backoffice-service", node.get("producer").asText());
+        assertEquals("tema-12-backoffice-service", node.get("producer").asText());
         assertEquals(1, node.get("eventVersion").asInt());
         assertNotNull(node.get("eventId").asText());
         assertNotNull(node.get("timestamp").asText());
@@ -128,11 +129,12 @@ public class ParameterAuditPublisherTest {
         ProducerRecord<String, String> capturedRecord = recordCaptor.getValue();
 
         assertEquals(ParameterAuditPublisherImpl.TOPIC_AUDIT_EVENTS, capturedRecord.topic());
+        assertEquals("identity.audit", capturedRecord.topic());
         assertEquals("usr-admin-9999", capturedRecord.key());
         assertNull(getHeaderValue(capturedRecord, "traceparent"));
         assertNull(getHeaderValue(capturedRecord, "X-Request-Id"));
-        assertEquals("usr-admin-9999", getHeaderValue(capturedRecord, "actorId"));
-        assertEquals("ADMIN", getHeaderValue(capturedRecord, "role"));
+        assertNull(getHeaderValue(capturedRecord, "actorId"));
+        assertNull(getHeaderValue(capturedRecord, "role"));
     }
 
     /**

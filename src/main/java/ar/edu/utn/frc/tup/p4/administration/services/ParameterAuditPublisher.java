@@ -10,7 +10,7 @@ public interface ParameterAuditPublisher {
 
     /**
      * Publishes a ParameterChanged audit event to the
-     * audit.events topic in Kafka.
+     * identity.audit topic in Kafka.
      *
      * @param payload parameter change details
      * @param traceparent distributed trace header value
