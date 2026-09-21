@@ -100,10 +100,12 @@
             <scope>provided</scope>
         </dependency>
 
-        <!--    Kafka (Outbox + eventos de dominio)    -->
+        <!--    Kafka (Outbox + domain events). Boot 4 ships the autoconfiguration
+                in spring-boot-kafka, pulled in by this starter: plain spring-kafka
+                would leave every spring.kafka.* property unapplied.    -->
         <dependency>
-            <groupId>org.springframework.kafka</groupId>
-            <artifactId>spring-kafka</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-kafka</artifactId>
         </dependency>
 
         <!--    Flyway (migraciones sobre 1 datasource / 2 esquemas: administration + reporting)    -->
