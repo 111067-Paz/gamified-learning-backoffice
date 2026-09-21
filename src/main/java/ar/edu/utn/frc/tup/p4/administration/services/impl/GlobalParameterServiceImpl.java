@@ -25,17 +25,17 @@ import java.util.Optional;
 public class GlobalParameterServiceImpl implements GlobalParameterService {
 
     /**
-     * Repositorio de parametros globales.
+     * Global parameter repository.
      */
     private final GlobalParameterRepository globalParameterRepository;
 
     /**
-     * Mapper para convertir entidades a DTOs de respuesta.
+     * Mapper used to convert entities into response DTOs.
      */
     private final ModelMapper modelMapper;
 
     /**
-     * Cache de Idempotency-Key para el endpoint PUT (US-01 T12).
+     * Idempotency-Key cache for the PUT endpoint (US-01 T12).
      */
     private final IdempotencyKeyGuard idempotencyKeyGuard;
 

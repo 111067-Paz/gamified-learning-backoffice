@@ -12,38 +12,38 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 
 /**
- * Guarda y recupera la respuesta cacheada de una Idempotency-Key (US-01 T12).
- * Reenviar la misma clave dentro del TTL devuelve la respuesta original sin
- * volver a aplicar el cambio; la clave identifica la operacion, no valida el
- * contenido del reintento.
+ * Stores and retrieves the cached response of an Idempotency-Key (US-01 T12).
+ * Replaying the same key within the TTL returns the original response without
+ * re-applying the change; the key identifies the operation, it does not
+ * validate the content of the retry.
  */
 @Component
 @RequiredArgsConstructor
 public class IdempotencyKeyGuard {
 
     /**
-     * Tiempo de vida de una Idempotency-Key. Pasado este plazo, la clave se
-     * considera vencida y un reenvio se procesa como un pedido nuevo.
+     * Time to live of an Idempotency-Key. Past this window, the key is
+     * considered expired and a replay is processed as a new request.
      */
     private static final long TTL_HOURS = 24;
 
     /**
-     * Repositorio de claves de idempotencia.
+     * Idempotency key repository.
      */
     private final IdempotencyKeyRepository idempotencyKeyRepository;
 
     /**
-     * Mapper JSON usado para serializar/deserializar la respuesta cacheada.
+     * JSON mapper used to serialize/deserialize the cached response.
      */
     private final ObjectMapper objectMapper;
 
     /**
-     * Busca una Idempotency-Key ya registrada y vigente (dentro del TTL) y devuelve la
-     * respuesta que se genero la primera vez.
+     * Looks up an Idempotency-Key that is already registered and still valid
+     * (within the TTL) and returns the response generated the first time.
      *
-     * @param idempotencyKey clave de idempotencia recibida en el header
-     * @return la respuesta cacheada si la clave existe y no vencio;
-     *     vacio en caso contrario
+     * @param idempotencyKey idempotency key received in the header
+     * @return the cached response if the key exists and has not expired;
+     *     empty otherwise
      */
     public Optional<ParameterResponseDto> findCached(String idempotencyKey) {
         return idempotencyKeyRepository.findById(idempotencyKey)
@@ -52,11 +52,11 @@ public class IdempotencyKeyGuard {
     }
 
     /**
-     * Persiste la Idempotency-Key junto con la respuesta generada.
+     * Persists the Idempotency-Key together with the generated response.
      *
-     * @param idempotencyKey clave de idempotencia recibida en el header
-     * @param paramKey identificador del parametro modificado (ej: PAR-01)
-     * @param response respuesta generada, a cachear
+     * @param idempotencyKey idempotency key received in the header
+     * @param paramKey identifier of the modified parameter (e.g. PAR-01)
+     * @param response generated response, to be cached
      */
     public void remember(String idempotencyKey, String paramKey, ParameterResponseDto response) {
         IdempotencyKey entry = IdempotencyKey.builder()

@@ -13,9 +13,9 @@ import lombok.Setter;
 import java.time.LocalDateTime;
 
 /**
- * Entidad JPA que representa una clave de idempotencia usada para deduplicar
- * reintentos del endpoint PUT de parametros (US-01 T12).
- * Almacenada en el esquema logico administration.
+ * JPA entity representing an idempotency key used to deduplicate
+ * retries of the PUT parameters endpoint (US-01 T12).
+ * Stored in the administration logical schema.
  */
 @Entity
 @Table(name = "idempotency_key", schema = "administration")
@@ -27,38 +27,40 @@ import java.time.LocalDateTime;
 public class IdempotencyKey {
 
     /**
-     * Longitud maxima del header Idempotency-Key aceptada (se recomienda UUID v4).
+     * Maximum length accepted for the Idempotency-Key header
+     * (a UUID v4 is recommended).
      */
     public static final int ID_MAX_LENGTH = 200;
 
     /**
-     * Longitud maxima del identificador del parametro (ej: PAR-01),
-     * igual que en GlobalParameter.
+     * Maximum length of the parameter identifier (e.g. PAR-01),
+     * matching GlobalParameter.
      */
     public static final int PARAM_KEY_MAX_LENGTH = 50;
 
     /**
-     * Valor del header Idempotency-Key enviado por el cliente (se recomienda UUID v4).
+     * Value of the Idempotency-Key header sent by the client
+     * (a UUID v4 is recommended).
      */
     @Id
     @Column(name = "id", nullable = false, updatable = false, length = ID_MAX_LENGTH)
     private String id;
 
     /**
-     * Identificador del parametro sobre el que se aplico el cambio (ej: PAR-01).
+     * Identifier of the parameter the change was applied to (e.g. PAR-01).
      */
     @Column(name = "param_key", nullable = false, length = PARAM_KEY_MAX_LENGTH)
     private String paramKey;
 
     /**
-     * Respuesta ya generada (serializada como JSON), devuelta tal cual
-     * ante un reenvio de la misma clave.
+     * Already generated response (serialized as JSON), returned as-is
+     * on a replay of the same key.
      */
     @Column(name = "response_body", nullable = false, columnDefinition = "TEXT")
     private String responseBody;
 
     /**
-     * Momento en que se registro la clave. Usado para calcular el vencimiento (TTL).
+     * When the key was recorded. Used to compute expiration (TTL).
      */
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;

@@ -1,8 +1,8 @@
--- US-01 T12: Idempotency-Key para el endpoint PUT de parametros.
--- Guarda la respuesta ya generada para que un reenvio de la misma clave
--- (mismo header Idempotency-Key) devuelva el resultado anterior sin crear
--- otra version del parametro. TTL de 24hs: pasado ese tiempo la clave
--- se considera vencida y se permite volver a usarla (se sobreescribe).
+-- US-01 T12: Idempotency-Key for the PUT parameters endpoint.
+-- Stores the already generated response so that replaying the same key
+-- (same Idempotency-Key header) returns the previous result without
+-- creating another parameter version. TTL of 24h: past that time the key
+-- is considered expired and can be reused (it gets overwritten).
 
 CREATE SCHEMA IF NOT EXISTS administration;
 
