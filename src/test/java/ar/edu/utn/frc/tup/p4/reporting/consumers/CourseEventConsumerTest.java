@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -11,7 +12,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -35,11 +39,15 @@ class CourseEventConsumerTest {
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
 
+    @Mock
+    private DeadLetterPublisher deadLetterPublisher;
+
     private CourseEventConsumer courseEventConsumer;
 
     @BeforeEach
     void setUp() {
-        courseEventConsumer = new CourseEventConsumer(new ObjectMapper(), processedEventRegistry);
+        courseEventConsumer =
+                new CourseEventConsumer(new ObjectMapper(), processedEventRegistry, deadLetterPublisher);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -77,18 +85,28 @@ class CourseEventConsumerTest {
     }
 
     @Test
-    @DisplayName("A malformed envelope is logged and never reaches the registry")
+    @DisplayName("A malformed envelope is logged, sent to the DLT and never reaches the registry")
     void onCourseEvent_malformedEnvelope_doesNotReachTheRegistry() {
         assertThatCode(() -> courseEventConsumer.onCourseEvent(record(null, MALFORMED_ENVELOPE)))
                 .doesNotThrowAnyException();
         verifyNoInteractions(processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MALFORMED_ENVELOPE), anyString());
     }
 
     @Test
-    @DisplayName("An envelope missing eventType is logged and never reaches the registry")
+    @DisplayName("An envelope missing eventType is logged, sent to the DLT and never reaches the registry")
     void onCourseEvent_missingEventType_doesNotReachTheRegistry() {
         assertThatCode(() -> courseEventConsumer.onCourseEvent(record(null, MISSING_EVENT_TYPE)))
                 .doesNotThrowAnyException();
         verifyNoInteractions(processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MISSING_EVENT_TYPE), anyString());
+    }
+
+    @Test
+    @DisplayName("A valid event is never sent to the DLT")
+    void onCourseEvent_validEvent_neverSendsToDlt() {
+        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+        verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
     }
 }

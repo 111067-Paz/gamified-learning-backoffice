@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.ChallengeCompletedPayload;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -13,8 +14,8 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
 
 /**
- * Consumer of {@code challenges.results} (T03), US-08 T2a/T3. Not wired to
- * Kafka yet ({@code @EnableKafka} only exists on
+ * Consumer of {@code challenges.results} (T03), US-08 T2a/T3/T4. Not wired
+ * to Kafka yet ({@code @EnableKafka} only exists on
  * {@code feature/us-02-reliability}); add {@code @KafkaListener} on
  * {@link #onChallengeEvent} once it lands.
  */
@@ -38,6 +39,9 @@ public class ChallengeEventConsumer {
     /** Idempotency registry used to discard duplicate events (US-08 T3). */
     private final ProcessedEventRegistry processedEventRegistry;
 
+    /** Dead Letter Topic publisher for malformed events (US-08 T4). */
+    private final DeadLetterPublisher deadLetterPublisher;
+
     /**
      * Handles a raw Kafka record from {@code challenges.results}.
      *
@@ -49,6 +53,8 @@ public class ChallengeEventConsumer {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
             log.error("Malformed envelope on challenges.results: {}", record.value(), e);
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "envelope malformado: " + e.getMessage());
             return;
         }
 
@@ -56,6 +62,8 @@ public class ChallengeEventConsumer {
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
             log.error("challenges.results envelope missing eventId/eventType: {}", record.value());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "envelope sin eventId/eventType");
             return;
         }
 
@@ -65,13 +73,14 @@ public class ChallengeEventConsumer {
         }
 
         if (EVENT_TYPE_CHALLENGE_COMPLETED.equals(eventType)) {
-            handleChallengeCompleted(eventId, envelope.eventVersion(), envelope.payload());
+            handleChallengeCompleted(record, eventId, envelope.eventVersion(), envelope.payload());
         } else {
             log.warn("Unhandled challenges.results eventType '{}' (eventId={})", eventType, eventId);
         }
     }
 
-    private void handleChallengeCompleted(String eventId, Integer eventVersion, JsonNode payloadNode) {
+    private void handleChallengeCompleted(ConsumerRecord<String, String> record, String eventId,
+            Integer eventVersion, JsonNode payloadNode) {
         try {
             ChallengeCompletedPayload payload =
                     objectMapper.treeToValue(payloadNode, ChallengeCompletedPayload.class);
@@ -81,6 +90,8 @@ public class ChallengeEventConsumer {
         } catch (JsonProcessingException e) {
             log.error("Malformed payload for {} eventId={}: {}", EVENT_TYPE_CHALLENGE_COMPLETED, eventId,
                     payloadNode, e);
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "payload malformado para eventId=" + eventId + ": " + e.getMessage());
         }
     }
 }

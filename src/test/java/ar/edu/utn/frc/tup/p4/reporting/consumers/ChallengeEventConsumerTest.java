@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -11,7 +12,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -46,11 +50,15 @@ class ChallengeEventConsumerTest {
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
 
+    @Mock
+    private DeadLetterPublisher deadLetterPublisher;
+
     private ChallengeEventConsumer challengeEventConsumer;
 
     @BeforeEach
     void setUp() {
-        challengeEventConsumer = new ChallengeEventConsumer(new ObjectMapper(), processedEventRegistry);
+        challengeEventConsumer =
+                new ChallengeEventConsumer(new ObjectMapper(), processedEventRegistry, deadLetterPublisher);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -99,26 +107,38 @@ class ChallengeEventConsumerTest {
     }
 
     @Test
-    @DisplayName("A malformed envelope is logged and never reaches the registry")
+    @DisplayName("A malformed envelope is logged, sent to the DLT and never reaches the registry")
     void onChallengeEvent_malformedEnvelope_doesNotReachTheRegistry() {
         assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record(null, MALFORMED_ENVELOPE)))
                 .doesNotThrowAnyException();
         verifyNoInteractions(processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MALFORMED_ENVELOPE), anyString());
     }
 
     @Test
-    @DisplayName("An envelope missing eventId is logged and never reaches the registry")
+    @DisplayName("An envelope missing eventId is logged, sent to the DLT and never reaches the registry")
     void onChallengeEvent_missingEventId_doesNotReachTheRegistry() {
         assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record(null, MISSING_EVENT_ID)))
                 .doesNotThrowAnyException();
         verifyNoInteractions(processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MISSING_EVENT_ID), anyString());
     }
 
     @Test
-    @DisplayName("A payload that cannot be mapped to ChallengeCompletedPayload is logged and does not throw")
-    void onChallengeEvent_malformedPayload_doesNotThrow() {
+    @DisplayName("A payload that cannot be mapped to ChallengeCompletedPayload is logged, sent to the DLT "
+            + "and does not throw")
+    void onChallengeEvent_malformedPayload_sendsToDlt() {
         when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
         assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD)))
                 .doesNotThrowAnyException();
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MALFORMED_PAYLOAD), anyString());
+    }
+
+    @Test
+    @DisplayName("A valid event is never sent to the DLT")
+    void onChallengeEvent_validEvent_neverSendsToDlt() {
+        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
+        challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
+        verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
     }
 }
