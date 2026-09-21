@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -10,7 +12,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
 
 /**
- * Consumer of {@code course.events} (T02), US-08 T2a/T3.
+ * Consumer of {@code courses.lifecycle} (T02), US-08 T2a/T3.
  *
  * <p>T02's contract is unconfirmed (see CONTRATOS_LECTURA_US08.md §2):
  * only envelope-level fields are read until a schema is agreed.</p>
@@ -23,41 +25,45 @@ import org.springframework.stereotype.Component;
 public class CourseEventConsumer {
 
     /** Logical consumer name recorded in the idempotency registry. */
-    private static final String CONSUMER_NAME = "course-events-consumer";
+    private static final String CONSUMER_NAME = "courses-lifecycle-consumer";
 
-    /** JSON mapper used to parse the envelope. */
+    /** Envelope shape, payload left as {@link JsonNode} (schema unconfirmed). */
+    private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
+
+    /** JSON mapper used to parse the typed envelope. */
     private final ObjectMapper objectMapper;
 
     /** Idempotency registry used to discard duplicate events (US-08 T3). */
     private final ProcessedEventRegistry processedEventRegistry;
 
     /**
-     * Handles a raw Kafka record from {@code course.events}.
+     * Handles a raw Kafka record from {@code courses.lifecycle}.
      *
      * @param record the Kafka record (key = courseId, value = envelope)
      */
     public void onCourseEvent(ConsumerRecord<String, String> record) {
-        JsonNode envelope;
+        EventEnvelope<JsonNode> envelope;
         try {
-            envelope = objectMapper.readTree(record.value());
+            envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
-            log.error("Malformed envelope on course.events: {}", record.value(), e);
+            log.error("Malformed envelope on courses.lifecycle: {}", record.value(), e);
             return;
         }
 
-        String eventId = envelope.path("eventId").asText(null);
-        String eventType = envelope.path("eventType").asText(null);
+        String eventId = envelope.eventId();
+        String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
-            log.error("course.events envelope missing eventId/eventType: {}", record.value());
+            log.error("courses.lifecycle envelope missing eventId/eventType: {}", record.value());
             return;
         }
 
         if (!processedEventRegistry.shouldProcess(eventId, CONSUMER_NAME)) {
-            log.debug("Discarded duplicate course.events eventId={}", eventId);
+            log.debug("Discarded duplicate courses.lifecycle eventId={}", eventId);
             return;
         }
 
-        log.info("Received course.events eventType={} eventId={} (schema pending T02 confirmation, "
-                + "see docs/Contracts/CONTRATOS_LECTURA_US08.md)", eventType, eventId);
+        log.info("Received courses.lifecycle eventType={} eventId={} eventVersion={} "
+                        + "(schema pending T02 confirmation, see docs/Contracts/CONTRATOS_LECTURA_US08.md)",
+                eventType, eventId, envelope.eventVersion());
     }
 }

@@ -19,8 +19,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class CourseEventConsumerTest {
 
-    private static final String TOPIC = "course.events";
-    private static final String CONSUMER_NAME = "course-events-consumer";
+    private static final String TOPIC = "courses.lifecycle";
+    private static final String CONSUMER_NAME = "courses-lifecycle-consumer";
     private static final String ROSTER_UPDATED_ENVELOPE = "{"
             + "\"eventId\":\"29d0e1f2-a3b4-4567-89cd-012345678901\",\"eventType\":\"ROSTER_UPDATED\","
             + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:25:00Z\",\"producer\":\"tema-02-cursos\","

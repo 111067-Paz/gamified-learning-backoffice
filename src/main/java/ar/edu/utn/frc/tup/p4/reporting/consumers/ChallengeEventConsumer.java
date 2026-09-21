@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.ChallengeCompletedPayload;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -11,7 +13,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
 
 /**
- * Consumer of {@code challenge.events} (T03), US-08 T2a/T3. Not wired to
+ * Consumer of {@code challenges.results} (T03), US-08 T2a/T3. Not wired to
  * Kafka yet ({@code @EnableKafka} only exists on
  * {@code feature/us-02-reliability}); add {@code @KafkaListener} on
  * {@link #onChallengeEvent} once it lands.
@@ -25,54 +27,57 @@ public class ChallengeEventConsumer {
     private static final String EVENT_TYPE_CHALLENGE_COMPLETED = "CHALLENGE_COMPLETED";
 
     /** Logical consumer name recorded in the idempotency registry. */
-    private static final String CONSUMER_NAME = "challenge-events-consumer";
+    private static final String CONSUMER_NAME = "challenges-results-consumer";
 
-    /** JSON mapper used to parse the envelope and the payload. */
+    /** Envelope shape, payload left as {@link JsonNode} until eventType is known. */
+    private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
+
+    /** JSON mapper used to parse the typed envelope and the payload. */
     private final ObjectMapper objectMapper;
 
     /** Idempotency registry used to discard duplicate events (US-08 T3). */
     private final ProcessedEventRegistry processedEventRegistry;
 
     /**
-     * Handles a raw Kafka record from {@code challenge.events}.
+     * Handles a raw Kafka record from {@code challenges.results}.
      *
      * @param record the Kafka record (key = studentId, value = envelope)
      */
     public void onChallengeEvent(ConsumerRecord<String, String> record) {
-        JsonNode envelope;
+        EventEnvelope<JsonNode> envelope;
         try {
-            envelope = objectMapper.readTree(record.value());
+            envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
-            log.error("Malformed envelope on challenge.events: {}", record.value(), e);
+            log.error("Malformed envelope on challenges.results: {}", record.value(), e);
             return;
         }
 
-        String eventId = envelope.path("eventId").asText(null);
-        String eventType = envelope.path("eventType").asText(null);
+        String eventId = envelope.eventId();
+        String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
-            log.error("challenge.events envelope missing eventId/eventType: {}", record.value());
+            log.error("challenges.results envelope missing eventId/eventType: {}", record.value());
             return;
         }
 
         if (!processedEventRegistry.shouldProcess(eventId, CONSUMER_NAME)) {
-            log.debug("Discarded duplicate challenge.events eventId={}", eventId);
+            log.debug("Discarded duplicate challenges.results eventId={}", eventId);
             return;
         }
 
         if (EVENT_TYPE_CHALLENGE_COMPLETED.equals(eventType)) {
-            handleChallengeCompleted(eventId, envelope.path("payload"));
+            handleChallengeCompleted(eventId, envelope.eventVersion(), envelope.payload());
         } else {
-            log.warn("Unhandled challenge.events eventType '{}' (eventId={})", eventType, eventId);
+            log.warn("Unhandled challenges.results eventType '{}' (eventId={})", eventType, eventId);
         }
     }
 
-    private void handleChallengeCompleted(String eventId, JsonNode payloadNode) {
+    private void handleChallengeCompleted(String eventId, Integer eventVersion, JsonNode payloadNode) {
         try {
             ChallengeCompletedPayload payload =
                     objectMapper.treeToValue(payloadNode, ChallengeCompletedPayload.class);
-            log.info("Accepted {} eventId={} courseId={} studentId={} xpGanada={}",
-                    EVENT_TYPE_CHALLENGE_COMPLETED, eventId, payload.courseId(), payload.studentId(),
-                    payload.xpGanada());
+            log.info("Accepted {} eventId={} eventVersion={} courseId={} studentId={} xpGanada={}",
+                    EVENT_TYPE_CHALLENGE_COMPLETED, eventId, eventVersion, payload.courseId(),
+                    payload.studentId(), payload.xpGanada());
         } catch (JsonProcessingException e) {
             log.error("Malformed payload for {} eventId={}: {}", EVENT_TYPE_CHALLENGE_COMPLETED, eventId,
                     payloadNode, e);

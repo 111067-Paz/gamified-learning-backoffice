@@ -19,8 +19,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class ChallengeEventConsumerTest {
 
-    private static final String TOPIC = "challenge.events";
-    private static final String CONSUMER_NAME = "challenge-events-consumer";
+    private static final String TOPIC = "challenges.results";
+    private static final String CONSUMER_NAME = "challenges-results-consumer";
     private static final String VALID_ENVELOPE = "{"
             + "\"eventId\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
             + "\"eventType\":\"CHALLENGE_COMPLETED\",\"eventVersion\":1,"
