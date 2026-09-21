@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,9 @@ class GlobalParameterServiceImplTest {
 
     @Mock
     private IdempotencyKeyGuard idempotencyKeyGuard;
+
+    @Mock
+    private ParameterChangeRecorder parameterChangeRecorder;
 
     @Spy
     private ModelMapper modelMapper = new ModelMapper();

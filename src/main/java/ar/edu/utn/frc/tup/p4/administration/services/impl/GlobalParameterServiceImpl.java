@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterReque
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import lombok.RequiredArgsConstructor;
 import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Service;
@@ -38,6 +39,11 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      * Idempotency-Key cache for the PUT endpoint (US-01 T12).
      */
     private final IdempotencyKeyGuard idempotencyKeyGuard;
+
+    /**
+     * Records the change event in the outbox, inside the transaction of the change (US-01 T4).
+     */
+    private final ParameterChangeRecorder parameterChangeRecorder;
 
     /**
      * Retorna el catálogo completo de parámetros vigentes.
@@ -93,12 +99,14 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
         validateParameterValue(key, request.getValue());
 
+        Integer previousVersion = parameter.getVersion();
         parameter.setValue(request.getValue());
         parameter.setVersion(parameter.getVersion() != null ? parameter.getVersion() + 1 : 1);
         parameter.setUpdatedBy(actorId);
         parameter.setUpdatedAt(LocalDateTime.now());
 
         GlobalParameter saved = globalParameterRepository.save(parameter);
+        parameterChangeRecorder.record(saved, previousVersion);
         ParameterResponseDto response = toDto(saved);
 
         idempotencyKeyGuard.remember(idempotencyKey, key, response);
