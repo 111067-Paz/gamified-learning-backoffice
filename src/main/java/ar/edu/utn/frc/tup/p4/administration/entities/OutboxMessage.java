@@ -72,4 +72,18 @@ public class OutboxMessage {
     /** Instant after which the next attempt is allowed (null = ready now). */
     @Column(name = "next_attempt_at")
     private OffsetDateTime nextAttemptAt;
+
+    /**
+     * X-Request-Id of the originating HTTP request.
+     * Null when the row is written outside a request.
+     */
+    @Column(name = "request_id", columnDefinition = "TEXT")
+    private String requestId;
+
+    /**
+     * W3C traceparent of the originating HTTP request.
+     * Null when the row is written outside a request.
+     */
+    @Column(name = "traceparent", columnDefinition = "TEXT")
+    private String traceparent;
 }
