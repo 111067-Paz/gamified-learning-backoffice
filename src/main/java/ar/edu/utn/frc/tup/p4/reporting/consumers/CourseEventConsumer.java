@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,7 +10,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
 
 /**
- * Consumer of {@code course.events} (T02), US-08 T2a.
+ * Consumer of {@code course.events} (T02), US-08 T2a/T3.
  *
  * <p>T02's contract is unconfirmed (see CONTRATOS_LECTURA_US08.md §2):
  * only envelope-level fields are read until a schema is agreed.</p>
@@ -21,8 +22,14 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class CourseEventConsumer {
 
+    /** Logical consumer name recorded in the idempotency registry. */
+    private static final String CONSUMER_NAME = "course-events-consumer";
+
     /** JSON mapper used to parse the envelope. */
     private final ObjectMapper objectMapper;
+
+    /** Idempotency registry used to discard duplicate events (US-08 T3). */
+    private final ProcessedEventRegistry processedEventRegistry;
 
     /**
      * Handles a raw Kafka record from {@code course.events}.
@@ -42,6 +49,11 @@ public class CourseEventConsumer {
         String eventType = envelope.path("eventType").asText(null);
         if (eventId == null || eventType == null) {
             log.error("course.events envelope missing eventId/eventType: {}", record.value());
+            return;
+        }
+
+        if (!processedEventRegistry.shouldProcess(eventId, CONSUMER_NAME)) {
+            log.debug("Discarded duplicate course.events eventId={}", eventId);
             return;
         }
 

@@ -1,16 +1,26 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
+@ExtendWith(MockitoExtension.class)
 class CourseEventConsumerTest {
 
     private static final String TOPIC = "course.events";
+    private static final String CONSUMER_NAME = "course-events-consumer";
     private static final String ROSTER_UPDATED_ENVELOPE = "{"
             + "\"eventId\":\"29d0e1f2-a3b4-4567-89cd-012345678901\",\"eventType\":\"ROSTER_UPDATED\","
             + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:25:00Z\",\"producer\":\"tema-02-cursos\","
@@ -22,11 +32,14 @@ class CourseEventConsumerTest {
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
     private static final String MISSING_EVENT_TYPE = "{\"eventId\":\"evt-1\",\"payload\":{}}";
 
+    @Mock
+    private ProcessedEventRegistry processedEventRegistry;
+
     private CourseEventConsumer courseEventConsumer;
 
     @BeforeEach
     void setUp() {
-        courseEventConsumer = new CourseEventConsumer(new ObjectMapper());
+        courseEventConsumer = new CourseEventConsumer(new ObjectMapper(), processedEventRegistry);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -34,30 +47,48 @@ class CourseEventConsumerTest {
     }
 
     @Test
-    @DisplayName("A ROSTER_UPDATED envelope is accepted without throwing")
-    void onCourseEvent_rosterUpdated_doesNotThrow() {
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE)))
-                .doesNotThrowAnyException();
+    @DisplayName("A ROSTER_UPDATED envelope is evaluated by the idempotency registry")
+    void onCourseEvent_rosterUpdated_evaluatesIdempotency() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
+        verify(processedEventRegistry)
+                .shouldProcess("29d0e1f2-a3b4-4567-89cd-012345678901", CONSUMER_NAME);
     }
 
     @Test
     @DisplayName("A SURVEY_SUBMITTED envelope is accepted without throwing")
     void onCourseEvent_surveySubmitted_doesNotThrow() {
+        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(true);
         assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE)))
                 .doesNotThrowAnyException();
     }
 
     @Test
-    @DisplayName("A malformed envelope is logged and does not throw")
-    void onCourseEvent_malformedEnvelope_doesNotThrow() {
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(record(null, MALFORMED_ENVELOPE)))
+    @DisplayName("A duplicate eventId is discarded without throwing")
+    void onCourseEvent_duplicateEventId_doesNotThrow() {
+        when(processedEventRegistry.shouldProcess(anyString(), anyString())).thenReturn(false);
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE)))
                 .doesNotThrowAnyException();
     }
 
     @Test
-    @DisplayName("An envelope missing eventType is logged and does not throw")
-    void onCourseEvent_missingEventType_doesNotThrow() {
+    @DisplayName("A malformed envelope is logged and never reaches the registry")
+    void onCourseEvent_malformedEnvelope_doesNotReachTheRegistry() {
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(record(null, MALFORMED_ENVELOPE)))
+                .doesNotThrowAnyException();
+        verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("An envelope missing eventType is logged and never reaches the registry")
+    void onCourseEvent_missingEventType_doesNotReachTheRegistry() {
         assertThatCode(() -> courseEventConsumer.onCourseEvent(record(null, MISSING_EVENT_TYPE)))
                 .doesNotThrowAnyException();
+        verifyNoInteractions(processedEventRegistry);
     }
 }
