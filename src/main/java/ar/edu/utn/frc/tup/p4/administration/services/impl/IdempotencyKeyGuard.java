@@ -1,0 +1,86 @@
+package ar.edu.utn.frc.tup.p4.administration.services.impl;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.entities.IdempotencyKey;
+import ar.edu.utn.frc.tup.p4.administration.repositories.IdempotencyKeyRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+import java.time.LocalDateTime;
+import java.util.Optional;
+
+/**
+ * Stores and retrieves the cached response of an Idempotency-Key (US-01 T12).
+ * Replaying the same key within the TTL returns the original response without
+ * re-applying the change; the key identifies the operation, it does not
+ * validate the content of the retry.
+ */
+@Component
+@RequiredArgsConstructor
+public class IdempotencyKeyGuard {
+
+    /**
+     * Time to live of an Idempotency-Key. Past this window, the key is
+     * considered expired and a replay is processed as a new request.
+     */
+    private static final long TTL_HOURS = 24;
+
+    /**
+     * Idempotency key repository.
+     */
+    private final IdempotencyKeyRepository idempotencyKeyRepository;
+
+    /**
+     * JSON mapper used to serialize/deserialize the cached response.
+     */
+    private final ObjectMapper objectMapper;
+
+    /**
+     * Looks up an Idempotency-Key that is already registered and still valid
+     * (within the TTL) and returns the response generated the first time.
+     *
+     * @param idempotencyKey idempotency key received in the header
+     * @return the cached response if the key exists and has not expired;
+     *     empty otherwise
+     */
+    public Optional<ParameterResponseDto> findCached(String idempotencyKey) {
+        return idempotencyKeyRepository.findById(idempotencyKey)
+                .filter(entry -> entry.getCreatedAt().plusHours(TTL_HOURS).isAfter(LocalDateTime.now()))
+                .map(entry -> readResponse(entry.getResponseBody()));
+    }
+
+    /**
+     * Persists the Idempotency-Key together with the generated response.
+     *
+     * @param idempotencyKey idempotency key received in the header
+     * @param paramKey identifier of the modified parameter (e.g. PAR-01)
+     * @param response generated response, to be cached
+     */
+    public void remember(String idempotencyKey, String paramKey, ParameterResponseDto response) {
+        IdempotencyKey entry = IdempotencyKey.builder()
+                .id(idempotencyKey)
+                .paramKey(paramKey)
+                .responseBody(writeResponse(response))
+                .createdAt(LocalDateTime.now())
+                .build();
+        idempotencyKeyRepository.save(entry);
+    }
+
+    private String writeResponse(ParameterResponseDto response) {
+        try {
+            return objectMapper.writeValueAsString(response);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("No se pudo serializar la respuesta para la Idempotency-Key", e);
+        }
+    }
+
+    private ParameterResponseDto readResponse(String responseBody) {
+        try {
+            return objectMapper.readValue(responseBody, ParameterResponseDto.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("No se pudo leer la respuesta cacheada de la Idempotency-Key", e);
+        }
+    }
+}

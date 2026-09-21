@@ -1,0 +1,261 @@
+package ar.edu.utn.frc.tup.p4.administration.controllers;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.List;
+import java.util.NoSuchElementException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Unit tests for the HTTP mapping, headers and validation of ParameterController.
+ * Authorization by role is covered in ParameterControllerSecurityTest.
+ */
+@ExtendWith(MockitoExtension.class)
+public class ParameterControllerTest {
+
+    /**
+     * Base path of the parameters endpoints.
+     */
+    private static final String BASE_URL = "/api/administration/parameters";
+
+    /**
+     * Idempotency header name.
+     */
+    private static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
+
+    /**
+     * Actor header name, injected by the gateway.
+     */
+    private static final String USER_ID_HEADER = "X-User-Id";
+
+    /**
+     * A valid reason for the change.
+     */
+    private static final String VALID_REASON = "Ajuste acordado en la reunion de catedra";
+
+    /**
+     * Mocked use case port.
+     */
+    @Mock
+    private GlobalParameterService parameterService;
+
+    /**
+     * Controller under test, built with the mocked port.
+     */
+    @InjectMocks
+    private ParameterController controller;
+
+    /**
+     * MockMvc over the controller alone.
+     */
+    private MockMvc mockMvc;
+
+    /**
+     * Builds a standalone MockMvc before each test.
+     */
+    @BeforeEach
+    public void setUp() {
+        mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+    }
+
+    /**
+     * Helper to build a request body.
+     */
+    private String body(String valueJson, String reason) {
+        return "{\"value\":" + valueJson + ",\"reason\":\"" + reason + "\"}";
+    }
+
+    /**
+     * GET catalog returns key, value and version, and never who changed it.
+     */
+    @Test
+    @DisplayName("findAll returns 200 with key, value and version and no author when the catalog exists")
+    public void findAll_catalogoVigente_devuelve200SinAutorNiHistorial() throws Exception {
+        // GIVEN
+        when(parameterService.findAll()).thenReturn(List.of(
+                ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build()));
+
+        // WHEN / THEN
+        mockMvc.perform(get(BASE_URL))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].key").value("PAR-13"))
+                .andExpect(jsonPath("$[0].value").value(3))
+                .andExpect(jsonPath("$[0].version").value(2))
+                .andExpect(jsonPath("$[0].updatedBy").doesNotExist());
+    }
+
+    /**
+     * GET by key returns the current value.
+     */
+    @Test
+    @DisplayName("findByKey returns 200 with the current value when the parameter exists")
+    public void findByKey_parametroExistente_devuelve200ConValorVigente() throws Exception {
+        // GIVEN
+        when(parameterService.findByKey("PAR-13"))
+                .thenReturn(ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build());
+
+        // WHEN / THEN
+        mockMvc.perform(get(BASE_URL + "/PAR-13"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("PAR-13"))
+                .andExpect(jsonPath("$.value").value(3))
+                .andExpect(jsonPath("$.version").value(2));
+    }
+
+    /**
+     * PUT with a valid change returns the resulting value and version (CA1) and forwards the actor.
+     */
+    @Test
+    @DisplayName("update returns 200 with resulting value and version and forwards key, actor and idempotency key")
+    public void update_cambioValido_devuelve200YDelegaConActorEIdempotencyKey() throws Exception {
+        // GIVEN
+        when(parameterService.update(anyString(), any(UpdateParameterRequestDto.class), anyString(), anyString()))
+                .thenReturn(ParameterResponseDto.builder().key("PAR-13").value(4).version(3).build());
+
+        // WHEN
+        mockMvc.perform(put(BASE_URL + "/PAR-13")
+                        .header(IDEMPOTENCY_HEADER, "idem-1")
+                        .header(USER_ID_HEADER, "usr-admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("4", VALID_REASON)))
+                // THEN
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("PAR-13"))
+                .andExpect(jsonPath("$.value").value(4))
+                .andExpect(jsonPath("$.version").value(3));
+
+        ArgumentCaptor<UpdateParameterRequestDto> requestCaptor =
+                ArgumentCaptor.forClass(UpdateParameterRequestDto.class);
+        verify(parameterService).update(eq("PAR-13"), requestCaptor.capture(), eq("idem-1"), eq("usr-admin-1"));
+        assertEquals(4, requestCaptor.getValue().getValue());
+        assertEquals(VALID_REASON, requestCaptor.getValue().getReason());
+    }
+
+    /**
+     * PUT without Idempotency-Key is rejected.
+     */
+    @Test
+    @DisplayName("update returns 400 and does not call the service when the Idempotency-Key header is missing")
+    public void update_sinIdempotencyKey_devuelve400SinLlamarAlServicio() throws Exception {
+        // GIVEN / WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/PAR-13")
+                        .header(USER_ID_HEADER, "usr-admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("4", VALID_REASON)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * PUT with a blank reason is rejected.
+     */
+    @Test
+    @DisplayName("update returns 400 and does not call the service when the reason is blank")
+    public void update_motivoEnBlanco_devuelve400SinLlamarAlServicio() throws Exception {
+        // GIVEN / WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/PAR-13")
+                        .header(IDEMPOTENCY_HEADER, "idem-1")
+                        .header(USER_ID_HEADER, "usr-admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("4", "   ")))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * PUT with a reason one character below the minimum is rejected.
+     */
+    @Test
+    @DisplayName("update returns 400 and does not call the service when the reason is below the minimum length")
+    public void update_motivoPorDebajoDelMinimo_devuelve400SinLlamarAlServicio() throws Exception {
+        // GIVEN
+        String shortReason = "a".repeat(UpdateParameterRequestDto.REASON_MIN_LENGTH - 1);
+
+        // WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/PAR-13")
+                        .header(IDEMPOTENCY_HEADER, "idem-1")
+                        .header(USER_ID_HEADER, "usr-admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("4", shortReason)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * PUT with a reason exactly at the minimum length is accepted.
+     */
+    @Test
+    @DisplayName("update returns 200 when the reason has exactly the minimum length")
+    public void update_motivoEnElMinimo_devuelve200() throws Exception {
+        // GIVEN
+        String minReason = "a".repeat(UpdateParameterRequestDto.REASON_MIN_LENGTH);
+        when(parameterService.update(anyString(), any(UpdateParameterRequestDto.class), anyString(), anyString()))
+                .thenReturn(ParameterResponseDto.builder().key("PAR-13").value(4).version(3).build());
+
+        // WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/PAR-13")
+                        .header(IDEMPOTENCY_HEADER, "idem-1")
+                        .header(USER_ID_HEADER, "usr-admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("4", minReason)))
+                .andExpect(status().isOk());
+    }
+
+    /**
+     * PUT without a value is rejected.
+     */
+    @Test
+    @DisplayName("update returns 400 and does not call the service when the value is missing")
+    public void update_valorAusente_devuelve400SinLlamarAlServicio() throws Exception {
+        // GIVEN / WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/PAR-13")
+                        .header(IDEMPOTENCY_HEADER, "idem-1")
+                        .header(USER_ID_HEADER, "usr-admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + VALID_REASON + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * The controller does not swallow the service exceptions: they reach the centralized handler.
+     */
+    @Test
+    @DisplayName("findByKey propagates NoSuchElementException so the centralized handler answers 404")
+    public void findByKey_parametroInexistente_propagaNoSuchElementException() {
+        // GIVEN
+        when(parameterService.findByKey("PAR-99")).thenThrow(new NoSuchElementException("Parametro no encontrado"));
+
+        // WHEN / THEN
+        assertThrows(NoSuchElementException.class, () -> controller.findByKey("PAR-99"));
+    }
+}
