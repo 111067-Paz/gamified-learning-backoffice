@@ -44,8 +44,15 @@ public class GlobalParameter {
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
+    // No columnDefinition: forcing "jsonb" here is Postgres-only SQL and breaks
+    // schema generation on H2 in tests (Flyway is disabled there). JdbcTypeCode
+    // already picks the right native type per dialect (jsonb on Postgres, JSON on H2).
+    // Backticks force Hibernate to quote the identifier: H2 2.x reserved "value" as
+    // a keyword (it wasn't reserved on Postgres nor on H2 1.4), so schema generation
+    // fails on H2 unless the name is quoted. Quoting is a no-op for the real
+    // Postgres table already created by V2__global_parameter.sql.
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "value", nullable = false, columnDefinition = "jsonb")
+    @Column(name = "`value`", nullable = false)
     private Object value;
 
     @Column(name = "version", nullable = false)
