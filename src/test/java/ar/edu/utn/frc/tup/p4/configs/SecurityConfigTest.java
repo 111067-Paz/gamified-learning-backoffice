@@ -30,7 +30,7 @@ class SecurityConfigTest {
     }
 
     @Test
-    @DisplayName("Con un build exitoso devuelve la cadena de filtros construida")
+    @DisplayName("A successful build returns the constructed filter chain")
     void securityFilterChain_buildExitoso_devuelveLaCadenaConstruida() {
         DefaultSecurityFilterChain expectedChain = mock(DefaultSecurityFilterChain.class);
         when(http.csrf(any())).thenReturn(http);
@@ -43,12 +43,12 @@ class SecurityConfigTest {
     }
 
     @Test
-    @DisplayName("Con un build fallido envuelve la causa en IllegalStateException")
+    @DisplayName("A failed build wraps the cause in an IllegalStateException")
     void securityFilterChain_buildFalla_lanzaIllegalStateExceptionConLaCausaOriginal() {
-        // HttpSecurity#build() ya no declara "throws Exception" en Spring Security 7
-        // (Boot 4), pero el catch(Exception) del metodo sigue siendo alcanzable para
-        // fallos no checkeados durante la construccion de la cadena.
-        RuntimeException buildFailure = new IllegalArgumentException("fallo simulado de configuracion");
+        // HttpSecurity#build() no longer declares "throws Exception" in Spring
+        // Security 7 (Boot 4), but the method's catch(Exception) is still
+        // reachable for unchecked failures while building the chain.
+        RuntimeException buildFailure = new IllegalArgumentException("simulated configuration failure");
         when(http.csrf(any())).thenReturn(http);
         when(http.authorizeHttpRequests(any())).thenReturn(http);
         when(http.build()).thenThrow(buildFailure);
