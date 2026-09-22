@@ -24,4 +24,16 @@ public class OutboxPublisherProperties {
 
     /** Maximum wait for the broker acknowledgement, in ms. */
     private long sendTimeoutMs;
+
+    /** Maximum number of attempts (including the first one) before the DLT. */
+    private int maxRetries;
+
+    /** Base delay of the exponential backoff, in ms. */
+    private long backoffBaseMs;
+
+    /** Maximum delay of the exponential backoff, in ms. */
+    private long backoffMaxMs;
+
+    /** Dead Letter Topic for rows that exhausted the retry budget. */
+    private String dltTopic;
 }
