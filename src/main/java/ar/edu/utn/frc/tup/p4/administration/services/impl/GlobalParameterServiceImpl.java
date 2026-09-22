@@ -4,6 +4,10 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.audit.ParameterAuditPayloadDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
@@ -20,12 +24,12 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 
 /**
  * Implementación del caso de uso de gestión y versionado de parámetros globales (US-01).
- * Aplica reglas de validación de rangos, incremento atómico de versión y no retroactividad (RF-CFG-04, RF-CFG-06).
+ * Aplica reglas de validación de rangos, bloqueo optimista (@Version), historial inmutable
+ * y no retroactividad (RF-CFG-04, RF-CFG-06).
  */
 @Service
 @RequiredArgsConstructor
@@ -35,6 +39,11 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      * Global parameter repository.
      */
     private final GlobalParameterRepository globalParameterRepository;
+
+    /**
+     * Global parameter history repository (US-01 CA1).
+     */
+    private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
 
     /**
      * Mapper used to convert entities into response DTOs.
@@ -75,13 +84,13 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      *
      * @param key identificador del parámetro
      * @return DTO del parámetro solicitado
-     * @throws NoSuchElementException si la clave no existe en el registro
+     * @throws ParameterNotFoundException si la clave no existe en el registro
      */
     @Override
     @Transactional(readOnly = true)
     public ParameterResponseDto findByKey(String key) {
         GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
-                .orElseThrow(() -> new NoSuchElementException("Parámetro no encontrado con la clave: " + key));
+                .orElseThrow(() -> new ParameterNotFoundException(key));
         return toDto(parameter);
     }
 
@@ -93,8 +102,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      * @param idempotencyKey clave de idempotencia
      * @param actorId identificador del usuario que realiza la modificación (X-User-Id)
      * @return DTO con el valor y nueva versión resultante
-     * @throws NoSuchElementException si la clave no existe
-     * @throws IllegalArgumentException si el valor está fuera del rango permitido
+     * @throws ParameterNotFoundException si la clave no existe
+     * @throws InvalidParameterValueException si el valor está fuera del rango permitido
      */
     @Override
     @Transactional
@@ -106,22 +115,36 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         }
 
         GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
-                .orElseThrow(() -> new NoSuchElementException("Parámetro no encontrado con la clave: " + key));
+                .orElseThrow(() -> new ParameterNotFoundException(key));
 
         validateParameterValue(key, request.getValue());
 
         Integer previousVersion = parameter.getVersion();
         Object previousValue = parameter.getValue();
+
         parameter.setValue(request.getValue());
-        parameter.setVersion(parameter.getVersion() != null ? parameter.getVersion() + 1 : 1);
         parameter.setUpdatedBy(actorId);
         parameter.setUpdatedAt(LocalDateTime.now());
 
+        // Persistencia de la entidad (Hibernate @Version incrementa la versión automáticamente)
         GlobalParameter saved = globalParameterRepository.save(parameter);
+
+        // Registro de historial inmutable con el motivo (CA1)
+        GlobalParameterHistory history = GlobalParameterHistory.builder()
+                .paramKey(saved.getParamKey())
+                .value(saved.getValue())
+                .version(saved.getVersion())
+                .reason(request.getReason())
+                .updatedBy(actorId)
+                .updatedAt(saved.getUpdatedAt())
+                .build();
+        globalParameterHistoryRepository.save(history);
+
+        // Outbox y Auditoría cross-team en la misma transacción
         parameterChangeRecorder.record(saved, previousVersion);
         publishAuditEvent(saved, previousValue, actorId);
-        ParameterResponseDto response = toDto(saved);
 
+        ParameterResponseDto response = toDto(saved);
         idempotencyKeyGuard.remember(idempotencyKey, key, response);
         return response;
     }
@@ -172,7 +195,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      */
     private void validateParameterValue(String key, Object value) {
         if (value == null) {
-            throw new IllegalArgumentException("El valor del parámetro no puede ser nulo");
+            throw new InvalidParameterValueException("El valor del parámetro no puede ser nulo");
         }
 
         switch (key) {
@@ -189,9 +212,11 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
             case "PAR-18":
                 validatePositiveInteger(key, value);
                 break;
+            case "PAR-09":
+                validateLevelCurve(key, value);
+                break;
             case "PAR-01":
             case "PAR-02":
-            case "PAR-09":
             case "PAR-14":
                 validateMapStructure(key, value);
                 break;
@@ -201,40 +226,47 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     }
 
     private void validatePercentage(String key, Object value) {
-        double num = extractDouble(key, value);
+        double num = requireNumeric(key, value);
         if (num < 0 || num > 100) {
-            throw new IllegalArgumentException("El valor para " + key + " debe ser un porcentaje entre 0 y 100");
+            throw new InvalidParameterValueException("El valor para " + key + " debe ser un porcentaje entre 0 y 100");
         }
     }
 
     private void validatePositiveInteger(String key, Object value) {
-        double num = extractDouble(key, value);
-        if (num <= 0) {
-            throw new IllegalArgumentException("El valor para " + key + " debe ser un número entero mayor a 0");
+        double num = requireNumeric(key, value);
+        if (num <= 0 || num != Math.floor(num)) {
+            throw new InvalidParameterValueException("El valor para " + key + " debe ser un número entero mayor a 0");
+        }
+    }
+
+    private void validateLevelCurve(String key, Object value) {
+        if (value instanceof List<?> list) {
+            if (list.isEmpty()) {
+                throw new InvalidParameterValueException("La curva de niveles (" + key + ") no puede estar vacía");
+            }
+        } else if (value instanceof Map<?, ?> map) {
+            if (map.isEmpty()) {
+                throw new InvalidParameterValueException("La curva de niveles (" + key + ") no puede estar vacía");
+            }
+        } else {
+            throw new InvalidParameterValueException("El formato para la curva de niveles (" + key + ") debe ser un array o mapa de niveles");
         }
     }
 
     private void validateMapStructure(String key, Object value) {
         if (value instanceof Map<?, ?> map) {
             if (map.isEmpty()) {
-                throw new IllegalArgumentException("La estructura del valor para " + key + " no puede estar vacía");
+                throw new InvalidParameterValueException("La estructura del valor para " + key + " no puede estar vacía");
             }
-        } else if (!(value instanceof String)) {
-            throw new IllegalArgumentException("El formato del valor para " + key + " debe ser un objeto o JSON válido");
+        } else {
+            throw new InvalidParameterValueException("El formato del valor para " + key + " debe ser un objeto JSON o mapa válido");
         }
     }
 
-    private double extractDouble(String key, Object value) {
+    private double requireNumeric(String key, Object value) {
         if (value instanceof Number number) {
             return number.doubleValue();
         }
-        if (value instanceof String str) {
-            try {
-                return Double.parseDouble(str.trim());
-            } catch (NumberFormatException e) {
-                throw new IllegalArgumentException("El valor para " + key + " debe ser numérico");
-            }
-        }
-        throw new IllegalArgumentException("El tipo de dato para " + key + " no es numérico");
+        throw new InvalidParameterValueException("El tipo de dato para " + key + " debe ser numérico");
     }
 }
