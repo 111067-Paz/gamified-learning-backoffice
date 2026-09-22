@@ -9,5 +9,8 @@ public enum OutboxStatus {
     PENDING,
 
     /** The broker acknowledged the event. */
-    PUBLISHED
+    PUBLISHED,
+
+    /** Retry budget exhausted: forwarded to the Dead Letter Topic. */
+    DEAD_LETTER
 }
