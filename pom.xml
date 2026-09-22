@@ -125,6 +125,15 @@
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-database-postgresql</artifactId>
         </dependency>
+        <!--    Boot 4 moved FlywayAutoConfiguration out of spring-boot-autoconfigure
+                into its own module, same as it did with @DataJpaTest. Without this,
+                flyway-core sits on the classpath unused: no error, no migration, no
+                flyway_schema_history table, and Hibernate's schema validation then
+                fails against an empty database.    -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-flyway</artifactId>
+        </dependency>
 
         <!--    PostgreSQL driver (runtime)    -->
         <dependency>
