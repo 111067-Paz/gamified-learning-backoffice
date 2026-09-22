@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
@@ -18,7 +21,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 
 import java.time.LocalDateTime;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,6 +38,9 @@ class GlobalParameterServiceImplOutboxTest {
 
     @Mock
     private GlobalParameterRepository globalParameterRepository;
+
+    @Mock
+    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
 
     @Mock
     private IdempotencyKeyGuard idempotencyKeyGuard;
@@ -140,7 +145,7 @@ class GlobalParameterServiceImplOutboxTest {
         when(globalParameterRepository.findByParamKey("PAR-99")).thenReturn(Optional.empty());
 
         // WHEN & THEN
-        assertThrows(NoSuchElementException.class,
+        assertThrows(ParameterNotFoundException.class,
                 () -> globalParameterService.update("PAR-99", request, "idem-4", "usr-admin"));
         verifyNoInteractions(parameterChangeRecorder);
     }
@@ -158,7 +163,7 @@ class GlobalParameterServiceImplOutboxTest {
         when(globalParameterRepository.findByParamKey("PAR-18")).thenReturn(Optional.of(param18));
 
         // WHEN & THEN
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(InvalidParameterValueException.class,
                 () -> globalParameterService.update("PAR-18", request, "idem-5", "usr-admin"));
         verifyNoInteractions(parameterChangeRecorder);
     }
