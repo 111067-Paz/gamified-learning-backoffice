@@ -32,10 +32,22 @@ public class GatewayAuthenticationFilterTest {
 
     @BeforeEach
     void setUp() {
-        filter = new GatewayAuthenticationFilter();
+        filter = new GatewayAuthenticationFilter(new GatewayTrustProperties());
         request = new MockHttpServletRequest();
         response = new MockHttpServletResponse();
         SecurityContextHolder.clearContext();
+    }
+
+    private GatewayAuthenticationFilter filterWithSecret(String secret) {
+        GatewayTrustProperties properties = new GatewayTrustProperties();
+        properties.setSharedSecret(secret);
+        return new GatewayAuthenticationFilter(properties);
+    }
+
+    private void givenAdminHeaders() {
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "user");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ID, "usr-admin");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ROLES, "ADMIN");
     }
 
     @AfterEach
@@ -256,6 +268,98 @@ public class GatewayAuthenticationFilterTest {
         // THEN
         assertNotNull(chain.getRequest(), "La peticion debio seguir la cadena");
         assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    /**
+     * Con secreto configurado y header correcto, el borde confia.
+     */
+    @Test
+    @DisplayName("Con secreto compartido correcto se autentica")
+    public void doFilter_conSecretoCorrecto_autentica() throws Exception {
+        // GIVEN
+        givenAdminHeaders();
+        request.addHeader("X-Gateway-Auth", "s3cr3t");
+
+        // WHEN
+        filterWithSecret("s3cr3t").doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication(),
+                "El origen acreditado debio permitir autenticar");
+    }
+
+    /**
+     * Sin el header del secreto la identidad se descarta por completo.
+     */
+    @Test
+    @DisplayName("Con secreto configurado y header ausente no autentica")
+    public void doFilter_conSecretoConfiguradoYSinHeader_noAutentica() throws Exception {
+        // GIVEN
+        givenAdminHeaders();
+
+        // WHEN
+        filterWithSecret("s3cr3t").doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        assertNull(SecurityContextHolder.getContext().getAuthentication(),
+                "Sin acreditar origen no debe confiarse en los headers");
+    }
+
+    /**
+     * Un secreto incorrecto no habilita la suplantacion de identidad.
+     */
+    @Test
+    @DisplayName("Con secreto incorrecto no autentica")
+    public void doFilter_conSecretoIncorrecto_noAutentica() throws Exception {
+        // GIVEN
+        givenAdminHeaders();
+        request.addHeader("X-Gateway-Auth", "otro-secreto");
+
+        // WHEN
+        filterWithSecret("s3cr3t").doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    /**
+     * Sin secreto configurado el comportamiento previo se mantiene.
+     */
+    @Test
+    @DisplayName("Sin secreto configurado el borde sigue funcionando")
+    public void doFilter_sinSecretoConfigurado_mantieneElComportamiento() throws Exception {
+        // GIVEN
+        givenAdminHeaders();
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(authentication, "Sin secreto no debe rechazarse la identidad");
+        assertEquals(Set.of("ROLE_ADMIN"), authorities(authentication));
+    }
+
+    /**
+     * Los scopes se validan igual que los roles, contra una lista.
+     */
+    @Test
+    @DisplayName("Un scope no reconocido se descarta")
+    public void doFilter_conScopeNoReconocido_loDescarta() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "challenge-service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_SCOPES,
+                "READ_PARAMS,WRITE_EVERYTHING");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(authentication, "El microservicio debio autenticarse");
+        assertEquals(Set.of("ROLE_MS", "SCOPE_READ_PARAMS"), authorities(authentication),
+                "Solo deben sobrevivir los scopes de la lista permitida");
     }
 
     private Set<String> authorities(Authentication authentication) {

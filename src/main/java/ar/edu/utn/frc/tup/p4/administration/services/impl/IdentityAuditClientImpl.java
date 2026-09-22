@@ -233,6 +233,9 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
         } catch (ResourceAccessException transportError) {
             throw new IdentityServiceException(HttpStatus.SERVICE_UNAVAILABLE,
                     "El servicio de identidad no esta disponible", transportError);
+        } catch (RestClientException unexpectedError) {
+            throw new IdentityServiceException(HttpStatus.BAD_GATEWAY,
+                    DEFAULT_UPSTREAM_ERROR_MESSAGE, unexpectedError);
         }
     }
 

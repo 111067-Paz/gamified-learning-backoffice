@@ -1,7 +1,8 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -20,8 +21,12 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@NoArgsConstructor
+@EnableConfigurationProperties(GatewayTrustProperties.class)
+@RequiredArgsConstructor
 public class SecurityConfig {
+
+    /** Parametros de verificacion de origen del Gateway. */
+    private final GatewayTrustProperties gatewayTrustProperties;
 
     /**
      * Declara la cadena de filtros del borde de seguridad.
@@ -47,7 +52,7 @@ public class SecurityConfig {
                     .exceptionHandling(exceptions -> exceptions
                             .authenticationEntryPoint(securityHandler)
                             .accessDeniedHandler(securityHandler))
-                    .addFilterBefore(new GatewayAuthenticationFilter(),
+                    .addFilterBefore(new GatewayAuthenticationFilter(gatewayTrustProperties),
                             UsernamePasswordAuthenticationFilter.class);
             return http.build();
         } catch (Exception buildException) {

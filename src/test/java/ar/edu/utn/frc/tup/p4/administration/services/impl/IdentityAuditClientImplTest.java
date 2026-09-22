@@ -394,6 +394,25 @@ public class IdentityAuditClientImplTest {
     }
 
     /**
+     * Un 2xx con un cuerpo que no se puede leer tambien se traduce.
+     */
+    @Test
+    @DisplayName("Un 200 con cuerpo ilegible se traduce a 502 Bad Gateway")
+    public void findAuditEvents_conCuerpo2xxIlegible_seTraduceABadGateway() {
+        // GIVEN
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withSuccess("esto no es json", MediaType.TEXT_PLAIN));
+
+        // WHEN
+        IdentityServiceException thrown = assertThrows(IdentityServiceException.class,
+                () -> client.findAuditEvents(null));
+
+        // THEN
+        assertEquals(HttpStatus.BAD_GATEWAY, thrown.getStatusCode());
+        assertEquals("El servicio de identidad respondio con un error", thrown.getReason());
+    }
+
+    /**
      * Si T01 es inalcanzable se responde 503 sin filtrar detalles.
      */
     @Test

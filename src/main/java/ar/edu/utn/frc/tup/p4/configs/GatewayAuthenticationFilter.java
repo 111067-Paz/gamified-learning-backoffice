@@ -4,7 +4,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.NoArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -17,6 +16,8 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -28,7 +29,6 @@ import java.util.Set;
  * autenticacion local. Nunca valida firmas ni expiracion de JWT: esa es
  * potestad exclusiva del Gateway.
  */
-@NoArgsConstructor
 public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
 
     /** Header con el tipo de actor propagado por el Gateway. */
@@ -80,9 +80,28 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
     private static final Set<String> ALLOWED_USER_ROLES =
             Set.of("ADMIN", "PROFESOR", "ALUMNO");
 
+    /** Scopes de microservicio aceptados por la matriz de roles. */
+    private static final Set<String> ALLOWED_SERVICE_SCOPES =
+            Set.of("READ_PARAMS");
+
     /** Logger del filtro de borde. */
     private static final Logger LOG =
             LoggerFactory.getLogger(GatewayAuthenticationFilter.class);
+
+    /** Parametros de verificacion de origen del Gateway. */
+    private final GatewayTrustProperties gatewayTrustProperties;
+
+    /**
+     * Crea el filtro y advierte si no hay verificacion de origen.
+     * @param trustProperties parametros de confianza hacia el Gateway
+     */
+    public GatewayAuthenticationFilter(GatewayTrustProperties trustProperties) {
+        this.gatewayTrustProperties = trustProperties;
+        if (!StringUtils.hasText(trustProperties.getSharedSecret())) {
+            LOG.warn("Sin secreto compartido configurado: la unica frontera de "
+                    + "confianza hacia el Gateway es el aislamiento de red");
+        }
+    }
 
     /**
      * Puebla el SecurityContext a partir de los headers del Gateway.
@@ -97,7 +116,12 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         populateCorrelation(request);
         try {
-            authenticate(request);
+            if (comesFromGateway(request)) {
+                authenticate(request);
+            } else {
+                LOG.warn("Identidad descartada: la peticion no acredita origen "
+                        + "en el Gateway de plataforma");
+            }
             filterChain.doFilter(request, response);
         } finally {
             MDC.remove(MDC_REQUEST_ID);
@@ -118,6 +142,25 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
         if (StringUtils.hasText(traceparent)) {
             MDC.put(MDC_TRACEPARENT, traceparent);
         }
+    }
+
+    /**
+     * Comprueba que la peticion provenga del Gateway de plataforma.
+     * Sin secreto configurado la confianza recae en el aislamiento de red,
+     * de modo que no se rechaza nada.
+     * @param request peticion HTTP entrante
+     * @return true si el origen es aceptable para confiar en los headers
+     */
+    private boolean comesFromGateway(HttpServletRequest request) {
+        String expected = gatewayTrustProperties.getSharedSecret();
+        if (!StringUtils.hasText(expected)) {
+            return true;
+        }
+        String received = header(request, gatewayTrustProperties.getHeaderName());
+        return StringUtils.hasText(received)
+                && MessageDigest.isEqual(
+                        expected.getBytes(StandardCharsets.UTF_8),
+                        received.getBytes(StandardCharsets.UTF_8));
     }
 
     /**
@@ -202,8 +245,10 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
         }
         for (String scope : rawScopes.split(VALUE_SEPARATOR)) {
             String candidate = scope.trim().toUpperCase(Locale.ROOT);
-            if (StringUtils.hasText(candidate)) {
+            if (ALLOWED_SERVICE_SCOPES.contains(candidate)) {
                 authorities.add(new SimpleGrantedAuthority(SCOPE_PREFIX + candidate));
+            } else if (StringUtils.hasText(candidate)) {
+                LOG.warn("Scope no reconocido descartado en el borde");
             }
         }
     }
