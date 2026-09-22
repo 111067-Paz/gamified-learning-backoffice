@@ -188,6 +188,7 @@ docker compose -f .compose/docker-compose.yml down
 
 ```bash
 docker compose -f .compose/docker-compose.yml down -v
+mvn clean package -DskipTests
 docker compose -f .compose/docker-compose.yml up -d --build
 ```
 
