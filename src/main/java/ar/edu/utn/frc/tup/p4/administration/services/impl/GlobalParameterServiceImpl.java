@@ -126,8 +126,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         parameter.setUpdatedBy(actorId);
         parameter.setUpdatedAt(LocalDateTime.now());
 
-        // Persistencia de la entidad (Hibernate @Version incrementa la versión automáticamente)
-        GlobalParameter saved = globalParameterRepository.save(parameter);
+        // Persistencia y flush de la entidad para que Hibernate actualice el campo @Version antes de armar historial y outbox
+        GlobalParameter saved = globalParameterRepository.saveAndFlush(parameter);
 
         // Registro de historial inmutable con el motivo (CA1)
         GlobalParameterHistory history = GlobalParameterHistory.builder()

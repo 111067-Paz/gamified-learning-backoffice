@@ -152,7 +152,11 @@ class GlobalParameterServiceImplTest {
 
         when(idempotencyKeyGuard.findCached(idempotencyKey)).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> {
+            GlobalParameter gp = invocation.getArgument(0);
+            gp.setVersion(gp.getVersion() != null ? gp.getVersion() + 1 : 1);
+            return gp;
+        });
 
         // WHEN
         ParameterResponseDto result = globalParameterService.update(key, request, idempotencyKey, actorId);
@@ -161,17 +165,19 @@ class GlobalParameterServiceImplTest {
         assertNotNull(result);
         assertEquals("PAR-13", result.getKey());
         assertEquals(5, result.getValue());
+        assertEquals(2, result.getVersion());
         assertEquals(actorId, sampleParameter.getUpdatedBy());
 
-        // Verificar guardado de entidad
-        verify(globalParameterRepository).save(sampleParameter);
+        // Verificar guardado y flush de entidad
+        verify(globalParameterRepository).saveAndFlush(sampleParameter);
 
-        // Verificar guardado de historial inmutable con el motivo (CA1)
+        // Verificar guardado de historial inmutable con el motivo y la nueva versión (CA1)
         ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
         verify(globalParameterHistoryRepository).save(historyCaptor.capture());
         GlobalParameterHistory savedHistory = historyCaptor.getValue();
         assertEquals("PAR-13", savedHistory.getParamKey());
         assertEquals(5, savedHistory.getValue());
+        assertEquals(2, savedHistory.getVersion());
         assertEquals("Ajuste acordado en reunión pedagógica", savedHistory.getReason());
         assertEquals(actorId, savedHistory.getUpdatedBy());
 
@@ -315,7 +321,7 @@ class GlobalParameterServiceImplTest {
 
         when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param09));
-        when(globalParameterRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         // WHEN
         List<Map<String, Object>> newLevels = List.of(
