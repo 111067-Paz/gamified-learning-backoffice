@@ -9,12 +9,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
 /**
  * Reference consumer of the administration domain events (US-02 T4).
  * Validates the Outbox to Kafka consume cycle and enforces idempotency
  * by event id and parameter version before accepting an event.
+ * Malformed envelopes (poison pills) are forwarded to the Dead Letter Topic.
  */
 @Slf4j
 @Component
@@ -29,6 +31,9 @@ public class ReferenceConfigConsumer {
 
     /** Settings of the outbox publisher (source topic). */
     private final OutboxPublisherProperties outboxPublisherProperties;
+
+    /** Kafka client used to forward malformed events to the Dead Letter Topic. */
+    private final KafkaTemplate<String, String> kafkaTemplate;
 
     /**
      * Consumes a configuration event and accepts it only when it is not a duplicate.
@@ -59,6 +64,7 @@ public class ReferenceConfigConsumer {
         } catch (JsonProcessingException jsonProcessingException) {
             log.error("Malformed envelope in topic {}: {}", outboxPublisherProperties.getTopic(),
                     record.value(), jsonProcessingException);
+            kafkaTemplate.send(outboxPublisherProperties.getDltTopic(), record.key(), record.value());
         }
     }
 }

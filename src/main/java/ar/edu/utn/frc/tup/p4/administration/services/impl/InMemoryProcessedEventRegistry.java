@@ -40,7 +40,7 @@ public final class InMemoryProcessedEventRegistry implements ProcessedEventRegis
         if (processedEventIds.contains(eventId)) {
             return false;
         }
-        Integer lastVersion = lastVersionByParamKey.get(paramKey);
+        Integer lastVersion = paramKey != null ? lastVersionByParamKey.get(paramKey) : null;
         if (version != null && lastVersion != null && version <= lastVersion) {
             return false;
         }

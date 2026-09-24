@@ -87,4 +87,17 @@ class InMemoryProcessedEventRegistryTest {
         assertThat(acceptedBlank).isFalse();
         assertThat(acceptedNull).isFalse();
     }
+
+    @Test
+    @DisplayName("A null param key does not throw and the event is accepted")
+    void shouldProcess_nullParamKey_doesNotThrowAndAccepts() {
+        // GIVEN an event without a param key
+
+        // WHEN
+        boolean accepted = registry.shouldProcess("evt-null-key", null, 1);
+
+        // THEN
+        assertThat(accepted).isTrue();
+        assertThat(registry.processedCount()).isEqualTo(1);
+    }
 }
