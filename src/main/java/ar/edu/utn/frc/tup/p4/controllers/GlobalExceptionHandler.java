@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import jakarta.validation.ConstraintViolationException;
 import lombok.NoArgsConstructor;
@@ -72,6 +74,18 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Handles domain validation errors for global parameter values (US-01 CA4).
+     *
+     * @param ex InvalidParameterValueException
+     * @return ResponseEntity with ErrorApi and 400 status
+     */
+    @ExceptionHandler(InvalidParameterValueException.class)
+    public ResponseEntity<ErrorApi> handleInvalidParameterValue(InvalidParameterValueException ex) {
+        LOG.warn("Invalid parameter value: {}", ex.getMessage());
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    /**
      * Handles access denied and authorization errors.
      *
      * @param ex AccessDeniedException
@@ -94,6 +108,18 @@ public class GlobalExceptionHandler {
         String message = ex.getMessage() != null ? ex.getMessage() : "Recurso no encontrado";
         LOG.warn("Resource not found: {}", message);
         return buildErrorResponse(HttpStatus.NOT_FOUND, message);
+    }
+
+    /**
+     * Handles requests for a global parameter that does not exist in the registry (US-01 CA1).
+     *
+     * @param ex ParameterNotFoundException
+     * @return ResponseEntity with ErrorApi and 404 status
+     */
+    @ExceptionHandler(ParameterNotFoundException.class)
+    public ResponseEntity<ErrorApi> handleParameterNotFound(ParameterNotFoundException ex) {
+        LOG.warn("Parameter not found: {}", ex.getMessage());
+        return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
     /**

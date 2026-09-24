@@ -81,14 +81,15 @@ class GlobalParameterServiceImplOutboxTest {
                 .build();
         when(idempotencyKeyGuard.findCached("idem-1")).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(call -> call.getArgument(0));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(call -> call.getArgument(0));
 
         // WHEN
         globalParameterService.update("PAR-13", request, "idem-1", "usr-admin");
 
         // THEN
         InOrder order = inOrder(globalParameterRepository, parameterChangeRecorder, idempotencyKeyGuard);
-        order.verify(globalParameterRepository).save(sampleParameter);
+        order.verify(globalParameterRepository).saveAndFlush(sampleParameter);
         order.verify(parameterChangeRecorder).record(sampleParameter, 1);
         order.verify(idempotencyKeyGuard).remember(any(String.class), any(String.class),
                 any(ParameterResponseDto.class));
@@ -105,7 +106,8 @@ class GlobalParameterServiceImplOutboxTest {
                 .build();
         when(idempotencyKeyGuard.findCached("idem-2")).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(call -> call.getArgument(0));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(call -> call.getArgument(0));
 
         // WHEN
         globalParameterService.update("PAR-13", request, "idem-2", "usr-admin");
