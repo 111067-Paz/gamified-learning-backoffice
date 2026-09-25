@@ -1,0 +1,31 @@
+package ar.edu.utn.frc.tup.p4.administration.dtos.identity;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.util.List;
+
+/**
+ * Pagina de auditoria devuelta por el Tema 01.
+ * Corresponde a la forma {items, total, nextOffset} acordada en el
+ * contrato de lectura de auditoria con T01.
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@JsonIgnoreProperties(ignoreUnknown = true)
+public class AuditPageDto {
+
+    /** Registros de auditoria de la pagina solicitada. */
+    private List<AuditEntryDto> items;
+
+    /** Cantidad total de registros que cumplen el filtro. */
+    private Long total;
+
+    /** Offset de la pagina siguiente, null si no hay mas. */
+    private Integer nextOffset;
+}
