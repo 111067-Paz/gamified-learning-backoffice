@@ -19,6 +19,7 @@
 
 ## Convenciones
 
+- **Comentarios de código en inglés**: Javadoc, comentarios inline y `@DisplayName` de tests, en inglés. Mensajes de error/excepción y datos de dominio siguen en español.
 - No agregues comentarios que repitan el código; solo cuando expliquen el "por qué".
 - `@Transactional` solo donde hace falta; Open Session in View desactivado (`open-in-view: false`).
 - Fechas en **UTC**.

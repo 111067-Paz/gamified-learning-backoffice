@@ -1,43 +1,52 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.DefaultSecurityFilterChain;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Unit tests for the placeholder SecurityConfig (US-03 T1 replaces it with the
- * real Gateway header filter once that PR merges).
+ * Unit tests for SecurityConfig with the Gateway header filter (US-03 T1),
+ * including the catch around the chain build.
  */
 class SecurityConfigTest {
 
     private SecurityConfig securityConfig;
     private HttpSecurity http;
+    private ObjectMapper objectMapper;
 
     @BeforeEach
     void setUp() {
-        securityConfig = new SecurityConfig();
+        securityConfig = new SecurityConfig(new GatewayTrustProperties());
         http = mock(HttpSecurity.class);
+        objectMapper = new ObjectMapper();
+        when(http.csrf(any())).thenReturn(http);
+        when(http.sessionManagement(any())).thenReturn(http);
+        when(http.authorizeHttpRequests(any())).thenReturn(http);
+        when(http.exceptionHandling(any())).thenReturn(http);
+        when(http.addFilterBefore(any(GatewayAuthenticationFilter.class),
+                eq(UsernamePasswordAuthenticationFilter.class))).thenReturn(http);
     }
 
     @Test
     @DisplayName("A successful build returns the constructed filter chain")
     void securityFilterChain_buildExitoso_devuelveLaCadenaConstruida() {
         DefaultSecurityFilterChain expectedChain = mock(DefaultSecurityFilterChain.class);
-        when(http.csrf(any())).thenReturn(http);
-        when(http.authorizeHttpRequests(any())).thenReturn(http);
         when(http.build()).thenReturn(expectedChain);
 
-        SecurityFilterChain result = securityConfig.securityFilterChain(http);
+        SecurityFilterChain result = securityConfig.securityFilterChain(http, objectMapper);
 
         assertSame(expectedChain, result);
     }
@@ -49,12 +58,10 @@ class SecurityConfigTest {
         // Security 7 (Boot 4), but the method's catch(Exception) is still
         // reachable for unchecked failures while building the chain.
         RuntimeException buildFailure = new IllegalArgumentException("simulated configuration failure");
-        when(http.csrf(any())).thenReturn(http);
-        when(http.authorizeHttpRequests(any())).thenReturn(http);
         when(http.build()).thenThrow(buildFailure);
 
         IllegalStateException thrown = assertThrows(IllegalStateException.class,
-                () -> securityConfig.securityFilterChain(http));
+                () -> securityConfig.securityFilterChain(http, objectMapper));
 
         assertEquals("No se pudo construir la cadena de filtros de seguridad", thrown.getMessage());
         assertSame(buildFailure, thrown.getCause());
