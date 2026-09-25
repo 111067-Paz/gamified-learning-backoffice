@@ -44,7 +44,7 @@ Persistir el cambio y el `OutboxMessage` en la **misma transacción**; un publis
 
 ### Trazabilidad como headers de Kafka (US-02 T11)
 
-Quien crea el `OutboxMessage` guarda en la fila el `X-Request-Id` y el `traceparent` del request HTTP (columnas opcionales `request_id` y `traceparent`). El publisher los reenvía como **headers de Kafka** con esos mismos nombres, también cuando deriva la fila al DLT. El envelope guardado en `payload` no se modifica. Una fila escrita fuera de un request HTTP se publica sin esos headers.
+Quien crea el `OutboxMessage` guarda en la fila el `X-Request-Id` y el `traceparent` del request HTTP (columnas opcionales `request_id` y `traceparent`). En los cambios de parámetro lo hace `ParameterChangeRecorderImpl`, que toma ambos valores del MDC que completa `GatewayAuthenticationFilter` (claves `MDC_REQUEST_ID` y `MDC_TRACEPARENT`). El publisher los reenvía como **headers de Kafka** con esos mismos nombres, también cuando deriva la fila al DLT. El envelope guardado en `payload` no se modifica. Una fila escrita fuera de un request HTTP se publica sin esos headers.
 
 ## Idempotencia
 
