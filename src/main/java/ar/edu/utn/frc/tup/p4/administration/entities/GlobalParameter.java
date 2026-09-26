@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -55,6 +56,7 @@ public class GlobalParameter {
     @Column(name = "`value`", nullable = false)
     private Object value;
 
+    @Version
     @Column(name = "version", nullable = false)
     private Integer version;
 
