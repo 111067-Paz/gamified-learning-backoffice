@@ -1,0 +1,356 @@
+package ar.edu.utn.frc.tup.p4.administration.services.impl;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.Spy;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.modelmapper.ModelMapper;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+@DisplayName("Unit tests for GlobalParameterServiceImpl (US-01 T7 / T12)")
+class GlobalParameterServiceImplTest {
+
+    @Mock
+    private GlobalParameterRepository globalParameterRepository;
+
+    @Mock
+    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
+
+    @Mock
+    private IdempotencyKeyGuard idempotencyKeyGuard;
+
+    @Mock
+    private ParameterChangeRecorder parameterChangeRecorder;
+
+    @Mock
+    private ParameterAuditPublisher parameterAuditPublisher;
+
+    @Spy
+    private ModelMapper modelMapper = new ModelMapper();
+
+    @InjectMocks
+    private GlobalParameterServiceImpl globalParameterService;
+
+    private GlobalParameter sampleParameter;
+
+    @BeforeEach
+    void setUp() {
+        sampleParameter = GlobalParameter.builder()
+                .id(UUID.randomUUID())
+                .paramKey("PAR-13")
+                .name("Máximo de reintentos")
+                .description("Límite de reintentos por desafío")
+                .value(3)
+                .version(1)
+                .updatedBy("SYSTEM_SEED")
+                .updatedAt(LocalDateTime.now().minusDays(1))
+                .build();
+    }
+
+    @Test
+    @DisplayName("findAll should return the mapped list of existing parameters")
+    void findAll_withRecords_returnsMappedList() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
+
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(1, result.size());
+        assertEquals("PAR-13", result.getFirst().getKey());
+        assertEquals(3, result.getFirst().getValue());
+        assertEquals(1, result.getFirst().getVersion());
+        verify(globalParameterRepository).findAll();
+    }
+
+    @Test
+    @DisplayName("findAll should return an empty list when there are no parameters")
+    void findAll_withoutRecords_returnsEmptyList() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of());
+
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        assertNotNull(result);
+        assertTrue(result.isEmpty());
+        verify(globalParameterRepository).findAll();
+    }
+
+    @Test
+    @DisplayName("findByKey should return the corresponding DTO when the parameter exists")
+    void findByKey_existingKey_returnsDto() {
+        // GIVEN
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKey("PAR-13");
+
+        // THEN
+        assertNotNull(result);
+        assertEquals("PAR-13", result.getKey());
+        assertEquals(3, result.getValue());
+        assertEquals(1, result.getVersion());
+        verify(globalParameterRepository).findByParamKey("PAR-13");
+    }
+
+    @Test
+    @DisplayName("findByKey should throw ParameterNotFoundException when the parameter does not exist")
+    void findByKey_nonExistingKey_throwsParameterNotFoundException() {
+        // GIVEN
+        when(globalParameterRepository.findByParamKey("PAR-99")).thenReturn(Optional.empty());
+
+        // WHEN & THEN
+        assertThrows(ParameterNotFoundException.class, () -> globalParameterService.findByKey("PAR-99"));
+        verify(globalParameterRepository).findByParamKey("PAR-99");
+    }
+
+    @Test
+    @DisplayName("update should persist entity, save history record with reason and emit outbox/audit")
+    void update_validValue_persistsAndSavesHistoryAndEmitsEvents() {
+        // GIVEN
+        String key = "PAR-13";
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(5)
+                .reason("Ajuste acordado en reunión pedagógica")
+                .build();
+        String actorId = "USR-ADMIN-10";
+        String idempotencyKey = "uuid-idem-001";
+
+        when(idempotencyKeyGuard.findCached(idempotencyKey)).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> {
+            GlobalParameter gp = invocation.getArgument(0);
+            gp.setVersion(gp.getVersion() != null ? gp.getVersion() + 1 : 1);
+            return gp;
+        });
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.update(key, request, idempotencyKey, actorId);
+
+        // THEN
+        assertNotNull(result);
+        assertEquals("PAR-13", result.getKey());
+        assertEquals(5, result.getValue());
+        assertEquals(2, result.getVersion());
+        assertEquals(actorId, sampleParameter.getUpdatedBy());
+
+        // Verificar guardado y flush de entidad
+        verify(globalParameterRepository).saveAndFlush(sampleParameter);
+
+        // Verificar guardado de historial inmutable con el motivo y la nueva versión (CA1)
+        ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
+        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        GlobalParameterHistory savedHistory = historyCaptor.getValue();
+        assertEquals("PAR-13", savedHistory.getParamKey());
+        assertEquals(5, savedHistory.getValue());
+        assertEquals(2, savedHistory.getVersion());
+        assertEquals("Ajuste acordado en reunión pedagógica", savedHistory.getReason());
+        assertEquals(actorId, savedHistory.getUpdatedBy());
+
+        // Verificar outbox y auditoria
+        verify(parameterChangeRecorder).record(sampleParameter, 1);
+        verify(parameterAuditPublisher).publishParameterChangedAudit(any(), any(), any());
+        verify(idempotencyKeyGuard).remember(idempotencyKey, key, result);
+    }
+
+    @Test
+    @DisplayName("update should return cached response when idempotency key is already cached")
+    void update_cachedIdempotencyKey_returnsCachedResponseWithoutModifying() {
+        // GIVEN
+        String idempotencyKey = "cached-key-123";
+        ParameterResponseDto cachedResponse = ParameterResponseDto.builder()
+                .key("PAR-13")
+                .value(3)
+                .version(1)
+                .build();
+
+        when(idempotencyKeyGuard.findCached(idempotencyKey)).thenReturn(Optional.of(cachedResponse));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.update(
+                "PAR-13",
+                UpdateParameterRequestDto.builder().value(5).reason("Ajuste idempotente").build(),
+                idempotencyKey,
+                "admin-1");
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(cachedResponse, result);
+        verify(globalParameterRepository, never()).findByParamKey(any());
+        verify(globalParameterRepository, never()).save(any());
+        verify(globalParameterHistoryRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("update should throw ParameterNotFoundException when key does not exist")
+    void update_nonExistingKey_throwsParameterNotFoundException() {
+        // GIVEN
+        String key = "PAR-99";
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(10)
+                .reason("Inexistente")
+                .build();
+
+        when(idempotencyKeyGuard.findCached("idem-1")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.empty());
+
+        // WHEN & THEN
+        assertThrows(ParameterNotFoundException.class, () -> globalParameterService.update(key, request, "idem-1", "admin"));
+    }
+
+    @Test
+    @DisplayName("update should throw InvalidParameterValueException when value is null")
+    void update_nullValue_throwsInvalidParameterValueException() {
+        // GIVEN
+        String key = "PAR-13";
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(null)
+                .reason("Nulo")
+                .build();
+
+        when(idempotencyKeyGuard.findCached("idem-1")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN & THEN
+        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, request, "idem-1", "admin"));
+    }
+
+    @Test
+    @DisplayName("update should throw InvalidParameterValueException when percentage is out of 0-100 range")
+    void update_percentageOutOfRange_throwsInvalidParameterValueException() {
+        // GIVEN
+        String key = "PAR-04";
+        GlobalParameter param04 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(15)
+                .version(1)
+                .build();
+
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param04));
+
+        // WHEN & THEN: Negative
+        UpdateParameterRequestDto reqNeg = UpdateParameterRequestDto.builder().value(-0.01).reason("Negativo").build();
+        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqNeg, "k", "admin"));
+
+        // WHEN & THEN: Greater than 100
+        UpdateParameterRequestDto reqHigh = UpdateParameterRequestDto.builder().value(100.01).reason("Exceso").build();
+        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqHigh, "k", "admin"));
+    }
+
+    @Test
+    @DisplayName("update should throw InvalidParameterValueException when integer has decimals or is <= 0")
+    void update_integerWithDecimalsOrNonPositive_throwsInvalidParameterValueException() {
+        // GIVEN
+        String key = "PAR-13";
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN & THEN: Decimal value (2.5)
+        UpdateParameterRequestDto reqDecimal = UpdateParameterRequestDto.builder().value(2.5).reason("Decimal invalido").build();
+        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqDecimal, "k", "admin"));
+
+        // WHEN & THEN: Zero
+        UpdateParameterRequestDto reqZero = UpdateParameterRequestDto.builder().value(0).reason("Cero").build();
+        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqZero, "k", "admin"));
+    }
+
+    @Test
+    @DisplayName("update should throw InvalidParameterValueException when string is passed for numeric parameter")
+    void update_stringForNumericParameter_throwsInvalidParameterValueException() {
+        // GIVEN
+        String key = "PAR-10";
+        GlobalParameter param10 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(10)
+                .version(1)
+                .build();
+
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param10));
+
+        // WHEN & THEN: String "25" passed for numeric parameter
+        UpdateParameterRequestDto reqString = UpdateParameterRequestDto.builder().value("25").reason("String invalido").build();
+        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqString, "k", "admin"));
+    }
+
+    @Test
+    @DisplayName("update should support list/array structure for level curve (PAR-09)")
+    void update_levelCurveAsArray_updatesSuccessfully() {
+        // GIVEN
+        String key = "PAR-09";
+        GlobalParameter param09 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(List.of(Map.of("nivel", 1, "xpRequerida", 0)))
+                .version(1)
+                .build();
+
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param09));
+        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        List<Map<String, Object>> newLevels = List.of(
+                Map.of("nivel", 1, "xpRequerida", 0),
+                Map.of("nivel", 2, "xpRequerida", 500));
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(newLevels).reason("Curva actualizada").build();
+        ParameterResponseDto response = globalParameterService.update(key, request, "k", "admin");
+
+        // THEN
+        assertNotNull(response);
+        assertEquals(newLevels, response.getValue());
+    }
+
+    @Test
+    @DisplayName("update should throw InvalidParameterValueException when map is empty for composite parameter")
+    void update_emptyMap_throwsInvalidParameterValueException() {
+        // GIVEN
+        String key = "PAR-01";
+        GlobalParameter param01 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(Map.of("FACIL", 100))
+                .version(1)
+                .build();
+
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
+
+        // WHEN & THEN
+        UpdateParameterRequestDto reqEmpty = UpdateParameterRequestDto.builder().value(Map.of()).reason("Mapa vacio").build();
+        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqEmpty, "k", "admin"));
+    }
+}

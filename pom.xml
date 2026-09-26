@@ -94,6 +94,12 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
+        <!--    Wires the real security filter chain into MockMvc (US-03 T5)    -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
@@ -124,6 +130,15 @@
         <dependency>
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-database-postgresql</artifactId>
+        </dependency>
+        <!--    Boot 4 moved FlywayAutoConfiguration out of spring-boot-autoconfigure
+                into its own module, same as it did with @DataJpaTest. Without this,
+                flyway-core sits on the classpath unused: no error, no migration, no
+                flyway_schema_history table, and Hibernate's schema validation then
+                fails against an empty database.    -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-flyway</artifactId>
         </dependency>
 
         <!--    PostgreSQL driver (runtime)    -->
