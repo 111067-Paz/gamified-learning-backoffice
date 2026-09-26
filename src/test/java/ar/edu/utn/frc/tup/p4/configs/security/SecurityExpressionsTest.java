@@ -20,8 +20,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * Evaluates the shared {@code @PreAuthorize} expressions with the real Spring Security SpEL
- * engine, using the authorities that the Gateway authentication filter produces
- * (ROLE_ADMIN, ROLE_PROFESOR, ROLE_ALUMNO, ROLE_MS plus SCOPE_READ_PARAMS).
+ * engine, using the authorities the Gateway authentication filter builds from the roles of the
+ * Identity Gateway contract (ADMIN, GESTOR, PROFESSOR, STUDENT, MS) plus SCOPE_READ_PARAMS.
  */
 @DisplayName("Unit tests for the shared SecurityExpressions")
 class SecurityExpressionsTest {
@@ -38,20 +38,21 @@ class SecurityExpressionsTest {
     static Stream<Arguments> authorizationMatrix() {
         return Stream.of(
                 Arguments.of(SecurityExpressions.ADMIN, new String[] {"ROLE_ADMIN"}, true),
-                Arguments.of(SecurityExpressions.ADMIN, new String[] {"ROLE_PROFESOR"}, false),
+                Arguments.of(SecurityExpressions.ADMIN, new String[] {"ROLE_PROFESSOR"}, false),
+                Arguments.of(SecurityExpressions.ADMIN, new String[] {"ROLE_GESTOR"}, false),
                 Arguments.of(SecurityExpressions.ADMIN, new String[] {"ROLE_MS", "SCOPE_READ_PARAMS"}, false),
-                Arguments.of(SecurityExpressions.ADMIN_OR_PROFESOR, new String[] {"ROLE_ADMIN"}, true),
-                Arguments.of(SecurityExpressions.ADMIN_OR_PROFESOR, new String[] {"ROLE_PROFESOR"}, true),
-                Arguments.of(SecurityExpressions.ADMIN_OR_PROFESOR, new String[] {"ROLE_ALUMNO"}, false),
+                Arguments.of(SecurityExpressions.ADMIN_OR_PROFESSOR, new String[] {"ROLE_ADMIN"}, true),
+                Arguments.of(SecurityExpressions.ADMIN_OR_PROFESSOR, new String[] {"ROLE_PROFESSOR"}, true),
+                Arguments.of(SecurityExpressions.ADMIN_OR_PROFESSOR, new String[] {"ROLE_STUDENT"}, false),
+                Arguments.of(SecurityExpressions.ADMIN_OR_PROFESSOR, new String[] {"ROLE_GESTOR"}, false),
+                Arguments.of(SecurityExpressions.ADMIN_OR_PROFESSOR, new String[] {"ROLE_PROFESOR"}, false),
                 Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_ADMIN"}, true),
-                Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_PROFESOR"}, true),
+                Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_PROFESSOR"}, true),
                 Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_MS", "SCOPE_READ_PARAMS"}, true),
                 Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_MS"}, false),
-                Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_ALUMNO"}, false),
-                Arguments.of(SecurityExpressions.LLM_CONFIG_READERS, new String[] {"ROLE_ADMIN"}, true),
-                Arguments.of(SecurityExpressions.LLM_CONFIG_READERS, new String[] {"ROLE_MS", "SCOPE_READ_PARAMS"}, true),
-                Arguments.of(SecurityExpressions.LLM_CONFIG_READERS, new String[] {"ROLE_PROFESOR"}, false),
-                Arguments.of(SecurityExpressions.LLM_CONFIG_READERS, new String[] {"ROLE_MS"}, false));
+                Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"SCOPE_READ_PARAMS"}, false),
+                Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_STUDENT"}, false),
+                Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_GESTOR"}, false));
     }
 
     @ParameterizedTest(name = "{0} with {1} -> {2}")

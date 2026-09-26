@@ -1,10 +1,9 @@
 package ar.edu.utn.frc.tup.p4.configs.security;
 
 /**
- * Shared authorization expressions for {@code @PreAuthorize}. Every slice uses
- * these constants instead of writing its own SpEL, so the role matrix of the
- * Backoffice stays in one place. Service callers arrive with ROLE_MS plus their
- * scopes, as translated by the Gateway authentication filter.
+ * Shared authorization expressions for {@code @PreAuthorize}. Roles follow
+ * the API Gateway contract of Identity (ADMIN, GESTOR, PROFESSOR, STUDENT
+ * and MS for service tokens only); only the roles this service needs appear.
  */
 public final class SecurityExpressions {
 
@@ -12,21 +11,14 @@ public final class SecurityExpressions {
     public static final String ADMIN = "hasRole('ADMIN')";
 
     /** Administrators and teachers (read-only use cases). */
-    public static final String ADMIN_OR_PROFESOR = "hasAnyRole('ADMIN','PROFESOR')";
+    public static final String ADMIN_OR_PROFESSOR = "hasAnyRole('ADMIN','PROFESSOR')";
 
     /**
-     * Readers of the global parameters registry: panel users and services with
-     * READ_PARAMS.
+     * Readers of the global parameters: panel users, or another microservice
+     * (role MS) holding the parameters read scope.
      */
-    public static final String PARAMETER_READERS =
-            "hasAnyRole('ADMIN','PROFESOR') or hasAuthority('SCOPE_READ_PARAMS')";
-
-    /**
-     * Readers of the active LLM configuration: administrators and services with
-     * READ_PARAMS.
-     */
-    public static final String LLM_CONFIG_READERS =
-            "hasRole('ADMIN') or hasAuthority('SCOPE_READ_PARAMS')";
+    public static final String PARAMETER_READERS = "hasAnyRole('ADMIN','PROFESSOR')"
+            + " or (hasRole('MS') and hasAuthority('SCOPE_READ_PARAMS'))";
 
     /** Constants holder: it must not be instantiated. */
     private SecurityExpressions() {
