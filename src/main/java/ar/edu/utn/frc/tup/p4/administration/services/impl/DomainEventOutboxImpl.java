@@ -44,6 +44,7 @@ public class DomainEventOutboxImpl implements DomainEventOutbox {
 
     /**
      * Stores the event as a PENDING outbox row with the trace of the request.
+     * A blank topic is stored as null, so the default topic is used.
      * @param event the event to store
      */
     @Override
@@ -61,6 +62,7 @@ public class DomainEventOutboxImpl implements DomainEventOutbox {
         message.setCreatedAt(OffsetDateTime.now());
         message.setRequestId(MDC.get(GatewayAuthenticationFilter.MDC_REQUEST_ID));
         message.setTraceparent(MDC.get(GatewayAuthenticationFilter.MDC_TRACEPARENT));
+        message.setTopic(StringUtils.hasText(event.getTopic()) ? event.getTopic() : null);
 
         outboxMessageRepository.save(message);
     }

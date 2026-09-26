@@ -144,6 +144,36 @@ class DomainEventOutboxImplTest {
     }
 
     @Test
+    @DisplayName("The destination topic of the event is stored with the row")
+    void append_withTopic_storesRowTopic() throws JsonProcessingException {
+        // GIVEN
+        OutboxEventRequestDto event = validEvent();
+        event.setTopic("system.notifications");
+        when(objectMapper.writeValueAsString(any())).thenReturn(SERIALIZED_ENVELOPE);
+
+        // WHEN
+        domainEventOutbox.append(event);
+
+        // THEN
+        assertEquals("system.notifications", captureSavedMessage().getTopic());
+    }
+
+    @Test
+    @DisplayName("A blank topic is stored as null so the default topic is used")
+    void append_withBlankTopic_storesNullTopic() throws JsonProcessingException {
+        // GIVEN
+        OutboxEventRequestDto event = validEvent();
+        event.setTopic("  ");
+        when(objectMapper.writeValueAsString(any())).thenReturn(SERIALIZED_ENVELOPE);
+
+        // WHEN
+        domainEventOutbox.append(event);
+
+        // THEN
+        assertNull(captureSavedMessage().getTopic());
+    }
+
+    @Test
     @DisplayName("A null event is rejected and nothing is stored")
     void append_withNullEvent_throwsIllegalArgumentException() {
         // GIVEN / WHEN

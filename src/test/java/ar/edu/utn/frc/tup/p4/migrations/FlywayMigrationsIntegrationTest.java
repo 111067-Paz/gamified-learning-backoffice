@@ -59,13 +59,29 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V10")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV10() {
+    @DisplayName("Every migration applies on an empty database, up to V17")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV17() {
         // GIVEN / WHEN: migrated in @BeforeAll
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("10", migrateResult.targetSchemaVersion);
+        assertEquals("17", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V17 adds the nullable topic column to the outbox")
+    void migrate_v17_addsNullableTopicColumnToOutbox() throws SQLException {
+        // GIVEN
+        String sql = "SELECT is_nullable FROM information_schema.columns WHERE table_schema = "
+                + "'administration' AND table_name = 'outbox_message' AND column_name = 'topic'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            assertTrue(resultSet.next(), "Missing column administration.outbox_message.topic");
+            assertEquals("YES", resultSet.getString(1));
+        }
     }
 
     @Test

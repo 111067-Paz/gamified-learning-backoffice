@@ -86,4 +86,11 @@ public class OutboxMessage {
      */
     @Column(name = "traceparent", columnDefinition = "TEXT")
     private String traceparent;
+
+    /**
+     * Destination topic of the event. Null means the default administration
+     * topic configured for the publisher.
+     */
+    @Column(name = "topic")
+    private String topic;
 }
