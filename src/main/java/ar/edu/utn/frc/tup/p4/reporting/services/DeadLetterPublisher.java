@@ -6,16 +6,16 @@ package ar.edu.utn.frc.tup.p4.reporting.services;
  */
 public interface DeadLetterPublisher {
 
+    // The DLT is derived from sourceTopic and the send does not block the
+    // source partition. The reason says why the record was rejected (parse
+    // failure, missing field, etc.).
     /**
-     * Sends the raw record that failed to parse or validate to the Dead
-     * Letter Topic derived from {@code sourceTopic}, without blocking the
-     * source partition.
+     * Sends a record that failed to parse or validate to its Dead Letter Topic.
      *
      * @param sourceTopic topic the malformed record was consumed from
-     * @param key Kafka key of the original record (may be {@code null})
+     * @param key Kafka key of the original record, may be null
      * @param value raw Kafka value of the original record
-     * @param reason short, human-readable description of why the record
-     *     was rejected (parse failure, missing field, etc.)
+     * @param reason short, human-readable rejection reason
      */
     void publish(String sourceTopic, String key, String value, String reason);
 }

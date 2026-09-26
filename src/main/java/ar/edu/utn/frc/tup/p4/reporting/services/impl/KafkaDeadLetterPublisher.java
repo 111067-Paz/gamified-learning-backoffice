@@ -31,8 +31,17 @@ public class KafkaDeadLetterPublisher implements DeadLetterPublisher {
     /** Header carrying the human-readable rejection reason. */
     private static final String HEADER_REASON = "x-dlt-reason";
 
+    /** Template shared with the Outbox publisher. */
     private final KafkaTemplate<String, String> stringKafkaTemplate;
 
+    /**
+     * Sends the raw record to the source topic's DLT with the rejection headers.
+     *
+     * @param sourceTopic topic the malformed record was consumed from
+     * @param key Kafka key of the original record, may be null
+     * @param value raw Kafka value of the original record
+     * @param reason short, human-readable rejection reason
+     */
     @Override
     public void publish(String sourceTopic, String key, String value, String reason) {
         String dltTopic = sourceTopic + DLT_SUFFIX;
