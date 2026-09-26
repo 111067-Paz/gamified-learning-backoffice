@@ -34,6 +34,9 @@ class GlobalParameterTest {
                 .description(description)
                 .value(value)
                 .version(version)
+                .status("CONFIRMED")
+                .valueType("OBJECT")
+                .consumers("T03")
                 .updatedBy(updatedBy)
                 .updatedAt(updatedAt)
                 .build();
@@ -46,6 +49,9 @@ class GlobalParameterTest {
         assertEquals(description, parameter.getDescription());
         assertEquals(value, parameter.getValue());
         assertEquals(version, parameter.getVersion());
+        assertEquals("CONFIRMED", parameter.getStatus());
+        assertEquals("OBJECT", parameter.getValueType());
+        assertEquals("T03", parameter.getConsumers());
         assertEquals(updatedBy, parameter.getUpdatedBy());
         assertEquals(updatedAt, parameter.getUpdatedAt());
     }
@@ -65,6 +71,9 @@ class GlobalParameterTest {
         parameter.setDescription("Límite de intentos");
         parameter.setValue(3);
         parameter.setVersion(2);
+        parameter.setStatus("CONFIRMED");
+        parameter.setValueType("INTEGER");
+        parameter.setConsumers("T03");
         parameter.setUpdatedBy("USR-ADMIN-02");
         parameter.setUpdatedAt(now);
 
@@ -75,6 +84,9 @@ class GlobalParameterTest {
         assertEquals("Límite de intentos", parameter.getDescription());
         assertEquals(3, parameter.getValue());
         assertEquals(2, parameter.getVersion());
+        assertEquals("CONFIRMED", parameter.getStatus());
+        assertEquals("INTEGER", parameter.getValueType());
+        assertEquals("T03", parameter.getConsumers());
         assertEquals("USR-ADMIN-02", parameter.getUpdatedBy());
         assertEquals(now, parameter.getUpdatedAt());
     }

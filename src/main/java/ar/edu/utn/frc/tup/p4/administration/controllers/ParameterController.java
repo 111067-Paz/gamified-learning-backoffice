@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
@@ -141,5 +142,36 @@ public class ParameterController {
             @Parameter(hidden = true) @RequestHeader("X-User-Id") String actorId,
             @Valid @RequestBody UpdateParameterRequestDto request) {
         return parameterService.update(key, request, idempotencyKey, actorId);
+    }
+
+    /**
+     * Gets the historical audit log of a parameter.
+     * @param key parameter identifier, e.g. "PAR-13"
+     * @return list of versions and change reasons, from newest to oldest
+     */
+    @Operation(
+            summary = "Historial de versiones de un parametro",
+            description = "Devuelve el historial inmutable de cambios con valores previos, motivo y autor. Rol: solo ADMIN.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Historial cronologico de versiones"),
+            @ApiResponse(
+                    responseCode = "403",
+                    description = "Rol sin permiso; requiere ADMIN",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "El parametro no existe en el registro",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "500",
+                    description = "Internal Server Error",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/{key}/history")
+    public List<ParameterHistoryResponseDto> findHistoryByKey(
+            @Parameter(description = "Identificador del parametro en el registro (PAR-XX)", example = "PAR-13")
+            @PathVariable("key") String key) {
+        return parameterService.findHistoryByKey(key);
     }
 }

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.ParameterAuditPayloadDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
@@ -22,6 +23,9 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -182,12 +186,60 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     }
 
     /**
+     * Retorna el historial de cambios de un parámetro con su diff de versión anterior.
+     *
+     * @param key identificador del parámetro
+     * @return lista de registros históricos ordenados de más reciente a más antiguo
+     * @throws ParameterNotFoundException si el parámetro no existe
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<ParameterHistoryResponseDto> findHistoryByKey(String key) {
+        if (!globalParameterRepository.existsByParamKey(key)) {
+            throw new ParameterNotFoundException(key);
+        }
+        List<GlobalParameterHistory> historyList =
+                globalParameterHistoryRepository.findByParamKeyOrderByVersionAsc(key);
+
+        List<ParameterHistoryResponseDto> result = new ArrayList<>();
+        Object previousVal = null;
+        for (GlobalParameterHistory entry : historyList) {
+            result.add(ParameterHistoryResponseDto.builder()
+                    .version(entry.getVersion())
+                    .value(entry.getValue())
+                    .previousValue(previousVal)
+                    .reason(entry.getReason())
+                    .changedBy(entry.getUpdatedBy())
+                    .changedAt(entry.getUpdatedAt())
+                    .build());
+            previousVal = entry.getValue();
+        }
+        Collections.reverse(result);
+        return result;
+    }
+
+    /**
      * Mapea una entidad GlobalParameter a su DTO de respuesta.
      */
     private ParameterResponseDto toDto(GlobalParameter entity) {
-        ParameterResponseDto dto = modelMapper.map(entity, ParameterResponseDto.class);
-        dto.setKey(entity.getParamKey());
-        return dto;
+        List<String> consumersList = List.of();
+        if (entity.getConsumers() != null && !entity.getConsumers().isBlank()) {
+            consumersList = Arrays.stream(entity.getConsumers().split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
+        }
+
+        return ParameterResponseDto.builder()
+                .key(entity.getParamKey())
+                .name(entity.getName())
+                .description(entity.getDescription())
+                .value(entity.getValue())
+                .version(entity.getVersion())
+                .status(entity.getStatus())
+                .consumers(consumersList)
+                .updatedAt(entity.getUpdatedAt())
+                .build();
     }
 
     /**
@@ -212,6 +264,18 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
             case "PAR-18":
                 validatePositiveInteger(key, value);
                 break;
+            case "PAR-19":
+                validateIntegerRange(key, value, 5, 1440);
+                break;
+            case "PAR-20":
+                validateIntegerRange(key, value, 1, 168);
+                break;
+            case "PAR-22":
+                validateIntegerRange(key, value, 1, 20);
+                break;
+            case "PAR-23":
+                validateIntegerRange(key, value, 1, 120);
+                break;
             case "PAR-09":
                 validateLevelCurve(key, value);
                 break;
@@ -222,6 +286,14 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 break;
             default:
                 break;
+        }
+    }
+
+    private void validateIntegerRange(String key, Object value, int min, int max) {
+        double num = requireNumeric(key, value);
+        if (num < min || num > max || num != Math.floor(num)) {
+            throw new InvalidParameterValueException(
+                    "El valor para " + key + " debe ser un número entero entre " + min + " y " + max);
         }
     }
 

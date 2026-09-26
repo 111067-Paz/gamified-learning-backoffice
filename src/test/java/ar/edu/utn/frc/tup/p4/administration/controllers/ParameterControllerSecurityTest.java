@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
@@ -312,6 +313,54 @@ public class ParameterControllerSecurityTest {
         // WHEN / THEN
         assertThrows(AccessDeniedException.class,
                 () -> controller.update("PAR-13", "idem-1", "svc-challenge-1", validRequest()));
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * An ADMIN can read parameter history.
+     */
+    @Test
+    @DisplayName("findHistoryByKey delegates to the service when the role is ADMIN")
+    public void findHistoryByKey_rolAdmin_delegaEnElServicio() {
+        // GIVEN
+        authenticateAs("ADMIN");
+        when(parameterService.findHistoryByKey("PAR-13")).thenReturn(List.of());
+
+        // WHEN
+        List<ParameterHistoryResponseDto> result = controller.findHistoryByKey("PAR-13");
+
+        // THEN
+        assertNotNull(result);
+        verify(parameterService).findHistoryByKey("PAR-13");
+    }
+
+    /**
+     * A PROFESOR cannot read parameter history.
+     */
+    @Test
+    @DisplayName("findHistoryByKey throws AccessDenied when the role is PROFESOR")
+    public void findHistoryByKey_rolProfesor_lanzaAccessDenied() {
+        // GIVEN
+        authenticateAs("PROFESOR");
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * A microservice cannot read parameter history.
+     */
+    @Test
+    @DisplayName("findHistoryByKey throws AccessDenied when caller is a microservice")
+    public void findHistoryByKey_microservicio_lanzaAccessDenied() {
+        // GIVEN
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(
+                        "svc-challenge-1", null, List.of(new SimpleGrantedAuthority("ROLE_MS"), new SimpleGrantedAuthority("SCOPE_READ_PARAMS"))));
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
         verifyNoInteractions(parameterService);
     }
 }

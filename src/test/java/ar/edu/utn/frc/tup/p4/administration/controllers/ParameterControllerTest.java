@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
@@ -257,5 +258,33 @@ public class ParameterControllerTest {
 
         // WHEN / THEN
         assertThrows(NoSuchElementException.class, () -> controller.findByKey("PAR-99"));
+    }
+
+    /**
+     * GET /{key}/history returns 200 with the version list.
+     */
+    @Test
+    @DisplayName("findHistoryByKey returns 200 with list of history entries")
+    public void findHistoryByKey_existingParameter_returns200WithHistory() throws Exception {
+        // GIVEN
+        ParameterHistoryResponseDto entry =
+                ParameterHistoryResponseDto.builder()
+                        .version(2)
+                        .value(4)
+                        .previousValue(3)
+                        .reason("Adjusted after feedback")
+                        .changedBy("admin-001")
+                        .build();
+
+        when(parameterService.findHistoryByKey("PAR-13")).thenReturn(List.of(entry));
+
+        // WHEN / THEN
+        mockMvc.perform(get(BASE_URL + "/PAR-13/history"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].version").value(2))
+                .andExpect(jsonPath("$[0].value").value(4))
+                .andExpect(jsonPath("$[0].previousValue").value(3))
+                .andExpect(jsonPath("$[0].reason").value("Adjusted after feedback"))
+                .andExpect(jsonPath("$[0].changedBy").value("admin-001"));
     }
 }

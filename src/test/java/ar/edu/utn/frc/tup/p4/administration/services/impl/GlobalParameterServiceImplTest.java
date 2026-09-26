@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
@@ -352,5 +353,119 @@ class GlobalParameterServiceImplTest {
         // WHEN & THEN
         UpdateParameterRequestDto reqEmpty = UpdateParameterRequestDto.builder().value(Map.of()).reason("Mapa vacio").build();
         assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqEmpty, "k", "admin"));
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey should return ordered history with previousValue populated")
+    void findHistoryByKey_existingKey_returnsOrderedHistoryWithPreviousValues() {
+        // GIVEN
+        String key = "PAR-13";
+        GlobalParameterHistory v1 = GlobalParameterHistory.builder()
+                .paramKey(key)
+                .value(3)
+                .version(1)
+                .reason("SYSTEM_SEED")
+                .updatedBy("SYSTEM")
+                .updatedAt(LocalDateTime.now().minusDays(2))
+                .build();
+        GlobalParameterHistory v2 = GlobalParameterHistory.builder()
+                .paramKey(key)
+                .value(4)
+                .version(2)
+                .reason("Adjusted after teacher feedback")
+                .updatedBy("admin-001")
+                .updatedAt(LocalDateTime.now().minusDays(1))
+                .build();
+
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionAsc(key)).thenReturn(List.of(v1, v2));
+
+        // WHEN
+        List<ParameterHistoryResponseDto> history =
+                globalParameterService.findHistoryByKey(key);
+
+        // THEN
+        assertNotNull(history);
+        assertEquals(2, history.size());
+        // Descending order (v2 first, then v1)
+        assertEquals(2, history.get(0).getVersion());
+        assertEquals(4, history.get(0).getValue());
+        assertEquals(3, history.get(0).getPreviousValue());
+        assertEquals("Adjusted after teacher feedback", history.get(0).getReason());
+
+        assertEquals(1, history.get(1).getVersion());
+        assertEquals(3, history.get(1).getValue());
+        assertEquals(null, history.get(1).getPreviousValue());
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey should throw ParameterNotFoundException when key does not exist")
+    void findHistoryByKey_nonExistingKey_throwsParameterNotFoundException() {
+        // GIVEN
+        when(globalParameterRepository.existsByParamKey("PAR-99")).thenReturn(false);
+
+        // WHEN & THEN
+        assertThrows(ParameterNotFoundException.class, () -> globalParameterService.findHistoryByKey("PAR-99"));
+    }
+
+    @Test
+    @DisplayName("update should successfully validate and update candidate parameters PAR-19, 20, 22, 23")
+    void update_candidateParameters_validRanges_success() {
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // PAR-19 (5..1440)
+        GlobalParameter p19 = GlobalParameter.builder().paramKey("PAR-19").value(30).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-19")).thenReturn(Optional.of(p19));
+        ParameterResponseDto r19 = globalParameterService.update("PAR-19", new UpdateParameterRequestDto(60, "Timeout 60m"), "k", "admin");
+        assertEquals(60, r19.getValue());
+
+        // PAR-20 (1..168)
+        GlobalParameter p20 = GlobalParameter.builder().paramKey("PAR-20").value(48).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-20")).thenReturn(Optional.of(p20));
+        ParameterResponseDto r20 = globalParameterService.update("PAR-20", new UpdateParameterRequestDto(72, "Ventana 72h"), "k", "admin");
+        assertEquals(72, r20.getValue());
+
+        // PAR-22 (1..20)
+        GlobalParameter p22 = GlobalParameter.builder().paramKey("PAR-22").value(3).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-22")).thenReturn(Optional.of(p22));
+        ParameterResponseDto r22 = globalParameterService.update("PAR-22", new UpdateParameterRequestDto(5, "Tolerancia 5"), "k", "admin");
+        assertEquals(5, r22.getValue());
+
+        // PAR-23 (1..120)
+        GlobalParameter p23 = GlobalParameter.builder().paramKey("PAR-23").value(15).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-23")).thenReturn(Optional.of(p23));
+        ParameterResponseDto r23 = globalParameterService.update("PAR-23", new UpdateParameterRequestDto(30, "Frescura 30m"), "k", "admin");
+        assertEquals(30, r23.getValue());
+    }
+
+    @Test
+    @DisplayName("update should throw InvalidParameterValueException when candidate values are out of range")
+    void update_candidateParameters_outOfRange_throwsInvalidParameterValueException() {
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+
+        // PAR-19 < 5
+        GlobalParameter p19 = GlobalParameter.builder().paramKey("PAR-19").value(30).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-19")).thenReturn(Optional.of(p19));
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-19", new UpdateParameterRequestDto(2, "Invalido"), "k", "admin"));
+
+        // PAR-20 > 168
+        GlobalParameter p20 = GlobalParameter.builder().paramKey("PAR-20").value(48).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-20")).thenReturn(Optional.of(p20));
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-20", new UpdateParameterRequestDto(200, "Invalido"), "k", "admin"));
+
+        // PAR-22 > 20
+        GlobalParameter p22 = GlobalParameter.builder().paramKey("PAR-22").value(3).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-22")).thenReturn(Optional.of(p22));
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-22", new UpdateParameterRequestDto(25, "Invalido"), "k", "admin"));
+
+        // PAR-23 < 1
+        GlobalParameter p23 = GlobalParameter.builder().paramKey("PAR-23").value(15).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-23")).thenReturn(Optional.of(p23));
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-23", new UpdateParameterRequestDto(0, "Invalido"), "k", "admin"));
     }
 }
