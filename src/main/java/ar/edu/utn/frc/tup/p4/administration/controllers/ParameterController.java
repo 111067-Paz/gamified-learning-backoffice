@@ -59,7 +59,7 @@ public class ParameterController {
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasAnyRole('ADMIN', 'PROFESOR')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PROFESOR') or hasAuthority('SCOPE_READ_PARAMS')")
     @GetMapping
     public List<ParameterResponseDto> findAll() {
         return parameterService.findAll();
@@ -89,7 +89,7 @@ public class ParameterController {
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasAnyRole('ADMIN', 'PROFESOR')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PROFESOR') or hasAuthority('SCOPE_READ_PARAMS')")
     @GetMapping("/{key}")
     public ParameterResponseDto findByKey(
             @Parameter(description = "Identificador del parametro en el registro (PAR-XX)", example = "PAR-13")

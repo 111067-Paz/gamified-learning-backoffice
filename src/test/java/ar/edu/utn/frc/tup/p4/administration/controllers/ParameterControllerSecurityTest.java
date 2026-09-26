@@ -240,4 +240,78 @@ public class ParameterControllerSecurityTest {
         assertThrows(AccessDeniedException.class, () -> controller.findByKey("PAR-13"));
         verifyNoInteractions(parameterService);
     }
+
+    /**
+     * A microservice with SCOPE_READ_PARAMS can read the catalog.
+     */
+    @Test
+    @DisplayName("findAll delegates to the service when principal has authority SCOPE_READ_PARAMS")
+    public void findAll_scopeReadParams_delegaEnElServicio() {
+        // GIVEN
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(
+                        "svc-challenge-1", null, List.of(new SimpleGrantedAuthority("ROLE_MS"), new SimpleGrantedAuthority("SCOPE_READ_PARAMS"))));
+        when(parameterService.findAll()).thenReturn(List.of());
+
+        // WHEN
+        List<ParameterResponseDto> result = controller.findAll();
+
+        // THEN
+        assertNotNull(result);
+        verify(parameterService).findAll();
+    }
+
+    /**
+     * A microservice with SCOPE_READ_PARAMS can read one parameter.
+     */
+    @Test
+    @DisplayName("findByKey delegates to the service when principal has authority SCOPE_READ_PARAMS")
+    public void findByKey_scopeReadParams_delegaEnElServicio() {
+        // GIVEN
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(
+                        "svc-challenge-1", null, List.of(new SimpleGrantedAuthority("ROLE_MS"), new SimpleGrantedAuthority("SCOPE_READ_PARAMS"))));
+        ParameterResponseDto expected = ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build();
+        when(parameterService.findByKey("PAR-13")).thenReturn(expected);
+
+        // WHEN
+        ParameterResponseDto result = controller.findByKey("PAR-13");
+
+        // THEN
+        assertEquals(expected, result);
+        verify(parameterService).findByKey("PAR-13");
+    }
+
+    /**
+     * A microservice without SCOPE_READ_PARAMS cannot read the catalog.
+     */
+    @Test
+    @DisplayName("findAll throws AccessDenied when microservice lacks SCOPE_READ_PARAMS")
+    public void findAll_microservicioSinScope_lanzaAccessDenied() {
+        // GIVEN
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(
+                        "svc-other-1", null, List.of(new SimpleGrantedAuthority("ROLE_MS"))));
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> controller.findAll());
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * A microservice with SCOPE_READ_PARAMS cannot modify parameters.
+     */
+    @Test
+    @DisplayName("update throws AccessDenied when caller is a microservice even with SCOPE_READ_PARAMS")
+    public void update_microservicioConScope_lanzaAccessDenied() {
+        // GIVEN
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated(
+                        "svc-challenge-1", null, List.of(new SimpleGrantedAuthority("ROLE_MS"), new SimpleGrantedAuthority("SCOPE_READ_PARAMS"))));
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class,
+                () -> controller.update("PAR-13", "idem-1", "svc-challenge-1", validRequest()));
+        verifyNoInteractions(parameterService);
+    }
 }
