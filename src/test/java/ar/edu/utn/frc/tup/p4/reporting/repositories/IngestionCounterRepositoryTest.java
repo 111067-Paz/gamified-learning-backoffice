@@ -76,4 +76,54 @@ class IngestionCounterRepositoryTest {
         // THEN
         assertEquals(List.of("T02", "T03"), counters.stream().map(IngestionCounter::getSourceTeam).toList());
     }
+
+    @Test
+    @DisplayName("Procesar un evento suma uno y mueve el último evento sin tocar los otros contadores")
+    void incrementProcessed_existingTeam_addsOneAndMovesLastEvent() {
+        // GIVEN
+        repository.saveAndFlush(IngestionCounter.emptyFor("T03"));
+        OffsetDateTime receivedAt = OffsetDateTime.of(2026, 9, 26, 12, 0, 0, 0, ZoneOffset.UTC);
+
+        // WHEN
+        int updated = repository.incrementProcessed("T03", receivedAt);
+        repository.incrementProcessed("T03", receivedAt.plusMinutes(1));
+
+        // THEN
+        IngestionCounter counter = repository.findById("T03").orElseThrow();
+        assertEquals(1, updated);
+        assertEquals(2, counter.getEventsProcessed());
+        assertEquals(0, counter.getDuplicatesDiscarded());
+        assertEquals(0, counter.getDeadLettered());
+        assertTrue(receivedAt.plusMinutes(1).isEqual(counter.getLastEventAt()));
+    }
+
+    @Test
+    @DisplayName("Duplicados y DLT suman en su propia columna y no mueven el último evento")
+    void incrementDuplicatesAndDeadLettered_existingTeam_addOneEachWithoutLastEvent() {
+        // GIVEN
+        repository.saveAndFlush(IngestionCounter.emptyFor("T02"));
+
+        // WHEN
+        repository.incrementDuplicates("T02");
+        repository.incrementDeadLettered("T02");
+        repository.incrementDeadLettered("T02");
+
+        // THEN
+        IngestionCounter counter = repository.findById("T02").orElseThrow();
+        assertEquals(0, counter.getEventsProcessed());
+        assertEquals(1, counter.getDuplicatesDiscarded());
+        assertEquals(2, counter.getDeadLettered());
+        assertNull(counter.getLastEventAt());
+    }
+
+    @Test
+    @DisplayName("Sumar a un equipo sin contador no actualiza ninguna fila")
+    void incrementDuplicates_unknownTeam_updatesNothing() {
+        // WHEN
+        int updated = repository.incrementDuplicates("T99");
+
+        // THEN
+        assertEquals(0, updated);
+        assertEquals(0, repository.count());
+    }
 }

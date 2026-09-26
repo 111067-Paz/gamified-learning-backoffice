@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -28,6 +30,9 @@ public class CourseEventConsumer {
     /** Logical consumer name recorded in the idempotency registry. */
     private static final String CONSUMER_NAME = "courses-lifecycle-consumer";
 
+    /** Source team code recorded in the ingestion counters (courses). */
+    private static final String SOURCE_TEAM = "T02";
+
     /** Envelope shape, payload left as {@link JsonNode} (schema unconfirmed). */
     private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
 
@@ -39,6 +44,9 @@ public class CourseEventConsumer {
 
     /** Dead Letter Topic publisher for malformed events (US-08 T4). */
     private final DeadLetterPublisher deadLetterPublisher;
+
+    /** Accepted-event log and per-team counters behind the ingestion monitor (S7, HU08). */
+    private final IngestionRecorder ingestionRecorder;
 
     /**
      * Handles a raw Kafka record from {@code courses.lifecycle}.
@@ -53,6 +61,7 @@ public class CourseEventConsumer {
             log.error("Malformed envelope on courses.lifecycle: {}", record.value(), e);
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope malformado: " + e.getMessage());
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), null, IngestionOutcome.DEAD_LETTERED);
             return;
         }
 
@@ -62,16 +71,19 @@ public class CourseEventConsumer {
             log.error("courses.lifecycle envelope missing eventId/eventType: {}", record.value());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope sin eventId/eventType");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
             return;
         }
 
         if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), CONSUMER_NAME)) {
             log.debug("Discarded duplicate courses.lifecycle eventId={}", eventId);
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;
         }
 
         log.info("Received courses.lifecycle eventType={} eventId={} eventVersion={} "
                         + "(schema pending T02 confirmation, see docs/Contracts/CONTRATOS_LECTURA_US08.md)",
                 eventType, eventId, envelope.eventVersion());
+        ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
     }
 }
