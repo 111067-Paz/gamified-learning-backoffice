@@ -26,7 +26,7 @@ class BackofficeExceptionTest {
     @DisplayName("ResourceNotFoundException carries 404 and its message")
     void resourceNotFoundException_withMessage_hasNotFoundStatusAndReason() {
         // GIVEN
-        String message = "LLM model 42 was not found";
+        String message = "Parameter PAR-99 was not found";
 
         // WHEN
         ResourceNotFoundException exception = new ResourceNotFoundException(message);

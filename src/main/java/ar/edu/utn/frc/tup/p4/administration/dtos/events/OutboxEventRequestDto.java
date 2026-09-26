@@ -18,7 +18,7 @@ import lombok.Setter;
 @Builder
 public class OutboxEventRequestDto {
 
-    /** Aggregate type that produced the event, e.g. "LlmModel". */
+    /** Aggregate type that produced the event, e.g. "StudentRisk". */
     private String aggregateType;
 
     /** Identifier of the aggregate that produced the event. */
@@ -26,11 +26,11 @@ public class OutboxEventRequestDto {
 
     /**
      * Kafka Message Key: keeps the order of the events that share it, e.g.
-     * "LLM-EVALUATOR".
+     * a cohort identifier.
      */
     private String partitionKey;
 
-    /** Event type in SCREAMING_SNAKE_CASE, e.g. "MODEL_PROVIDER_CHANGED". */
+    /** Event type in SCREAMING_SNAKE_CASE, e.g. "STUDENT_AT_HIGH_RISK". */
     private String eventType;
 
     /**

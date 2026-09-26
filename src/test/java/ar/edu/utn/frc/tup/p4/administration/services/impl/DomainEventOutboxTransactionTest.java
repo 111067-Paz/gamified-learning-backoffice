@@ -63,11 +63,11 @@ class DomainEventOutboxTransactionTest {
     void append_insideTransaction_persistsPendingRowWithEnvelope() throws Exception {
         // GIVEN
         OutboxEventRequestDto event = OutboxEventRequestDto.builder()
-                .aggregateType("LlmModel")
+                .aggregateType("StudentRisk")
                 .aggregateId("model-1")
-                .partitionKey("LLM-EVALUATOR")
-                .eventType("MODEL_PROVIDER_CHANGED")
-                .payload(Map.of("function", "EVALUATOR"))
+                .partitionKey("cohort-2w2")
+                .eventType("STUDENT_AT_HIGH_RISK")
+                .payload(Map.of("riskLevel", "HIGH"))
                 .build();
 
         // WHEN
@@ -78,11 +78,11 @@ class DomainEventOutboxTransactionTest {
         assertEquals(1, rows.size());
         OutboxMessage row = rows.get(0);
         assertEquals(OutboxStatus.PENDING, row.getStatus());
-        assertEquals("LLM-EVALUATOR", row.getParamKey());
+        assertEquals("cohort-2w2", row.getParamKey());
         JsonNode envelope = objectMapper.readTree(row.getPayload());
-        assertEquals("MODEL_PROVIDER_CHANGED", envelope.get("eventType").asText());
+        assertEquals("STUDENT_AT_HIGH_RISK", envelope.get("eventType").asText());
         assertEquals("tema-12-backoffice-service", envelope.get("producer").asText());
-        assertEquals("EVALUATOR", envelope.get("payload").get("function").asText());
+        assertEquals("HIGH", envelope.get("payload").get("riskLevel").asText());
         assertTrue(envelope.has("eventId"));
     }
 
@@ -92,11 +92,11 @@ class DomainEventOutboxTransactionTest {
     void append_withoutTransaction_throwsIllegalTransactionStateException() {
         // GIVEN
         OutboxEventRequestDto event = OutboxEventRequestDto.builder()
-                .aggregateType("LlmModel")
+                .aggregateType("StudentRisk")
                 .aggregateId("model-2")
-                .partitionKey("LLM-EVALUATOR")
-                .eventType("MODEL_PROVIDER_CHANGED")
-                .payload(Map.of("function", "EVALUATOR"))
+                .partitionKey("cohort-2w2")
+                .eventType("STUDENT_AT_HIGH_RISK")
+                .payload(Map.of("riskLevel", "HIGH"))
                 .build();
 
         // WHEN / THEN

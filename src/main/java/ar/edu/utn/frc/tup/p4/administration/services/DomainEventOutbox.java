@@ -4,8 +4,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 
 /**
  * Generic writer of domain events into the Transactional Outbox (S3, frozen
- * contract). Consumers: S5 (MODEL_PROVIDER_CHANGED) and S6
- * (LLM_MODEL_DRIFT_DETECTED).
+ * contract), for any Backoffice event other than the parameter change,
+ * which keeps its own recorder.
  */
 public interface DomainEventOutbox {
 

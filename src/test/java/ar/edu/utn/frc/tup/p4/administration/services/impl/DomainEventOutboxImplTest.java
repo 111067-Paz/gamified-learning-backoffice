@@ -79,10 +79,10 @@ class DomainEventOutboxImplTest {
 
         // THEN
         OutboxMessage saved = captureSavedMessage();
-        assertEquals("LlmModel", saved.getAggregateType());
+        assertEquals("StudentRisk", saved.getAggregateType());
         assertEquals(event.getAggregateId(), saved.getAggregateId());
-        assertEquals("LLM-EVALUATOR", saved.getParamKey());
-        assertEquals("MODEL_PROVIDER_CHANGED", saved.getEventType());
+        assertEquals("cohort-2w2", saved.getParamKey());
+        assertEquals("STUDENT_AT_HIGH_RISK", saved.getEventType());
         assertEquals(SERIALIZED_ENVELOPE, saved.getPayload());
         assertEquals(OutboxStatus.PENDING, saved.getStatus());
         assertNotNull(saved.getCreatedAt());
@@ -103,7 +103,7 @@ class DomainEventOutboxImplTest {
         assertEquals(List.of("eventId", "eventType", "eventVersion", "timestamp", "producer", "payload"),
                 List.copyOf(envelope.keySet()));
         assertNotNull(UUID.fromString((String) envelope.get("eventId")));
-        assertEquals("MODEL_PROVIDER_CHANGED", envelope.get("eventType"));
+        assertEquals("STUDENT_AT_HIGH_RISK", envelope.get("eventType"));
         assertEquals(DomainEventOutboxImpl.EVENT_VERSION, envelope.get("eventVersion"));
         assertNotNull(Instant.parse((String) envelope.get("timestamp")));
         assertEquals("tema-12-backoffice-service", envelope.get("producer"));
@@ -148,14 +148,14 @@ class DomainEventOutboxImplTest {
     void append_withTopic_storesRowTopic() throws JsonProcessingException {
         // GIVEN
         OutboxEventRequestDto event = validEvent();
-        event.setTopic("system.notifications");
+        event.setTopic("custom.routed.topic");
         when(objectMapper.writeValueAsString(any())).thenReturn(SERIALIZED_ENVELOPE);
 
         // WHEN
         domainEventOutbox.append(event);
 
         // THEN
-        assertEquals("system.notifications", captureSavedMessage().getTopic());
+        assertEquals("custom.routed.topic", captureSavedMessage().getTopic());
     }
 
     @Test
@@ -241,7 +241,7 @@ class DomainEventOutboxImplTest {
                 assertThrows(IllegalStateException.class, () -> domainEventOutbox.append(validEvent()));
 
         // THEN
-        assertEquals("The MODEL_PROVIDER_CHANGED event could not be serialized", exception.getMessage());
+        assertEquals("The STUDENT_AT_HIGH_RISK event could not be serialized", exception.getMessage());
         assertSame(failure, exception.getCause());
         verify(outboxMessageRepository, never()).save(any());
     }
@@ -269,16 +269,16 @@ class DomainEventOutboxImplTest {
     }
 
     /**
-     * Builds a complete event, as S5 would emit on a manual activation.
+     * Builds a complete event, as reporting would emit for a student at risk.
      * @return a valid event
      */
     private static OutboxEventRequestDto validEvent() {
         return OutboxEventRequestDto.builder()
-                .aggregateType("LlmModel")
+                .aggregateType("StudentRisk")
                 .aggregateId(UUID.randomUUID().toString())
-                .partitionKey("LLM-EVALUATOR")
-                .eventType("MODEL_PROVIDER_CHANGED")
-                .payload(Map.of("function", "EVALUATOR", "reason", "MANUAL_SWITCH"))
+                .partitionKey("cohort-2w2")
+                .eventType("STUDENT_AT_HIGH_RISK")
+                .payload(Map.of("cohortId", "cohort-2w2", "riskLevel", "HIGH"))
                 .build();
     }
 

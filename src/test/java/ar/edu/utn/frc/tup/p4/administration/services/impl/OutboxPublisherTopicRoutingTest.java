@@ -45,8 +45,8 @@ class OutboxPublisherTopicRoutingTest {
     /** Default Dead Letter Topic of the administration events. */
     private static final String DEFAULT_DLT = "administration.events.DLT";
 
-    /** Topic of the platform notifications owned by T11. */
-    private static final String NOTIFICATIONS_TOPIC = "system.notifications";
+    /** Any topic other than the default one, as assigned by T11. */
+    private static final String NOTIFICATIONS_TOPIC = "custom.routed.topic";
 
     /** Mocked outbox repository. */
     @Mock
@@ -136,7 +136,7 @@ class OutboxPublisherTopicRoutingTest {
         // THEN
         List<ProducerRecord<String, String>> sent = captureSentRecords(2);
         assertEquals(NOTIFICATIONS_TOPIC, sent.get(0).topic());
-        assertEquals("system.notifications.DLT", sent.get(1).topic());
+        assertEquals("custom.routed.topic.DLT", sent.get(1).topic());
         assertEquals(OutboxStatus.DEAD_LETTER, row.getStatus());
     }
 
@@ -206,11 +206,11 @@ class OutboxPublisherTopicRoutingTest {
     private static OutboxMessage pendingRow(String topic) {
         OutboxMessage row = new OutboxMessage();
         row.setId(UUID.randomUUID());
-        row.setAggregateType("LlmModel");
+        row.setAggregateType("StudentRisk");
         row.setAggregateId("model-1");
-        row.setParamKey("LLM-EVALUATOR");
-        row.setEventType("LLM_MODEL_DRIFT_DETECTED");
-        row.setPayload("{\"eventType\":\"LLM_MODEL_DRIFT_DETECTED\"}");
+        row.setParamKey("cohort-2w2");
+        row.setEventType("STUDENT_AT_HIGH_RISK");
+        row.setPayload("{\"eventType\":\"STUDENT_AT_HIGH_RISK\"}");
         row.setStatus(OutboxStatus.PENDING);
         row.setCreatedAt(OffsetDateTime.now());
         row.setTopic(topic);
