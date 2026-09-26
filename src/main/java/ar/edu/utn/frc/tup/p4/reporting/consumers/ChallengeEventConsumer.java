@@ -13,13 +13,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Consumer of {@code challenges.results} (T03), US-08 T2a/T3/T4. Not wired
- * to Kafka yet ({@code @EnableKafka} only exists on
- * {@code feature/us-02-reliability}); add {@code @KafkaListener} on
- * {@link #onChallengeEvent} once it lands.
+ * Consumer of {@code challenges.results} (T03), US-08 T2a/T3/T4 and S7 7.1.
+ * Topic and group come from the {@code ingestion.*} properties.
  */
 @Slf4j
 @Component
@@ -47,14 +47,20 @@ public class ChallengeEventConsumer {
     /** Dead Letter Topic publisher for malformed events (US-08 T4). */
     private final DeadLetterPublisher deadLetterPublisher;
 
-    /** Accepted-event log and per-team counters behind the ingestion monitor (S7, HU08). */
+    /** Accepted events and per-team counters of the ingestion monitor. */
     private final IngestionRecorder ingestionRecorder;
 
+    // One transaction for the dedup row and the ingestion counters: if the
+    // recorder fails, the eventId is not kept and the redelivery is counted.
     /**
      * Handles a raw Kafka record from {@code challenges.results}.
      *
      * @param record the Kafka record (key = studentId, value = envelope)
      */
+    @KafkaListener(
+            topics = "${ingestion.topics.challenges-results}",
+            groupId = "${ingestion.consumer.group-id}")
+    @Transactional
     public void onChallengeEvent(ConsumerRecord<String, String> record) {
         EventEnvelope<JsonNode> envelope;
         try {

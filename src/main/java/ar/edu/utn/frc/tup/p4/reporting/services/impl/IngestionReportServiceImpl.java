@@ -53,6 +53,11 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     /** Entity to DTO mapping. */
     private final ModelMapper modelMapper;
 
+    /**
+     * Counters and freshness of every source team, sorted by team.
+     *
+     * @return one entry per source team, empty when none was recorded
+     */
     @Override
     @Transactional(readOnly = true)
     public List<SourceIngestionStatsDto> findAllSourceStats() {
@@ -63,6 +68,13 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
                 .toList();
     }
 
+    /**
+     * Latest accepted events, newest first.
+     *
+     * @param sourceTeam team to filter by; null or blank returns every team
+     * @param limit maximum number of events, between 1 and 200
+     * @return the events, empty when none matches
+     */
     @Override
     @Transactional(readOnly = true)
     public List<IngestedEventDto> findLatestEvents(String sourceTeam, int limit) {
@@ -79,8 +91,9 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     }
 
     /**
-     * Freshness threshold from PAR-23, or the default when the parameter does
-     * not exist yet or does not hold a positive whole number of minutes.
+     * Freshness threshold from PAR-23, or 15 when missing or not a positive number.
+     *
+     * @return the threshold in minutes
      */
     int freshnessThresholdMinutes() {
         ParameterResponseDto parameter;
@@ -97,11 +110,11 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
         return DEFAULT_THRESHOLD_MINUTES;
     }
 
+    // A team is fresh while the whole minutes since its last event do not
+    // exceed the threshold: with 15, 15 minutes is still fresh and 16 is stale.
+    // A team that never published is stale, there is no fresh data from it.
     /**
-     * Builds the stats of one team at a given instant. A team is fresh while
-     * the whole minutes since its last event do not exceed the threshold, so
-     * 15 minutes is still fresh with the default and 16 is stale. A team that
-     * never published is stale: there is no fresh data from it.
+     * Builds the stats of one team at a given instant.
      *
      * @param counter the team's running totals
      * @param thresholdMinutes freshness threshold in minutes

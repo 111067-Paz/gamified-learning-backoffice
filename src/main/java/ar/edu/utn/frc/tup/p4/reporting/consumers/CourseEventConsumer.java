@@ -12,15 +12,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Consumer of {@code courses.lifecycle} (T02), US-08 T2a/T3/T4.
+ * Consumer of {@code courses.lifecycle} (T02), US-08 T2a/T3/T4 and S7 7.1.
  *
  * <p>T02's contract is unconfirmed (see CONTRATOS_LECTURA_US08.md §2):
  * only envelope-level fields are read until a schema is agreed.</p>
- *
- * <p>Not wired to Kafka yet, same reason as {@link ChallengeEventConsumer}.</p>
  */
 @Slf4j
 @Component
@@ -45,14 +45,19 @@ public class CourseEventConsumer {
     /** Dead Letter Topic publisher for malformed events (US-08 T4). */
     private final DeadLetterPublisher deadLetterPublisher;
 
-    /** Accepted-event log and per-team counters behind the ingestion monitor (S7, HU08). */
+    /** Accepted events and per-team counters of the ingestion monitor. */
     private final IngestionRecorder ingestionRecorder;
 
+    // Same single transaction as ChallengeEventConsumer#onChallengeEvent.
     /**
      * Handles a raw Kafka record from {@code courses.lifecycle}.
      *
      * @param record the Kafka record (key = courseId, value = envelope)
      */
+    @KafkaListener(
+            topics = "${ingestion.topics.courses-lifecycle}",
+            groupId = "${ingestion.consumer.group-id}")
+    @Transactional
     public void onCourseEvent(ConsumerRecord<String, String> record) {
         EventEnvelope<JsonNode> envelope;
         try {

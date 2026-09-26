@@ -10,13 +10,14 @@ import com.fasterxml.jackson.databind.JsonNode;
  */
 public interface IngestionRecorder {
 
+    // The envelope is required for PROCESSED; it may be null for DEAD_LETTERED
+    // when the record could not even be parsed.
     /**
      * Records what a consumer did with an event.
      *
      * @param sourceTeam team that published the event, e.g. T02 or T03
      * @param topic Kafka topic the event was read from
-     * @param envelope parsed envelope; required for {@link IngestionOutcome#PROCESSED},
-     *     may be null for {@link IngestionOutcome#DEAD_LETTERED} when it could not be parsed
+     * @param envelope parsed envelope, null when it could not be parsed
      * @param outcome what the consumer did with the event
      */
     void record(String sourceTeam, String topic, EventEnvelope<JsonNode> envelope, IngestionOutcome outcome);

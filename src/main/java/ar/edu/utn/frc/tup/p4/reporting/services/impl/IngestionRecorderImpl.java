@@ -36,6 +36,14 @@ public class IngestionRecorderImpl implements IngestionRecorder {
     /** Per-team running totals. */
     private final IngestionCounterRepository ingestionCounterRepository;
 
+    /**
+     * Stores the event when processed and adds one to the outcome's counter.
+     *
+     * @param sourceTeam team that published the event
+     * @param topic Kafka topic the event was read from
+     * @param envelope parsed envelope, null when it could not be parsed
+     * @param outcome what the consumer did with the event
+     */
     @Override
     @Transactional
     public void record(String sourceTeam, String topic, EventEnvelope<JsonNode> envelope,
@@ -49,7 +57,11 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         }
     }
 
-    /** Creates the empty counter the first time a team shows up. */
+    /**
+     * Creates the empty counter the first time a team shows up.
+     *
+     * @param sourceTeam team that published the event
+     */
     private void ensureCounter(String sourceTeam) {
         if (!ingestionCounterRepository.existsById(sourceTeam)) {
             ingestionCounterRepository.saveAndFlush(IngestionCounter.emptyFor(sourceTeam));
@@ -76,10 +88,14 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
     }
 
+    // A missing or non ISO-8601 timestamp does not make the event invalid: only
+    // its origin time is unknown, so the reception instant stands in for it.
     /**
-     * Envelope timestamp, or the reception instant when the producer sent none
-     * or sent one that is not ISO-8601: the event is still valid, only its
-     * origin time is unknown.
+     * Envelope timestamp, or the reception instant when it is missing or invalid.
+     *
+     * @param envelope parsed envelope
+     * @param receivedAt instant the event was accepted
+     * @return the instant the event occurred at
      */
     private static OffsetDateTime occurredAt(EventEnvelope<JsonNode> envelope, OffsetDateTime receivedAt) {
         String timestamp = envelope.timestamp();

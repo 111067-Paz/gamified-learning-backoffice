@@ -42,7 +42,7 @@ public class SourceIngestionStatsDto {
     @Schema(description = "Eventos mal formados enviados al DLT", example = "1")
     private long deadLettered;
 
-    /** True when the last event is older than the threshold, or the team never published. */
+    /** True when the last event exceeds the threshold or none arrived. */
     @Schema(description = "true si el ultimo evento supera el umbral o el tema nunca publico", example = "false")
     private boolean stale;
 

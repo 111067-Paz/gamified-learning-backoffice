@@ -1,0 +1,80 @@
+package ar.edu.utn.frc.tup.p4.reporting.consumers;
+
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
+import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.stereotype.Component;
+
+/**
+ * Ingests sources without an agreed payload schema (S7 7.5, T08 and T10).
+ * Only the envelope is validated; the payload is stored as received.
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class RawEnvelopeIngestor {
+
+    /** Envelope shape, payload kept as raw JSON. */
+    private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
+
+    /** JSON mapper used to parse the envelope. */
+    private final ObjectMapper objectMapper;
+
+    /** Idempotency registry used to discard duplicate events. */
+    private final ProcessedEventRegistry processedEventRegistry;
+
+    /** Dead Letter Topic publisher for malformed events. */
+    private final DeadLetterPublisher deadLetterPublisher;
+
+    /** Accepted events and per-team counters of the ingestion monitor. */
+    private final IngestionRecorder ingestionRecorder;
+
+    /**
+     * Validates the envelope, discards duplicates and records the outcome.
+     *
+     * @param record the Kafka record (value = envelope)
+     * @param sourceTeam team that publishes the topic, e.g. T08
+     * @param consumerName logical consumer name for the idempotency registry
+     */
+    public void ingest(ConsumerRecord<String, String> record, String sourceTeam, String consumerName) {
+        EventEnvelope<JsonNode> envelope;
+        try {
+            envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
+        } catch (JsonProcessingException e) {
+            log.error("Malformed envelope on {}: {}", record.topic(), record.value(), e);
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "envelope malformado: " + e.getMessage());
+            ingestionRecorder.record(sourceTeam, record.topic(), null, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
+        String eventId = envelope.eventId();
+        String eventType = envelope.eventType();
+        if (eventId == null || eventType == null) {
+            log.error("{} envelope missing eventId/eventType: {}", record.topic(), record.value());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "envelope sin eventId/eventType");
+            ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
+        if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), consumerName)) {
+            log.debug("Discarded duplicate {} eventId={}", record.topic(), eventId);
+            ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DUPLICATE);
+            return;
+        }
+
+        log.info("Stored raw {} eventType={} eventId={} (schema not agreed yet)",
+                record.topic(), eventType, eventId);
+        ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.PROCESSED);
+    }
+}
