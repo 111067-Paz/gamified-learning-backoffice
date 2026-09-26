@@ -1,0 +1,23 @@
+package ar.edu.utn.frc.tup.p4.administration.repositories;
+
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Repositorio Spring Data JPA para la entidad {@link GlobalParameterHistory}.
+ */
+@Repository
+public interface GlobalParameterHistoryRepository extends JpaRepository<GlobalParameterHistory, UUID> {
+
+    /**
+     * Recupera el historial cronológico de cambios de un parámetro.
+     *
+     * @param paramKey clave del parámetro
+     * @return lista de registros históricos ordenados por versión ascendente
+     */
+    List<GlobalParameterHistory> findByParamKeyOrderByVersionAsc(String paramKey);
+}

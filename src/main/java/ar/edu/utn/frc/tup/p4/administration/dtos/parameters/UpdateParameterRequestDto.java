@@ -23,7 +23,6 @@ public class UpdateParameterRequestDto {
 
     /**
      * Minimum length of the change reason.
-     * PROVISIONAL: the final value must be confirmed with the parameter registry owner.
      */
     public static final int REASON_MIN_LENGTH = 10;
 
@@ -39,7 +38,7 @@ public class UpdateParameterRequestDto {
      */
     @NotBlank(message = "El motivo es obligatorio")
     @Size(min = REASON_MIN_LENGTH, message = "El motivo debe tener al menos {min} caracteres")
-    @Schema(description = "Motivo del cambio. Obligatorio; longitud minima pendiente de confirmar",
+    @Schema(description = "Motivo del cambio. Obligatorio, minimo " + REASON_MIN_LENGTH + " caracteres",
             example = "Ajuste acordado en la reunion de catedra del sprint 1")
     private String reason;
 }

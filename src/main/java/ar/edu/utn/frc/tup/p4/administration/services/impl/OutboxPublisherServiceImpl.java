@@ -7,12 +7,14 @@ import ar.edu.utn.frc.tup.p4.administration.services.OutboxPublisherService;
 import ar.edu.utn.frc.tup.p4.configs.OutboxPublisherProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -24,11 +26,18 @@ import java.util.concurrent.TimeoutException;
 /**
  * Forwards the pending Outbox rows to Kafka.
  * The payload already holds the envelope built by US-01 T4.
+ * The trace context stored with each row travels as Kafka headers (US-02 T11).
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class OutboxPublisherServiceImpl implements OutboxPublisherService {
+
+    /** Kafka header carrying the identifier of the originating HTTP request. */
+    private static final String REQUEST_ID_HEADER = "X-Request-Id";
+
+    /** Kafka header carrying the W3C trace context of the originating HTTP request. */
+    private static final String TRACEPARENT_HEADER = "traceparent";
 
     /** Access to the Outbox rows. */
     private final OutboxMessageRepository outboxMessageRepository;
@@ -64,7 +73,7 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     private void publishOne(OutboxMessage message) {
         try {
             kafkaTemplate
-                    .send(outboxPublisherProperties.getTopic(), message.getParamKey(), message.getPayload())
+                    .send(toProducerRecord(outboxPublisherProperties.getTopic(), message))
                     .get(outboxPublisherProperties.getSendTimeoutMs(), TimeUnit.MILLISECONDS);
             message.setStatus(OutboxStatus.PUBLISHED);
             message.setPublishedAt(OffsetDateTime.now(ZoneOffset.UTC));
@@ -106,7 +115,7 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     private void sendToDeadLetterTopic(OutboxMessage message) {
         try {
             kafkaTemplate
-                    .send(outboxPublisherProperties.getDltTopic(), message.getParamKey(), message.getPayload())
+                    .send(toProducerRecord(outboxPublisherProperties.getDltTopic(), message))
                     .get(outboxPublisherProperties.getSendTimeoutMs(), TimeUnit.MILLISECONDS);
             message.setStatus(OutboxStatus.DEAD_LETTER);
             message.setPublishedAt(OffsetDateTime.now(ZoneOffset.UTC));
@@ -123,6 +132,36 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
             message.setNextAttemptAt(OffsetDateTime.now(ZoneOffset.UTC)
                     .plus(Duration.ofMillis(outboxPublisherProperties.getBackoffMaxMs())));
             outboxMessageRepository.save(message);
+        }
+    }
+
+    /**
+     * Builds the Kafka record of one row: paramKey as key, the untouched
+     * envelope as value and its trace context as headers (US-02 T11).
+     *
+     * @param topic the destination topic.
+     * @param message the row to publish.
+     * @return the record ready to be sent.
+     */
+    private ProducerRecord<String, String> toProducerRecord(String topic, OutboxMessage message) {
+        ProducerRecord<String, String> producerRecord =
+                new ProducerRecord<>(topic, message.getParamKey(), message.getPayload());
+        addHeaderIfPresent(producerRecord, REQUEST_ID_HEADER, message.getRequestId());
+        addHeaderIfPresent(producerRecord, TRACEPARENT_HEADER, message.getTraceparent());
+        return producerRecord;
+    }
+
+    /**
+     * Adds a header only when the row knows its value, so the rows written outside
+     * an HTTP request are published without empty headers.
+     *
+     * @param producerRecord the record being built.
+     * @param name the header name.
+     * @param value the header value, possibly null or blank.
+     */
+    private void addHeaderIfPresent(ProducerRecord<String, String> producerRecord, String name, String value) {
+        if (value != null && !value.isBlank()) {
+            producerRecord.headers().add(name, value.getBytes(StandardCharsets.UTF_8));
         }
     }
 

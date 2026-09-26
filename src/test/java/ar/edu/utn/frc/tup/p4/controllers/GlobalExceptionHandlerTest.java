@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import jakarta.validation.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
@@ -158,6 +160,47 @@ public class GlobalExceptionHandlerTest {
         assertEquals(404, response.getBody().getStatus());
         assertEquals("Not Found", response.getBody().getError());
         assertEquals("Parametro PAR-01 no encontrado", response.getBody().getMessage());
+    }
+
+    /**
+     * Test parameter not found domain exception (US-01 CA1).
+     */
+    @Test
+    @DisplayName("handleParameterNotFound returns 404 Not Found")
+    public void handleParameterNotFound_claveInexistente_retornaNotFound() {
+        // GIVEN
+        ParameterNotFoundException ex = new ParameterNotFoundException("PAR-99");
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleParameterNotFound(ex);
+
+        // THEN
+        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(404, response.getBody().getStatus());
+        assertEquals("Not Found", response.getBody().getError());
+        assertEquals("Parámetro no encontrado con la clave: PAR-99", response.getBody().getMessage());
+    }
+
+    /**
+     * Test invalid parameter value domain exception (US-01 CA4).
+     */
+    @Test
+    @DisplayName("handleInvalidParameterValue returns 400 Bad Request")
+    public void handleInvalidParameterValue_valorFueraDeRango_retornaBadRequest() {
+        // GIVEN
+        InvalidParameterValueException ex =
+                new InvalidParameterValueException("El valor para PAR-04 debe ser un porcentaje entre 0 y 100");
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleInvalidParameterValue(ex);
+
+        // THEN
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(400, response.getBody().getStatus());
+        assertEquals("Bad Request", response.getBody().getError());
+        assertEquals("El valor para PAR-04 debe ser un porcentaje entre 0 y 100", response.getBody().getMessage());
     }
 
     /**

@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
@@ -18,7 +21,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 
 import java.time.LocalDateTime;
-import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,6 +38,9 @@ class GlobalParameterServiceImplOutboxTest {
 
     @Mock
     private GlobalParameterRepository globalParameterRepository;
+
+    @Mock
+    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
 
     @Mock
     private IdempotencyKeyGuard idempotencyKeyGuard;
@@ -76,14 +81,15 @@ class GlobalParameterServiceImplOutboxTest {
                 .build();
         when(idempotencyKeyGuard.findCached("idem-1")).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(call -> call.getArgument(0));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(call -> call.getArgument(0));
 
         // WHEN
         globalParameterService.update("PAR-13", request, "idem-1", "usr-admin");
 
         // THEN
         InOrder order = inOrder(globalParameterRepository, parameterChangeRecorder, idempotencyKeyGuard);
-        order.verify(globalParameterRepository).save(sampleParameter);
+        order.verify(globalParameterRepository).saveAndFlush(sampleParameter);
         order.verify(parameterChangeRecorder).record(sampleParameter, 1);
         order.verify(idempotencyKeyGuard).remember(any(String.class), any(String.class),
                 any(ParameterResponseDto.class));
@@ -100,7 +106,8 @@ class GlobalParameterServiceImplOutboxTest {
                 .build();
         when(idempotencyKeyGuard.findCached("idem-2")).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.save(any(GlobalParameter.class))).thenAnswer(call -> call.getArgument(0));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(call -> call.getArgument(0));
 
         // WHEN
         globalParameterService.update("PAR-13", request, "idem-2", "usr-admin");
@@ -140,7 +147,7 @@ class GlobalParameterServiceImplOutboxTest {
         when(globalParameterRepository.findByParamKey("PAR-99")).thenReturn(Optional.empty());
 
         // WHEN & THEN
-        assertThrows(NoSuchElementException.class,
+        assertThrows(ParameterNotFoundException.class,
                 () -> globalParameterService.update("PAR-99", request, "idem-4", "usr-admin"));
         verifyNoInteractions(parameterChangeRecorder);
     }
@@ -158,7 +165,7 @@ class GlobalParameterServiceImplOutboxTest {
         when(globalParameterRepository.findByParamKey("PAR-18")).thenReturn(Optional.of(param18));
 
         // WHEN & THEN
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(InvalidParameterValueException.class,
                 () -> globalParameterService.update("PAR-18", request, "idem-5", "usr-admin"));
         verifyNoInteractions(parameterChangeRecorder);
     }
