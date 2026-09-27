@@ -100,6 +100,11 @@ services:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
       EUREKA_CLIENT_ENABLED: ${EUREKA_CLIENT_ENABLED:-false}
       EUREKA_URL: ${EUREKA_URL:-http://eureka-server:8761/eureka/}
+      SPRING_CONFIG_IMPORT: ${SPRING_CONFIG_IMPORT:-optional:file:/run/secrets/app.env[.properties]}
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-1.0}
+    # Montura opcional para secretos renderizados por Vault Agent en despliegue (team-secrets-in-vault):
+    # volumes:
+    #   - /run/secrets:/run/secrets:ro
     networks:
       - backoffice-network
 

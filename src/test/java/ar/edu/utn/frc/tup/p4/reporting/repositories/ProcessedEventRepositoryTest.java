@@ -37,7 +37,7 @@ class ProcessedEventRepositoryTest {
     }
 
     @Test
-    @DisplayName("El mismo eventId no entra dos veces para el mismo consumidor")
+    @DisplayName("The same eventId cannot be inserted twice for the same consumer")
     void mismoEventIdYConsumidor_rechazaDuplicado() {
         repository.saveAndFlush(event(CONSUMER, EVENT_ID, "PAR-13", 1));
 
@@ -46,7 +46,7 @@ class ProcessedEventRepositoryTest {
     }
 
     @Test
-    @DisplayName("El mismo eventId sí entra para otro consumidor: es otro hecho")
+    @DisplayName("The same eventId is accepted for a different consumer")
     void mismoEventIdOtroConsumidor_seAcepta() {
         repository.saveAndFlush(event(CONSUMER, EVENT_ID, "PAR-13", 1));
         repository.saveAndFlush(event(OTHER_CONSUMER, EVENT_ID, "PAR-13", 1));
@@ -56,13 +56,13 @@ class ProcessedEventRepositoryTest {
     }
 
     @Test
-    @DisplayName("existsByConsumerAndEventId distingue el evento no visto")
+    @DisplayName("existsByConsumerAndEventId distinguishes an unseen event")
     void eventoNuevo_noFiguraComoProcesado() {
         assertFalse(repository.existsByConsumerAndEventId(CONSUMER, EVENT_ID));
     }
 
     @Test
-    @DisplayName("findLastVersion devuelve la version mas alta aplicada para la clave")
+    @DisplayName("findLastVersion returns the highest version applied for the key")
     void ultimaVersionPorClave_devuelveLaMasAlta() {
         repository.saveAndFlush(event(CONSUMER, "evt-1", "PAR-13", 1));
         repository.saveAndFlush(event(CONSUMER, "evt-2", "PAR-13", 3));
@@ -72,13 +72,13 @@ class ProcessedEventRepositoryTest {
     }
 
     @Test
-    @DisplayName("findLastVersion queda vacio cuando la clave todavia no se vio")
+    @DisplayName("findLastVersion is empty when the key has not been seen yet")
     void ultimaVersionClaveNueva_vacia() {
         assertTrue(repository.findLastVersion(CONSUMER, "PAR-99").isEmpty());
     }
 
     @Test
-    @DisplayName("processed_at se completa solo, en UTC")
+    @DisplayName("processed_at is automatically populated in UTC upon persisting")
     void processedAt_seCompletaAlPersistir() {
         ProcessedEvent saved = repository.saveAndFlush(event(CONSUMER, EVENT_ID, "PAR-13", 1));
 
