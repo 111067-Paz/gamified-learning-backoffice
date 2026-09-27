@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.controllers;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import jakarta.validation.ConstraintViolationException;
 import lombok.NoArgsConstructor;
 import org.slf4j.Logger;
@@ -111,7 +112,7 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * Handles requests for a global parameter that does not exist in the registry (US-01 CA1).
+     * Handles a global parameter missing from the registry (US-01 CA1).
      *
      * @param ex ParameterNotFoundException
      * @return ResponseEntity with ErrorApi and 404 status
@@ -120,6 +121,27 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorApi> handleParameterNotFound(ParameterNotFoundException ex) {
         LOG.warn("Parameter not found: {}", ex.getMessage());
         return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    /**
+     * Maps any BackofficeException subclass to ErrorApi with its own status.
+     *
+     * @param ex BackofficeException thrown by any slice
+     * @return ResponseEntity with ErrorApi and the exception status
+     */
+    @ExceptionHandler(BackofficeException.class)
+    public ResponseEntity<ErrorApi> handleBackofficeException(BackofficeException ex) {
+        // More specific than ResponseStatusException, so Spring picks this one
+        // for every slice exception; the reason is written for the client.
+        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+        HttpStatus resolvedStatus = status != null ? status : HttpStatus.INTERNAL_SERVER_ERROR;
+        String message = ex.getReason() != null ? ex.getReason() : resolvedStatus.getReasonPhrase();
+        if (resolvedStatus.is5xxServerError()) {
+            LOG.error("Backoffice exception ({}): {}", resolvedStatus.value(), message, ex);
+        } else {
+            LOG.warn("Backoffice exception ({}): {}", resolvedStatus.value(), message);
+        }
+        return buildErrorResponse(resolvedStatus, message);
     }
 
     /**

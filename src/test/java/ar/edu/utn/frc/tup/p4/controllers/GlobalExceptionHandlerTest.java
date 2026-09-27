@@ -3,6 +3,11 @@ package ar.edu.utn.frc.tup.p4.controllers;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import jakarta.validation.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -13,8 +18,10 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -241,5 +248,121 @@ public class GlobalExceptionHandlerTest {
         assertEquals(500, response.getBody().getStatus());
         assertEquals("Internal Server Error", response.getBody().getError());
         assertEquals("Ha ocurrido un error interno en el servidor.", response.getBody().getMessage());
+    }
+
+    @Test
+    @DisplayName("handleBackofficeException maps ResourceNotFoundException to 404 with its reason")
+    public void handleBackofficeException_resourceNotFound_returns404WithReason() {
+        // GIVEN
+        ResourceNotFoundException ex = new ResourceNotFoundException("No existe el recurso pedido");
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.NOT_FOUND, "No existe el recurso pedido");
+    }
+
+    @Test
+    @DisplayName("handleBackofficeException maps BusinessConflictException to 409 with its reason")
+    public void handleBackofficeException_businessConflict_returns409WithReason() {
+        // GIVEN
+        BusinessConflictException ex = new BusinessConflictException("El recurso ya existe");
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.CONFLICT, "El recurso ya existe");
+    }
+
+    @Test
+    @DisplayName("handleBackofficeException maps BusinessRuleViolationException to 422 with its reason")
+    public void handleBackofficeException_businessRuleViolation_returns422WithReason() {
+        // GIVEN
+        BusinessRuleViolationException ex = new BusinessRuleViolationException("La regla de negocio no se cumple");
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.UNPROCESSABLE_CONTENT, "La regla de negocio no se cumple");
+    }
+
+    @Test
+    @DisplayName("handleBackofficeException maps ExternalServiceUnavailableException to 503 without the cause")
+    public void handleBackofficeException_externalServiceUnavailable_returns503WithReason() {
+        // GIVEN
+        ExternalServiceUnavailableException ex = new ExternalServiceUnavailableException(
+                "El servicio externo no esta disponible", new IllegalStateException("connection refused"));
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.SERVICE_UNAVAILABLE, "El servicio externo no esta disponible");
+    }
+
+    @Test
+    @DisplayName("handleBackofficeException keeps the status of a generic BackofficeException")
+    public void handleBackofficeException_genericStatus_keepsStatusAndReason() {
+        // GIVEN
+        BackofficeException ex = new BackofficeException(HttpStatus.TOO_MANY_REQUESTS, "Demasiadas solicitudes");
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.TOO_MANY_REQUESTS, "Demasiadas solicitudes");
+    }
+
+    @Test
+    @DisplayName("handleBackofficeException falls back to the reason phrase when there is no reason")
+    public void handleBackofficeException_withoutReason_usesReasonPhrase() {
+        // GIVEN
+        BackofficeException ex = new BackofficeException(HttpStatus.BAD_REQUEST, null);
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.BAD_REQUEST, "Bad Request");
+    }
+
+    @Test
+    @DisplayName("Spring resolves BackofficeException subclasses to the explicit handler")
+    public void resolveMethod_backofficeException_prefersExplicitHandler() {
+        // GIVEN
+        ExceptionHandlerMethodResolver resolver = new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class);
+
+        // WHEN
+        Method resolved = resolver.resolveMethod(new ResourceNotFoundException("No existe"));
+
+        // THEN
+        assertNotNull(resolved);
+        assertEquals("handleBackofficeException", resolved.getName());
+    }
+
+    @Test
+    @DisplayName("Spring keeps resolving a plain ResponseStatusException to its own handler")
+    public void resolveMethod_plainResponseStatusException_keepsGenericHandler() {
+        // GIVEN
+        ExceptionHandlerMethodResolver resolver = new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class);
+
+        // WHEN
+        Method resolved = resolver.resolveMethod(new ResponseStatusException(HttpStatus.CONFLICT, "Conflicto"));
+
+        // THEN
+        assertNotNull(resolved);
+        assertEquals("handleResponseStatusException", resolved.getName());
+    }
+
+    private void assertErrorApi(ResponseEntity<ErrorApi> response, HttpStatus status, String message) {
+        assertEquals(status, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertEquals(status.value(), response.getBody().getStatus());
+        assertEquals(status.getReasonPhrase(), response.getBody().getError());
+        assertEquals(message, response.getBody().getMessage());
+        assertNotNull(response.getBody().getTimestamp());
     }
 }
