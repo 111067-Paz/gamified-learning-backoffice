@@ -3,12 +3,14 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.identity.UpstreamErrorDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.IdentityServiceException;
 import ar.edu.utn.frc.tup.p4.administration.services.IdentityAuditClient;
-import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -29,69 +31,77 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * Cliente REST del historial de auditoria del Tema 01 (US-03 T2).
- * Llama a T01 a traves del Gateway reenviando el token del operador y
- * la correlacion de la peticion en curso. El Gateway deriva la identidad
- * del JWT: este cliente no propaga headers de identidad.
+ * REST client of the Tema 01 audit history (US-03 T2). It calls T01 through
+ * the Gateway, forwarding the operator's token and the request correlation.
+ * The Gateway derives the identity from the JWT: no identity headers here.
  */
 @Service
 @RequiredArgsConstructor
 public class IdentityAuditClientImpl implements IdentityAuditClient {
 
-    /** Ruta del contrato de lectura de auditoria de T01. */
+    /** Path of the T01 audit read contract. */
     private static final String AUDIT_PATH = "/api/users/audit";
 
-    /** Ruta del detalle de un evento de auditoria de T01. */
+    /** Path of one T01 audit event. */
     private static final String AUDIT_BY_ID_PATH = AUDIT_PATH + "/{eventId}";
 
-    /** Nombre del filtro por recurso auditado. */
+    /** Name of the audited resource filter. */
     private static final String PARAM_RESOURCE = "resource";
 
-    /** Nombre del filtro por actor. */
+    /** Name of the actor filter. */
     private static final String PARAM_ACTOR_ID = "actorId";
 
-    /** Nombre del filtro por tipo de evento. */
+    /** Name of the event type filter. */
     private static final String PARAM_EVENT_TYPE = "eventType";
 
-    /** Nombre del filtro de inicio del rango temporal. */
+    /** Name of the time range start filter. */
     private static final String PARAM_FROM = "from";
 
-    /** Nombre del filtro de fin del rango temporal. */
+    /** Name of the time range end filter. */
     private static final String PARAM_TO = "to";
 
-    /** Nombre del parametro de tamanio de pagina. */
+    /** Name of the page size parameter. */
     private static final String PARAM_LIMIT = "limit";
 
-    /** Nombre del parametro de desplazamiento. */
+    /** Name of the offset parameter. */
     private static final String PARAM_OFFSET = "offset";
 
-    /** Tamanio de pagina por defecto acordado con T01. */
+    /** Default page size agreed with T01. */
     private static final int DEFAULT_LIMIT = 50;
 
-    /** Tamanio de pagina maximo acordado con T01. */
-    private static final int MAX_LIMIT = 100;
-
-    /** Tamanio de pagina minimo aceptado. */
-    private static final int MIN_LIMIT = 1;
-
-    /** Desplazamiento inicial por defecto. */
+    /** Default offset of the first page. */
     private static final int DEFAULT_OFFSET = 0;
 
-    /** Mensaje generico ante un rechazo de T01 sin cuerpo. */
+    /** Generic message when T01 rejects the call without a body. */
     private static final String DEFAULT_REJECTION_MESSAGE =
-            "El servicio de identidad rechazo la operacion";
+            "The identity service rejected the operation";
 
-    /** Mensaje generico ante un fallo interno de T01. */
+    /** Generic message when T01 fails internally. */
     private static final String DEFAULT_UPSTREAM_ERROR_MESSAGE =
-            "El servicio de identidad respondio con un error";
+            "The identity service answered with an error";
 
-    /** Cliente HTTP apuntado al Gateway de plataforma. */
+    /** Message when T01 answers 401/403 to the Backoffice call itself. */
+    private static final String CALL_REJECTED_MESSAGE =
+            "The identity service rejected the Backoffice request";
+
+    /** Message when T01 does not expose the audit history route. */
+    private static final String HISTORY_NOT_EXPOSED_MESSAGE =
+            "The identity service does not expose the audit history";
+
+    /** Message when T01 cannot be reached. */
+    private static final String UNAVAILABLE_MESSAGE =
+            "The identity service is not available";
+
+    /** Logger of the calls to T01; never logs tokens or bodies. */
+    private static final Logger LOG = LoggerFactory.getLogger(IdentityAuditClientImpl.class);
+
+    /** HTTP client pointed at the platform Gateway. */
     private final RestClient identityRestClient;
 
     /**
-     * Consulta una pagina del historial de auditoria de T01.
-     * @param query filtros y paginacion de la consulta
-     * @return pagina con items, total y offset siguiente
+     * Reads one page of the T01 audit history.
+     * @param query filters and pagination of the query
+     * @return page with items, total and next offset
      */
     @Override
     public AuditPageDto findAuditEvents(AuditQueryDto query) {
@@ -100,31 +110,31 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
                 .uri(uriBuilder -> buildAuditUri(uriBuilder, effectiveQuery))
                 .headers(this::applyOutboundContext)
                 .retrieve()
-                .body(AuditPageDto.class));
+                .body(AuditPageDto.class), true);
     }
 
     /**
-     * Consulta el detalle de un evento de auditoria de T01.
-     * @param eventId identificador del evento a recuperar
-     * @return el registro de auditoria solicitado
+     * Reads the detail of one T01 audit event.
+     * @param eventId identifier of the event
+     * @return the requested audit record
      */
     @Override
     public AuditEntryDto findAuditEventById(String eventId) {
         if (!StringUtils.hasText(eventId)) {
-            throw new IllegalArgumentException("El identificador del evento es obligatorio");
+            throw new IllegalArgumentException("The event identifier is required");
         }
         return execute(() -> identityRestClient.get()
                 .uri(AUDIT_BY_ID_PATH, eventId)
                 .headers(this::applyOutboundContext)
                 .retrieve()
-                .body(AuditEntryDto.class));
+                .body(AuditEntryDto.class), false);
     }
 
     /**
-     * Arma la URI de consulta con los filtros y la paginacion.
-     * @param uriBuilder constructor de URI relativo al Gateway
-     * @param query filtros ya normalizados de la consulta
-     * @return la URI final de la llamada a T01
+     * Builds the query URI with the filters and the pagination.
+     * @param uriBuilder URI builder relative to the Gateway
+     * @param query already defaulted filters of the query
+     * @return the final URI of the T01 call
      */
     private URI buildAuditUri(UriBuilder uriBuilder, AuditQueryDto query) {
         uriBuilder.path(AUDIT_PATH);
@@ -143,10 +153,10 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     }
 
     /**
-     * Agrega un filtro opcional solo si tiene contenido.
-     * @param uriBuilder constructor de URI en construccion
-     * @param name nombre del parametro de consulta
-     * @param value valor candidato del parametro
+     * Adds an optional filter only when it has content.
+     * @param uriBuilder URI builder in progress
+     * @param name name of the query parameter
+     * @param value candidate value of the parameter
      */
     private void addParam(UriBuilder uriBuilder, String name, String value) {
         if (StringUtils.hasText(value)) {
@@ -155,21 +165,21 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     }
 
     /**
-     * Acota el tamanio de pagina al rango acordado con T01.
-     * @param limit tamanio de pagina solicitado
-     * @return tamanio de pagina dentro del rango permitido
+     * Keeps the page size inside the range agreed with T01.
+     * @param limit requested page size
+     * @return page size inside the allowed range
      */
     private int normalizeLimit(Integer limit) {
-        if (limit == null || limit < MIN_LIMIT) {
+        if (limit == null || limit < AuditQueryDto.MIN_LIMIT) {
             return DEFAULT_LIMIT;
         }
-        return Math.min(limit, MAX_LIMIT);
+        return Math.min(limit, AuditQueryDto.MAX_LIMIT);
     }
 
     /**
-     * Descarta desplazamientos negativos o ausentes.
-     * @param offset desplazamiento solicitado
-     * @return desplazamiento valido para la consulta
+     * Discards negative or missing offsets.
+     * @param offset requested offset
+     * @return valid offset for the query
      */
     private int normalizeOffset(Integer offset) {
         if (offset == null || offset < DEFAULT_OFFSET) {
@@ -179,10 +189,10 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     }
 
     /**
-     * Reenvia el token del operador y la correlacion al Gateway.
-     * No propaga headers de identidad: el anti-spoofing del Gateway los
-     * descarta y los regenera a partir del JWT.
-     * @param headers cabeceras de la llamada saliente
+     * Forwards the operator's token and the correlation to the Gateway.
+     * Identity headers are not propagated: the Gateway anti-spoofing drops
+     * them and rebuilds them from the JWT.
+     * @param headers headers of the outgoing call
      */
     private void applyOutboundContext(HttpHeaders headers) {
         String authorization = currentRequestHeader(HttpHeaders.AUTHORIZATION);
@@ -197,9 +207,9 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     }
 
     /**
-     * Lee un header del request en curso sin retenerlo en memoria.
-     * @param name nombre del header a recuperar
-     * @return el valor recibido o null si no hay request o no viene
+     * Reads a header of the current request without keeping it.
+     * @param name name of the header
+     * @return the received value, or null without request or header
      */
     private String currentRequestHeader(String name) {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
@@ -211,8 +221,8 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     }
 
     /**
-     * Recupera la correlacion vigente o genera una nueva.
-     * @return identificador de correlacion para la llamada saliente
+     * Returns the current correlation or creates a new one.
+     * @return correlation identifier of the outgoing call
      */
     private String currentRequestId() {
         String requestId = MDC.get(GatewayAuthenticationFilter.MDC_REQUEST_ID);
@@ -220,19 +230,20 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     }
 
     /**
-     * Ejecuta la llamada traduciendo los fallos del upstream.
-     * @param call invocacion HTTP a ejecutar
-     * @param <T> tipo de la respuesta esperada
-     * @return el cuerpo devuelto por T01
+     * Runs the call translating the upstream failures.
+     * @param call HTTP invocation to run
+     * @param collectionQuery true when the call lists a collection
+     * @param <T> type of the expected response
+     * @return the body returned by T01
      */
-    private <T> T execute(Supplier<T> call) {
+    private <T> T execute(Supplier<T> call, boolean collectionQuery) {
         try {
             return call.get();
         } catch (RestClientResponseException upstreamError) {
-            throw translate(upstreamError);
+            throw translate(upstreamError, collectionQuery);
         } catch (ResourceAccessException transportError) {
             throw new IdentityServiceException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "El servicio de identidad no esta disponible", transportError);
+                    UNAVAILABLE_MESSAGE, transportError);
         } catch (RestClientException unexpectedError) {
             throw new IdentityServiceException(HttpStatus.BAD_GATEWAY,
                     DEFAULT_UPSTREAM_ERROR_MESSAGE, unexpectedError);
@@ -240,12 +251,29 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     }
 
     /**
-     * Traduce el error del upstream conservando su semantica.
-     * @param upstreamError respuesta de error devuelta por T01
-     * @return excepcion propia con el estado HTTP adecuado
+     * Translates the upstream error keeping its meaning for our client.
+     * @param upstreamError error response returned by T01
+     * @param collectionQuery true when the call lists a collection
+     * @return own exception with the right HTTP status
      */
-    private IdentityServiceException translate(RestClientResponseException upstreamError) {
+    private IdentityServiceException translate(RestClientResponseException upstreamError,
+                                               boolean collectionQuery) {
         HttpStatusCode status = upstreamError.getStatusCode();
+        if (status.value() == HttpStatus.UNAUTHORIZED.value()
+                || status.value() == HttpStatus.FORBIDDEN.value()) {
+            // A 401/403 from T01 rejects the Backoffice call, not the person's
+            // session: answering 401 would make the SPA log the ADMIN out.
+            LOG.warn("T01 rejected the audit call with status {}", status.value());
+            return new IdentityServiceException(HttpStatus.BAD_GATEWAY,
+                    CALL_REJECTED_MESSAGE, upstreamError);
+        }
+        if (collectionQuery && status.value() == HttpStatus.NOT_FOUND.value()) {
+            // A collection always exists: a 404 means T01 does not route the
+            // history, not that our /audit resource is missing.
+            LOG.warn("T01 does not expose the audit history (status 404)");
+            return new IdentityServiceException(HttpStatus.BAD_GATEWAY,
+                    HISTORY_NOT_EXPOSED_MESSAGE, upstreamError);
+        }
         if (status.is4xxClientError()) {
             String businessMessage = upstreamMessage(upstreamError);
             String reason = businessMessage == null ? DEFAULT_REJECTION_MESSAGE : businessMessage;
@@ -256,19 +284,22 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     }
 
     /**
-     * Extrae el mensaje de negocio del ErrorApi devuelto por T01.
-     * @param upstreamError respuesta de error devuelta por T01
-     * @return el mensaje recibido o null si no vino informado
+     * Reads the business message from an ErrorApi or a problem+json body.
+     * @param upstreamError error response returned by T01
+     * @return the received message, or null when there is none
      */
     private String upstreamMessage(RestClientResponseException upstreamError) {
         try {
-            ErrorApi body = upstreamError.getResponseBodyAs(ErrorApi.class);
-            if (body != null && StringUtils.hasText(body.getMessage())) {
+            UpstreamErrorDto body = upstreamError.getResponseBodyAs(UpstreamErrorDto.class);
+            if (body == null) {
+                return null;
+            }
+            if (StringUtils.hasText(body.getMessage())) {
                 return body.getMessage();
             }
+            return StringUtils.hasText(body.getDetail()) ? body.getDetail() : null;
         } catch (RestClientException | IllegalStateException conversionError) {
             return null;
         }
-        return null;
     }
 }
