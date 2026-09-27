@@ -97,23 +97,62 @@ public class GatewayAuthenticationFilterTest {
     }
 
     /**
-     * Los roles desconocidos se descartan sin anular a los validos.
+     * Unknown roles are discarded without dropping the valid ones.
      */
     @Test
-    @DisplayName("Roles mixtos conservan solo los reconocidos")
-    public void doFilter_conRolesMixtos_conservaSoloLosValidos() throws Exception {
+    @DisplayName("Mixed roles keep only the ones of the Gateway v3 contract")
+    public void doFilter_withMixedRoles_keepsOnlyContractRoles() throws Exception {
         // GIVEN
         request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "user");
         request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ID, "usr-2");
-        request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ROLES, "ADMIN,AUDITOR,PROFESOR");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ROLES, "ADMIN,AUDITOR,PROFESSOR");
 
         // WHEN
         filter.doFilter(request, response, new MockFilterChain());
 
         // THEN
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        assertNotNull(authentication, "Los roles validos debieron sobrevivir");
-        assertEquals(Set.of("ROLE_ADMIN", "ROLE_PROFESOR"), authorities(authentication));
+        assertNotNull(authentication, "The valid roles must survive");
+        assertEquals(Set.of("ROLE_ADMIN", "ROLE_PROFESSOR"), authorities(authentication));
+    }
+
+    /**
+     * Every person role of the Gateway v3 contract is accepted.
+     */
+    @Test
+    @DisplayName("GESTOR, PROFESSOR and STUDENT are accepted as contract roles")
+    public void doFilter_withEveryContractRole_grantsEachRole() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "user");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ID, "usr-6");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ROLES, "ADMIN,GESTOR,PROFESSOR,STUDENT");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(authentication, "The contract roles must authenticate");
+        assertEquals(Set.of("ROLE_ADMIN", "ROLE_GESTOR", "ROLE_PROFESSOR", "ROLE_STUDENT"),
+                authorities(authentication));
+    }
+
+    /**
+     * The legacy Spanish role names are no longer part of the contract.
+     */
+    @Test
+    @DisplayName("Legacy PROFESOR and ALUMNO role names leave no identity")
+    public void doFilter_withLegacyRoleNames_doesNotAuthenticate() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "user");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ID, "usr-7");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ROLES, "PROFESOR,ALUMNO");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
     }
 
     /**
@@ -151,11 +190,32 @@ public class GatewayAuthenticationFilterTest {
     }
 
     /**
-     * Un microservicio obtiene ROLE_MS mas sus scopes declarados.
+     * A microservice declaring MS in X-Service-Scopes gets ROLE_MS plus its scopes.
      */
     @Test
-    @DisplayName("Microservicio obtiene ROLE_MS y sus scopes")
-    public void doFilter_conMicroservicioYScopes_autenticaConRolMsYScopes() throws Exception {
+    @DisplayName("A service declaring MS gets ROLE_MS and its scopes")
+    public void doFilter_withServiceDeclaringMs_grantsServiceRoleAndScopes() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "challenge-service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_SCOPES, "MS,READ_PARAMS");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(authentication, "The edge must authenticate the microservice");
+        assertEquals("challenge-service", authentication.getName());
+        assertEquals(Set.of("ROLE_MS", "SCOPE_READ_PARAMS"), authorities(authentication));
+    }
+
+    /**
+     * MS is read from the header, never assumed for a service caller.
+     */
+    @Test
+    @DisplayName("A service without MS stays authenticated with its scopes but without ROLE_MS")
+    public void doFilter_withServiceWithoutMs_grantsScopesWithoutServiceRole() throws Exception {
         // GIVEN
         request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
         request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "challenge-service");
@@ -166,9 +226,28 @@ public class GatewayAuthenticationFilterTest {
 
         // THEN
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        assertNotNull(authentication, "El borde debio autenticar al microservicio");
-        assertEquals("challenge-service", authentication.getName());
-        assertEquals(Set.of("ROLE_MS", "SCOPE_READ_PARAMS"), authorities(authentication));
+        assertNotNull(authentication, "The service identity must still be registered");
+        assertEquals(Set.of("SCOPE_READ_PARAMS"), authorities(authentication));
+    }
+
+    /**
+     * The MS role is normalized like any other value of the header.
+     */
+    @Test
+    @DisplayName("A lowercase ms with spaces is normalized to ROLE_MS")
+    public void doFilter_withLowercaseMs_normalizesToServiceRole() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "llm-service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_SCOPES, " ms ");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(authentication, "The service must be authenticated");
+        assertEquals(Set.of("ROLE_MS"), authorities(authentication));
     }
 
     /**
@@ -207,24 +286,24 @@ public class GatewayAuthenticationFilterTest {
     }
 
     /**
-     * Los valores del header se normalizan antes de compararse.
+     * Header values are normalized before being compared.
      */
     @Test
-    @DisplayName("Roles en minuscula y con espacios se normalizan")
-    public void doFilter_conRolesEnMinusculaYEspacios_normalizaLasAutoridades() throws Exception {
+    @DisplayName("Lowercase roles with spaces are normalized")
+    public void doFilter_withLowercaseRolesAndSpaces_normalizesAuthorities() throws Exception {
         // GIVEN
         request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "User");
         request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ID, " usr-5 ");
-        request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ROLES, " admin , profesor ");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_USER_ROLES, " admin , professor ");
 
         // WHEN
         filter.doFilter(request, response, new MockFilterChain());
 
         // THEN
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        assertNotNull(authentication, "La normalizacion debio permitir autenticar");
+        assertNotNull(authentication, "Normalization must allow the authentication");
         assertEquals("usr-5", authentication.getName());
-        assertEquals(Set.of("ROLE_ADMIN", "ROLE_PROFESOR"), authorities(authentication));
+        assertEquals(Set.of("ROLE_ADMIN", "ROLE_PROFESSOR"), authorities(authentication));
     }
 
     /**
@@ -251,6 +330,88 @@ public class GatewayAuthenticationFilterTest {
         assertEquals(traceparent, captured[1]);
         assertNull(MDC.get(GatewayAuthenticationFilter.MDC_REQUEST_ID));
         assertNull(MDC.get(GatewayAuthenticationFilter.MDC_TRACEPARENT));
+    }
+
+    /**
+     * The longest X-Request-Id the contract allows still reaches the MDC.
+     */
+    @Test
+    @DisplayName("A 64-character X-Request-Id is the upper bound and reaches the MDC")
+    public void doFilter_withRequestIdAtMaxLength_propagatesItToMdc() throws Exception {
+        // GIVEN
+        String requestId = "a".repeat(64);
+        request.addHeader(GatewayAuthenticationFilter.HEADER_REQUEST_ID, requestId);
+
+        // WHEN
+        String captured = requestIdSeenByChain();
+
+        // THEN
+        assertEquals(requestId, captured);
+    }
+
+    /**
+     * One character over the limit is discarded.
+     */
+    @Test
+    @DisplayName("A 65-character X-Request-Id is discarded from the MDC")
+    public void doFilter_withRequestIdOverMaxLength_discardsIt() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_REQUEST_ID, "a".repeat(65));
+
+        // WHEN
+        String captured = requestIdSeenByChain();
+
+        // THEN
+        assertNull(captured);
+    }
+
+    /**
+     * Characters outside [A-Za-z0-9._-] are rejected, so they never reach logs.
+     */
+    @Test
+    @DisplayName("An X-Request-Id with forbidden characters is discarded from the MDC")
+    public void doFilter_withRequestIdWithForbiddenCharacters_discardsIt() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_REQUEST_ID, "abc 123<script>");
+
+        // WHEN
+        String captured = requestIdSeenByChain();
+
+        // THEN
+        assertNull(captured);
+    }
+
+    /**
+     * Dots, dashes and underscores are part of the allowed alphabet.
+     */
+    @Test
+    @DisplayName("An X-Request-Id with dots, dashes and underscores is accepted")
+    public void doFilter_withRequestIdWithAllowedSymbols_propagatesItToMdc() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_REQUEST_ID, "req_01.a-B");
+
+        // WHEN
+        String captured = requestIdSeenByChain();
+
+        // THEN
+        assertEquals("req_01.a-B", captured);
+    }
+
+    /**
+     * A discarded X-Request-Id never blocks the identity of the request.
+     */
+    @Test
+    @DisplayName("An invalid X-Request-Id does not prevent the authentication")
+    public void doFilter_withInvalidRequestId_stillAuthenticates() throws Exception {
+        // GIVEN
+        givenAdminHeaders();
+        request.addHeader(GatewayAuthenticationFilter.HEADER_REQUEST_ID, "bad id");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication());
     }
 
     /**
@@ -350,7 +511,7 @@ public class GatewayAuthenticationFilterTest {
         request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
         request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "challenge-service");
         request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_SCOPES,
-                "READ_PARAMS,WRITE_EVERYTHING");
+                "MS,READ_PARAMS,WRITE_EVERYTHING");
 
         // WHEN
         filter.doFilter(request, response, new MockFilterChain());
@@ -360,6 +521,13 @@ public class GatewayAuthenticationFilterTest {
         assertNotNull(authentication, "El microservicio debio autenticarse");
         assertEquals(Set.of("ROLE_MS", "SCOPE_READ_PARAMS"), authorities(authentication),
                 "Solo deben sobrevivir los scopes de la lista permitida");
+    }
+
+    private String requestIdSeenByChain() throws Exception {
+        String[] captured = new String[1];
+        FilterChain capturingChain = (req, res) -> captured[0] = MDC.get(GatewayAuthenticationFilter.MDC_REQUEST_ID);
+        filter.doFilter(request, response, capturingChain);
+        return captured[0];
     }
 
     private Set<String> authorities(Authentication authentication) {

@@ -70,34 +70,111 @@ class GatewaySecurityIntegrationTest {
     }
 
     @Test
-    @DisplayName("A PROFESOR identity is rejected from an ADMIN-only endpoint with ErrorApi 403")
-    void adminOnly_withProfesorRole_returns403WithErrorApi() throws Exception {
+    @DisplayName("A PROFESSOR identity is rejected from an ADMIN-only endpoint with ErrorApi 403")
+    void adminOnly_withProfessorRole_returns403WithErrorApi() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-profesor-1")
-                        .header("X-User-Roles", "PROFESOR"))
+                        .header("X-User-Id", "usr-professor-1")
+                        .header("X-User-Roles", "PROFESSOR"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.error").value("Forbidden"));
     }
 
     @Test
-    @DisplayName("A PROFESOR identity reaches an ADMIN-or-PROFESOR endpoint")
-    void adminOrProfesor_withProfesorRole_returns200() throws Exception {
-        mockMvc.perform(get(SecuredTestController.ADMIN_OR_PROFESOR_PATH)
+    @DisplayName("A PROFESSOR identity reaches an ADMIN-or-PROFESSOR endpoint")
+    void adminOrProfessor_withProfessorRole_returns200() throws Exception {
+        mockMvc.perform(get(SecuredTestController.ADMIN_OR_PROFESSOR_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-profesor-1")
-                        .header("X-User-Roles", "PROFESOR"))
+                        .header("X-User-Id", "usr-professor-1")
+                        .header("X-User-Roles", "PROFESSOR"))
                 .andExpect(status().isOk());
     }
 
     @Test
-    @DisplayName("An ALUMNO identity is rejected from an ADMIN-or-PROFESOR endpoint")
-    void adminOrProfesor_withAlumnoRole_returns403() throws Exception {
-        mockMvc.perform(get(SecuredTestController.ADMIN_OR_PROFESOR_PATH)
+    @DisplayName("A STUDENT identity is rejected from an ADMIN-or-PROFESSOR endpoint")
+    void adminOrProfessor_withStudentRole_returns403() throws Exception {
+        mockMvc.perform(get(SecuredTestController.ADMIN_OR_PROFESSOR_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-alumno-1")
-                        .header("X-User-Roles", "ALUMNO"))
+                        .header("X-User-Id", "usr-student-1")
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("The legacy PROFESOR role name is outside the Gateway v3 contract and leaves no identity")
+    void adminOrProfessor_withLegacyProfesorRole_returns401() throws Exception {
+        mockMvc.perform(get(SecuredTestController.ADMIN_OR_PROFESSOR_PATH)
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "usr-professor-1")
+                        .header("X-User-Roles", "PROFESOR"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("A GESTOR identity is authenticated but no current endpoint grants it access")
+    void adminOnly_withGestorRole_returns403() throws Exception {
+        mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "usr-gestor-1")
+                        .header("X-User-Roles", "GESTOR"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("An endpoint under the configured public path is reachable without Gateway headers")
+    void publicPath_withoutHeaders_returns200() throws Exception {
+        mockMvc.perform(get(SecuredTestController.PUBLIC_PATH)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("An X-Request-Id outside the contract format does not block the request")
+    void adminOnly_withInvalidRequestId_stillReturns200() throws Exception {
+        mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "usr-admin-1")
+                        .header("X-User-Roles", "ADMIN")
+                        .header("X-Request-Id", "bad id <script>"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR identity reads parameters through PARAMETER_READERS")
+    void parameterReaders_withProfessorRole_returns200() throws Exception {
+        mockMvc.perform(get(SecuredTestController.PARAMETER_READERS_PATH)
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "usr-professor-1")
+                        .header("X-User-Roles", "PROFESSOR"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("A STUDENT identity cannot read parameters through PARAMETER_READERS")
+    void parameterReaders_withStudentRole_returns403() throws Exception {
+        mockMvc.perform(get(SecuredTestController.PARAMETER_READERS_PATH)
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "usr-student-1")
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("A service declaring MS and the read scope reads parameters through PARAMETER_READERS")
+    void parameterReaders_withServiceRoleAndScope_returns200() throws Exception {
+        mockMvc.perform(get(SecuredTestController.PARAMETER_READERS_PATH)
+                        .header("X-Principal-Type", "service")
+                        .header("X-Service-Id", "challenge-service")
+                        .header("X-Service-Scopes", "MS,READ_PARAMS"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("A service with the read scope but without the MS role is rejected by PARAMETER_READERS")
+    void parameterReaders_withScopeButWithoutServiceRole_returns403() throws Exception {
+        mockMvc.perform(get(SecuredTestController.PARAMETER_READERS_PATH)
+                        .header("X-Principal-Type", "service")
+                        .header("X-Service-Id", "challenge-service")
+                        .header("X-Service-Scopes", "READ_PARAMS"))
                 .andExpect(status().isForbidden());
     }
 
@@ -127,7 +204,7 @@ class GatewaySecurityIntegrationTest {
         mockMvc.perform(get(SecuredTestController.SERVICE_SCOPE_PATH)
                         .header("X-Principal-Type", "service")
                         .header("X-Service-Id", "svc-reports")
-                        .header("X-Service-Scopes", "READ_PARAMS"))
+                        .header("X-Service-Scopes", "MS,READ_PARAMS"))
                 .andExpect(status().isOk());
     }
 
@@ -137,7 +214,7 @@ class GatewaySecurityIntegrationTest {
         mockMvc.perform(get(SecuredTestController.SERVICE_SCOPE_PATH)
                         .header("X-Principal-Type", "service")
                         .header("X-Service-Id", "svc-reports")
-                        .header("X-Service-Scopes", "WRITE_EVERYTHING"))
+                        .header("X-Service-Scopes", "MS,WRITE_EVERYTHING"))
                 .andExpect(status().isForbidden());
     }
 

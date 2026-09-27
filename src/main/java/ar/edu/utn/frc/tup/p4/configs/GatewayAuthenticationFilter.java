@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Filtro de borde del Backoffice (US-03 T1).
@@ -70,15 +71,25 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
     /** Prefijo de autoridad para los scopes de microservicio. */
     private static final String SCOPE_PREFIX = "SCOPE_";
 
-    /** Rol asignado a los llamadores de tipo microservicio. */
+    /**
+     * Service role of the API Gateway contract v3: it travels inside
+     * X-Service-Scopes ("roles first, then scopes") and is never assumed.
+     */
     private static final String ROLE_SERVICE = "MS";
 
     /** Separador de roles y de scopes dentro de un header. */
     private static final String VALUE_SEPARATOR = ",";
 
-    /** Roles de persona aceptados por el contrato cerrado con T01. */
+    /** Person roles defined by the API Gateway contract v3 of T01. */
     private static final Set<String> ALLOWED_USER_ROLES =
-            Set.of("ADMIN", "PROFESOR", "ALUMNO");
+            Set.of("ADMIN", "GESTOR", "PROFESSOR", "STUDENT");
+
+    /**
+     * Shape of X-Request-Id accepted by the API Gateway contract v3. Any other
+     * value is kept out of the MDC, so it never reaches logs, the outbox rows
+     * or the calls to other services.
+     */
+    private static final Pattern REQUEST_ID_PATTERN = Pattern.compile("[A-Za-z0-9._-]{1,64}");
 
     /** Scopes de microservicio aceptados por la matriz de roles. */
     private static final Set<String> ALLOWED_SERVICE_SCOPES =
@@ -130,13 +141,19 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
     }
 
     /**
-     * Copia los identificadores de correlacion al MDC de logging.
+     * Copies the correlation identifiers to the logging MDC. An X-Request-Id
+     * outside the contract format is discarded without echoing its value, and
+     * the request goes on.
      * @param request peticion HTTP entrante
      */
     private void populateCorrelation(HttpServletRequest request) {
         String requestId = header(request, HEADER_REQUEST_ID);
         if (StringUtils.hasText(requestId)) {
-            MDC.put(MDC_REQUEST_ID, requestId);
+            if (REQUEST_ID_PATTERN.matcher(requestId).matches()) {
+                MDC.put(MDC_REQUEST_ID, requestId);
+            } else {
+                LOG.warn("X-Request-Id con formato invalido descartado en el borde");
+            }
         }
         String traceparent = header(request, HEADER_TRACEPARENT);
         if (StringUtils.hasText(traceparent)) {
@@ -198,7 +215,9 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
     }
 
     /**
-     * Autentica a un microservicio y traduce sus scopes a autoridades.
+     * Authenticates a microservice from the roles and scopes it declares. The
+     * MS role is granted only when X-Service-Scopes carries it; without it the
+     * service stays authenticated with its scopes but without ROLE_MS.
      * @param request peticion HTTP entrante
      */
     private void authenticateService(HttpServletRequest request) {
@@ -207,10 +226,7 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
             LOG.warn("Llamada de microservicio sin identificador");
             return;
         }
-        List<GrantedAuthority> authorities = new ArrayList<>();
-        authorities.add(new SimpleGrantedAuthority(ROLE_PREFIX + ROLE_SERVICE));
-        addScopes(authorities, header(request, HEADER_SERVICE_SCOPES));
-        register(request, serviceId, authorities);
+        register(request, serviceId, serviceAuthorities(header(request, HEADER_SERVICE_SCOPES)));
     }
 
     /**
@@ -235,22 +251,27 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
     }
 
     /**
-     * Agrega los scopes declarados por el microservicio llamador.
-     * @param authorities coleccion destino de autoridades
+     * Translates X-Service-Scopes into authorities: the MS role becomes
+     * ROLE_MS and each allowed scope becomes a SCOPE_ authority.
      * @param rawScopes contenido crudo del header de scopes
+     * @return the derived authorities, empty when none is recognized
      */
-    private void addScopes(List<GrantedAuthority> authorities, String rawScopes) {
+    private List<GrantedAuthority> serviceAuthorities(String rawScopes) {
+        List<GrantedAuthority> authorities = new ArrayList<>();
         if (!StringUtils.hasText(rawScopes)) {
-            return;
+            return authorities;
         }
         for (String scope : rawScopes.split(VALUE_SEPARATOR)) {
             String candidate = scope.trim().toUpperCase(Locale.ROOT);
-            if (ALLOWED_SERVICE_SCOPES.contains(candidate)) {
+            if (ROLE_SERVICE.equals(candidate)) {
+                authorities.add(new SimpleGrantedAuthority(ROLE_PREFIX + ROLE_SERVICE));
+            } else if (ALLOWED_SERVICE_SCOPES.contains(candidate)) {
                 authorities.add(new SimpleGrantedAuthority(SCOPE_PREFIX + candidate));
             } else if (StringUtils.hasText(candidate)) {
                 LOG.warn("Scope no reconocido descartado en el borde");
             }
         }
+        return authorities;
     }
 
     /**
