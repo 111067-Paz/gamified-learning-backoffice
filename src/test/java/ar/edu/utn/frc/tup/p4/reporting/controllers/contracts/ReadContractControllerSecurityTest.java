@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -92,6 +93,27 @@ class ReadContractControllerSecurityTest {
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> controller.findAll());
+        verifyNoInteractions(readContractService);
+    }
+
+    @Test
+    @DisplayName("STUDENT cannot list the read contracts")
+    void findAll_student_isDenied() {
+        // GIVEN
+        authenticateWith("ROLE_STUDENT");
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> controller.findAll());
+        verifyNoInteractions(readContractService);
+    }
+
+    @Test
+    @DisplayName("A request without authentication cannot list the read contracts")
+    void findAll_anonymous_isRejected() {
+        // GIVEN: empty security context
+
+        // WHEN / THEN
+        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> controller.findAll());
         verifyNoInteractions(readContractService);
     }
 

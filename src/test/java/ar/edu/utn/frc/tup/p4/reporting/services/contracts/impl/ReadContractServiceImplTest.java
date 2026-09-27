@@ -197,6 +197,87 @@ class ReadContractServiceImplTest {
     }
 
     @Test
+    @DisplayName("A theme without data mechanism stays NOT_APPLICABLE even if it has an ingestion row")
+    void findAll_themeWithoutMechanismButWithStats_staysNotApplicableAndShowsCounters() {
+        // GIVEN
+        when(sourceContractRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(contract("T04", ContractMechanism.NONE, null)));
+        when(ingestionStatsQuery.findAllSourceStats()).thenReturn(List.of(stats("T04", true, 90)));
+
+        // WHEN
+        ReadContractResponseDto contract = service.findAll().get(0);
+
+        // THEN
+        assertEquals(FreshnessStatus.NOT_APPLICABLE, contract.getFreshness());
+        assertEquals(10, contract.getEventsProcessed());
+    }
+
+    @Test
+    @DisplayName("A stale theme keeps STALE even when the stats flag it with no minutes yet computed")
+    void findAll_staleThemeWithLastEvent_isStale() {
+        // GIVEN
+        SourceIngestionStatsDto staleStats = SourceIngestionStatsDto.builder()
+                .sourceTeam("T08").lastEventAt(LAST_EVENT_AT).stale(true).thresholdMinutes(THRESHOLD).build();
+        when(sourceContractRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(contract("T08", ContractMechanism.KAFKA_REST, null)));
+        when(ingestionStatsQuery.findAllSourceStats()).thenReturn(List.of(staleStats));
+
+        // WHEN
+        ReadContractResponseDto contract = service.findAll().get(0);
+
+        // THEN
+        assertEquals(FreshnessStatus.STALE, contract.getFreshness());
+        assertNull(contract.getMinutesSinceLastEvent());
+    }
+
+    @Test
+    @DisplayName("Duplicated stats of the same theme do not break the join: the first one wins")
+    void findAll_duplicatedStatsForTheme_keepsTheFirst() {
+        // GIVEN
+        when(sourceContractRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(contract("T03", ContractMechanism.KAFKA, "CHALLENGE_COMPLETED")));
+        when(ingestionStatsQuery.findAllSourceStats())
+                .thenReturn(List.of(stats("T03", false, 2), stats("T03", true, 40)));
+
+        // WHEN
+        ReadContractResponseDto contract = service.findAll().get(0);
+
+        // THEN
+        assertEquals(FreshnessStatus.FRESH, contract.getFreshness());
+        assertEquals(2L, contract.getMinutesSinceLastEvent());
+    }
+
+    @Test
+    @DisplayName("Blank segments of the stored event types are dropped")
+    void findAll_eventTypesWithBlankSegments_dropsThem() {
+        // GIVEN
+        when(sourceContractRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(contract("T02", ContractMechanism.KAFKA, ",ROSTER_UPDATED,, ,SURVEY_SUBMITTED,")));
+        when(ingestionStatsQuery.findAllSourceStats()).thenReturn(List.of());
+
+        // WHEN
+        ReadContractResponseDto contract = service.findAll().get(0);
+
+        // THEN
+        assertEquals(List.of("ROSTER_UPDATED", "SURVEY_SUBMITTED"), contract.getEventTypes());
+    }
+
+    @Test
+    @DisplayName("Blank stored event types become an empty list, never null")
+    void findAll_blankEventTypes_returnsEmptyList() {
+        // GIVEN
+        when(sourceContractRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(contract("T05", ContractMechanism.KAFKA, "   ")));
+        when(ingestionStatsQuery.findAllSourceStats()).thenReturn(List.of());
+
+        // WHEN
+        ReadContractResponseDto contract = service.findAll().get(0);
+
+        // THEN
+        assertTrue(contract.getEventTypes().isEmpty());
+    }
+
+    @Test
     @DisplayName("The registry drives the list: stats of an unregistered theme are ignored and order is kept")
     void findAll_statsOfUnregisteredTheme_areIgnoredAndRegistryOrderIsKept() {
         // GIVEN

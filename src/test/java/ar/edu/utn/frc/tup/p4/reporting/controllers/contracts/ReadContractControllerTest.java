@@ -16,6 +16,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -28,6 +29,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(MockitoExtension.class)
 class ReadContractControllerTest {
 
+    /** Value of app.api.private-path in application.properties. */
+    private static final String GATEWAY_PRIVATE_PATH = "/api/backoffice";
+
     @Mock
     private ReadContractService readContractService;
 
@@ -35,7 +39,44 @@ class ReadContractControllerTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(new ReadContractController(readContractService)).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(new ReadContractController(readContractService))
+                .addPlaceholderValue("app.api.private-path", GATEWAY_PRIVATE_PATH)
+                .build();
+    }
+
+    @Test
+    @DisplayName("GET /contracts is also served under the gateway private path")
+    void findAll_gatewayPrivatePath_isMapped() throws Exception {
+        // GIVEN
+        when(readContractService.findAll()).thenReturn(List.of(ReadContractResponseDto.builder()
+                .sourceTeam("T02").mechanism(ContractMechanism.KAFKA)
+                .contractStatus(ContractStatus.REQUEST_READY).freshness(FreshnessStatus.NO_EVENTS).build()));
+
+        // WHEN / THEN
+        mockMvc.perform(get(GATEWAY_PRIVATE_PATH + "/reports/contracts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].sourceTeam").value("T02"))
+                .andExpect(jsonPath("$[0].freshness").value("NO_EVENTS"));
+    }
+
+    @Test
+    @DisplayName("A theme without events serializes its optional fields as null and its counters as zero")
+    void findAll_themeWithoutEvents_serializesNullsAndZeroCounters() throws Exception {
+        // GIVEN
+        when(readContractService.findAll()).thenReturn(List.of(ReadContractResponseDto.builder()
+                .sourceTeam("T04").sourceName("Teoricos").mechanism(ContractMechanism.NONE)
+                .eventTypes(List.of()).contractStatus(ContractStatus.NO_CONTRACT)
+                .freshness(FreshnessStatus.NOT_APPLICABLE).build()));
+
+        // WHEN / THEN
+        mockMvc.perform(get("/api/reports/contracts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].topic").value(nullValue()))
+                .andExpect(jsonPath("$[0].contractVersion").value(nullValue()))
+                .andExpect(jsonPath("$[0].lastEventAt").value(nullValue()))
+                .andExpect(jsonPath("$[0].eventTypes").isEmpty())
+                .andExpect(jsonPath("$[0].eventsProcessed").value(0))
+                .andExpect(jsonPath("$[0].freshness").value("NOT_APPLICABLE"));
     }
 
     @Test
