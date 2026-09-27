@@ -1,0 +1,30 @@
+package ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider;
+
+import jakarta.validation.constraints.NotBlank;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+/**
+ * Request payload to test model connectivity through a credential.
+ */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class TestModelRequestDto {
+
+    /**
+     * Identifier of the model to test.
+     */
+    @NotBlank(message = "modelId is required")
+    private String modelId;
+
+    /**
+     * Optional slot number for testing configuration.
+     */
+    private Integer slot;
+}

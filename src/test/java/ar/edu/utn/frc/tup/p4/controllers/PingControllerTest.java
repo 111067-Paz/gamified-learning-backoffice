@@ -32,4 +32,10 @@ public class PingControllerTest {
         this.mockMvc.perform(get("/ping")).andDo(print()).andExpect(status().isOk())
                 .andExpect(content().string(containsString("pong")));
     }
+
+    @Test
+    public void publicPingThroughGatewayContractTest() throws Exception {
+        this.mockMvc.perform(get("/api/backoffice/public/ping")).andDo(print()).andExpect(status().isOk())
+                .andExpect(content().string(containsString("pong")));
+    }
 }

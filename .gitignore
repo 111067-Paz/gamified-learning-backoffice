@@ -40,3 +40,10 @@ docs/api_doc/swagger.json
 ### Vault Agent (team-secrets-in-vault) ###
 .vault/
 
+### Claude / Antigravity tooling ###
+.claude/
+
+### Platform templates ###
+.tpi/platform/.env
+.tpi/platform/.generated/
+

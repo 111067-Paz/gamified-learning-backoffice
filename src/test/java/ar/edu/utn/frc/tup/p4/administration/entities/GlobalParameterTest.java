@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.entities;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -10,12 +11,13 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-@DisplayName("Tests unitarios para la entidad GlobalParameter")
+@Tag("unit")
+@DisplayName("Unit tests for GlobalParameter entity")
 class GlobalParameterTest {
 
     @Test
-    @DisplayName("Debe instanciar y asignar atributos correctamente mediante Builder")
-    void builder_atributosCompletos_instanciaValida() {
+    @DisplayName("builder should instantiate and set all attributes correctly")
+    void builder_fullAttributes_validInstance() {
         // GIVEN
         UUID id = UUID.randomUUID();
         String paramKey = "PAR-01";
@@ -34,6 +36,9 @@ class GlobalParameterTest {
                 .description(description)
                 .value(value)
                 .version(version)
+                .status("CONFIRMED")
+                .valueType("OBJECT")
+                .consumers("T03")
                 .updatedBy(updatedBy)
                 .updatedAt(updatedAt)
                 .build();
@@ -46,13 +51,16 @@ class GlobalParameterTest {
         assertEquals(description, parameter.getDescription());
         assertEquals(value, parameter.getValue());
         assertEquals(version, parameter.getVersion());
+        assertEquals("CONFIRMED", parameter.getStatus());
+        assertEquals("OBJECT", parameter.getValueType());
+        assertEquals("T03", parameter.getConsumers());
         assertEquals(updatedBy, parameter.getUpdatedBy());
         assertEquals(updatedAt, parameter.getUpdatedAt());
     }
 
     @Test
-    @DisplayName("Debe permitir modificar propiedades mediante setters y constructor por defecto")
-    void setters_modificarPropiedades_valoresActualizados() {
+    @DisplayName("setters and default constructor should allow modifying properties correctly")
+    void setters_modifyProperties_valuesUpdated() {
         // GIVEN
         GlobalParameter parameter = new GlobalParameter();
         UUID id = UUID.randomUUID();
@@ -65,6 +73,9 @@ class GlobalParameterTest {
         parameter.setDescription("Límite de intentos");
         parameter.setValue(3);
         parameter.setVersion(2);
+        parameter.setStatus("CONFIRMED");
+        parameter.setValueType("INTEGER");
+        parameter.setConsumers("T03");
         parameter.setUpdatedBy("USR-ADMIN-02");
         parameter.setUpdatedAt(now);
 
@@ -75,6 +86,9 @@ class GlobalParameterTest {
         assertEquals("Límite de intentos", parameter.getDescription());
         assertEquals(3, parameter.getValue());
         assertEquals(2, parameter.getVersion());
+        assertEquals("CONFIRMED", parameter.getStatus());
+        assertEquals("INTEGER", parameter.getValueType());
+        assertEquals("T03", parameter.getConsumers());
         assertEquals("USR-ADMIN-02", parameter.getUpdatedBy());
         assertEquals(now, parameter.getUpdatedAt());
     }

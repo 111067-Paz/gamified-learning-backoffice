@@ -37,7 +37,7 @@ public class PingController {
                             schema = @Schema(implementation = ErrorApi.class))
             )
     })
-    @GetMapping("/ping")
+    @GetMapping({"${app.api.public-path}/ping", "/ping"})
     public String pong() {
         return "pong";
     }
