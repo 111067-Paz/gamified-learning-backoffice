@@ -20,60 +20,60 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 /**
- * Traduce los rechazos de la cadena de Spring Security al DTO ErrorApi.
- * El GlobalExceptionHandler no alcanza estos casos porque ocurren en la
- * cadena de filtros, antes de que intervenga el DispatcherServlet.
+ * Translates the Spring Security rejections into the ErrorApi DTO.
+ * GlobalExceptionHandler cannot reach them: they happen in the filter
+ * chain, before the DispatcherServlet takes part.
  */
 @RequiredArgsConstructor
 public final class ErrorApiSecurityHandler
         implements AuthenticationEntryPoint, AccessDeniedHandler {
 
-    /** Mensaje devuelto cuando el borde no reconoce una identidad. */
+    /** Message returned when the edge does not recognize an identity. */
     private static final String UNAUTHORIZED_MESSAGE =
-            "Credenciales ausentes o invalidas";
+            "Missing or invalid credentials";
 
-    /** Mensaje devuelto cuando la identidad no tiene permisos. */
+    /** Message returned when the identity lacks permissions. */
     private static final String FORBIDDEN_MESSAGE =
-            "Acceso denegado o permisos insuficientes";
+            "Access denied: insufficient permissions";
 
-    /** Logger del manejador de errores de seguridad. */
+    /** Logger of the security error handler. */
     private static final Logger LOG =
             LoggerFactory.getLogger(ErrorApiSecurityHandler.class);
 
-    /** Serializador usado para escribir el cuerpo ErrorApi. */
+    /** Serializer used to write the ErrorApi body. */
     private final ObjectMapper objectMapper;
 
     /**
-     * Responde 401 cuando la peticion no trae una identidad valida.
-     * @param request peticion HTTP rechazada
-     * @param response respuesta HTTP a completar
-     * @param authException causa del rechazo
+     * Answers 401 when the request carries no valid identity.
+     * @param request rejected HTTP request
+     * @param response HTTP response to fill
+     * @param authException cause of the rejection
      */
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response,
                          AuthenticationException authException) throws IOException {
-        LOG.warn("Peticion sin identidad valida del Gateway");
+        LOG.warn("Request without a valid Gateway identity");
         write(response, HttpStatus.UNAUTHORIZED, UNAUTHORIZED_MESSAGE);
     }
 
     /**
-     * Responde 403 cuando la identidad no alcanza para el recurso.
-     * @param request peticion HTTP rechazada
-     * @param response respuesta HTTP a completar
-     * @param accessDeniedException causa del rechazo
+     * Answers 403 when the identity is not enough for the resource.
+     * @param request rejected HTTP request
+     * @param response HTTP response to fill
+     * @param accessDeniedException cause of the rejection
      */
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
                        AccessDeniedException accessDeniedException) throws IOException {
-        LOG.warn("Acceso denegado por autorizacion local");
+        LOG.warn("Access denied by local authorization");
         write(response, HttpStatus.FORBIDDEN, FORBIDDEN_MESSAGE);
     }
 
     /**
-     * Escribe el cuerpo ErrorApi con el estado HTTP indicado.
-     * @param response respuesta HTTP a completar
-     * @param status estado HTTP a devolver
-     * @param message descripcion legible del rechazo
+     * Writes the ErrorApi body with the given HTTP status.
+     * @param response HTTP response to fill
+     * @param status HTTP status to return
+     * @param message readable description of the rejection
      */
     private void write(HttpServletResponse response, HttpStatus status, String message)
             throws IOException {

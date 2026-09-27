@@ -8,11 +8,15 @@ import jakarta.validation.ConstraintViolationException;
 import lombok.NoArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -20,6 +24,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -49,7 +55,7 @@ public class GlobalExceptionHandler {
         String details = ex.getBindingResult().getFieldErrors().stream()
                 .map(this::describeFieldError)
                 .collect(Collectors.joining("; "));
-        String message = details.isBlank() ? "Error de validacion de datos" : details;
+        String message = details.isBlank() ? "Request validation failed" : details;
         LOG.warn("Validation error: {}", message);
         return buildErrorResponse(HttpStatus.BAD_REQUEST, message);
     }
@@ -67,15 +73,44 @@ public class GlobalExceptionHandler {
         // The message names the header or parameter but never echoes its value.
         String message = switch (ex) {
             case MissingRequestHeaderException header ->
-                    "Falta el encabezado obligatorio " + header.getHeaderName();
+                    "Missing required header " + header.getHeaderName();
             case MissingServletRequestParameterException parameter ->
-                    "Falta el parametro obligatorio " + parameter.getParameterName();
+                    "Missing required parameter " + parameter.getParameterName();
             case MethodArgumentTypeMismatchException mismatch ->
-                    "El parametro " + mismatch.getName() + " tiene un formato invalido";
-            default -> "El cuerpo de la solicitud es invalido o esta mal formado";
+                    "Parameter " + mismatch.getName() + " has an invalid format";
+            default -> "The request body is missing or malformed";
         };
         LOG.warn("Request binding error: {}", message);
         return buildErrorResponse(HttpStatus.BAD_REQUEST, message);
+    }
+
+    /**
+     * Maps HTTP protocol errors (404, 405 and 415) to ErrorApi.
+     *
+     * @param ex protocol error raised by Spring MVC before any controller runs
+     * @return ResponseEntity with ErrorApi, the protocol status and its headers
+     */
+    @ExceptionHandler({NoResourceFoundException.class, NoHandlerFoundException.class,
+            HttpRequestMethodNotSupportedException.class, HttpMediaTypeNotSupportedException.class})
+    public ResponseEntity<ErrorApi> handleProtocolException(Exception ex) {
+        // These are client mistakes: without this handler the catch-all
+        // answered 500 and inflated the server failure metrics. The headers
+        // keep what the protocol requires, such as Allow on a 405.
+        HttpStatus status = HttpStatus.NOT_FOUND;
+        HttpHeaders headers = HttpHeaders.EMPTY;
+        if (ex instanceof ErrorResponse errorResponse) {
+            HttpStatus resolved = HttpStatus.resolve(errorResponse.getStatusCode().value());
+            status = resolved != null ? resolved : HttpStatus.BAD_REQUEST;
+            headers = errorResponse.getHeaders();
+        }
+        String message = "Resource not found";
+        if (ex instanceof HttpRequestMethodNotSupportedException method) {
+            message = "HTTP method " + method.getMethod() + " is not supported by this resource";
+        } else if (ex instanceof HttpMediaTypeNotSupportedException) {
+            message = "Content type is not supported";
+        }
+        LOG.warn("HTTP protocol error ({}): {}", status.value(), message);
+        return ResponseEntity.status(status).headers(headers).body(buildErrorApi(status, message));
     }
 
     /**
@@ -123,7 +158,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ErrorApi> handleAccessDenied(AccessDeniedException ex) {
         LOG.warn("Access denied: {}", ex.getMessage());
-        return buildErrorResponse(HttpStatus.FORBIDDEN, "Acceso denegado o permisos insuficientes");
+        return buildErrorResponse(HttpStatus.FORBIDDEN, "Access denied: insufficient permissions");
     }
 
     /**
@@ -134,7 +169,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(NoSuchElementException.class)
     public ResponseEntity<ErrorApi> handleNotFound(NoSuchElementException ex) {
-        String message = ex.getMessage() != null ? ex.getMessage() : "Recurso no encontrado";
+        String message = ex.getMessage() != null ? ex.getMessage() : "Resource not found";
         LOG.warn("Resource not found: {}", message);
         return buildErrorResponse(HttpStatus.NOT_FOUND, message);
     }
@@ -182,7 +217,8 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorApi> handleResponseStatusException(ResponseStatusException ex) {
         HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
         HttpStatus resolvedStatus = status != null ? status : HttpStatus.INTERNAL_SERVER_ERROR;
-        String message = ex.getReason() != null ? ex.getReason() : ex.getMessage();
+        // getMessage() also carries the nested cause, so it never reaches the client.
+        String message = ex.getReason() != null ? ex.getReason() : resolvedStatus.getReasonPhrase();
         LOG.warn("Response status exception ({}): {}", resolvedStatus, message);
         return buildErrorResponse(resolvedStatus, message);
     }
@@ -196,8 +232,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorApi> handleGeneralException(Exception ex) {
         LOG.error("Unhandled exception caught: ", ex);
-        return buildErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR,
-                "Ha ocurrido un error interno en el servidor.");
+        return buildErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, "An internal server error occurred");
     }
 
     /**
@@ -208,7 +243,7 @@ public class GlobalExceptionHandler {
      */
     private String describeFieldError(FieldError fieldError) {
         if (fieldError.isBindingFailure()) {
-            return "El parametro " + fieldError.getField() + " tiene un formato invalido";
+            return "Parameter " + fieldError.getField() + " has an invalid format";
         }
         return fieldError.getDefaultMessage();
     }
@@ -221,12 +256,22 @@ public class GlobalExceptionHandler {
      * @return ResponseEntity containing ErrorApi
      */
     private ResponseEntity<ErrorApi> buildErrorResponse(HttpStatus status, String message) {
-        ErrorApi error = ErrorApi.builder()
+        return ResponseEntity.status(status).body(buildErrorApi(status, message));
+    }
+
+    /**
+     * Builds the ErrorApi body shared by every handler.
+     *
+     * @param status HTTP status code
+     * @param message human readable error description
+     * @return ErrorApi with timestamp, status, error and message
+     */
+    private ErrorApi buildErrorApi(HttpStatus status, String message) {
+        return ErrorApi.builder()
                 .timestamp(LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME))
                 .status(status.value())
                 .error(status.getReasonPhrase())
                 .message(message)
                 .build();
-        return ResponseEntity.status(status).body(error);
     }
 }

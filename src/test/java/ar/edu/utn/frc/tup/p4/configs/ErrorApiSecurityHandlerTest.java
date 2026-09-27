@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -18,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Unit tests for ErrorApiSecurityHandler (US-03 T1).
  */
+@Tag("unit")
 public class ErrorApiSecurityHandlerTest {
 
     private ObjectMapper objectMapper;
@@ -34,14 +36,14 @@ public class ErrorApiSecurityHandlerTest {
     }
 
     /**
-     * Una peticion sin identidad valida responde 401 con ErrorApi.
+     * A request without a valid identity answers 401 with ErrorApi.
      */
     @Test
-    @DisplayName("commence responde 401 con el DTO ErrorApi de catedra")
-    public void commence_sinIdentidadValida_respondeErrorApiConEstado401() throws Exception {
+    @DisplayName("commence answers 401 with the ErrorApi DTO")
+    public void commence_withoutValidIdentity_returnsErrorApiWith401() throws Exception {
         // GIVEN
         InsufficientAuthenticationException cause =
-                new InsufficientAuthenticationException("sin headers del gateway");
+                new InsufficientAuthenticationException("no gateway headers");
 
         // WHEN
         securityHandler.commence(request, response, cause);
@@ -52,18 +54,18 @@ public class ErrorApiSecurityHandlerTest {
         ErrorApi body = objectMapper.readValue(response.getContentAsString(), ErrorApi.class);
         assertEquals(401, body.getStatus());
         assertEquals("Unauthorized", body.getError());
-        assertEquals("Credenciales ausentes o invalidas", body.getMessage());
+        assertEquals("Missing or invalid credentials", body.getMessage());
         assertNotNull(body.getTimestamp());
     }
 
     /**
-     * Una identidad sin permisos suficientes responde 403 con ErrorApi.
+     * An identity without enough permissions answers 403 with ErrorApi.
      */
     @Test
-    @DisplayName("handle responde 403 con el DTO ErrorApi de catedra")
-    public void handle_sinPermisosSuficientes_respondeErrorApiConEstado403() throws Exception {
+    @DisplayName("handle answers 403 with the ErrorApi DTO")
+    public void handle_withoutEnoughPermissions_returnsErrorApiWith403() throws Exception {
         // GIVEN
-        AccessDeniedException cause = new AccessDeniedException("rol insuficiente");
+        AccessDeniedException cause = new AccessDeniedException("insufficient role");
 
         // WHEN
         securityHandler.handle(request, response, cause);
@@ -74,7 +76,7 @@ public class ErrorApiSecurityHandlerTest {
         ErrorApi body = objectMapper.readValue(response.getContentAsString(), ErrorApi.class);
         assertEquals(403, body.getStatus());
         assertEquals("Forbidden", body.getError());
-        assertEquals("Acceso denegado o permisos insuficientes", body.getMessage());
+        assertEquals("Access denied: insufficient permissions", body.getMessage());
         assertNotNull(body.getTimestamp());
     }
 }
