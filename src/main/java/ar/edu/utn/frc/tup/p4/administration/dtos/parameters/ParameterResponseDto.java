@@ -59,6 +59,12 @@ public class ParameterResponseDto {
     private String status;
 
     /**
+     * Data type of the value (INTEGER, STRING, OBJECT, etc.).
+     */
+    @Schema(description = "Value data type: INTEGER, STRING, OBJECT, etc.", example = "INTEGER")
+    private String valueType;
+
+    /**
      * Consumer microservices of this parameter.
      */
     @Schema(description = "Consumer microservices of this parameter")

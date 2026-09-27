@@ -7,12 +7,14 @@ import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -37,6 +39,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Unit tests for GlobalParameterServiceImpl (US-01 T7 / T12)")
 class GlobalParameterServiceImplTest {
@@ -57,7 +60,7 @@ class GlobalParameterServiceImplTest {
     private ParameterAuditPublisher parameterAuditPublisher;
 
     @Spy
-    private ModelMapper modelMapper = new ModelMapper();
+    private GlobalParameterMapper parameterMapper = new GlobalParameterMapper(new ModelMapper());
 
     @InjectMocks
     private GlobalParameterServiceImpl globalParameterService;
@@ -409,63 +412,95 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update should successfully validate and update candidate parameters PAR-19, 20, 22, 23")
+    @DisplayName("update should successfully validate and update candidate parameters PAR-15, 19, 20, 22, 23")
     void update_candidateParameters_validRanges_success() {
         when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
         when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        // PAR-19 (5..1440)
+        // PAR-15 (STRING, non-blank)
+        GlobalParameter p15 = GlobalParameter.builder().paramKey("PAR-15").value("WEEKLY").version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-15")).thenReturn(Optional.of(p15));
+        ParameterResponseDto r15 = globalParameterService.update("PAR-15", new UpdateParameterRequestDto("DAILY", "Recalibrate daily"), "k", "admin");
+        assertEquals("DAILY", r15.getValue());
+
+        // PAR-19 (0..100%)
         GlobalParameter p19 = GlobalParameter.builder().paramKey("PAR-19").value(30).version(1).build();
         when(globalParameterRepository.findByParamKey("PAR-19")).thenReturn(Optional.of(p19));
-        ParameterResponseDto r19 = globalParameterService.update("PAR-19", new UpdateParameterRequestDto(60, "Timeout 60m"), "k", "admin");
-        assertEquals(60, r19.getValue());
+        ParameterResponseDto r19Zero = globalParameterService.update("PAR-19", new UpdateParameterRequestDto(0, "No penalty"), "k", "admin");
+        assertEquals(0, r19Zero.getValue());
+        ParameterResponseDto r19Hundred = globalParameterService.update("PAR-19", new UpdateParameterRequestDto(100, "Full penalty"), "k", "admin");
+        assertEquals(100, r19Hundred.getValue());
 
-        // PAR-20 (1..168)
+        // PAR-20 (1..168 hours)
         GlobalParameter p20 = GlobalParameter.builder().paramKey("PAR-20").value(48).version(1).build();
         when(globalParameterRepository.findByParamKey("PAR-20")).thenReturn(Optional.of(p20));
-        ParameterResponseDto r20 = globalParameterService.update("PAR-20", new UpdateParameterRequestDto(72, "Ventana 72h"), "k", "admin");
-        assertEquals(72, r20.getValue());
+        ParameterResponseDto r20Min = globalParameterService.update("PAR-20", new UpdateParameterRequestDto(1, "Window 1h"), "k", "admin");
+        assertEquals(1, r20Min.getValue());
+        ParameterResponseDto r20Max = globalParameterService.update("PAR-20", new UpdateParameterRequestDto(168, "Window 168h"), "k", "admin");
+        assertEquals(168, r20Max.getValue());
 
-        // PAR-22 (1..20)
+        // PAR-22 (1..20 challenges)
         GlobalParameter p22 = GlobalParameter.builder().paramKey("PAR-22").value(3).version(1).build();
         when(globalParameterRepository.findByParamKey("PAR-22")).thenReturn(Optional.of(p22));
-        ParameterResponseDto r22 = globalParameterService.update("PAR-22", new UpdateParameterRequestDto(5, "Tolerancia 5"), "k", "admin");
-        assertEquals(5, r22.getValue());
+        ParameterResponseDto r22Min = globalParameterService.update("PAR-22", new UpdateParameterRequestDto(1, "Daily limit 1"), "k", "admin");
+        assertEquals(1, r22Min.getValue());
+        ParameterResponseDto r22Max = globalParameterService.update("PAR-22", new UpdateParameterRequestDto(20, "Daily limit 20"), "k", "admin");
+        assertEquals(20, r22Max.getValue());
 
-        // PAR-23 (1..120)
+        // PAR-23 (1..120 minutes)
         GlobalParameter p23 = GlobalParameter.builder().paramKey("PAR-23").value(15).version(1).build();
         when(globalParameterRepository.findByParamKey("PAR-23")).thenReturn(Optional.of(p23));
-        ParameterResponseDto r23 = globalParameterService.update("PAR-23", new UpdateParameterRequestDto(30, "Frescura 30m"), "k", "admin");
-        assertEquals(30, r23.getValue());
+        ParameterResponseDto r23Min = globalParameterService.update("PAR-23", new UpdateParameterRequestDto(1, "Freshness 1m"), "k", "admin");
+        assertEquals(1, r23Min.getValue());
+        ParameterResponseDto r23Max = globalParameterService.update("PAR-23", new UpdateParameterRequestDto(120, "Freshness 120m"), "k", "admin");
+        assertEquals(120, r23Max.getValue());
     }
 
     @Test
-    @DisplayName("update should throw InvalidParameterValueException when candidate values are out of range")
+    @DisplayName("update should throw InvalidParameterValueException when candidate values are out of range or malformed")
     void update_candidateParameters_outOfRange_throwsInvalidParameterValueException() {
         when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
 
-        // PAR-19 < 5
+        // PAR-15 blank or non-string
+        GlobalParameter p15 = GlobalParameter.builder().paramKey("PAR-15").value("WEEKLY").version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-15")).thenReturn(Optional.of(p15));
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-15", new UpdateParameterRequestDto("   ", "Blank"), "k", "admin"));
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-15", new UpdateParameterRequestDto(123, "Number"), "k", "admin"));
+
+        // PAR-19 < 0 or > 100
         GlobalParameter p19 = GlobalParameter.builder().paramKey("PAR-19").value(30).version(1).build();
         when(globalParameterRepository.findByParamKey("PAR-19")).thenReturn(Optional.of(p19));
         assertThrows(InvalidParameterValueException.class,
-                () -> globalParameterService.update("PAR-19", new UpdateParameterRequestDto(2, "Invalido"), "k", "admin"));
+                () -> globalParameterService.update("PAR-19", new UpdateParameterRequestDto(-0.1, "Negative"), "k", "admin"));
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-19", new UpdateParameterRequestDto(100.1, "Exceeds 100"), "k", "admin"));
 
-        // PAR-20 > 168
+        // PAR-20 < 1 or > 168 or decimal
         GlobalParameter p20 = GlobalParameter.builder().paramKey("PAR-20").value(48).version(1).build();
         when(globalParameterRepository.findByParamKey("PAR-20")).thenReturn(Optional.of(p20));
         assertThrows(InvalidParameterValueException.class,
-                () -> globalParameterService.update("PAR-20", new UpdateParameterRequestDto(200, "Invalido"), "k", "admin"));
+                () -> globalParameterService.update("PAR-20", new UpdateParameterRequestDto(0, "Below min"), "k", "admin"));
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-20", new UpdateParameterRequestDto(169, "Above max"), "k", "admin"));
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-20", new UpdateParameterRequestDto(12.5, "Decimal"), "k", "admin"));
 
-        // PAR-22 > 20
+        // PAR-22 < 1 or > 20
         GlobalParameter p22 = GlobalParameter.builder().paramKey("PAR-22").value(3).version(1).build();
         when(globalParameterRepository.findByParamKey("PAR-22")).thenReturn(Optional.of(p22));
         assertThrows(InvalidParameterValueException.class,
-                () -> globalParameterService.update("PAR-22", new UpdateParameterRequestDto(25, "Invalido"), "k", "admin"));
+                () -> globalParameterService.update("PAR-22", new UpdateParameterRequestDto(0, "Below min"), "k", "admin"));
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-22", new UpdateParameterRequestDto(21, "Above max"), "k", "admin"));
 
-        // PAR-23 < 1
+        // PAR-23 < 1 or > 120
         GlobalParameter p23 = GlobalParameter.builder().paramKey("PAR-23").value(15).version(1).build();
         when(globalParameterRepository.findByParamKey("PAR-23")).thenReturn(Optional.of(p23));
         assertThrows(InvalidParameterValueException.class,
-                () -> globalParameterService.update("PAR-23", new UpdateParameterRequestDto(0, "Invalido"), "k", "admin"));
+                () -> globalParameterService.update("PAR-23", new UpdateParameterRequestDto(0, "Below min"), "k", "admin"));
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-23", new UpdateParameterRequestDto(121, "Above max"), "k", "admin"));
     }
 }

@@ -24,13 +24,13 @@ UPDATE administration.global_parameter SET value_type = 'INTEGER', consumers = '
 UPDATE administration.global_parameter SET value_type = 'INTEGER', consumers = 'T01' WHERE param_key = 'PAR-17';
 UPDATE administration.global_parameter SET value_type = 'INTEGER', consumers = 'T02' WHERE param_key = 'PAR-18';
 
--- Insertar candidatos PAR-19, PAR-20, PAR-22, PAR-23
+-- Insertar candidatos PAR-19, PAR-20, PAR-22, PAR-23 segun PARAMETROS.md
 INSERT INTO administration.global_parameter (param_key, name, description, value, version, status, value_type, consumers, updated_by, updated_at)
 VALUES
-    ('PAR-19', 'Timeout de entrega de desafíos prácticos', 'Tiempo límite en minutos para la entrega de soluciones a desafíos prácticos', '30'::jsonb, 1, 'CANDIDATE', 'INTEGER', 'T05', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
-    ('PAR-20', 'Ventana de apelación de feedback', 'Horas disponibles para solicitar revisión de la evaluación de un desafío práctico', '48'::jsonb, 1, 'CANDIDATE', 'INTEGER', 'T05', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
-    ('PAR-22', 'Tolerancia para calibración de LLM', 'Margen de tolerancia aceptable en calibración de evaluadores LLM', '3'::jsonb, 1, 'CANDIDATE', 'INTEGER', 'T07', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
-    ('PAR-23', 'Ventana de frescura de eventos de ingesta', 'Minutos máximos permitidos sin recibir eventos de un microservicio antes de alertar desactualización', '15'::jsonb, 1, 'CANDIDATE', 'INTEGER', 'T07, T10', 'SYSTEM_SEED', CURRENT_TIMESTAMP)
+    ('PAR-19', 'Penalidad por entrega tardía', 'Porcentaje de penalidad aplicado a la recompensa por entrega tardía', '30'::jsonb, 1, 'CANDIDATE', 'INTEGER', 'T05', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
+    ('PAR-20', 'Ventana de gracia para entrega tardía', 'Horas disponibles para realizar una entrega tardía con penalidad', '48'::jsonb, 1, 'CANDIDATE', 'INTEGER', 'T05', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
+    ('PAR-22', 'Límite de desafíos personalizados IA', 'Cantidad máxima diaria de desafíos personalizados generados por IA por alumno', '3'::jsonb, 1, 'CANDIDATE', 'INTEGER', 'T07', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
+    ('PAR-23', 'Frescura máxima de lectura en analítica', 'Minutos máximos permitidos sin recibir eventos de un microservicio antes de alertar desactualización', '15'::jsonb, 1, 'CANDIDATE', 'INTEGER', 'T12', 'SYSTEM_SEED', CURRENT_TIMESTAMP)
 ON CONFLICT (param_key) DO NOTHING;
 
 -- Insertar fila v1 de los candidatos en el historial

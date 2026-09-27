@@ -88,6 +88,44 @@ paths:
           $ref: '#/components/responses/ParameterNotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
+  /api/administration/parameters/{key}/history:
+    get:
+      tags: [Parameters]
+      operationId: getParameterHistory
+      summary: Historial de versiones de un parametro
+      description: |
+        Devuelve la lista inmutable de cambios historicos de un parametro ordenados de forma descendente (version mas reciente primero).
+        Roles: `ADMIN`, `PROFESOR`. Incluye el valor anterior, motivo, actor y fecha del cambio.
+      parameters:
+        - $ref: '#/components/parameters/ParameterKey'
+      responses:
+        '200':
+          description: Historial de versiones del parametro.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ParameterHistoryResponse'
+              example:
+                - version: 2
+                  value: 4
+                  previousValue: 3
+                  reason: "Ajuste tras feedback de docentes"
+                  changedBy: "admin-001"
+                  changedAt: "2026-09-20T14:30:00"
+                - version: 1
+                  value: 3
+                  previousValue: null
+                  reason: "SYSTEM_SEED"
+                  changedBy: "SYSTEM"
+                  changedAt: "2026-09-18T10:00:00"
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ParameterNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
     put:
       tags: [Parameters]
       operationId: updateParameter
@@ -197,13 +235,21 @@ components:
   schemas:
     ParameterResponse:
       type: object
-      description: Estado vigente de un parametro. No expone quien lo modifico ni el historial.
-      required: [key, value, version]
+      description: Estado vigente de un parametro.
+      required: [key, name, description, value, version, status, valueType, consumers]
       properties:
         key:
           type: string
           description: Identificador del parametro en el registro (`PAR-XX`).
           example: PAR-13
+        name:
+          type: string
+          description: Nombre descriptivo del parametro.
+          example: "Maximo de reintentos"
+        description:
+          type: string
+          description: Descripcion detallada del impacto del parametro.
+          example: "Limite de reintentos permitidos por desafio antes de penalizar."
         value:
           description: |
             Valor vigente. Es JSON libre (numero, texto, arreglo u objeto) y su forma depende de cada parametro.
@@ -214,6 +260,54 @@ components:
           minimum: 1
           description: Numero de version vigente; se incrementa en cada cambio.
           example: 2
+        status:
+          type: string
+          description: Estado del parametro (ACTIVE, DEPRECATED, CANDIDATE).
+          example: ACTIVE
+        valueType:
+          type: string
+          description: Tipo de dato del parametro (INTEGER, PERCENTAGE, STRING, JSON, ARRAY).
+          example: INTEGER
+        consumers:
+          type: array
+          items:
+            type: string
+          description: Lista de microservicios consumidores (ej. T03, T05).
+          example: ["T03", "T05"]
+        updatedAt:
+          type: string
+          format: date-time
+          description: Fecha y hora de la ultima modificacion.
+          example: "2026-09-20T14:30:00"
+    ParameterHistoryResponse:
+      type: object
+      description: Registro de una version historica de un parametro.
+      required: [version, value, reason, changedBy, changedAt]
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: Numero de version registrado.
+          example: 2
+        value:
+          description: Valor asignado en esta version.
+          example: 4
+        previousValue:
+          description: Valor de la version previa inmediata (null en la version inicial).
+          example: 3
+        reason:
+          type: string
+          description: Motivo o justificacion documentada del cambio.
+          example: "Ajuste tras feedback de docentes"
+        changedBy:
+          type: string
+          description: Identificador del usuario o servicio que realizo el cambio.
+          example: "admin-001"
+        changedAt:
+          type: string
+          format: date-time
+          description: Fecha y hora en que se registro el cambio.
+          example: "2026-09-20T14:30:00"
     UpdateParameterRequest:
       type: object
       description: Nuevo valor del parametro y motivo del cambio.
