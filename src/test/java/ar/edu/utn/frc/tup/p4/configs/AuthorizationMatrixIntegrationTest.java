@@ -1,0 +1,225 @@
+package ar.edu.utn.frc.tup.p4.configs;
+
+import ar.edu.utn.frc.tup.p4.administration.controllers.ParameterController;
+import ar.edu.utn.frc.tup.p4.administration.controllers.audit.AdministrativeAuditController;
+import ar.edu.utn.frc.tup.p4.administration.controllers.llm.provider.LlmProviderController;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderCredentialSummaryDto;
+import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.administration.services.IdentityAuditClient;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
+import ar.edu.utn.frc.tup.p4.reporting.controllers.IngestionReportController;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.Environment;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.util.Arrays;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Authorization matrix of the Backoffice (S2 2.4): every current endpoint
+ * against every principal the API Gateway v3 can send. Requests go through
+ * the real filter, SecurityConfig and ErrorApi handlers; only the services
+ * behind the controllers are mocked. New endpoints join as they merge.
+ */
+@Tag("integration")
+@SpringBootTest(properties = {
+        // Gateway v3 prefixes, pinned here because the shared test properties
+        // do not define them and several controllers map them without default.
+        "app.api.private-path=/api/backoffice",
+        "app.api.public-path=/api/backoffice/public"})
+class AuthorizationMatrixIntegrationTest {
+
+    // Columns of the matrix, in the order the expected statuses are listed.
+    enum Principal {
+        ADMIN, GESTOR, PROFESSOR, STUDENT,
+        SERVICE_WITH_MS_AND_SCOPE, SERVICE_WITH_SCOPE_WITHOUT_MS, SERVICE_WITH_MS_WITHOUT_SCOPE,
+        ANONYMOUS;
+
+        /** Adds the identity headers the Gateway injects for this principal. */
+        MockHttpServletRequestBuilder apply(MockHttpServletRequestBuilder request) {
+            return switch (this) {
+                case ADMIN, GESTOR, PROFESSOR, STUDENT -> request
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "usr-" + name().toLowerCase())
+                        .header("X-User-Roles", name());
+                case SERVICE_WITH_MS_AND_SCOPE -> service(request, "MS,READ_PARAMS");
+                case SERVICE_WITH_SCOPE_WITHOUT_MS -> service(request, "READ_PARAMS");
+                case SERVICE_WITH_MS_WITHOUT_SCOPE -> service(request, "MS");
+                case ANONYMOUS -> request;
+            };
+        }
+
+        private static MockHttpServletRequestBuilder service(MockHttpServletRequestBuilder request, String scopes) {
+            return request
+                    .header("X-Principal-Type", "service")
+                    .header("X-Service-Id", "challenge-service")
+                    .header("X-Service-Scopes", scopes);
+        }
+    }
+
+    private static final String CREDENTIAL = "/provider-credentials/3f1c2b7e-8a4d-4f0e-9b61-2d5c7a9e1f00";
+
+    // Rows of the matrix. Expected statuses follow the Principal order:
+    // ADMIN, GESTOR, PROFESSOR, STUDENT, MS+scope, scope without MS,
+    // MS without scope, anonymous. GESTOR has no Backoffice permission yet.
+    // A service token carries no X-User-Id: the PUT still answers 403 because
+    // ParameterController no longer requires that header before @PreAuthorize.
+    enum Endpoint {
+        PARAMETERS_LIST(HttpMethod.GET, ParameterController.class, "", null,
+                200, 403, 200, 403, 200, 403, 403, 401),
+        PARAMETER_BY_KEY(HttpMethod.GET, ParameterController.class, "/PAR-13", null,
+                200, 403, 200, 403, 200, 403, 403, 401),
+        PARAMETER_HISTORY(HttpMethod.GET, ParameterController.class, "/PAR-13/history", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
+        PARAMETER_UPDATE(HttpMethod.PUT, ParameterController.class, "/PAR-13",
+                "{\"value\": 4, \"reason\": \"Adjusted after teacher feedback\"}",
+                200, 403, 403, 403, 403, 403, 403, 401),
+        AUDIT_LIST(HttpMethod.GET, AdministrativeAuditController.class, "", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
+        REPORTS_FRESHNESS(HttpMethod.GET, IngestionReportController.class, "/health/freshness", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
+        REPORTS_INGESTED_EVENTS(HttpMethod.GET, IngestionReportController.class, "/ingestion/events", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
+        LLM_PROVIDERS(HttpMethod.GET, LlmProviderController.class, "/providers", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
+        LLM_CREDENTIALS(HttpMethod.GET, LlmProviderController.class, "/provider-credentials", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
+        LLM_CREDENTIAL_CREATE(HttpMethod.POST, LlmProviderController.class, "/provider-credentials",
+                "{\"providerKey\": \"anthropic\", \"displayName\": \"Anthropic\"}",
+                201, 403, 403, 403, 403, 403, 403, 401),
+        LLM_CREDENTIAL_DISABLE(HttpMethod.DELETE, LlmProviderController.class, CREDENTIAL, null,
+                204, 403, 403, 403, 403, 403, 403, 401),
+        LLM_DISCOVER_MODELS(HttpMethod.POST, LlmProviderController.class, CREDENTIAL + "/discover-models", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
+        LLM_TEST_MODEL(HttpMethod.POST, LlmProviderController.class, CREDENTIAL + "/test-model",
+                "{\"modelId\": \"claude-sonnet\"}",
+                200, 403, 403, 403, 403, 403, 403, 401),
+        PING(HttpMethod.GET, null, "/ping", null,
+                200, 200, 200, 200, 200, 200, 200, 200),
+        PUBLIC_PING(HttpMethod.GET, null, "${app.api.public-path}/ping", null,
+                200, 200, 200, 200, 200, 200, 200, 200);
+
+        private final HttpMethod method;
+        private final Class<?> controller;
+        private final String suffix;
+        private final String body;
+        private final int[] expected;
+
+        Endpoint(HttpMethod method, Class<?> controller, String suffix, String body, int... expected) {
+            this.method = method;
+            this.controller = controller;
+            this.suffix = suffix;
+            this.body = body;
+            this.expected = expected;
+        }
+
+        int expectedFor(Principal principal) {
+            return expected[principal.ordinal()];
+        }
+    }
+
+    @Autowired
+    private WebApplicationContext webApplicationContext;
+
+    @Autowired
+    private Environment environment;
+
+    @MockitoBean
+    private GlobalParameterService parameterService;
+
+    @MockitoBean
+    private IdentityAuditClient identityAuditClient;
+
+    @MockitoBean
+    private IngestionStatsQuery ingestionStatsQuery;
+
+    @MockitoBean
+    private IngestedEventQuery ingestedEventQuery;
+
+    @MockitoBean
+    private LlmProviderService llmProviderService;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(this.webApplicationContext)
+                .apply(springSecurity())
+                .build();
+        // The create endpoint builds its Location header from the new credential.
+        when(llmProviderService.createCredential(any())).thenReturn(
+                ProviderCredentialSummaryDto.builder().credentialId(UUID.randomUUID()).build());
+    }
+
+    static Stream<Arguments> matrix() {
+        return Arrays.stream(Endpoint.values())
+                .flatMap(endpoint -> Arrays.stream(Principal.values())
+                        .map(principal -> Arguments.of(endpoint, principal, endpoint.expectedFor(principal))));
+    }
+
+    /** Resolves the path from the controller mapping, so it follows app.api.* moves. */
+    private String pathOf(Endpoint endpoint) {
+        if (endpoint.controller == null) {
+            return environment.resolveRequiredPlaceholders(endpoint.suffix);
+        }
+        RequestMapping mapping = endpoint.controller.getAnnotation(RequestMapping.class);
+        return environment.resolveRequiredPlaceholders(mapping.value()[0]) + endpoint.suffix;
+    }
+
+    private MockHttpServletRequestBuilder requestFor(Endpoint endpoint) {
+        MockHttpServletRequestBuilder request = MockMvcRequestBuilders.request(endpoint.method, pathOf(endpoint));
+        if (endpoint.method == HttpMethod.PUT) {
+            request.header("Idempotency-Key", UUID.randomUUID().toString());
+        }
+        if (endpoint.body != null) {
+            request.contentType(MediaType.APPLICATION_JSON).content(endpoint.body);
+        }
+        return request;
+    }
+
+    @ParameterizedTest(name = "{0} as {1} -> {2}")
+    @MethodSource("matrix")
+    @DisplayName("Every endpoint answers each Gateway principal with the agreed status")
+    void endpoint_asPrincipal_returnsExpectedStatus(Endpoint endpoint, Principal principal, int expected)
+            throws Exception {
+        // GIVEN
+        MockHttpServletRequestBuilder request = principal.apply(requestFor(endpoint));
+
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().is(expected));
+        if (expected >= 400) {
+            result.andExpect(jsonPath("$.status").value(expected));
+            verifyNoInteractions(parameterService, identityAuditClient, ingestionStatsQuery,
+                    ingestedEventQuery, llmProviderService);
+        }
+    }
+}

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.configs;
 import testsupport.SecuredTestController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,11 +24,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * their own — the shared secret header has to match too, or the identity
  * is discarded regardless of how well-formed the rest of the headers are.
  */
+@Tag("integration")
 @SpringBootTest
 @Import(SecuredTestController.class)
 @TestPropertySource(properties = {
         "app.security.gateway.header-name=X-Gateway-Auth",
         "app.security.gateway.shared-secret=integration-test-secret",
+        // Gateway v3 prefixes: the shared test properties do not define them.
+        "app.api.private-path=/api/backoffice",
+        "app.api.public-path=/api/backoffice/public",
 })
 class GatewayTrustIntegrationTest {
 
