@@ -9,20 +9,17 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeParseException;
 
 /**
  * JPA-backed {@link IngestionRecorder} (S7, HU08): stores accepted events in
  * {@code reporting.ingested_event} and keeps the per-team counters in
  * {@code reporting.ingestion_counter}.
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class IngestionRecorderImpl implements IngestionRecorder {
@@ -75,7 +72,7 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         OffsetDateTime receivedAt = OffsetDateTime.now(ZoneOffset.UTC);
 
         IngestedEvent ingestedEvent = new IngestedEvent();
-        ingestedEvent.setEventId(envelope.eventId());
+        ingestedEvent.setEventId(envelope.eventId().toString());
         ingestedEvent.setSourceTeam(sourceTeam);
         ingestedEvent.setTopic(topic);
         ingestedEvent.setEventType(envelope.eventType());
@@ -88,26 +85,19 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
     }
 
-    // A missing or non ISO-8601 timestamp does not make the event invalid: only
-    // its origin time is unknown, so the reception instant stands in for it.
+    // An invalid timestamp never gets here: the envelope parse fails and the
+    // record goes to the DLT. A missing one only leaves the origin time unknown,
+    // so the reception instant stands in for it.
     /**
-     * Envelope timestamp, or the reception instant when it is missing or invalid.
+     * Envelope timestamp in UTC, or the reception instant when it is missing.
      *
      * @param envelope parsed envelope
      * @param receivedAt instant the event was accepted
      * @return the instant the event occurred at
      */
     private static OffsetDateTime occurredAt(EventEnvelope<JsonNode> envelope, OffsetDateTime receivedAt) {
-        String timestamp = envelope.timestamp();
-        if (timestamp == null || timestamp.isBlank()) {
-            return receivedAt;
-        }
-        try {
-            return OffsetDateTime.parse(timestamp);
-        } catch (DateTimeParseException e) {
-            log.warn("Unparseable timestamp '{}' on eventId={}, using reception instant",
-                    timestamp, envelope.eventId());
-            return receivedAt;
-        }
+        return envelope.timestamp() == null
+                ? receivedAt
+                : OffsetDateTime.ofInstant(envelope.timestamp(), ZoneOffset.UTC);
     }
 }

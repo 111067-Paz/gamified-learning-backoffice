@@ -16,7 +16,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -32,7 +35,8 @@ class IngestionRecorderImplTest {
 
     private static final String TEAM = "T03";
     private static final String TOPIC = "challenges.results";
-    private static final String TIMESTAMP = "2026-09-19T15:20:00Z";
+    private static final UUID EVENT_ID = UUID.fromString("18c9d0e1-f2a3-4456-78bc-901234567890");
+    private static final Instant TIMESTAMP = Instant.parse("2026-09-19T15:20:00Z");
 
     @Mock
     private IngestedEventRepository ingestedEventRepository;
@@ -43,8 +47,8 @@ class IngestionRecorderImplTest {
     @InjectMocks
     private IngestionRecorderImpl ingestionRecorder;
 
-    private static EventEnvelope<JsonNode> envelope(String timestamp, String producer, JsonNode payload) {
-        return new EventEnvelope<>("evt-1", "CHALLENGE_COMPLETED", 1, timestamp, producer, payload);
+    private static EventEnvelope<JsonNode> envelope(Instant timestamp, String producer, JsonNode payload) {
+        return new EventEnvelope<>(EVENT_ID, "CHALLENGE_COMPLETED", 1, timestamp, producer, payload);
     }
 
     private static JsonNode payload() {
@@ -69,12 +73,12 @@ class IngestionRecorderImplTest {
         IngestedEvent event = recordProcessedAndCaptureEvent(envelope);
 
         // THEN
-        assertEquals("evt-1", event.getEventId());
+        assertEquals(EVENT_ID.toString(), event.getEventId());
         assertEquals(TEAM, event.getSourceTeam());
         assertEquals(TOPIC, event.getTopic());
         assertEquals("CHALLENGE_COMPLETED", event.getEventType());
         assertEquals("tema-03-desafios", event.getProducer());
-        assertEquals(OffsetDateTime.parse(TIMESTAMP), event.getOccurredAt());
+        assertEquals(OffsetDateTime.ofInstant(TIMESTAMP, ZoneOffset.UTC), event.getOccurredAt());
         assertEquals("{\"courseId\":\"cur-2026-2w2\"}", event.getPayload());
         verify(ingestionCounterRepository).incrementProcessed(TEAM, event.getReceivedAt());
     }
@@ -155,16 +159,6 @@ class IngestionRecorderImplTest {
     void record_processedWithoutTimestamp_usesReceptionInstant() {
         // WHEN
         IngestedEvent event = recordProcessedAndCaptureEvent(envelope(null, "tema-03-desafios", payload()));
-
-        // THEN
-        assertEquals(event.getReceivedAt(), event.getOccurredAt());
-    }
-
-    @Test
-    @DisplayName("Con un timestamp que no es ISO-8601 se usa el instante de recepción")
-    void record_processedWithInvalidTimestamp_usesReceptionInstant() {
-        // WHEN
-        IngestedEvent event = recordProcessedAndCaptureEvent(envelope("19/09/2026", "tema-03-desafios", payload()));
 
         // THEN
         assertEquals(event.getReceivedAt(), event.getOccurredAt());

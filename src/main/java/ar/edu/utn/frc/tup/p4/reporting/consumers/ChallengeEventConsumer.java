@@ -73,7 +73,7 @@ public class ChallengeEventConsumer {
             return;
         }
 
-        String eventId = envelope.eventId();
+        String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
             log.error("challenges.results envelope missing eventId/eventType: {}", record.value());
@@ -99,7 +99,7 @@ public class ChallengeEventConsumer {
 
     private void handleChallengeCompleted(ConsumerRecord<String, String> record,
             EventEnvelope<JsonNode> envelope) {
-        String eventId = envelope.eventId();
+        String eventId = envelope.eventId().toString();
         try {
             ChallengeCompletedPayload payload =
                     objectMapper.treeToValue(envelope.payload(), ChallengeCompletedPayload.class);

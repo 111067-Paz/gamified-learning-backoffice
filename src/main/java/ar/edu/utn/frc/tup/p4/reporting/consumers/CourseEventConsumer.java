@@ -70,7 +70,7 @@ public class CourseEventConsumer {
             return;
         }
 
-        String eventId = envelope.eventId();
+        String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
             log.error("courses.lifecycle envelope missing eventId/eventType: {}", record.value());

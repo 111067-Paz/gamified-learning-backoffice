@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,10 +26,12 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class RawEnvelopeIngestorTest {
 
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
+    private static final String EVENT_ID = "4b1e2c3d-0008-4a5b-8c6d-000000000008";
     private static final String TOPIC = "economy.transactions";
     private static final String TEAM = "T08";
     private static final String CONSUMER_NAME = "economy-transactions-consumer";
-    private static final String VALID_ENVELOPE = "{\"eventId\":\"evt-1\",\"eventType\":\"BALANCE_CHANGED\","
+    private static final String VALID_ENVELOPE = "{\"eventId\":\"" + EVENT_ID + "\",\"eventType\":\"BALANCE_CHANGED\","
             + "\"eventVersion\":1,\"timestamp\":\"2026-09-26T12:00:00Z\",\"producer\":\"tema-08-banco\","
             + "\"payload\":{\"studentId\":\"alu-1\",\"balance\":120}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
@@ -48,7 +51,7 @@ class RawEnvelopeIngestorTest {
     @BeforeEach
     void setUp() {
         ingestor = new RawEnvelopeIngestor(
-                new ObjectMapper(), processedEventRegistry, deadLetterPublisher, ingestionRecorder);
+                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder);
     }
 
     private static ConsumerRecord<String, String> record(String value) {
@@ -65,7 +68,7 @@ class RawEnvelopeIngestorTest {
         ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME);
 
         // THEN
-        verify(processedEventRegistry).shouldProcess("evt-1", "BALANCE_CHANGED", TOPIC, CONSUMER_NAME);
+        verify(processedEventRegistry).shouldProcess(EVENT_ID, "BALANCE_CHANGED", TOPIC, CONSUMER_NAME);
         verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
     }
