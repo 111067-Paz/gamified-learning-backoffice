@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import testsupport.SecuredTestController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * here (matches the current default): see
  * {@link GatewayTrustIntegrationTest} for the origin-verification path.</p>
  */
+@Tag("integration")
 @SpringBootTest(properties = {
         // Gateway v3 prefixes, pinned here because the shared test properties
         // do not define them and several controllers map them without default.

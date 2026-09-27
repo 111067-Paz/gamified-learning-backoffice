@@ -47,7 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * the real filter, SecurityConfig and ErrorApi handlers; only the services
  * behind the controllers are mocked. New endpoints join as they merge.
  */
-@Tag("security")
+@Tag("integration")
 @SpringBootTest(properties = {
         // Gateway v3 prefixes, pinned here because the shared test properties
         // do not define them and several controllers map them without default.
@@ -88,9 +88,8 @@ class AuthorizationMatrixIntegrationTest {
     // Rows of the matrix. Expected statuses follow the Principal order:
     // ADMIN, GESTOR, PROFESSOR, STUDENT, MS+scope, scope without MS,
     // MS without scope, anonymous. GESTOR has no Backoffice permission yet.
-    // PUT by a service answers 400, not 403: ParameterController (S1) needs
-    // the X-User-Id header before @PreAuthorize runs, and a service token
-    // carries none. It is still rejected and the service is never called.
+    // A service token carries no X-User-Id: the PUT still answers 403 because
+    // ParameterController no longer requires that header before @PreAuthorize.
     enum Endpoint {
         PARAMETERS_LIST(HttpMethod.GET, ParameterController.class, "", null,
                 200, 403, 200, 403, 200, 403, 403, 401),
@@ -100,7 +99,7 @@ class AuthorizationMatrixIntegrationTest {
                 200, 403, 403, 403, 403, 403, 403, 401),
         PARAMETER_UPDATE(HttpMethod.PUT, ParameterController.class, "/PAR-13",
                 "{\"value\": 4, \"reason\": \"Adjusted after teacher feedback\"}",
-                200, 403, 403, 403, 400, 400, 400, 401),
+                200, 403, 403, 403, 403, 403, 403, 401),
         AUDIT_LIST(HttpMethod.GET, AdministrativeAuditController.class, "", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
         REPORTS_FRESHNESS(HttpMethod.GET, IngestionReportController.class, "/health/freshness", null,
