@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.reporting.exceptions.DeadLetterPublishException;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -18,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -60,12 +63,15 @@ class ChallengeEventConsumerTest {
     @Mock
     private DeadLetterPublisher deadLetterPublisher;
 
+    @Mock
+    private IngestionRecorder ingestionRecorder;
+
     private ChallengeEventConsumer challengeEventConsumer;
 
     @BeforeEach
     void setUp() {
-        challengeEventConsumer =
-                new ChallengeEventConsumer(OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher);
+        challengeEventConsumer = new ChallengeEventConsumer(
+                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -150,6 +156,80 @@ class ChallengeEventConsumerTest {
     }
 
     @Test
+    @DisplayName("A valid CHALLENGE_COMPLETED is recorded as processed for T03")
+    void onChallengeEvent_validChallengeCompleted_recordsProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("An unhandled eventType is still recorded as processed: it was received and accepted")
+    void onChallengeEvent_unhandledEventType_recordsProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", UNHANDLED_EVENT_TYPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A duplicate eventId is recorded as duplicate and never as processed")
+    void onChallengeEvent_duplicateEventId_recordsDuplicate() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A malformed envelope is recorded as dead-lettered without an envelope")
+    void onChallengeEvent_malformedEnvelope_recordsDeadLettered() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record(null, MALFORMED_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+
+    @Test
+    @DisplayName("An envelope missing eventId is recorded as dead-lettered")
+    void onChallengeEvent_missingEventId_recordsDeadLettered() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record(null, MISSING_EVENT_ID));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+
+    @Test
+    @DisplayName("A payload that cannot be mapped is recorded as dead-lettered, not as processed")
+    void onChallengeEvent_malformedPayload_recordsDeadLetteredOnly() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
     @DisplayName("An eventId that is not a UUID breaks the contract: sent to the DLT, never reaches the registry")
     void onChallengeEvent_nonUuidEventId_sendsToDlt() {
         // WHEN
@@ -157,6 +237,7 @@ class ChallengeEventConsumerTest {
 
         // THEN
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(NON_UUID_EVENT_ID), anyString());
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
         verifyNoInteractions(processedEventRegistry);
     }
 
