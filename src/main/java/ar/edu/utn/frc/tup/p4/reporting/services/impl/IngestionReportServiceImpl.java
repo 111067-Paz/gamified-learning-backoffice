@@ -53,13 +53,15 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     /** Entity to DTO mapping. */
     private final ModelMapper modelMapper;
 
+    // Deliberately not @Transactional: a missing PAR-23 makes findByKey throw
+    // inside its own transaction, which marks any enclosing one rollback-only;
+    // the fallback to 15 would then end in UnexpectedRollbackException (500).
     /**
      * Counters and freshness of every source team, sorted by team.
      *
      * @return one entry per source team, empty when none was recorded
      */
     @Override
-    @Transactional(readOnly = true)
     public List<SourceIngestionStatsDto> findAllSourceStats() {
         int thresholdMinutes = freshnessThresholdMinutes();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
