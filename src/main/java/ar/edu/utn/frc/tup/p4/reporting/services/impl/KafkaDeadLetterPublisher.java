@@ -1,13 +1,17 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.exceptions.DeadLetterPublishException;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Kafka-backed {@link DeadLetterPublisher} (US-08 T4).
@@ -19,7 +23,6 @@ import java.nio.charset.StandardCharsets;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class KafkaDeadLetterPublisher implements DeadLetterPublisher {
 
     /** Suffix appended to the source topic to get its Dead Letter Topic. */
@@ -34,8 +37,26 @@ public class KafkaDeadLetterPublisher implements DeadLetterPublisher {
     /** Template shared with the Outbox publisher. */
     private final KafkaTemplate<String, String> stringKafkaTemplate;
 
+    /** Maximum wait for the broker ack of a DLT record, in milliseconds. */
+    private final long sendTimeoutMs;
+
     /**
-     * Sends the raw record to the source topic's DLT with the rejection headers.
+     * Creates the publisher.
+     *
+     * @param template template shared with the Outbox publisher
+     * @param timeoutMs maximum wait for the broker ack, in milliseconds
+     */
+    public KafkaDeadLetterPublisher(KafkaTemplate<String, String> template,
+                                    @Value("${ingestion.dlt.send-timeout-ms:10000}") long timeoutMs) {
+        this.stringKafkaTemplate = template;
+        this.sendTimeoutMs = timeoutMs;
+    }
+
+    // Waits for the broker ack like the Outbox publisher does. Without it a
+    // failed send would still let the consumer commit the offset and the
+    // malformed record would be lost; throwing rolls the consumer back instead.
+    /**
+     * Sends the raw record to the source topic's DLT and waits for the ack.
      *
      * @param sourceTopic topic the malformed record was consumed from
      * @param key Kafka key of the original record, may be null
@@ -49,7 +70,14 @@ public class KafkaDeadLetterPublisher implements DeadLetterPublisher {
         dltRecord.headers()
                 .add(HEADER_ORIGINAL_TOPIC, sourceTopic.getBytes(StandardCharsets.UTF_8))
                 .add(HEADER_REASON, reason.getBytes(StandardCharsets.UTF_8));
-        stringKafkaTemplate.send(dltRecord);
+        try {
+            stringKafkaTemplate.send(dltRecord).get(sendTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new DeadLetterPublishException(dltTopic, e);
+        } catch (ExecutionException | TimeoutException e) {
+            throw new DeadLetterPublishException(dltTopic, e);
+        }
         log.warn("Sent malformed event from {} to {} (reason={})", sourceTopic, dltTopic, reason);
     }
 }

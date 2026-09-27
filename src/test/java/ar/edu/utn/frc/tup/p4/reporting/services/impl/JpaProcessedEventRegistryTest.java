@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -73,18 +74,16 @@ class JpaProcessedEventRegistryTest {
     }
 
     @Test
-    @DisplayName("A unique-constraint race at save time is treated as a duplicate, not an error")
-    void shouldProcess_uniqueConstraintRace_returnsFalse() {
+    @DisplayName("A unique-constraint race propagates so the consumer fails and the redelivery is deduplicated")
+    void shouldProcess_uniqueConstraintRace_propagates() {
         // GIVEN
         when(processedEventRepository.existsByConsumerAndEventId(CONSUMER, EVENT_ID)).thenReturn(false);
         when(processedEventRepository.save(any()))
                 .thenThrow(new DataIntegrityViolationException("uk_processed_event_consumer_event"));
 
-        // WHEN
-        boolean accepted = registry.shouldProcess(EVENT_ID, EVENT_TYPE, SOURCE_TOPIC, CONSUMER);
-
-        // THEN
-        assertThat(accepted).isFalse();
+        // WHEN / THEN
+        assertThatThrownBy(() -> registry.shouldProcess(EVENT_ID, EVENT_TYPE, SOURCE_TOPIC, CONSUMER))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

@@ -63,9 +63,10 @@ public class CourseEventConsumer {
         try {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
-            log.error("Malformed envelope on courses.lifecycle: {}", record.value(), e);
+            log.error("Malformed envelope on {} partition={} offset={}: {}",
+                    record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope malformado: " + e.getMessage());
+                    "envelope malformado: " + e.getOriginalMessage());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), null, IngestionOutcome.DEAD_LETTERED);
             return;
         }
@@ -73,7 +74,8 @@ public class CourseEventConsumer {
         String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
-            log.error("courses.lifecycle envelope missing eventId/eventType: {}", record.value());
+            log.error("Envelope without eventId/eventType on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope sin eventId/eventType");
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
