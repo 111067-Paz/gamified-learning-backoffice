@@ -243,11 +243,11 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     }
 
     /**
-     * Valida límites de rango y estructura del nuevo valor según el catálogo PARAMETROS.md.
+     * Validates range limits and value structure according to the PARAMETROS.md catalog.
      */
     private void validateParameterValue(String key, Object value) {
         if (value == null) {
-            throw new InvalidParameterValueException("El valor del parámetro no puede ser nulo");
+            throw new InvalidParameterValueException("Parameter value cannot be null");
         }
 
         switch (key) {
@@ -293,45 +293,45 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         double num = requireNumeric(key, value);
         if (num < min || num > max || num != Math.floor(num)) {
             throw new InvalidParameterValueException(
-                    "El valor para " + key + " debe ser un número entero entre " + min + " y " + max);
+                    "Value for " + key + " must be an integer between " + min + " and " + max);
         }
     }
 
     private void validatePercentage(String key, Object value) {
         double num = requireNumeric(key, value);
         if (num < 0 || num > 100) {
-            throw new InvalidParameterValueException("El valor para " + key + " debe ser un porcentaje entre 0 y 100");
+            throw new InvalidParameterValueException("Value for " + key + " must be a percentage between 0 and 100");
         }
     }
 
     private void validatePositiveInteger(String key, Object value) {
         double num = requireNumeric(key, value);
         if (num <= 0 || num != Math.floor(num)) {
-            throw new InvalidParameterValueException("El valor para " + key + " debe ser un número entero mayor a 0");
+            throw new InvalidParameterValueException("Value for " + key + " must be an integer greater than 0");
         }
     }
 
     private void validateLevelCurve(String key, Object value) {
         if (value instanceof List<?> list) {
             if (list.isEmpty()) {
-                throw new InvalidParameterValueException("La curva de niveles (" + key + ") no puede estar vacía");
+                throw new InvalidParameterValueException("Level curve (" + key + ") cannot be empty");
             }
         } else if (value instanceof Map<?, ?> map) {
             if (map.isEmpty()) {
-                throw new InvalidParameterValueException("La curva de niveles (" + key + ") no puede estar vacía");
+                throw new InvalidParameterValueException("Level curve (" + key + ") cannot be empty");
             }
         } else {
-            throw new InvalidParameterValueException("El formato para la curva de niveles (" + key + ") debe ser un array o mapa de niveles");
+            throw new InvalidParameterValueException("Level curve (" + key + ") format must be an array or map of levels");
         }
     }
 
     private void validateMapStructure(String key, Object value) {
         if (value instanceof Map<?, ?> map) {
             if (map.isEmpty()) {
-                throw new InvalidParameterValueException("La estructura del valor para " + key + " no puede estar vacía");
+                throw new InvalidParameterValueException("Value structure for " + key + " cannot be empty");
             }
         } else {
-            throw new InvalidParameterValueException("El formato del valor para " + key + " debe ser un objeto JSON o mapa válido");
+            throw new InvalidParameterValueException("Value format for " + key + " must be a valid JSON object or map");
         }
     }
 
@@ -339,6 +339,6 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         if (value instanceof Number number) {
             return number.doubleValue();
         }
-        throw new InvalidParameterValueException("El tipo de dato para " + key + " debe ser numérico");
+        throw new InvalidParameterValueException("Data type for " + key + " must be numeric");
     }
 }

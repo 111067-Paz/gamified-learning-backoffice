@@ -1,0 +1,51 @@
+package ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.time.OffsetDateTime;
+
+/**
+ * One event accepted from another team, as listed by the ingestion monitor
+ * (S7, HU08). The raw payload is not exposed.
+ */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+@Schema(description = "Evento aceptado de otro tema. No expone el payload.")
+public class IngestedEventDto {
+
+    /** eventId carried by the envelope. */
+    @Schema(description = "eventId del envelope", example = "18c9d0e1-f2a3-4456-78bc-901234567890")
+    private String eventId;
+
+    /** Team that published the event. */
+    @Schema(description = "Tema que publico el evento", example = "T03")
+    private String sourceTeam;
+
+    /** Topic the event was read from. */
+    @Schema(description = "Topic del que se leyo", example = "challenges.results")
+    private String topic;
+
+    /** eventType carried by the envelope. */
+    @Schema(description = "eventType del envelope", example = "CHALLENGE_COMPLETED")
+    private String eventType;
+
+    /** producer carried by the envelope. */
+    @Schema(description = "producer del envelope", example = "tema-03-desafios")
+    private String producer;
+
+    /** Envelope timestamp, set by the producer. */
+    @Schema(description = "Instante en que el productor genero el evento", example = "2026-09-19T15:20:00Z")
+    private OffsetDateTime occurredAt;
+
+    /** Instant the Backoffice accepted the event. */
+    @Schema(description = "Instante en que el Backoffice acepto el evento", example = "2026-09-19T15:20:01Z")
+    private OffsetDateTime receivedAt;
+}

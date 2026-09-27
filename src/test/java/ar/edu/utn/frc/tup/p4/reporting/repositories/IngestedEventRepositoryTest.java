@@ -1,0 +1,131 @@
+package ar.edu.utn.frc.tup.p4.reporting.repositories;
+
+import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Checks the queries behind the latest-events table and the uniqueness of an
+ * ingested event (S7, HU08).
+ */
+@DataJpaTest
+class IngestedEventRepositoryTest {
+
+    private static final String CHALLENGES_TEAM = "T03";
+    private static final String COURSES_TEAM = "T02";
+    private static final String CHALLENGES_TOPIC = "challenges.results";
+    private static final String COURSES_TOPIC = "courses.lifecycle";
+    private static final OffsetDateTime BASE = OffsetDateTime.of(2026, 9, 26, 12, 0, 0, 0, ZoneOffset.UTC);
+
+    @Autowired
+    private IngestedEventRepository repository;
+
+    private IngestedEvent event(String eventId, String sourceTeam, String topic, int minutesAfterBase) {
+        IngestedEvent ingestedEvent = new IngestedEvent();
+        ingestedEvent.setEventId(eventId);
+        ingestedEvent.setSourceTeam(sourceTeam);
+        ingestedEvent.setTopic(topic);
+        ingestedEvent.setEventType("CHALLENGE_COMPLETED");
+        ingestedEvent.setProducer("challenges-service");
+        ingestedEvent.setOccurredAt(BASE.plusMinutes(minutesAfterBase).minusSeconds(5));
+        ingestedEvent.setReceivedAt(BASE.plusMinutes(minutesAfterBase));
+        ingestedEvent.setPayload("{\"courseId\":\"C-1\"}");
+        return ingestedEvent;
+    }
+
+    @Test
+    @DisplayName("Los últimos eventos vienen del más nuevo al más viejo y respetan el límite")
+    void findAllByOrderByReceivedAtDesc_severalEvents_returnsNewestFirstUpToLimit() {
+        // GIVEN
+        repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
+        repository.saveAndFlush(event("e-2", COURSES_TEAM, COURSES_TOPIC, 3));
+        repository.saveAndFlush(event("e-3", CHALLENGES_TEAM, CHALLENGES_TOPIC, 2));
+
+        // WHEN
+        List<IngestedEvent> latest = repository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 2));
+
+        // THEN
+        assertEquals(List.of("e-2", "e-3"), latest.stream().map(IngestedEvent::getEventId).toList());
+    }
+
+    @Test
+    @DisplayName("El filtro por tema solo devuelve los eventos de ese equipo")
+    void findBySourceTeamOrderByReceivedAtDesc_otherTeamsPresent_returnsOnlyThatTeam() {
+        // GIVEN
+        repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
+        repository.saveAndFlush(event("e-2", COURSES_TEAM, COURSES_TOPIC, 2));
+        repository.saveAndFlush(event("e-3", CHALLENGES_TEAM, CHALLENGES_TOPIC, 3));
+
+        // WHEN
+        List<IngestedEvent> challenges = repository.findBySourceTeamOrderByReceivedAtDesc(
+                CHALLENGES_TEAM, PageRequest.of(0, 50));
+
+        // THEN
+        assertEquals(List.of("e-3", "e-1"), challenges.stream().map(IngestedEvent::getEventId).toList());
+    }
+
+    @Test
+    @DisplayName("Un equipo que nunca publicó devuelve una lista vacía")
+    void findBySourceTeamOrderByReceivedAtDesc_teamWithoutEvents_returnsEmptyList() {
+        // GIVEN
+        repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
+
+        // WHEN
+        List<IngestedEvent> courses = repository.findBySourceTeamOrderByReceivedAtDesc(
+                COURSES_TEAM, PageRequest.of(0, 50));
+
+        // THEN
+        assertTrue(courses.isEmpty());
+    }
+
+    @Test
+    @DisplayName("El mismo eventId no entra dos veces desde el mismo topic")
+    void saveAndFlush_sameEventIdAndTopic_rejectsDuplicate() {
+        // GIVEN
+        repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
+
+        // WHEN / THEN
+        assertThrows(DataIntegrityViolationException.class,
+                () -> repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 2)));
+    }
+
+    @Test
+    @DisplayName("El mismo eventId sí entra desde otro topic: es otro hecho")
+    void saveAndFlush_sameEventIdOtherTopic_isAccepted() {
+        // GIVEN
+        repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
+
+        // WHEN
+        repository.saveAndFlush(event("e-1", COURSES_TEAM, COURSES_TOPIC, 2));
+
+        // THEN
+        assertEquals(2, repository.count());
+    }
+
+    @Test
+    @DisplayName("Si el recorder no pone receivedAt, se estampa al persistir")
+    void saveAndFlush_withoutReceivedAt_stampsReceptionInstant() {
+        // GIVEN
+        IngestedEvent ingestedEvent = event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1);
+        ingestedEvent.setReceivedAt(null);
+
+        // WHEN
+        IngestedEvent saved = repository.saveAndFlush(ingestedEvent);
+
+        // THEN
+        assertNotNull(saved.getReceivedAt());
+    }
+}

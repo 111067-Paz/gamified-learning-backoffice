@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -33,7 +34,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/administration/parameters")
 @RequiredArgsConstructor
-@Tag(name = "Parameters", description = "Catalogo vigente y modificacion de parametros globales")
+@Tag(name = "Parameters", description = "Current catalog and mutation of global parameters")
 public class ParameterController {
 
     /**
@@ -46,21 +47,22 @@ public class ParameterController {
      * @return the current value and version of every parameter
      */
     @Operation(
-            summary = "Catalogo vigente de parametros",
-            description = "Devuelve el valor vigente y la version de cada parametro. Roles: ADMIN, PROFESOR. "
-                    + "Nunca expone quien lo modifico ni el historial.")
+            summary = "Active catalog of parameters",
+            description = "Returns current value and version of each parameter. "
+                    + "Roles: ADMIN, PROFESSOR and services with MS + READ_PARAMS. "
+                    + "Never exposes change author nor history.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Catalogo vigente"),
+            @ApiResponse(responseCode = "200", description = "Current catalog"),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Rol sin permiso",
+                    description = "Forbidden: insufficient permissions",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasAnyRole('ADMIN', 'PROFESOR') or hasAuthority('SCOPE_READ_PARAMS')")
+    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
     @GetMapping
     public List<ParameterResponseDto> findAll() {
         return parameterService.findAll();
@@ -72,28 +74,29 @@ public class ParameterController {
      * @return the current value and version of the parameter
      */
     @Operation(
-            summary = "Valor vigente de un parametro",
-            description = "Devuelve el valor vigente y la version del parametro. Roles: ADMIN, PROFESOR. "
-                    + "Nunca expone quien lo modifico ni el historial.")
+            summary = "Current value of a parameter",
+            description = "Returns current value and version of the parameter. "
+                    + "Roles: ADMIN, PROFESSOR and services with MS + READ_PARAMS. "
+                    + "Never exposes change author nor history.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Valor vigente del parametro"),
+            @ApiResponse(responseCode = "200", description = "Current parameter value"),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Rol sin permiso",
+                    description = "Forbidden: insufficient permissions",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "404",
-                    description = "El parametro no existe en el registro",
+                    description = "Parameter does not exist in registry",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasAnyRole('ADMIN', 'PROFESOR') or hasAuthority('SCOPE_READ_PARAMS')")
+    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
     @GetMapping("/{key}")
     public ParameterResponseDto findByKey(
-            @Parameter(description = "Identificador del parametro en el registro (PAR-XX)", example = "PAR-13")
+            @Parameter(description = "Parameter identifier in registry (PAR-XX)", example = "PAR-13")
             @PathVariable("key") String key) {
         return parameterService.findByKey(key);
     }
@@ -107,37 +110,37 @@ public class ParameterController {
      * @return the resulting value and version
      */
     @Operation(
-            summary = "Modificar un parametro",
-            description = "Crea una nueva version con el valor indicado; aplica de inmediato y hacia adelante. "
-                    + "Rol: solo ADMIN. Reenviar la misma Idempotency-Key devuelve el resultado anterior sin "
-                    + "crear otra version.")
+            summary = "Modify a parameter",
+            description = "Creates a new version with the specified value; applies immediately going forward. "
+                    + "Role: ADMIN only. Resending the same Idempotency-Key returns the previous result without "
+                    + "creating another version.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
-                    description = "Parametro modificado; devuelve el valor y la version resultantes"),
+                    description = "Parameter modified; returns resulting value and version"),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Falta Idempotency-Key, cuerpo invalido o valor fuera de rango",
+                    description = "Missing Idempotency-Key, invalid body, or out-of-range value",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Rol sin permiso; no se modifica nada",
+                    description = "Forbidden: insufficient permissions",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "404",
-                    description = "El parametro no existe en el registro",
+                    description = "Parameter does not exist in registry",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize(SecurityExpressions.ADMIN)
     @PutMapping("/{key}")
     public ParameterResponseDto update(
-            @Parameter(description = "Identificador del parametro en el registro (PAR-XX)", example = "PAR-13")
+            @Parameter(description = "Parameter identifier in registry (PAR-XX)", example = "PAR-13")
             @PathVariable("key") String key,
-            @Parameter(description = "Clave de idempotencia generada por el cliente (se recomienda UUID v4)")
+            @Parameter(description = "Idempotency key generated by client (UUID v4 recommended)")
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Parameter(hidden = true) @RequestHeader("X-User-Id") String actorId,
             @Valid @RequestBody UpdateParameterRequestDto request) {
@@ -150,27 +153,27 @@ public class ParameterController {
      * @return list of versions and change reasons, from newest to oldest
      */
     @Operation(
-            summary = "Historial de versiones de un parametro",
-            description = "Devuelve el historial inmutable de cambios con valores previos, motivo y autor. Rol: solo ADMIN.")
+            summary = "Version history of a parameter",
+            description = "Returns immutable change history with previous values, reason and author. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Historial cronologico de versiones"),
+            @ApiResponse(responseCode = "200", description = "Chronological version history"),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Rol sin permiso; requiere ADMIN",
+                    description = "Forbidden: requires ADMIN role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "404",
-                    description = "El parametro no existe en el registro",
+                    description = "Parameter does not exist in registry",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize(SecurityExpressions.ADMIN)
     @GetMapping("/{key}/history")
     public List<ParameterHistoryResponseDto> findHistoryByKey(
-            @Parameter(description = "Identificador del parametro en el registro (PAR-XX)", example = "PAR-13")
+            @Parameter(description = "Parameter identifier in registry (PAR-XX)", example = "PAR-13")
             @PathVariable("key") String key) {
         return parameterService.findHistoryByKey(key);
     }

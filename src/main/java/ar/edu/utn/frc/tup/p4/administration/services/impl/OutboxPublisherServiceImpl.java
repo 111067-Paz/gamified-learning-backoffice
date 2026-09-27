@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -38,6 +39,9 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
 
     /** Kafka header carrying the W3C trace context of the originating HTTP request. */
     private static final String TRACEPARENT_HEADER = "traceparent";
+
+    /** Suffix of the Dead Letter Topic that T11 provisions for every topic. */
+    private static final String DLT_SUFFIX = ".DLT";
 
     /** Access to the Outbox rows. */
     private final OutboxMessageRepository outboxMessageRepository;
@@ -73,7 +77,7 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     private void publishOne(OutboxMessage message) {
         try {
             kafkaTemplate
-                    .send(toProducerRecord(outboxPublisherProperties.getTopic(), message))
+                    .send(toProducerRecord(resolveTopic(message), message))
                     .get(outboxPublisherProperties.getSendTimeoutMs(), TimeUnit.MILLISECONDS);
             message.setStatus(OutboxStatus.PUBLISHED);
             message.setPublishedAt(OffsetDateTime.now(ZoneOffset.UTC));
@@ -113,26 +117,51 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
      * @param message the row that exhausted the retry budget.
      */
     private void sendToDeadLetterTopic(OutboxMessage message) {
+        String dltTopic = resolveDltTopic(message);
         try {
             kafkaTemplate
-                    .send(toProducerRecord(outboxPublisherProperties.getDltTopic(), message))
+                    .send(toProducerRecord(dltTopic, message))
                     .get(outboxPublisherProperties.getSendTimeoutMs(), TimeUnit.MILLISECONDS);
             message.setStatus(OutboxStatus.DEAD_LETTER);
             message.setPublishedAt(OffsetDateTime.now(ZoneOffset.UTC));
-            log.warn("Outbox message {} forwarded to DLT {}", message.getId(),
-                    outboxPublisherProperties.getDltTopic());
+            log.warn("Outbox message {} forwarded to DLT {}", message.getId(), dltTopic);
             outboxMessageRepository.save(message);
         } catch (InterruptedException interruptedException) {
             Thread.currentThread().interrupt();
             log.error("Interrupted while forwarding outbox message {} to DLT {}",
-                    message.getId(), outboxPublisherProperties.getDltTopic(), interruptedException);
+                    message.getId(), dltTopic, interruptedException);
         } catch (ExecutionException | TimeoutException | RuntimeException dltFailure) {
             log.error("Failed to forward outbox message {} to DLT {}",
-                    message.getId(), outboxPublisherProperties.getDltTopic(), dltFailure);
+                    message.getId(), dltTopic, dltFailure);
             message.setNextAttemptAt(OffsetDateTime.now(ZoneOffset.UTC)
                     .plus(Duration.ofMillis(outboxPublisherProperties.getBackoffMaxMs())));
             outboxMessageRepository.save(message);
         }
+    }
+
+    /**
+     * Destination topic of a row: its own topic, or the default one.
+     * @param message the row to publish
+     * @return the topic the row is published to
+     */
+    private String resolveTopic(OutboxMessage message) {
+        if (StringUtils.hasText(message.getTopic())) {
+            return message.getTopic();
+        }
+        return outboxPublisherProperties.getTopic();
+    }
+
+    /**
+     * Dead Letter Topic of a row: "{topic}.DLT" for routed rows, following
+     * the T11 convention, or the configured DLT for the default topic.
+     * @param message the row that exhausted its retries
+     * @return the Dead Letter Topic of the row
+     */
+    private String resolveDltTopic(OutboxMessage message) {
+        if (StringUtils.hasText(message.getTopic())) {
+            return message.getTopic() + DLT_SUFFIX;
+        }
+        return outboxPublisherProperties.getDltTopic();
     }
 
     /**
