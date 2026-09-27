@@ -10,11 +10,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
@@ -43,10 +47,34 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorApi> handleValidationExceptions(MethodArgumentNotValidException ex) {
         String details = ex.getBindingResult().getFieldErrors().stream()
-                .map(FieldError::getDefaultMessage)
+                .map(this::describeFieldError)
                 .collect(Collectors.joining("; "));
         String message = details.isBlank() ? "Error de validacion de datos" : details;
         LOG.warn("Validation error: {}", message);
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, message);
+    }
+
+    /**
+     * Handles a missing or unconvertible header, parameter or request body.
+     *
+     * @param ex binding failure raised before the controller method runs
+     * @return ResponseEntity with ErrorApi and 400 status
+     */
+    @ExceptionHandler({MissingRequestHeaderException.class, MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class, HttpMessageNotReadableException.class})
+    public ResponseEntity<ErrorApi> handleRequestBindingException(Exception ex) {
+        // Without this handler the catch-all answers 500 to a client mistake.
+        // The message names the header or parameter but never echoes its value.
+        String message = switch (ex) {
+            case MissingRequestHeaderException header ->
+                    "Falta el encabezado obligatorio " + header.getHeaderName();
+            case MissingServletRequestParameterException parameter ->
+                    "Falta el parametro obligatorio " + parameter.getParameterName();
+            case MethodArgumentTypeMismatchException mismatch ->
+                    "El parametro " + mismatch.getName() + " tiene un formato invalido";
+            default -> "El cuerpo de la solicitud es invalido o esta mal formado";
+        };
+        LOG.warn("Request binding error: {}", message);
         return buildErrorResponse(HttpStatus.BAD_REQUEST, message);
     }
 
@@ -170,6 +198,19 @@ public class GlobalExceptionHandler {
         LOG.error("Unhandled exception caught: ", ex);
         return buildErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR,
                 "Ha ocurrido un error interno en el servidor.");
+    }
+
+    /**
+     * Describes a field error without Spring's technical conversion text.
+     *
+     * @param fieldError validation or binding error of one field
+     * @return message safe to return to the client
+     */
+    private String describeFieldError(FieldError fieldError) {
+        if (fieldError.isBindingFailure()) {
+            return "El parametro " + fieldError.getField() + " tiene un formato invalido";
+        }
+        return fieldError.getDefaultMessage();
     }
 
     /**

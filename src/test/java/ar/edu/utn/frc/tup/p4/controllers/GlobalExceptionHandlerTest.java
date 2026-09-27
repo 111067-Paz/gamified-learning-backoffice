@@ -12,21 +12,29 @@ import jakarta.validation.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.MethodParameter;
+import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.lang.reflect.Method;
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
 import java.util.NoSuchElementException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -355,6 +363,81 @@ public class GlobalExceptionHandlerTest {
         // THEN
         assertNotNull(resolved);
         assertEquals("handleResponseStatusException", resolved.getName());
+    }
+
+    @Test
+    @DisplayName("handleRequestBindingException answers 400 naming the missing header")
+    public void handleRequestBindingException_missingHeader_returns400WithHeaderName() {
+        // GIVEN
+        MissingRequestHeaderException ex =
+                new MissingRequestHeaderException("Idempotency-Key", mock(MethodParameter.class));
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleRequestBindingException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.BAD_REQUEST, "Falta el encabezado obligatorio Idempotency-Key");
+    }
+
+    @Test
+    @DisplayName("handleRequestBindingException answers 400 naming the missing parameter")
+    public void handleRequestBindingException_missingParameter_returns400WithParameterName() {
+        // GIVEN
+        MissingServletRequestParameterException ex = new MissingServletRequestParameterException("limit", "Integer");
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleRequestBindingException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.BAD_REQUEST, "Falta el parametro obligatorio limit");
+    }
+
+    @Test
+    @DisplayName("handleRequestBindingException answers 400 without echoing the unconvertible value")
+    public void handleRequestBindingException_typeMismatch_returns400WithoutValue() {
+        // GIVEN
+        MethodArgumentTypeMismatchException ex = new MethodArgumentTypeMismatchException(
+                "no-es-fecha", LocalDateTime.class, "from", mock(MethodParameter.class),
+                new IllegalArgumentException("parse error"));
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleRequestBindingException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.BAD_REQUEST, "El parametro from tiene un formato invalido");
+        assertFalse(response.getBody().getMessage().contains("no-es-fecha"));
+    }
+
+    @Test
+    @DisplayName("handleRequestBindingException answers 400 for a malformed request body")
+    public void handleRequestBindingException_unreadableBody_returns400() {
+        // GIVEN
+        HttpMessageNotReadableException ex =
+                new HttpMessageNotReadableException("JSON parse error", mock(HttpInputMessage.class));
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleRequestBindingException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.BAD_REQUEST, "El cuerpo de la solicitud es invalido o esta mal formado");
+    }
+
+    @Test
+    @DisplayName("handleValidationExceptions hides Spring's conversion text on binding failures")
+    public void handleValidationExceptions_bindingFailure_returnsFieldNameWithoutValue() {
+        // GIVEN
+        MethodArgumentNotValidException ex = mock(MethodArgumentNotValidException.class);
+        BindingResult bindingResult = mock(BindingResult.class);
+        FieldError bindingFailure = new FieldError("auditQueryDto", "from", "no-es-fecha", true,
+                new String[] {"typeMismatch"}, null, "Failed to convert property value of type String");
+        when(ex.getBindingResult()).thenReturn(bindingResult);
+        when(bindingResult.getFieldErrors()).thenReturn(List.of(bindingFailure));
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleValidationExceptions(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.BAD_REQUEST, "El parametro from tiene un formato invalido");
     }
 
     private void assertErrorApi(ResponseEntity<ErrorApi> response, HttpStatus status, String message) {
