@@ -10,21 +10,24 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.context.WebApplicationContext;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -36,6 +39,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -80,11 +85,15 @@ class AdministrativeAuditControllerTest {
         return environment.resolveRequiredPlaceholders(mapping.value()[0]);
     }
 
-    private MockHttpServletRequestBuilder asUser(String role) {
-        return get(auditPath())
+    private MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request, String role) {
+        return request
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", "usr-" + role.toLowerCase())
                 .header("X-User-Roles", role);
+    }
+
+    private MockHttpServletRequestBuilder getAuditAs(String role) {
+        return asUser(get(auditPath()), role);
     }
 
     private AuditPageDto samplePage() {
@@ -100,37 +109,58 @@ class AdministrativeAuditControllerTest {
         return AuditPageDto.builder().items(List.of(entry)).total(1L).nextOffset(null).build();
     }
 
+    private AuditQueryDto capturedQuery() {
+        ArgumentCaptor<AuditQueryDto> captor = ArgumentCaptor.forClass(AuditQueryDto.class);
+        verify(identityAuditClient).findAuditEvents(captor.capture());
+        return captor.getValue();
+    }
+
     @Test
     @DisplayName("GET audit as ADMIN returns the T01 page and forwards every filter")
     void findAuditEvents_asAdminWithFilters_returnsPageAndForwardsQuery() throws Exception {
         // GIVEN
         when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
+        MockHttpServletRequestBuilder request = getAuditAs("ADMIN")
+                .param("resource", "PAR-13")
+                .param("actorId", ADMIN_ID)
+                .param("eventType", "PARAMETER_CHANGED")
+                .param("from", "2026-09-26T00:00:00Z")
+                .param("to", "2026-09-27T23:59:59Z")
+                .param("limit", "20")
+                .param("offset", "40");
 
-        // WHEN / THEN
-        mockMvc.perform(asUser("ADMIN")
-                        .param("resource", "PAR-13")
-                        .param("actorId", ADMIN_ID)
-                        .param("eventType", "PARAMETER_CHANGED")
-                        .param("from", "2026-09-26T00:00:00")
-                        .param("to", "2026-09-27T23:59:59")
-                        .param("limit", "20")
-                        .param("offset", "40"))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].eventId").value("evt-1"))
                 .andExpect(jsonPath("$.items[0].eventType").value("PARAMETER_CHANGED"))
                 .andExpect(jsonPath("$.items[0].payload.resource").value("PAR-13"))
                 .andExpect(jsonPath("$.total").value(1));
-
-        ArgumentCaptor<AuditQueryDto> captor = ArgumentCaptor.forClass(AuditQueryDto.class);
-        verify(identityAuditClient).findAuditEvents(captor.capture());
-        AuditQueryDto query = captor.getValue();
+        AuditQueryDto query = capturedQuery();
         assertEquals("PAR-13", query.getResource());
         assertEquals(ADMIN_ID, query.getActorId());
         assertEquals("PARAMETER_CHANGED", query.getEventType());
-        assertEquals(LocalDateTime.of(2026, 9, 26, 0, 0, 0), query.getFrom());
-        assertEquals(LocalDateTime.of(2026, 9, 27, 23, 59, 59), query.getTo());
+        assertEquals(Instant.parse("2026-09-26T00:00:00Z"), query.getFrom());
+        assertEquals(Instant.parse("2026-09-27T23:59:59Z"), query.getTo());
         assertEquals(20, query.getLimit());
         assertEquals(40, query.getOffset());
+    }
+
+    @Test
+    @DisplayName("GET audit accepts dates with an explicit offset and keeps the instant")
+    void findAuditEvents_withOffsetDate_convertsItToTheSameInstant() throws Exception {
+        // GIVEN
+        when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
+        MockHttpServletRequestBuilder request = getAuditAs("ADMIN").param("from", "2026-09-26T12:00:00-03:00");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isOk());
+        assertEquals(Instant.parse("2026-09-26T15:00:00Z"), capturedQuery().getFrom());
     }
 
     @Test
@@ -139,53 +169,67 @@ class AdministrativeAuditControllerTest {
         // GIVEN
         when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
 
-        // WHEN / THEN
-        mockMvc.perform(asUser("ADMIN")).andExpect(status().isOk());
+        // WHEN
+        ResultActions result = mockMvc.perform(getAuditAs("ADMIN"));
 
-        ArgumentCaptor<AuditQueryDto> captor = ArgumentCaptor.forClass(AuditQueryDto.class);
-        verify(identityAuditClient).findAuditEvents(captor.capture());
-        assertNull(captor.getValue().getResource());
-        assertNull(captor.getValue().getFrom());
-        assertNull(captor.getValue().getLimit());
-        assertNull(captor.getValue().getOffset());
+        // THEN
+        result.andExpect(status().isOk());
+        AuditQueryDto query = capturedQuery();
+        assertNull(query.getResource());
+        assertNull(query.getFrom());
+        assertNull(query.getLimit());
+        assertNull(query.getOffset());
     }
 
     @ParameterizedTest(name = "GET audit as {0} is rejected with 403")
     @ValueSource(strings = {"PROFESSOR", "STUDENT", "GESTOR"})
     @DisplayName("GET audit with a non-ADMIN person role returns 403 ErrorApi without calling T01")
     void findAuditEvents_asNonAdminRole_returns403(String role) throws Exception {
-        // WHEN / THEN
-        mockMvc.perform(asUser(role))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.status").value(403))
-                .andExpect(jsonPath("$.error").value("Forbidden"));
+        // GIVEN
+        MockHttpServletRequestBuilder request = getAuditAs(role);
 
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.error").value("Forbidden"))
+                .andExpect(jsonPath("$.message").value("Access denied: insufficient permissions"));
         verifyNoInteractions(identityAuditClient);
     }
 
     @Test
     @DisplayName("GET audit as a microservice with MS and a scope returns 403")
     void findAuditEvents_asService_returns403() throws Exception {
-        // WHEN / THEN
-        mockMvc.perform(get(auditPath())
-                        .header("X-Principal-Type", "service")
-                        .header("X-Service-Id", "challenge-service")
-                        .header("X-Service-Scopes", "MS,READ_PARAMS"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.status").value(403));
+        // GIVEN
+        MockHttpServletRequestBuilder request = get(auditPath())
+                .header("X-Principal-Type", "service")
+                .header("X-Service-Id", "challenge-service")
+                .header("X-Service-Scopes", "MS,READ_PARAMS");
 
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isForbidden()).andExpect(jsonPath("$.status").value(403));
         verifyNoInteractions(identityAuditClient);
     }
 
     @Test
     @DisplayName("GET audit without Gateway identity headers returns 401 ErrorApi")
     void findAuditEvents_withoutHeaders_returns401() throws Exception {
-        // WHEN / THEN
-        mockMvc.perform(get(auditPath()))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.status").value(401))
-                .andExpect(jsonPath("$.error").value("Unauthorized"));
+        // GIVEN
+        MockHttpServletRequestBuilder request = get(auditPath());
 
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.error").value("Unauthorized"))
+                .andExpect(jsonPath("$.message").value("Missing or invalid credentials"));
         verifyNoInteractions(identityAuditClient);
     }
 
@@ -195,15 +239,17 @@ class AdministrativeAuditControllerTest {
         // GIVEN
         when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenThrow(
                 new IdentityServiceException(HttpStatus.SERVICE_UNAVAILABLE,
-                        "El servicio de identidad no esta disponible",
+                        "The identity service is not available",
                         new ResourceAccessException("connection refused")));
 
-        // WHEN / THEN
-        mockMvc.perform(asUser("ADMIN"))
-                .andExpect(status().isServiceUnavailable())
+        // WHEN
+        ResultActions result = mockMvc.perform(getAuditAs("ADMIN"));
+
+        // THEN
+        result.andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.status").value(503))
                 .andExpect(jsonPath("$.error").value("Service Unavailable"))
-                .andExpect(jsonPath("$.message").value("El servicio de identidad no esta disponible"));
+                .andExpect(jsonPath("$.message").value("The identity service is not available"));
     }
 
     @Test
@@ -212,35 +258,84 @@ class AdministrativeAuditControllerTest {
         // GIVEN
         when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenThrow(
                 new IdentityServiceException(HttpStatus.BAD_GATEWAY,
-                        "El servicio de identidad rechazo la solicitud del Backoffice", null));
+                        "The identity service rejected the Backoffice request", null));
 
-        // WHEN / THEN
-        mockMvc.perform(asUser("ADMIN"))
-                .andExpect(status().isBadGateway())
+        // WHEN
+        ResultActions result = mockMvc.perform(getAuditAs("ADMIN"));
+
+        // THEN
+        result.andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.status").value(502))
-                .andExpect(jsonPath("$.message").value("El servicio de identidad rechazo la solicitud del Backoffice"));
+                .andExpect(jsonPath("$.message").value("The identity service rejected the Backoffice request"));
     }
 
-    @Test
-    @DisplayName("GET audit with a non ISO-8601 date returns 400 without calling T01")
-    void findAuditEvents_withInvalidDate_returns400() throws Exception {
-        // WHEN / THEN
-        mockMvc.perform(asUser("ADMIN").param("from", "no-es-fecha"))
-                .andExpect(status().isBadRequest())
+    @ParameterizedTest(name = "{0}={1} returns 400")
+    @CsvSource({
+            "from, not-a-date, Parameter from has an invalid format",
+            "from, 2026-09-26T00:00:00, Parameter from has an invalid format",
+            "limit, many, Parameter limit has an invalid format",
+            "limit, 0, limit must be between 1 and 100",
+            "limit, 101, limit must be between 1 and 100",
+            "offset, -1, offset must be zero or positive"})
+    @DisplayName("GET audit with an invalid filter returns 400 ErrorApi without calling T01")
+    void findAuditEvents_withInvalidFilter_returns400(String name, String value, String message) throws Exception {
+        // GIVEN
+        MockHttpServletRequestBuilder request = getAuditAs("ADMIN").param(name, value);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("El parametro from tiene un formato invalido"));
+                .andExpect(jsonPath("$.message").value(message));
+        verifyNoInteractions(identityAuditClient);
+    }
 
+    @ParameterizedTest(name = "limit={0} is accepted")
+    @ValueSource(strings = {"1", "100"})
+    @DisplayName("GET audit accepts the limit boundaries")
+    void findAuditEvents_withLimitBoundary_returns200(String limit) throws Exception {
+        // GIVEN
+        when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
+
+        // WHEN
+        ResultActions result = mockMvc.perform(getAuditAs("ADMIN").param("limit", limit));
+
+        // THEN
+        result.andExpect(status().isOk());
+        assertEquals(Integer.valueOf(limit), capturedQuery().getLimit());
+    }
+
+    @Test
+    @DisplayName("POST on the audit history returns 405 ErrorApi with the Allow header")
+    void postAudit_asAdmin_returns405() throws Exception {
+        // GIVEN
+        MockHttpServletRequestBuilder request = asUser(post(auditPath()), "ADMIN");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string(HttpHeaders.ALLOW, "GET"))
+                .andExpect(jsonPath("$.status").value(405))
+                .andExpect(jsonPath("$.message").value("HTTP method POST is not supported by this resource"));
         verifyNoInteractions(identityAuditClient);
     }
 
     @Test
-    @DisplayName("GET audit with a non numeric limit returns 400 without calling T01")
-    void findAuditEvents_withNonNumericLimit_returns400() throws Exception {
-        // WHEN / THEN
-        mockMvc.perform(asUser("ADMIN").param("limit", "muchos"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("El parametro limit tiene un formato invalido"));
+    @DisplayName("An authenticated request to a route that does not exist returns 404 ErrorApi, not 500")
+    void unknownRoute_asAdmin_returns404() throws Exception {
+        // GIVEN
+        MockHttpServletRequestBuilder request = asUser(get(auditPath() + "-unknown"), "ADMIN");
 
-        verifyNoInteractions(identityAuditClient);
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").value("Resource not found"));
     }
 }

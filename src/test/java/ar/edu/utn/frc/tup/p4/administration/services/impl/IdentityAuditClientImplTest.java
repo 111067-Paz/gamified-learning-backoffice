@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
@@ -24,9 +25,11 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.io.IOException;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 
+import static org.hamcrest.Matchers.emptyString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -41,11 +44,12 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 /**
  * Unit tests for IdentityAuditClientImpl (US-03 T2).
  */
+@Tag("unit")
 public class IdentityAuditClientImplTest {
 
     private static final String PAGE_JSON = """
             {"items":[{"eventId":"evt-1","eventType":"ParameterChanged",
-            "occurredAt":"2026-09-12T14:00:00","correlationId":"corr-1",
+            "occurredAt":"2026-09-12T14:00:00Z","correlationId":"corr-1",
             "actorId":"usr-admin","role":"ADMIN","source":"administration-service",
             "payload":{"operation":"UPDATE_PARAMETER","resource":"PAR-01"}}],
             "total":1,"nextOffset":null}
@@ -57,12 +61,12 @@ public class IdentityAuditClientImplTest {
 
     private static final String ERROR_API_JSON = """
             {"timestamp":"2026-09-21T14:30:00.123","status":409,"error":"Conflict",
-            "message":"La plataforma no puede quedar con cero administradores activos"}
+            "message":"The platform cannot be left without active administrators"}
             """;
 
     private static final String PROBLEM_JSON_409 = """
             {"type":"https://tpi.utn.frc/errors/last-admin","title":"Conflict","status":409,
-            "detail":"No puede quedar la plataforma sin administradores","instance":"/api/users/audit"}
+            "detail":"The platform cannot be left without administrators","instance":"/api/users/audit"}
             """;
 
     private static final String PROBLEM_JSON_401 = """
@@ -71,6 +75,10 @@ public class IdentityAuditClientImplTest {
             """;
 
     private static final String BEARER_TOKEN = "Bearer eyJhbGciOiJSUzI1NiJ9.payload.signature";
+
+    private static final String REJECTED_MESSAGE = "The identity service rejected the operation";
+    private static final String UPSTREAM_ERROR_MESSAGE = "The identity service answered with an error";
+    private static final String CALL_REJECTED_MESSAGE = "The identity service rejected the Backoffice request";
 
     private MockRestServiceServer server;
     private IdentityAuditClientImpl client;
@@ -101,12 +109,9 @@ public class IdentityAuditClientImplTest {
                                 new SimpleGrantedAuthority("SCOPE_READ_PARAMS"))));
     }
 
-    /**
-     * La consulta mapea la respuesta paginada acordada con T01.
-     */
     @Test
-    @DisplayName("findAuditEvents mapea la pagina {items,total,nextOffset}")
-    public void findAuditEvents_conRespuestaValida_mapeaLaPagina() {
+    @DisplayName("findAuditEvents maps the {items, total, nextOffset} page")
+    public void findAuditEvents_withValidResponse_mapsThePage() {
         // GIVEN
         server.expect(method(HttpMethod.GET))
                 .andExpect(queryParam("limit", "50"))
@@ -117,7 +122,7 @@ public class IdentityAuditClientImplTest {
         AuditPageDto page = client.findAuditEvents(null);
 
         // THEN
-        assertNotNull(page, "La pagina no debio ser nula");
+        assertNotNull(page);
         assertEquals(1L, page.getTotal());
         assertEquals(1, page.getItems().size());
         assertEquals("evt-1", page.getItems().get(0).getEventId());
@@ -125,19 +130,16 @@ public class IdentityAuditClientImplTest {
         server.verify();
     }
 
-    /**
-     * Los filtros opcionales viajan como parametros de consulta.
-     */
     @Test
-    @DisplayName("findAuditEvents propaga todos los filtros del contrato")
-    public void findAuditEvents_conFiltrosCompletos_losPropagaComoQueryParams() {
+    @DisplayName("findAuditEvents forwards every contract filter, dates as ISO-8601 instants")
+    public void findAuditEvents_withAllFilters_forwardsThemAsQueryParams() {
         // GIVEN
         AuditQueryDto query = AuditQueryDto.builder()
                 .resource("PAR-01")
                 .actorId("usr-admin")
                 .eventType("ParameterChanged")
-                .from(LocalDateTime.of(2026, 9, 1, 0, 0))
-                .to(LocalDateTime.of(2026, 9, 30, 0, 0))
+                .from(Instant.parse("2026-09-01T00:00:00Z"))
+                .to(Instant.parse("2026-09-30T23:59:59Z"))
                 .limit(10)
                 .offset(20)
                 .build();
@@ -145,8 +147,8 @@ public class IdentityAuditClientImplTest {
                 .andExpect(queryParam("resource", "PAR-01"))
                 .andExpect(queryParam("actorId", "usr-admin"))
                 .andExpect(queryParam("eventType", "ParameterChanged"))
-                .andExpect(queryParam("from", "2026-09-01T00:00"))
-                .andExpect(queryParam("to", "2026-09-30T00:00"))
+                .andExpect(queryParam("from", "2026-09-01T00:00:00Z"))
+                .andExpect(queryParam("to", "2026-09-30T23:59:59Z"))
                 .andExpect(queryParam("limit", "10"))
                 .andExpect(queryParam("offset", "20"))
                 .andRespond(withSuccess(PAGE_JSON, MediaType.APPLICATION_JSON));
@@ -158,12 +160,9 @@ public class IdentityAuditClientImplTest {
         server.verify();
     }
 
-    /**
-     * El tamanio de pagina se acota al maximo acordado con T01.
-     */
     @Test
-    @DisplayName("findAuditEvents acota el limit al maximo de 100")
-    public void findAuditEvents_conLimitExcesivo_loAcotaAlMaximo() {
+    @DisplayName("findAuditEvents caps the limit at the maximum of 100")
+    public void findAuditEvents_withExcessiveLimit_capsItAtTheMaximum() {
         // GIVEN
         AuditQueryDto query = AuditQueryDto.builder().limit(500).build();
         server.expect(method(HttpMethod.GET))
@@ -177,12 +176,9 @@ public class IdentityAuditClientImplTest {
         server.verify();
     }
 
-    /**
-     * Un limit invalido vuelve al valor por defecto del contrato.
-     */
     @Test
-    @DisplayName("findAuditEvents usa limit 50 y offset 0 ante valores invalidos")
-    public void findAuditEvents_conValoresInvalidos_usaLosPorDefecto() {
+    @DisplayName("findAuditEvents uses limit 50 and offset 0 for invalid values")
+    public void findAuditEvents_withInvalidValues_usesTheDefaults() {
         // GIVEN
         AuditQueryDto query = AuditQueryDto.builder().limit(0).offset(-5).build();
         server.expect(method(HttpMethod.GET))
@@ -198,13 +194,12 @@ public class IdentityAuditClientImplTest {
     }
 
     /**
-     * Regresion anti-spoofing: el Gateway regenera la identidad, por lo
-     * que el cliente nunca debe mandar headers X-User-* ni X-Principal-Type
-     * aunque haya una identidad local establecida.
+     * Anti-spoofing regression: the Gateway rebuilds the identity, so the
+     * client never sends X-User-* or X-Principal-Type headers.
      */
     @Test
-    @DisplayName("Nunca propaga headers de identidad, ni con ADMIN autenticado")
-    public void findAuditEvents_conAdminAutenticado_noPropagaHeadersDeIdentidad() {
+    @DisplayName("findAuditEvents never propagates identity headers, not even with an ADMIN")
+    public void findAuditEvents_withAuthenticatedAdmin_doesNotPropagateIdentityHeaders() {
         // GIVEN
         authenticateAsAdmin();
         server.expect(method(HttpMethod.GET))
@@ -220,12 +215,9 @@ public class IdentityAuditClientImplTest {
         server.verify();
     }
 
-    /**
-     * El token del operador se reenvia tal cual hacia el Gateway.
-     */
     @Test
-    @DisplayName("findAuditEvents reenvia el Bearer token del operador")
-    public void findAuditEvents_conTokenEnElRequest_loReenviaAlGateway() {
+    @DisplayName("findAuditEvents forwards the operator's Bearer token")
+    public void findAuditEvents_withTokenInTheRequest_forwardsItToTheGateway() {
         // GIVEN
         currentRequest.addHeader(HttpHeaders.AUTHORIZATION, BEARER_TOKEN);
         server.expect(method(HttpMethod.GET))
@@ -239,12 +231,9 @@ public class IdentityAuditClientImplTest {
         server.verify();
     }
 
-    /**
-     * Sin token entrante no se fabrica ninguna credencial.
-     */
     @Test
-    @DisplayName("findAuditEvents no inventa Authorization si no lo recibio")
-    public void findAuditEvents_sinTokenEnElRequest_noEnviaAuthorization() {
+    @DisplayName("findAuditEvents does not invent an Authorization header it did not receive")
+    public void findAuditEvents_withoutTokenInTheRequest_sendsNoAuthorization() {
         // GIVEN
         server.expect(method(HttpMethod.GET))
                 .andExpect(headerDoesNotExist(HttpHeaders.AUTHORIZATION))
@@ -257,12 +246,9 @@ public class IdentityAuditClientImplTest {
         server.verify();
     }
 
-    /**
-     * La correlacion de la peticion en curso viaja hacia el Gateway.
-     */
     @Test
-    @DisplayName("findAuditEvents propaga la correlacion de la peticion")
-    public void findAuditEvents_conCorrelacionVigente_laPropaga() {
+    @DisplayName("findAuditEvents propagates the correlation of the current request")
+    public void findAuditEvents_withCurrentCorrelation_propagatesIt() {
         // GIVEN
         MDC.put(GatewayAuthenticationFilter.MDC_REQUEST_ID, "corr-77");
         MDC.put(GatewayAuthenticationFilter.MDC_TRACEPARENT, "00-trace-01");
@@ -278,16 +264,12 @@ public class IdentityAuditClientImplTest {
         server.verify();
     }
 
-    /**
-     * Sin correlacion previa se genera un identificador nuevo.
-     */
     @Test
-    @DisplayName("findAuditEvents genera X-Request-Id cuando no hay correlacion")
-    public void findAuditEvents_sinCorrelacionPrevia_generaUnRequestId() {
+    @DisplayName("findAuditEvents generates an X-Request-Id when there is no correlation")
+    public void findAuditEvents_withoutPreviousCorrelation_generatesARequestId() {
         // GIVEN
         server.expect(method(HttpMethod.GET))
-                .andExpect(header(GatewayAuthenticationFilter.HEADER_REQUEST_ID,
-                        org.hamcrest.Matchers.not(org.hamcrest.Matchers.emptyString())))
+                .andExpect(header(GatewayAuthenticationFilter.HEADER_REQUEST_ID, not(emptyString())))
                 .andExpect(headerDoesNotExist(GatewayAuthenticationFilter.HEADER_TRACEPARENT))
                 .andRespond(withSuccess(PAGE_JSON, MediaType.APPLICATION_JSON));
 
@@ -298,12 +280,9 @@ public class IdentityAuditClientImplTest {
         server.verify();
     }
 
-    /**
-     * El detalle de un evento se recupera por su identificador.
-     */
     @Test
-    @DisplayName("findAuditEventById recupera el detalle del evento")
-    public void findAuditEventById_conIdValido_retornaElDetalle() {
+    @DisplayName("findAuditEventById returns the detail of the event")
+    public void findAuditEventById_withValidId_returnsTheDetail() {
         // GIVEN
         server.expect(method(HttpMethod.GET))
                 .andRespond(withSuccess(ENTRY_JSON, MediaType.APPLICATION_JSON));
@@ -312,24 +291,58 @@ public class IdentityAuditClientImplTest {
         AuditEntryDto entry = client.findAuditEventById("evt-1");
 
         // THEN
-        assertNotNull(entry, "El detalle no debio ser nulo");
+        assertNotNull(entry);
         assertEquals("evt-1", entry.getEventId());
         server.verify();
     }
 
-    /**
-     * Un identificador vacio se rechaza antes de salir a la red.
-     */
     @Test
-    @DisplayName("findAuditEventById rechaza un identificador vacio")
-    public void findAuditEventById_conIdVacio_lanzaIllegalArgument() {
-        // GIVEN / WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> client.findAuditEventById("  "));
+    @DisplayName("findAuditEventById rejects a blank identifier before calling T01")
+    public void findAuditEventById_withBlankId_throwsIllegalArgumentException() {
+        // GIVEN
+        String blankId = "  ";
+
+        // WHEN
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+                () -> client.findAuditEventById(blankId));
+
+        // THEN
+        assertEquals("The event identifier is required", thrown.getMessage());
     }
 
-    /**
-     * A 403 from T01 rejects the Backoffice call, not the ADMIN's session.
-     */
+    @Test
+    @DisplayName("findAuditEventById keeps a 404 from T01: that event does not exist")
+    public void findAuditEventById_whenT01Answers404_keepsNotFound() {
+        // GIVEN
+        server.expect(method(HttpMethod.GET)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        // WHEN
+        IdentityServiceException thrown = assertThrows(IdentityServiceException.class,
+                () -> client.findAuditEventById("evt-404"));
+
+        // THEN
+        assertEquals(HttpStatus.NOT_FOUND, thrown.getStatusCode());
+        assertEquals(REJECTED_MESSAGE, thrown.getReason());
+    }
+
+    @Test
+    @DisplayName("A 404 from T01 on the history becomes 502: the collection always exists")
+    public void findAuditEvents_whenT01Answers404_returnsBadGateway() {
+        // GIVEN
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .body("{\"type\":\"https://tpi.utn.frc/errors/route-not-found\",\"status\":404}"));
+
+        // WHEN
+        IdentityServiceException thrown = assertThrows(IdentityServiceException.class,
+                () -> client.findAuditEvents(null));
+
+        // THEN
+        assertEquals(HttpStatus.BAD_GATEWAY, thrown.getStatusCode());
+        assertEquals("The identity service does not expose the audit history", thrown.getReason());
+    }
+
     @Test
     @DisplayName("A 403 from T01 becomes 502 so the SPA does not treat it as a local denial")
     public void findAuditEvents_whenT01Answers403_returnsBadGateway() {
@@ -342,12 +355,9 @@ public class IdentityAuditClientImplTest {
 
         // THEN
         assertEquals(HttpStatus.BAD_GATEWAY, thrown.getStatusCode());
-        assertEquals("El servicio de identidad rechazo la solicitud del Backoffice", thrown.getReason());
+        assertEquals(CALL_REJECTED_MESSAGE, thrown.getReason());
     }
 
-    /**
-     * A 401 from T01 must never reach the SPA as a 401 (it would log out).
-     */
     @Test
     @DisplayName("A 401 from T01 becomes 502 and never an invalid local session")
     public void findAuditEvents_whenT01Answers401_returnsBadGateway() {
@@ -363,12 +373,9 @@ public class IdentityAuditClientImplTest {
 
         // THEN
         assertEquals(HttpStatus.BAD_GATEWAY, thrown.getStatusCode());
-        assertEquals("El servicio de identidad rechazo la solicitud del Backoffice", thrown.getReason());
+        assertEquals(CALL_REJECTED_MESSAGE, thrown.getReason());
     }
 
-    /**
-     * users-service answers problem+json: its detail reaches the SPA.
-     */
     @Test
     @DisplayName("Keeps the detail of a problem+json rejection from T01")
     public void findAuditEvents_withProblemJsonFromT01_keepsTheDetail() {
@@ -384,36 +391,30 @@ public class IdentityAuditClientImplTest {
 
         // THEN
         assertEquals(HttpStatus.CONFLICT, thrown.getStatusCode());
-        assertEquals("No puede quedar la plataforma sin administradores", thrown.getReason());
+        assertEquals("The platform cannot be left without administrators", thrown.getReason());
     }
 
-    /**
-     * A problem+json without detail falls back to the generic message.
-     */
     @Test
     @DisplayName("Uses the generic message when the problem+json has no detail")
     public void findAuditEvents_withProblemJsonWithoutDetail_usesGenericMessage() {
         // GIVEN
         server.expect(method(HttpMethod.GET))
-                .andRespond(withStatus(HttpStatus.NOT_FOUND)
+                .andRespond(withStatus(HttpStatus.UNPROCESSABLE_CONTENT)
                         .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                        .body("{\"type\":\"https://tpi.utn.frc/errors/route-not-found\",\"status\":404}"));
+                        .body("{\"type\":\"https://tpi.utn.frc/errors/invalid-filter\",\"status\":422}"));
 
         // WHEN
         IdentityServiceException thrown = assertThrows(IdentityServiceException.class,
                 () -> client.findAuditEvents(null));
 
         // THEN
-        assertEquals(HttpStatus.NOT_FOUND, thrown.getStatusCode());
-        assertEquals("El servicio de identidad rechazo la operacion", thrown.getReason());
+        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, thrown.getStatusCode());
+        assertEquals(REJECTED_MESSAGE, thrown.getReason());
     }
 
-    /**
-     * El mensaje de negocio del ErrorApi de T01 llega hasta la SPA.
-     */
     @Test
-    @DisplayName("Preserva el message del ErrorApi devuelto por T01")
-    public void findAuditEvents_conErrorApiDeT01_preservaElMensaje() {
+    @DisplayName("Keeps the message of the ErrorApi returned by T01")
+    public void findAuditEvents_withErrorApiFromT01_keepsTheMessage() {
         // GIVEN
         server.expect(method(HttpMethod.GET))
                 .andRespond(withStatus(HttpStatus.CONFLICT)
@@ -426,16 +427,12 @@ public class IdentityAuditClientImplTest {
 
         // THEN
         assertEquals(HttpStatus.CONFLICT, thrown.getStatusCode());
-        assertEquals("La plataforma no puede quedar con cero administradores activos",
-                thrown.getReason());
+        assertEquals("The platform cannot be left without active administrators", thrown.getReason());
     }
 
-    /**
-     * Sin cuerpo en el rechazo se usa el mensaje generico propio.
-     */
     @Test
-    @DisplayName("Usa el mensaje generico cuando T01 rechaza sin cuerpo")
-    public void findAuditEvents_conRechazoSinCuerpo_usaElMensajeGenerico() {
+    @DisplayName("Uses the generic message when T01 rejects without a body")
+    public void findAuditEvents_withRejectionWithoutBody_usesGenericMessage() {
         // GIVEN
         server.expect(method(HttpMethod.GET)).andRespond(withStatus(HttpStatus.BAD_REQUEST));
 
@@ -445,15 +442,12 @@ public class IdentityAuditClientImplTest {
 
         // THEN
         assertEquals(HttpStatus.BAD_REQUEST, thrown.getStatusCode());
-        assertEquals("El servicio de identidad rechazo la operacion", thrown.getReason());
+        assertEquals(REJECTED_MESSAGE, thrown.getReason());
     }
 
-    /**
-     * Un fallo 5xx de T01 se traduce a 502 sin filtrar su detalle.
-     */
     @Test
-    @DisplayName("Un 500 de T01 se traduce a 502 Bad Gateway")
-    public void findAuditEvents_conFallo5xx_seTraduceABadGateway() {
+    @DisplayName("A 500 from T01 becomes 502 Bad Gateway without its detail")
+    public void findAuditEvents_with5xxFailure_returnsBadGateway() {
         // GIVEN
         server.expect(method(HttpMethod.GET))
                 .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR));
@@ -464,18 +458,15 @@ public class IdentityAuditClientImplTest {
 
         // THEN
         assertEquals(HttpStatus.BAD_GATEWAY, thrown.getStatusCode());
-        assertEquals("El servicio de identidad respondio con un error", thrown.getReason());
+        assertEquals(UPSTREAM_ERROR_MESSAGE, thrown.getReason());
     }
 
-    /**
-     * Un 2xx con un cuerpo que no se puede leer tambien se traduce.
-     */
     @Test
-    @DisplayName("Un 200 con cuerpo ilegible se traduce a 502 Bad Gateway")
-    public void findAuditEvents_conCuerpo2xxIlegible_seTraduceABadGateway() {
+    @DisplayName("A 200 with an unreadable body becomes 502 Bad Gateway")
+    public void findAuditEvents_withUnreadable2xxBody_returnsBadGateway() {
         // GIVEN
         server.expect(method(HttpMethod.GET))
-                .andRespond(withSuccess("esto no es json", MediaType.TEXT_PLAIN));
+                .andRespond(withSuccess("this is not json", MediaType.TEXT_PLAIN));
 
         // WHEN
         IdentityServiceException thrown = assertThrows(IdentityServiceException.class,
@@ -483,18 +474,15 @@ public class IdentityAuditClientImplTest {
 
         // THEN
         assertEquals(HttpStatus.BAD_GATEWAY, thrown.getStatusCode());
-        assertEquals("El servicio de identidad respondio con un error", thrown.getReason());
+        assertEquals(UPSTREAM_ERROR_MESSAGE, thrown.getReason());
     }
 
-    /**
-     * Si T01 es inalcanzable se responde 503 sin filtrar detalles.
-     */
     @Test
-    @DisplayName("T01 inalcanzable se traduce a 503 Service Unavailable")
-    public void findAuditEvents_conT01Inalcanzable_seTraduceAServiceUnavailable() {
+    @DisplayName("An unreachable T01 becomes 503 Service Unavailable")
+    public void findAuditEvents_withUnreachableT01_returnsServiceUnavailable() {
         // GIVEN
         server.expect(method(HttpMethod.GET))
-                .andRespond(withException(new IOException("conexion rechazada")));
+                .andRespond(withException(new IOException("connection refused")));
 
         // WHEN
         IdentityServiceException thrown = assertThrows(IdentityServiceException.class,
@@ -502,5 +490,6 @@ public class IdentityAuditClientImplTest {
 
         // THEN
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, thrown.getStatusCode());
+        assertEquals("The identity service is not available", thrown.getReason());
     }
 }

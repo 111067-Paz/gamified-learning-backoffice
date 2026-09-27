@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -25,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path:/api/backoffice}/audit")
 @RequiredArgsConstructor
-@Tag(name = "Audit", description = "Historial de auditoria administrativa delegado en T01")
+@Tag(name = "Audit", description = "Administrative audit history delegated to T01")
 public class AdministrativeAuditController {
 
     /**
@@ -40,36 +41,36 @@ public class AdministrativeAuditController {
      * @return the page returned by T01
      */
     @Operation(
-            summary = "Historial de auditoria administrativa",
-            description = "Devuelve una pagina del historial de auditoria que persiste T01, con filtros "
-                    + "opcionales por recurso, actor, tipo de evento y rango de fechas. "
-                    + "limit va de 1 a 100 (50 por defecto). Rol: solo ADMIN.")
+            summary = "Administrative audit history",
+            description = "Returns one page of the audit history stored by T01, with optional filters by "
+                    + "resource, actor, event type and time range (ISO-8601 instants). "
+                    + "limit goes from 1 to 100 (50 by default). Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Pagina del historial {items, total, nextOffset}"),
+            @ApiResponse(responseCode = "200", description = "Page of the history {items, total, nextOffset}"),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Filtro con formato invalido, por ejemplo una fecha que no es ISO-8601",
+                    description = "Invalid filter, such as a date that is not ISO-8601 or a limit out of range",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "401",
-                    description = "Sin identidad del Gateway",
+                    description = "No Gateway identity",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Rol sin permiso",
+                    description = "Role without permission",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "502",
-                    description = "T01 rechazo la solicitud o respondio con un error",
+                    description = "T01 rejected the request, does not expose the history or answered with an error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "503",
-                    description = "T01 no esta disponible",
+                    description = "T01 is not available",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.ADMIN)
     @GetMapping
-    public AuditPageDto findAuditEvents(@ParameterObject AuditQueryDto query) {
+    public AuditPageDto findAuditEvents(@Valid @ParameterObject AuditQueryDto query) {
         return identityAuditClient.findAuditEvents(query);
     }
 }
