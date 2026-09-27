@@ -6,7 +6,8 @@ import lombok.Getter;
 /**
  * Payload of the event that announces the change of a global parameter (US-01 T4).
  * The actor and the correlation travel inside the payload, as agreed with T11.
- * PROVISIONAL: the field names of the parameter data are still to be confirmed with the consumers.
+ * PROVISIONAL: the parameter field names are still to be confirmed with
+ * the consumers.
  */
 @Getter
 @Builder
@@ -18,7 +19,8 @@ public class GlobalConfigurationChangedPayloadDto {
     private final String key;
 
     /**
-     * New value. Free JSON (number, text, array or object); its shape depends on each parameter.
+     * New value. Free JSON (number, text, array or object) whose shape
+     * depends on each parameter.
      */
     private final Object value;
 

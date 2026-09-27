@@ -4,7 +4,8 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import org.springframework.http.HttpStatus;
 
 /**
- * Exception thrown when an error occurs during LLM provider operations or upstream communication.
+ * Exception thrown when an LLM provider operation or its upstream call
+ * fails.
  */
 public class LlmProviderException extends BackofficeException {
 

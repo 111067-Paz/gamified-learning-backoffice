@@ -9,13 +9,16 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseD
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderClient;
 import java.util.List;
 import java.util.UUID;
+import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
  * Default fallback implementation of {@link LlmProviderClient}.
- * Supplies safe in-memory defaults and backs off when a dedicated M2M client is registered.
+ * Supplies safe in-memory defaults and backs off when a dedicated M2M
+ * client is registered.
  */
 @Slf4j
+@NoArgsConstructor
 public class DefaultLlmProviderClient implements LlmProviderClient {
 
     /**

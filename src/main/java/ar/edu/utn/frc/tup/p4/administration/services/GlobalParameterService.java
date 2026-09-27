@@ -28,17 +28,16 @@ public interface GlobalParameterService {
      */
     ParameterResponseDto findByKey(String key);
 
+    // Throws ParameterNotFoundException for an unknown key and
+    // InvalidParameterValueException when the value breaks its rule. Replaying
+    // the same idempotency key returns the previous result, no new version.
     /**
      * Applies a change going forward, creating a new version of the parameter.
-     * Replaying the same idempotency key returns the previous result without creating another version.
-     *
      * @param key parameter identifier, e.g. "PAR-01"
      * @param request new value and reason for the change
-     * @param idempotencyKey client generated key used to deduplicate retries
-     * @param actorId identifier of the user who requests the change (X-User-Id from the gateway)
+     * @param idempotencyKey client generated key that deduplicates retries
+     * @param actorId user who requests the change (X-User-Id)
      * @return the resulting value and version
-     * @throws java.util.NoSuchElementException if the key is not in the registry
-     * @throws IllegalArgumentException if the value is out of the allowed range
      */
     ParameterResponseDto update(String key, UpdateParameterRequestDto request, String idempotencyKey,
                                 String actorId);
