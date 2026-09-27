@@ -63,10 +63,10 @@ class DefaultLlmProviderClientTest {
 
         // THEN
         assertThat(result).isNotNull();
-        assertThat(result.getId()).isNotNull();
+        assertThat(result.getCredentialId()).isNotNull();
         assertThat(result.getProviderKey()).isEqualTo("openai");
         assertThat(result.getDisplayName()).isEqualTo("OpenAI Prod");
-        assertThat(result.getActive()).isTrue();
+        assertThat(result.getStatus()).isEqualTo("ACTIVE");
     }
 
     @Test
@@ -83,12 +83,12 @@ class DefaultLlmProviderClientTest {
         assertThat(fromNull).isNotNull();
         assertThat(fromNull.getProviderKey()).isEqualTo("unknown");
         assertThat(fromNull.getDisplayName()).isEqualTo("default");
-        assertThat(fromNull.getActive()).isTrue();
+        assertThat(fromNull.getStatus()).isEqualTo("ACTIVE");
 
         assertThat(fromEmpty).isNotNull();
         assertThat(fromEmpty.getProviderKey()).isEqualTo("unknown");
         assertThat(fromEmpty.getDisplayName()).isEqualTo("default");
-        assertThat(fromEmpty.getActive()).isTrue();
+        assertThat(fromEmpty.getStatus()).isEqualTo("ACTIVE");
     }
 
     @Test
@@ -130,7 +130,7 @@ class DefaultLlmProviderClientTest {
         // THEN
         assertThat(response).isNotNull();
         assertThat(response.getModelId()).isEqualTo("gpt-4o");
-        assertThat(response.getStatus()).isEqualTo("OK");
+        assertThat(response.isSuccess()).isTrue();
         assertThat(response.getLatencyMs()).isZero();
     }
 

@@ -47,10 +47,10 @@ public class DefaultLlmProviderClient implements LlmProviderClient {
                 : "default";
 
         return ProviderCredentialSummaryDto.builder()
-                .id(UUID.randomUUID())
+                .credentialId(UUID.randomUUID())
                 .providerKey(providerKey)
                 .displayName(displayName)
-                .active(true)
+                .status("ACTIVE")
                 .build();
     }
 
@@ -81,7 +81,7 @@ public class DefaultLlmProviderClient implements LlmProviderClient {
 
         return TestModelResponseDto.builder()
                 .modelId(modelId)
-                .status("OK")
+                .success(true)
                 .latencyMs(0L)
                 .build();
     }
