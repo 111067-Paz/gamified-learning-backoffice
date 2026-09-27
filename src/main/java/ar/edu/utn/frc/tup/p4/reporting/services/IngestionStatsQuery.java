@@ -1,21 +1,20 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
-import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.SourceIngestionStatsDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
 
 import java.util.List;
 
 /**
- * Per-team ingestion counters with their freshness (S7, HU08/HU10).
- * S7 implements it; S8 consumes it for the read contracts registry.
+ * Read port over the ingestion statistics and freshness (implemented by S7,
+ * frozen contract). Consumer: S8, to show the read contracts with their live
+ * state.
  */
 public interface IngestionStatsQuery {
 
     /**
-     * Counters and freshness of every source team that ever showed up, sorted
-     * by team. Freshness is computed at read time: {@code stale} when the last
-     * event is older than PAR-23 minutes (15 when PAR-23 is not configured).
-     *
-     * @return one entry per source team, empty when no event was ever recorded
+     * Lists the statistics of every source theme that has ingestion data.
+     * @return one entry per source theme, or an empty list when nothing was
+     *   ingested yet
      */
     List<SourceIngestionStatsDto> findAllSourceStats();
 }
