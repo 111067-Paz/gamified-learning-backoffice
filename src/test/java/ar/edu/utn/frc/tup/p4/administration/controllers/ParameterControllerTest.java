@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -21,7 +22,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -79,11 +79,13 @@ public class ParameterControllerTest {
     private MockMvc mockMvc;
 
     /**
-     * Builds a standalone MockMvc before each test.
+     * Builds a standalone MockMvc with GlobalExceptionHandler before each test.
      */
     @BeforeEach
     public void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
     }
 
     /**
@@ -250,16 +252,20 @@ public class ParameterControllerTest {
     }
 
     /**
-     * The controller does not swallow the service exceptions: they reach the centralized handler.
+     * GET /{key} returns 404 with ErrorApi when parameter does not exist.
      */
     @Test
-    @DisplayName("findByKey propagates ParameterNotFoundException so the centralized handler answers 404")
-    public void findByKey_nonExistingParameter_propagatesParameterNotFoundException() {
+    @DisplayName("findByKey returns 404 with ErrorApi when parameter does not exist")
+    public void findByKey_nonExistingParameter_returns404NotFound() throws Exception {
         // GIVEN
         when(parameterService.findByKey("PAR-99")).thenThrow(new ParameterNotFoundException("PAR-99"));
 
         // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class, () -> controller.findByKey("PAR-99"));
+        mockMvc.perform(get(BASE_URL + "/PAR-99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.message").value("Parameter not found with key: PAR-99"));
     }
 
     /**
@@ -291,15 +297,19 @@ public class ParameterControllerTest {
     }
 
     /**
-     * GET /{key}/history propagates ParameterNotFoundException when parameter does not exist.
+     * GET /{key}/history returns 404 with ErrorApi when parameter does not exist.
      */
     @Test
-    @DisplayName("findHistoryByKey propagates ParameterNotFoundException when parameter does not exist")
-    public void findHistoryByKey_nonExistingKey_propagatesParameterNotFoundException() {
+    @DisplayName("findHistoryByKey returns 404 with ErrorApi when parameter does not exist")
+    public void findHistoryByKey_nonExistingKey_returns404NotFound() throws Exception {
         // GIVEN
         when(parameterService.findHistoryByKey("PAR-99")).thenThrow(new ParameterNotFoundException("PAR-99"));
 
         // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class, () -> controller.findHistoryByKey("PAR-99"));
+        mockMvc.perform(get(BASE_URL + "/PAR-99/history"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.message").value("Parameter not found with key: PAR-99"));
     }
 }

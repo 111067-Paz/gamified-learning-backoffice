@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.entities;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -10,12 +11,13 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-@DisplayName("Tests unitarios para la entidad GlobalParameter")
+@Tag("unit")
+@DisplayName("Unit tests for GlobalParameter entity")
 class GlobalParameterTest {
 
     @Test
-    @DisplayName("Debe instanciar y asignar atributos correctamente mediante Builder")
-    void builder_atributosCompletos_instanciaValida() {
+    @DisplayName("builder should instantiate and set all attributes correctly")
+    void builder_fullAttributes_validInstance() {
         // GIVEN
         UUID id = UUID.randomUUID();
         String paramKey = "PAR-01";
@@ -57,8 +59,8 @@ class GlobalParameterTest {
     }
 
     @Test
-    @DisplayName("Debe permitir modificar propiedades mediante setters y constructor por defecto")
-    void setters_modificarPropiedades_valoresActualizados() {
+    @DisplayName("setters and default constructor should allow modifying properties correctly")
+    void setters_modifyProperties_valuesUpdated() {
         // GIVEN
         GlobalParameter parameter = new GlobalParameter();
         UUID id = UUID.randomUUID();

@@ -88,44 +88,6 @@ paths:
           $ref: '#/components/responses/ParameterNotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
-  /api/administration/parameters/{key}/history:
-    get:
-      tags: [Parameters]
-      operationId: getParameterHistory
-      summary: Historial de versiones de un parametro
-      description: |
-        Devuelve la lista inmutable de cambios historicos de un parametro ordenados de forma descendente (version mas reciente primero).
-        Roles: `ADMIN`, `PROFESOR`. Incluye el valor anterior, motivo, actor y fecha del cambio.
-      parameters:
-        - $ref: '#/components/parameters/ParameterKey'
-      responses:
-        '200':
-          description: Historial de versiones del parametro.
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ParameterHistoryResponse'
-              example:
-                - version: 2
-                  value: 4
-                  previousValue: 3
-                  reason: "Ajuste tras feedback de docentes"
-                  changedBy: "admin-001"
-                  changedAt: "2026-09-20T14:30:00"
-                - version: 1
-                  value: 3
-                  previousValue: null
-                  reason: "SYSTEM_SEED"
-                  changedBy: "SYSTEM"
-                  changedAt: "2026-09-18T10:00:00"
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/ParameterNotFound'
-        '500':
-          $ref: '#/components/responses/InternalServerError'
     put:
       tags: [Parameters]
       operationId: updateParameter
@@ -205,6 +167,44 @@ paths:
                     status: 400
                     error: Bad Request
                     message: El valor para PAR-13 debe ser un número entero mayor a 0
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ParameterNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/administration/parameters/{key}/history:
+    get:
+      tags: [Parameters]
+      operationId: getParameterHistory
+      summary: Historial de versiones de un parametro
+      description: |
+        Devuelve la lista inmutable de cambios historicos de un parametro ordenados de forma descendente (version mas reciente primero).
+        Roles: `ADMIN`. Incluye el valor anterior, motivo, actor y fecha del cambio.
+      parameters:
+        - $ref: '#/components/parameters/ParameterKey'
+      responses:
+        '200':
+          description: Historial de versiones del parametro.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ParameterHistoryResponse'
+              example:
+                - version: 2
+                  value: 4
+                  previousValue: 3
+                  reason: "Ajuste tras feedback de docentes"
+                  changedBy: "admin-001"
+                  changedAt: "2026-09-20T14:30:00"
+                - version: 1
+                  value: 3
+                  previousValue: null
+                  reason: "SYSTEM_SEED"
+                  changedBy: "SYSTEM"
+                  changedAt: "2026-09-18T10:00:00"
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':

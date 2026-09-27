@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +37,7 @@ import static org.mockito.Mockito.when;
  * enabled only for the test. The real wiring (gateway headers filter and SecurityConfig) is verified by the
  * integration tests.
  */
+@Tag("security")
 @SpringJUnitConfig(ParameterControllerSecurityTest.TestConfig.class)
 public class ParameterControllerSecurityTest {
 

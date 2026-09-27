@@ -4,8 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResp
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
-import lombok.RequiredArgsConstructor;
-import org.modelmapper.ModelMapper;
+import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
@@ -15,10 +14,8 @@ import java.util.List;
  * Mapper component for global parameter entities and DTOs.
  */
 @Component
-@RequiredArgsConstructor
+@NoArgsConstructor
 public class GlobalParameterMapper {
-
-    private final ModelMapper modelMapper;
 
     /**
      * Maps a GlobalParameter entity to its public ParameterResponseDto.

@@ -274,8 +274,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
     private void validatePercentage(String key, Object value) {
         double num = requireNumeric(key, value);
-        if (num < 0 || num > 100) {
-            throw new InvalidParameterValueException("Value for " + key + " must be a percentage between 0 and 100");
+        if (num < 0 || num > 100 || num != Math.floor(num)) {
+            throw new InvalidParameterValueException("Value for " + key + " must be an integer percentage between 0 and 100");
         }
     }
 
