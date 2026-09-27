@@ -9,9 +9,9 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventD
 public interface AdministrativeAuditPublisher {
 
     /**
-     * Appends the audit event to the outbox, inside the caller transaction.
+     * Appends the event inside the caller's read-write transaction.
      *
-     * @param event action, target, targetKey and actorId are mandatory
+     * @param event action, target, targetKey, actorId and actorRole required
      */
     void publish(AdministrativeAuditEventDto event);
 }

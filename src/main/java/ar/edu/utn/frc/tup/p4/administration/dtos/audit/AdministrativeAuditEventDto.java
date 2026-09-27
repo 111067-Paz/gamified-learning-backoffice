@@ -6,10 +6,12 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.Map;
+
 /**
- * Administrative action audited on identity.audit (S2 2.3). The fields mirror
- * the PARAMETER_CHANGED payload already published there; T01 owns the schema.
- * Never put a secret (API key, token, password) in oldValue or newValue.
+ * Administrative action audited on identity.audit (S2 2.3). Shared fields keep
+ * the names of the PARAMETER_CHANGED payload; version (parameters only) and
+ * clientIp (PII) are left out. The schema is still to be agreed with T01.
  */
 @Getter
 @Setter
@@ -27,15 +29,15 @@ public class AdministrativeAuditEventDto {
     /** Identifier of the affected resource. */
     private String targetKey;
 
-    /** Value before the action, when it applies. */
-    private Object oldValue;
+    /** Snapshot before the action; sensitive keys are masked on publish. */
+    private Map<String, Object> oldValue;
 
-    /** Value after the action, when it applies. */
-    private Object newValue;
+    /** Snapshot after the action; sensitive keys are masked on publish. */
+    private Map<String, Object> newValue;
 
     /** Identifier of the person or service that ran the action. */
     private String actorId;
 
-    /** Role of the actor when the action ran, for example ADMIN. */
+    /** Gateway v3 role of the actor: ADMIN, GESTOR, PROFESSOR, STUDENT or MS. */
     private String actorRole;
 }

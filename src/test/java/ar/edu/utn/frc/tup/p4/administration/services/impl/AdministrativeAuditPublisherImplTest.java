@@ -3,8 +3,10 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,14 +17,19 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -30,8 +37,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 /**
  * Unit tests for AdministrativeAuditPublisherImpl (S2 2.3).
  */
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
 class AdministrativeAuditPublisherImplTest {
+
+    private static final String BLANK_MESSAGE = "The audit event %s must not be blank";
 
     @Mock
     private DomainEventOutbox domainEventOutbox;
@@ -43,13 +53,17 @@ class AdministrativeAuditPublisherImplTest {
         publisher = new AdministrativeAuditPublisherImpl(domainEventOutbox, "identity.audit");
     }
 
+    @AfterEach
+    void clearReadOnlyFlag() {
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
+    }
+
     private static AdministrativeAuditEventDto validEvent() {
         return AdministrativeAuditEventDto.builder()
                 .action("LLM_PROVIDER_CREDENTIAL_CREATED")
                 .target("LLM_PROVIDER_CREDENTIAL")
                 .targetKey("cred-42")
-                .oldValue(null)
-                .newValue(Map.of("provider", "anthropic", "apiKeyMasked", "sk-****abcd"))
+                .newValue(Map.of("provider", "anthropic", "status", "ACTIVE"))
                 .actorId("usr-admin-1")
                 .actorRole("ADMIN")
                 .build();
@@ -59,6 +73,16 @@ class AdministrativeAuditPublisherImplTest {
         ArgumentCaptor<OutboxEventRequestDto> captor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
         verify(domainEventOutbox).append(captor.capture());
         return captor.getValue();
+    }
+
+    private AdministrativeAuditEventDto capturedPayload() {
+        return (AdministrativeAuditEventDto) capturedRequest().getPayload();
+    }
+
+    private void assertRejected(AdministrativeAuditEventDto event, String expectedMessage) {
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> publisher.publish(event));
+        assertEquals(expectedMessage, ex.getMessage());
+        verifyNoInteractions(domainEventOutbox);
     }
 
     @Test
@@ -77,27 +101,14 @@ class AdministrativeAuditPublisherImplTest {
         assertEquals("usr-admin-1", request.getPartitionKey());
         assertEquals("LLM_PROVIDER_CREDENTIAL_CREATED", request.getEventType());
         assertEquals("identity.audit", request.getTopic());
-        assertSame(event, request.getPayload());
-    }
-
-    @Test
-    @DisplayName("publish accepts an event without the optional fields")
-    void publish_withoutOptionalFields_appendsTheEvent() {
-        // GIVEN
-        AdministrativeAuditEventDto event = AdministrativeAuditEventDto.builder()
-                .action("LLM_MODEL_ACTIVATED")
-                .target("LLM_MODEL")
-                .targetKey("model-7")
-                .actorId("usr-admin-1")
-                .build();
-
-        // WHEN
-        publisher.publish(event);
-
-        // THEN
-        OutboxEventRequestDto request = capturedRequest();
-        assertEquals("LLM_MODEL_ACTIVATED", request.getEventType());
-        assertNull(((AdministrativeAuditEventDto) request.getPayload()).getActorRole());
+        AdministrativeAuditEventDto payload = (AdministrativeAuditEventDto) request.getPayload();
+        assertEquals("LLM_PROVIDER_CREDENTIAL_CREATED", payload.getAction());
+        assertEquals("LLM_PROVIDER_CREDENTIAL", payload.getTarget());
+        assertEquals("cred-42", payload.getTargetKey());
+        assertNull(payload.getOldValue());
+        assertEquals(Map.of("provider", "anthropic", "status", "ACTIVE"), payload.getNewValue());
+        assertEquals("usr-admin-1", payload.getActorId());
+        assertEquals("ADMIN", payload.getActorRole());
     }
 
     @Test
@@ -134,8 +145,7 @@ class AdministrativeAuditPublisherImplTest {
     @DisplayName("publish rejects a null event without touching the outbox")
     void publish_withNullEvent_throwsIllegalArgumentException() {
         // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> publisher.publish(null));
-        verifyNoInteractions(domainEventOutbox);
+        assertRejected(null, "The audit event must not be null");
     }
 
     static Stream<Arguments> missingMandatoryFields() {
@@ -147,33 +157,52 @@ class AdministrativeAuditPublisherImplTest {
         Consumer<AdministrativeAuditEventDto> blankTargetKey = e -> e.setTargetKey(" ");
         Consumer<AdministrativeAuditEventDto> noActor = e -> e.setActorId(null);
         Consumer<AdministrativeAuditEventDto> blankActor = e -> e.setActorId("");
+        Consumer<AdministrativeAuditEventDto> noRole = e -> e.setActorRole(null);
+        Consumer<AdministrativeAuditEventDto> blankRole = e -> e.setActorRole(" ");
         return Stream.of(
-                Arguments.of("action null", noAction),
-                Arguments.of("action blank", blankAction),
-                Arguments.of("target null", noTarget),
-                Arguments.of("target blank", blankTarget),
-                Arguments.of("targetKey null", noTargetKey),
-                Arguments.of("targetKey blank", blankTargetKey),
-                Arguments.of("actorId null", noActor),
-                Arguments.of("actorId blank", blankActor));
+                Arguments.of("action null", noAction, "action"),
+                Arguments.of("action blank", blankAction, "action"),
+                Arguments.of("target null", noTarget, "target"),
+                Arguments.of("target blank", blankTarget, "target"),
+                Arguments.of("targetKey null", noTargetKey, "targetKey"),
+                Arguments.of("targetKey blank", blankTargetKey, "targetKey"),
+                Arguments.of("actorId null", noActor, "actorId"),
+                Arguments.of("actorId blank", blankActor, "actorId"),
+                Arguments.of("actorRole null", noRole, "actorRole"),
+                Arguments.of("actorRole blank", blankRole, "actorRole"));
     }
 
-    @ParameterizedTest(name = "{0} is rejected")
+    @ParameterizedTest(name = "{0} is rejected naming {2}")
     @MethodSource("missingMandatoryFields")
-    @DisplayName("publish rejects an event without a mandatory field")
-    void publish_withMissingMandatoryField_throwsIllegalArgumentException(
-            String scenario, Consumer<AdministrativeAuditEventDto> breakEvent) {
+    @DisplayName("publish rejects an event without a mandatory field and names that field")
+    void publish_withMissingMandatoryField_throwsNamingTheField(
+            String scenario, Consumer<AdministrativeAuditEventDto> breakEvent, String field) {
         // GIVEN
         AdministrativeAuditEventDto event = validEvent();
         breakEvent.accept(event);
 
         // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> publisher.publish(event));
-        verifyNoInteractions(domainEventOutbox);
+        assertRejected(event, String.format(BLANK_MESSAGE, field));
+    }
+
+    @ParameterizedTest(name = "action \"{0}\" is accepted")
+    @ValueSource(strings = {"A", "A_1", "LLM2_MODEL", "LLM_MODEL_ACTIVATED"})
+    @DisplayName("publish accepts well-formed SCREAMING_SNAKE_CASE actions, boundaries included")
+    void publish_withWellFormedAction_appendsTheEvent(String action) {
+        // GIVEN
+        AdministrativeAuditEventDto event = validEvent();
+        event.setAction(action);
+
+        // WHEN
+        publisher.publish(event);
+
+        // THEN
+        assertEquals(action, capturedRequest().getEventType());
     }
 
     @ParameterizedTest(name = "action \"{0}\" is rejected")
-    @ValueSource(strings = {"llm_model_activated", "LlmModelActivated", "1_MODEL_ACTIVATED", "LLM MODEL", "LLM-MODEL"})
+    @ValueSource(strings = {"llm_model_activated", "LlmModelActivated", "1_MODEL_ACTIVATED", "LLM MODEL",
+            "LLM-MODEL", "LLM_", "LLM__MODEL", "_LLM"})
     @DisplayName("publish rejects an action that is not SCREAMING_SNAKE_CASE")
     void publish_withMalformedAction_throwsIllegalArgumentException(String action) {
         // GIVEN
@@ -181,7 +210,118 @@ class AdministrativeAuditPublisherImplTest {
         event.setAction(action);
 
         // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> publisher.publish(event));
+        assertRejected(event, "The audit action must be in SCREAMING_SNAKE_CASE");
+    }
+
+    @ParameterizedTest(name = "role {0} is accepted")
+    @ValueSource(strings = {"ADMIN", "GESTOR", "PROFESSOR", "STUDENT", "MS"})
+    @DisplayName("publish accepts every role of the API Gateway contract v3")
+    void publish_withGatewayRole_appendsTheEvent(String role) {
+        // GIVEN
+        AdministrativeAuditEventDto event = validEvent();
+        event.setActorRole(role);
+
+        // WHEN
+        publisher.publish(event);
+
+        // THEN
+        assertEquals(role, capturedPayload().getActorRole());
+    }
+
+    @ParameterizedTest(name = "role {0} is rejected")
+    @ValueSource(strings = {"AUDITOR", "PROFESOR", "ALUMNO", "admin", "ROLE_ADMIN"})
+    @DisplayName("publish rejects a role outside the API Gateway contract v3")
+    void publish_withUnknownRole_throwsIllegalArgumentException(String role) {
+        // GIVEN
+        AdministrativeAuditEventDto event = validEvent();
+        event.setActorRole(role);
+
+        // WHEN / THEN
+        assertRejected(event, "The audit actorRole must be one of ADMIN, GESTOR, PROFESSOR, STUDENT or MS");
+    }
+
+    @Test
+    @DisplayName("publish masks sensitive keys at any depth and keeps the caller's map untouched")
+    @SuppressWarnings("unchecked")
+    void publish_withSensitiveKeys_masksThemInACopy() {
+        // GIVEN
+        Map<String, Object> credentials = new HashMap<>(Map.of("client_secret", "cs-123", "region", "us"));
+        Map<String, Object> newValue = new HashMap<>();
+        newValue.put("provider", "anthropic");
+        newValue.put("apiKey", "sk-ant-real-key");
+        newValue.put("accessToken", "tok-1");
+        newValue.put("Password", "p4ss");
+        newValue.put("authorization", "Bearer abc");
+        newValue.put("credentials", credentials);
+        newValue.put("history", List.of(Map.of("private-key", "pk-1", "version", 2)));
+        AdministrativeAuditEventDto event = validEvent();
+        event.setNewValue(newValue);
+
+        // WHEN
+        publisher.publish(event);
+
+        // THEN
+        Map<String, Object> masked = capturedPayload().getNewValue();
+        assertEquals("anthropic", masked.get("provider"));
+        assertEquals(AdministrativeAuditPublisherImpl.MASK, masked.get("apiKey"));
+        assertEquals(AdministrativeAuditPublisherImpl.MASK, masked.get("accessToken"));
+        assertEquals(AdministrativeAuditPublisherImpl.MASK, masked.get("Password"));
+        assertEquals(AdministrativeAuditPublisherImpl.MASK, masked.get("authorization"));
+        Map<String, Object> maskedCredentials = (Map<String, Object>) masked.get("credentials");
+        assertEquals(AdministrativeAuditPublisherImpl.MASK, maskedCredentials.get("client_secret"));
+        assertEquals("us", maskedCredentials.get("region"));
+        Map<String, Object> maskedHistory = ((List<Map<String, Object>>) masked.get("history")).get(0);
+        assertEquals(AdministrativeAuditPublisherImpl.MASK, maskedHistory.get("private-key"));
+        assertEquals(2, maskedHistory.get("version"));
+        assertEquals("sk-ant-real-key", newValue.get("apiKey"));
+        assertEquals("cs-123", credentials.get("client_secret"));
+    }
+
+    @Test
+    @DisplayName("publish keeps plain values such as UUIDs, dates, enums and lists of text")
+    void publish_withPlainValues_keepsThem() {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        Instant at = Instant.parse("2026-09-27T10:00:00Z");
+        AdministrativeAuditEventDto event = validEvent();
+        event.setOldValue(Map.of("id", id, "at", at, "unit", TimeUnit.SECONDS,
+                "enabled", true, "models", List.of("claude", "gpt")));
+
+        // WHEN
+        publisher.publish(event);
+
+        // THEN
+        Map<String, Object> oldValue = capturedPayload().getOldValue();
+        assertEquals(id, oldValue.get("id"));
+        assertEquals(at, oldValue.get("at"));
+        assertEquals(TimeUnit.SECONDS, oldValue.get("unit"));
+        assertEquals(true, oldValue.get("enabled"));
+        assertEquals(List.of("claude", "gpt"), oldValue.get("models"));
+    }
+
+    @Test
+    @DisplayName("publish rejects an entity or DTO inside a snapshot before touching the outbox")
+    void publish_withNonPlainValue_throwsIllegalArgumentException() {
+        // GIVEN
+        AdministrativeAuditEventDto event = validEvent();
+        event.setNewValue(Map.of("credential", new Object()));
+
+        // WHEN / THEN
+        assertRejected(event, "The audit event newValue.credential must hold plain values, maps or lists");
+    }
+
+    @Test
+    @DisplayName("publish rejects a read-only transaction, where the outbox row would be lost")
+    void publish_insideReadOnlyTransaction_throwsIllegalStateException() {
+        // GIVEN
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+        AdministrativeAuditEventDto event = validEvent();
+
+        // WHEN
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> publisher.publish(event));
+
+        // THEN
+        assertEquals("The audit event cannot be written inside a read-only transaction", ex.getMessage());
         verifyNoInteractions(domainEventOutbox);
     }
 }

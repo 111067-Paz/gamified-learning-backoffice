@@ -9,26 +9,32 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestConstructor;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * JPA tests of the administrative audit publisher (S2 2.3) over the real
- * outbox: the row lands on identity.audit with the six-field envelope.
+ * outbox: the row shares the caller's transaction and lands on identity.audit.
  */
+@Tag("integration")
 @DataJpaTest
 @Import({DomainEventOutboxImpl.class, AdministrativeAuditPublisherImpl.class,
         AdministrativeAuditPublisherTransactionTest.JsonConfig.class})
@@ -45,17 +51,22 @@ class AdministrativeAuditPublisherTransactionTest {
     /** Mapper used to read back the stored envelope. */
     private final ObjectMapper objectMapper;
 
+    /** Opens caller transactions for the non-transactional tests. */
+    private final TransactionTemplate transactionTemplate;
+
     AdministrativeAuditPublisherTransactionTest(AdministrativeAuditPublisher publisher,
                                                 OutboxMessageRepository outboxMessageRepository,
-                                                ObjectMapper objectMapper) {
+                                                ObjectMapper objectMapper,
+                                                PlatformTransactionManager transactionManager) {
         this.publisher = publisher;
         this.outboxMessageRepository = outboxMessageRepository;
         this.objectMapper = objectMapper;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     @AfterEach
     void cleanOutbox() {
-        // The non-transactional test commits its row, so clean it explicitly.
+        // Guards the count assertions if a regression ever commits a row.
         outboxMessageRepository.deleteAll();
     }
 
@@ -65,7 +76,7 @@ class AdministrativeAuditPublisherTransactionTest {
                 .target("LLM_MODEL")
                 .targetKey(targetKey)
                 .oldValue(Map.of("status", "APPROVED"))
-                .newValue(Map.of("status", "ACTIVE"))
+                .newValue(Map.of("status", "ACTIVE", "apiKey", "sk-ant-should-never-leak"))
                 .actorId("usr-admin-1")
                 .actorRole("ADMIN")
                 .build();
@@ -105,17 +116,73 @@ class AdministrativeAuditPublisherTransactionTest {
     }
 
     @Test
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    @DisplayName("Without a caller transaction the publisher opens its own and the row is committed")
-    void publish_withoutCallerTransaction_opensOwnTransaction() {
+    @DisplayName("A secret in the snapshot is masked before it reaches the outbox row")
+    void publish_withSecretInSnapshot_neverStoresTheSecret() throws Exception {
         // WHEN
-        publisher.publish(event("model-8"));
+        publisher.publish(event("model-9"));
+
+        // THEN
+        OutboxMessage row = outboxMessageRepository.findAll().get(0);
+        assertFalse(row.getPayload().contains("sk-ant-should-never-leak"));
+        JsonNode newValue = objectMapper.readTree(row.getPayload()).get("payload").get("newValue");
+        assertEquals(AdministrativeAuditPublisherImpl.MASK, newValue.get("apiKey").asText());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("Without a caller transaction the publish fails, so the audit is never written apart")
+    void publish_withoutCallerTransaction_throwsIllegalTransactionStateException() {
+        // GIVEN
+        AdministrativeAuditEventDto auditEvent = event("model-8");
+
+        // WHEN / THEN
+        assertThrows(IllegalTransactionStateException.class, () -> publisher.publish(auditEvent));
+        assertEquals(0, outboxMessageRepository.count());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("When the caller transaction rolls back, the audit row is rolled back too")
+    void publish_whenCallerRollsBack_leavesNoRow() {
+        // WHEN
+        transactionTemplate.executeWithoutResult(status -> {
+            publisher.publish(event("model-10"));
+            status.setRollbackOnly();
+        });
+
+        // THEN
+        assertEquals(0, outboxMessageRepository.count());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("When the caller transaction commits, the audit row is committed with it")
+    void publish_whenCallerCommits_persistsTheRow() {
+        // WHEN
+        transactionTemplate.executeWithoutResult(status -> publisher.publish(event("model-11")));
 
         // THEN
         List<OutboxMessage> rows = outboxMessageRepository.findAll();
         assertEquals(1, rows.size());
-        assertEquals("model-8", rows.get(0).getAggregateId());
-        assertEquals("identity.audit", rows.get(0).getTopic());
+        assertEquals("model-11", rows.get(0).getAggregateId());
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("Inside a read-only caller transaction the publish fails instead of losing the row")
+    void publish_insideReadOnlyCallerTransaction_throwsIllegalStateException() {
+        // GIVEN
+        TransactionTemplate readOnly = new TransactionTemplate(transactionTemplate.getTransactionManager());
+        readOnly.setReadOnly(true);
+        AdministrativeAuditEventDto auditEvent = event("model-12");
+
+        // WHEN
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> readOnly.executeWithoutResult(status -> publisher.publish(auditEvent)));
+
+        // THEN
+        assertEquals("The audit event cannot be written inside a read-only transaction", ex.getMessage());
+        assertEquals(0, outboxMessageRepository.count());
     }
 
     /** Provides the JSON mapper that the JPA test slice does not create. */
