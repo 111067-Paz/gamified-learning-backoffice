@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +24,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class CourseEventConsumerTest {
 
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
     private static final String TOPIC = "courses.lifecycle";
     private static final String CONSUMER_NAME = "courses-lifecycle-consumer";
     private static final String ROSTER_UPDATED_ENVELOPE = "{"
@@ -34,7 +36,7 @@ class CourseEventConsumerTest {
             + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:30:00Z\",\"producer\":\"tema-02-cursos\","
             + "\"payload\":{\"courseId\":\"cur-2026-2w2\",\"satisfaccionGeneral\":4.5}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
-    private static final String MISSING_EVENT_TYPE = "{\"eventId\":\"evt-1\",\"payload\":{}}";
+    private static final String MISSING_EVENT_TYPE = "{\"eventId\":\"4b1e2c3d-0004-4a5b-8c6d-000000000004\",\"payload\":{}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
@@ -47,7 +49,7 @@ class CourseEventConsumerTest {
     @BeforeEach
     void setUp() {
         courseEventConsumer =
-                new CourseEventConsumer(new ObjectMapper(), processedEventRegistry, deadLetterPublisher);
+                new CourseEventConsumer(OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {

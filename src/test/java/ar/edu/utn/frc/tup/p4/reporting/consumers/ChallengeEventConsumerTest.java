@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +24,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class ChallengeEventConsumerTest {
 
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
     private static final String TOPIC = "challenges.results";
     private static final String CONSUMER_NAME = "challenges-results-consumer";
     private static final String VALID_ENVELOPE = "{"
@@ -35,17 +37,19 @@ class ChallengeEventConsumerTest {
             + "\"cantidadConsultasIa\":3,\"xpGanada\":240,"
             + "\"parametrosAplicados\":{\"xpBase\":250,\"versionXpBase\":2}}}";
     private static final String LEGACY_ENVELOPE_NO_VERSION = "{"
-            + "\"eventId\":\"evt-legacy-1\",\"eventType\":\"CHALLENGE_COMPLETED\","
+            + "\"eventId\":\"4b1e2c3d-0001-4a5b-8c6d-000000000001\",\"eventType\":\"CHALLENGE_COMPLETED\","
             + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-desafios\","
             + "\"payload\":{\"intentoId\":\"int-1\",\"studentId\":\"alu-1\",\"courseId\":\"cur-1\","
             + "\"xpGanada\":100}}";
     private static final String UNHANDLED_EVENT_TYPE = "{"
-            + "\"eventId\":\"evt-2\",\"eventType\":\"CHALLENGE_STARTED\","
+            + "\"eventId\":\"4b1e2c3d-0002-4a5b-8c6d-000000000002\",\"eventType\":\"CHALLENGE_STARTED\","
             + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-desafios\",\"payload\":{}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
     private static final String MISSING_EVENT_ID = "{\"eventType\":\"CHALLENGE_COMPLETED\",\"payload\":{}}";
-    private static final String MALFORMED_PAYLOAD = "{\"eventId\":\"evt-3\",\"eventType\":\"CHALLENGE_COMPLETED\","
-            + "\"payload\":\"not-an-object\"}";
+    private static final String MALFORMED_PAYLOAD = "{\"eventId\":\"4b1e2c3d-0003-4a5b-8c6d-000000000003\","
+            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"payload\":\"not-an-object\"}";
+    private static final String NON_UUID_EVENT_ID = "{\"eventId\":\"evt-1\",\"eventType\":\"CHALLENGE_COMPLETED\","
+            + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:20:00Z\",\"payload\":{}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
@@ -58,7 +62,7 @@ class ChallengeEventConsumerTest {
     @BeforeEach
     void setUp() {
         challengeEventConsumer =
-                new ChallengeEventConsumer(new ObjectMapper(), processedEventRegistry, deadLetterPublisher);
+                new ChallengeEventConsumer(OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -140,5 +144,16 @@ class ChallengeEventConsumerTest {
         when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("An eventId that is not a UUID breaks the contract: sent to the DLT, never reaches the registry")
+    void onChallengeEvent_nonUuidEventId_sendsToDlt() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", NON_UUID_EVENT_ID));
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(NON_UUID_EVENT_ID), anyString());
+        verifyNoInteractions(processedEventRegistry);
     }
 }
