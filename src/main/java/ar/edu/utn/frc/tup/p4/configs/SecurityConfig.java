@@ -1,30 +1,59 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.RequiredArgsConstructor;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /**
- * Placeholder temporal.
- * Ver US-03 T1: filtro real de headers del gateway.
+ * Borde de seguridad del Backoffice (US-03 T1).
+ * El Gateway de T01 autentica y propaga headers de confianza; este
+ * microservicio solo autoriza localmente con @PreAuthorize sobre el rol
+ * ya validado. Nunca valida firmas ni expiracion de JWT.
  */
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
+@EnableConfigurationProperties(GatewayTrustProperties.class)
+@RequiredArgsConstructor
 public class SecurityConfig {
 
+    /** Parametros de verificacion de origen del Gateway. */
+    private final GatewayTrustProperties gatewayTrustProperties;
+
     /**
-     * Permite todas las requests sin autenticar (placeholder, ver US-03 T1).
+     * Declara la cadena de filtros del borde de seguridad.
      * @param http el builder de configuracion HTTP de Spring Security.
+     * @param objectMapper serializador para responder ErrorApi.
      * @return la cadena de filtros configurada.
      */
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) {
+        ErrorApiSecurityHandler securityHandler = new ErrorApiSecurityHandler(objectMapper);
         try {
             http
                     .csrf(csrf -> csrf.disable())
-                    .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
+                    .sessionManagement(session ->
+                            session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                    .authorizeHttpRequests(auth -> auth
+                            .requestMatchers("/ping", "/api/public/backoffice/**").permitAll()
+                            .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                            .requestMatchers("/actuator/info").permitAll()
+                            .requestMatchers("/v3/api-docs", "/v3/api-docs/**").permitAll()
+                            .requestMatchers("/swagger-ui.html", "/swagger-ui/**").permitAll()
+                            .anyRequest().authenticated())
+                    .exceptionHandling(exceptions -> exceptions
+                            .authenticationEntryPoint(securityHandler)
+                            .accessDeniedHandler(securityHandler))
+                    .addFilterBefore(new GatewayAuthenticationFilter(gatewayTrustProperties),
+                            UsernamePasswordAuthenticationFilter.class);
             return http.build();
         } catch (Exception buildException) {
             throw new IllegalStateException("No se pudo construir la cadena de filtros de seguridad", buildException);

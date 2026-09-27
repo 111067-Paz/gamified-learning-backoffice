@@ -33,6 +33,12 @@ import java.util.UUID;
 @NoArgsConstructor
 public class ProcessedEvent {
 
+    /** Column length of the consumer name and the envelope identifiers. */
+    private static final int NAME_LENGTH = 100;
+
+    /** Column length of the topic and the aggregate key. */
+    private static final int KEY_LENGTH = 150;
+
     /** Unique identifier of the row. */
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -40,23 +46,23 @@ public class ProcessedEvent {
     private UUID id;
 
     /** Logical name of the consumer that processed the event. */
-    @Column(name = "consumer", nullable = false, length = 100)
+    @Column(name = "consumer", nullable = false, length = NAME_LENGTH)
     private String consumer;
 
     /** eventId carried by the envelope. */
-    @Column(name = "event_id", nullable = false, length = 100)
+    @Column(name = "event_id", nullable = false, length = NAME_LENGTH)
     private String eventId;
 
     /** eventType carried by the envelope. */
-    @Column(name = "event_type", nullable = false, length = 100)
+    @Column(name = "event_type", nullable = false, length = NAME_LENGTH)
     private String eventType;
 
     /** Topic the event was read from. */
-    @Column(name = "source_topic", nullable = false, length = 150)
+    @Column(name = "source_topic", nullable = false, length = KEY_LENGTH)
     private String sourceTopic;
 
     /** Key the version ordering applies to, null when the event carries none. */
-    @Column(name = "aggregate_key", length = 150)
+    @Column(name = "aggregate_key", length = KEY_LENGTH)
     private String aggregateKey;
 
     /** Version carried by the event, null when the producer sends none. */
