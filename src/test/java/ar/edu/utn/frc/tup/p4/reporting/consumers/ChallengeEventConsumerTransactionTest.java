@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 import ar.edu.utn.frc.tup.p4.reporting.exceptions.DeadLetterPublishException;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.JpaProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -61,6 +62,9 @@ class ChallengeEventConsumerTransactionTest {
 
     @MockitoBean
     private DeadLetterPublisher deadLetterPublisher;
+
+    @MockitoBean
+    private IngestionRecorder ingestionRecorder;
 
     @AfterEach
     void cleanUp() {

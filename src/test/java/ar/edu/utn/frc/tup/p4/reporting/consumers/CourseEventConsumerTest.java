@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -16,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -44,12 +47,15 @@ class CourseEventConsumerTest {
     @Mock
     private DeadLetterPublisher deadLetterPublisher;
 
+    @Mock
+    private IngestionRecorder ingestionRecorder;
+
     private CourseEventConsumer courseEventConsumer;
 
     @BeforeEach
     void setUp() {
-        courseEventConsumer =
-                new CourseEventConsumer(OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher);
+        courseEventConsumer = new CourseEventConsumer(
+                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -110,5 +116,52 @@ class CourseEventConsumerTest {
         when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("A new courses.lifecycle event is recorded as processed for T02")
+    void onCourseEvent_newEvent_recordsProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A duplicate eventId is recorded as duplicate and never as processed")
+    void onCourseEvent_duplicateEventId_recordsDuplicate() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A malformed envelope is recorded as dead-lettered without an envelope")
+    void onCourseEvent_malformedEnvelope_recordsDeadLettered() {
+        // WHEN
+        courseEventConsumer.onCourseEvent(record(null, MALFORMED_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+
+    @Test
+    @DisplayName("An envelope missing eventType is recorded as dead-lettered")
+    void onCourseEvent_missingEventType_recordsDeadLettered() {
+        // WHEN
+        courseEventConsumer.onCourseEvent(record(null, MISSING_EVENT_TYPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
     }
 }
