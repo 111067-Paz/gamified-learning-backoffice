@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  * and credentials by delegating to the upstream LLM service.
  */
 @RestController
-@RequestMapping("${app.api.private-path}/llm")
+@RequestMapping("${app.api.private-path:/api/backoffice}/llm")
 @RequiredArgsConstructor
 public class LlmProviderController {
 

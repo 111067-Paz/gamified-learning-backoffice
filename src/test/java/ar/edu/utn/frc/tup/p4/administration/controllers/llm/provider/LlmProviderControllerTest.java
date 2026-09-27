@@ -39,7 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(MockitoExtension.class)
 public class LlmProviderControllerTest {
 
-    private static final String BASE_URL = "${app.api.private-path}/llm";
+    private static final String BASE_URL = "/api/backoffice/llm";
 
     @Mock
     private LlmProviderService providerService;

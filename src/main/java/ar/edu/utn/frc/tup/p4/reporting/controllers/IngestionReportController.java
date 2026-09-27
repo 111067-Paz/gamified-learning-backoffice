@@ -26,7 +26,7 @@ import java.util.List;
  * Thin layer: delegates to the read ports and returns plain JSON arrays.
  */
 @RestController
-@RequestMapping({"${app.api.private-path}/reports", "/api/reports"})
+@RequestMapping({"${app.api.private-path:/api/backoffice}/reports", "/api/reports"})
 @RequiredArgsConstructor
 @Tag(name = "Ingestion", description = "Monitor de ingesta y frescura por tema")
 public class IngestionReportController {
