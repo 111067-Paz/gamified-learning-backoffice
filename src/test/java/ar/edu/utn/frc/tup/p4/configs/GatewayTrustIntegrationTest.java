@@ -28,6 +28,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = {
         "app.security.gateway.header-name=X-Gateway-Auth",
         "app.security.gateway.shared-secret=integration-test-secret",
+        // Gateway v3 prefixes: the shared test properties do not define them.
+        "app.api.private-path=/api/backoffice",
+        "app.api.public-path=/api/backoffice/public",
 })
 class GatewayTrustIntegrationTest {
 

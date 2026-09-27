@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.IdentityServiceException;
 import ar.edu.utn.frc.tup.p4.administration.services.IdentityAuditClient;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -44,7 +45,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * ErrorApi handlers; only the T01 client is mocked, because T01 has not
  * published GET /api/users/audit yet.
  */
-@SpringBootTest
+@Tag("integration")
+@SpringBootTest(properties = {
+        // Gateway v3 prefixes, pinned here because the shared test properties
+        // do not define them and several controllers map them without default.
+        "app.api.private-path=/api/backoffice",
+        "app.api.public-path=/api/backoffice/public"})
 class AdministrativeAuditControllerTest {
 
     private static final String ADMIN_ID = "usr-admin-1";

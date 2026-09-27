@@ -37,7 +37,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * here (matches the current default): see
  * {@link GatewayTrustIntegrationTest} for the origin-verification path.</p>
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+        // Gateway v3 prefixes, pinned here because the shared test properties
+        // do not define them and several controllers map them without default.
+        "app.api.private-path=/api/backoffice",
+        "app.api.public-path=/api/backoffice/public"})
 @Import(SecuredTestController.class)
 class GatewaySecurityIntegrationTest {
 

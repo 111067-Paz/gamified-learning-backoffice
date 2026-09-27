@@ -36,6 +36,7 @@ import java.util.NoSuchElementException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -194,7 +195,9 @@ public class GlobalExceptionHandlerTest {
         assertNotNull(response.getBody());
         assertEquals(404, response.getBody().getStatus());
         assertEquals("Not Found", response.getBody().getError());
-        assertEquals("Parámetro no encontrado con la clave: PAR-99", response.getBody().getMessage());
+        // The handler forwards the domain message as is; its wording belongs to S1.
+        assertEquals(ex.getMessage(), response.getBody().getMessage());
+        assertTrue(response.getBody().getMessage().contains("PAR-99"));
     }
 
     /**
