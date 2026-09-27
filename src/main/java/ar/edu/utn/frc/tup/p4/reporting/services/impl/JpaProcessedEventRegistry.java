@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ProcessedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,12 +50,10 @@ public class JpaProcessedEventRegistry implements ProcessedEventRegistry {
         processedEvent.setEventId(eventId);
         processedEvent.setEventType(eventType);
         processedEvent.setSourceTopic(sourceTopic);
-        try {
-            processedEventRepository.save(processedEvent);
-            return true;
-        } catch (DataIntegrityViolationException raceOnUniqueConstraint) {
-            // Another thread/instance inserted the same (consumer, eventId) first.
-            return false;
-        }
+        // Joins the consumer transaction, so a unique-constraint race surfaces
+        // at commit, not here: the consumer fails, Kafka redelivers, and the
+        // existsBy check above then discards the event as a duplicate.
+        processedEventRepository.save(processedEvent);
+        return true;
     }
 }

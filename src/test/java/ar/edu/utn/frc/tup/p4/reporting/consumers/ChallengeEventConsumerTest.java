@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.reporting.exceptions.DeadLetterPublishException;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -13,9 +14,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -155,5 +158,18 @@ class ChallengeEventConsumerTest {
         // THEN
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(NON_UUID_EVENT_ID), anyString());
         verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("A failed DLT publish propagates, so the transaction rolls back and the offset is not committed")
+    void onChallengeEvent_dltPublishFails_propagates() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        doThrow(new DeadLetterPublishException("challenges.results.DLT", new IllegalStateException("broker down")))
+                .when(deadLetterPublisher).publish(anyString(), any(), anyString(), anyString());
+
+        // WHEN / THEN
+        assertThatThrownBy(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD)))
+                .isInstanceOf(DeadLetterPublishException.class);
     }
 }

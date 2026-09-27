@@ -11,14 +11,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Consumer of {@code courses.lifecycle} (T02), US-08 T2a/T3/T4.
  *
  * <p>T02's contract is unconfirmed (see CONTRATOS_LECTURA_US08.md §2):
- * only envelope-level fields are read until a schema is agreed.</p>
- *
- * <p>Not wired to Kafka yet, same reason as {@link ChallengeEventConsumer}.</p>
+ * only envelope-level fields are read until a schema is agreed. The
+ * {@code @KafkaListener} wiring is added by S7 (task 7.1).</p>
  */
 @Slf4j
 @Component
@@ -40,26 +40,30 @@ public class CourseEventConsumer {
     /** Dead Letter Topic publisher for malformed events (US-08 T4). */
     private final DeadLetterPublisher deadLetterPublisher;
 
+    // Same single transaction as ChallengeEventConsumer#onChallengeEvent.
     /**
      * Handles a raw Kafka record from {@code courses.lifecycle}.
      *
      * @param record the Kafka record (key = courseId, value = envelope)
      */
+    @Transactional
     public void onCourseEvent(ConsumerRecord<String, String> record) {
         EventEnvelope<JsonNode> envelope;
         try {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
-            log.error("Malformed envelope on courses.lifecycle: {}", record.value(), e);
+            log.error("Malformed envelope on {} partition={} offset={}: {}",
+                    record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope malformado: " + e.getMessage());
+                    "envelope malformado: " + e.getOriginalMessage());
             return;
         }
 
         String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
-            log.error("courses.lifecycle envelope missing eventId/eventType: {}", record.value());
+            log.error("Envelope without eventId/eventType on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope sin eventId/eventType");
             return;

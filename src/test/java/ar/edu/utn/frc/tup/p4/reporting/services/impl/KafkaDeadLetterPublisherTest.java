@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.exceptions.DeadLetterPublishException;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,14 +12,24 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
 
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class KafkaDeadLetterPublisherTest {
+
+    private static final long SEND_TIMEOUT_MS = 50L;
 
     @Mock
     private KafkaTemplate<String, String> stringKafkaTemplate;
@@ -30,7 +41,9 @@ class KafkaDeadLetterPublisherTest {
 
     @BeforeEach
     void setUp() {
-        deadLetterPublisher = new KafkaDeadLetterPublisher(stringKafkaTemplate);
+        deadLetterPublisher = new KafkaDeadLetterPublisher(stringKafkaTemplate, SEND_TIMEOUT_MS);
+        CompletableFuture<SendResult<String, String>> acked = CompletableFuture.completedFuture(null);
+        lenient().when(stringKafkaTemplate.send(any(ProducerRecord.class))).thenReturn(acked);
     }
 
     @Test
@@ -76,5 +89,33 @@ class KafkaDeadLetterPublisherTest {
         // THEN
         verify(stringKafkaTemplate).send(recordCaptor.capture());
         assertThat(recordCaptor.getValue().key()).isNull();
+    }
+
+    @Test
+    @DisplayName("A failed send throws, so the consumer does not commit the offset")
+    void publish_failedSend_throwsDeadLetterPublishException() {
+        // GIVEN
+        CompletableFuture<SendResult<String, String>> failed =
+                CompletableFuture.failedFuture(new IllegalStateException("broker down"));
+        when(stringKafkaTemplate.send(any(ProducerRecord.class))).thenReturn(failed);
+
+        // WHEN / THEN
+        assertThatThrownBy(() -> deadLetterPublisher.publish("challenges.results", "k", "{}", "motivo"))
+                .isInstanceOf(DeadLetterPublishException.class)
+                .hasMessageContaining("challenges.results.DLT")
+                .hasCauseInstanceOf(ExecutionException.class);
+    }
+
+    @Test
+    @DisplayName("A send without ack within the timeout throws, so the consumer does not commit the offset")
+    void publish_noAckWithinTimeout_throwsDeadLetterPublishException() {
+        // GIVEN
+        CompletableFuture<SendResult<String, String>> neverAcked = new CompletableFuture<>();
+        when(stringKafkaTemplate.send(any(ProducerRecord.class))).thenReturn(neverAcked);
+
+        // WHEN / THEN
+        assertThatThrownBy(() -> deadLetterPublisher.publish("courses.lifecycle", "k", "{}", "motivo"))
+                .isInstanceOf(DeadLetterPublishException.class)
+                .hasCauseInstanceOf(TimeoutException.class);
     }
 }

@@ -12,12 +12,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Consumer of {@code challenges.results} (T03), US-08 T2a/T3/T4. Not wired
- * to Kafka yet ({@code @EnableKafka} only exists on
- * {@code feature/us-02-reliability}); add {@code @KafkaListener} on
- * {@link #onChallengeEvent} once it lands.
+ * Consumer of {@code challenges.results} (T03), US-08 T2a/T3/T4. The
+ * {@code @KafkaListener} wiring is added by S7 (task 7.1).
  */
 @Slf4j
 @Component
@@ -42,26 +41,32 @@ public class ChallengeEventConsumer {
     /** Dead Letter Topic publisher for malformed events (US-08 T4). */
     private final DeadLetterPublisher deadLetterPublisher;
 
+    // One transaction for the dedup row and the handling: if the DLT publish or
+    // the processing fails, the eventId is rolled back with it and the
+    // redelivery is handled again instead of being discarded as a duplicate.
     /**
      * Handles a raw Kafka record from {@code challenges.results}.
      *
      * @param record the Kafka record (key = studentId, value = envelope)
      */
+    @Transactional
     public void onChallengeEvent(ConsumerRecord<String, String> record) {
         EventEnvelope<JsonNode> envelope;
         try {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
-            log.error("Malformed envelope on challenges.results: {}", record.value(), e);
+            log.error("Malformed envelope on {} partition={} offset={}: {}",
+                    record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope malformado: " + e.getMessage());
+                    "envelope malformado: " + e.getOriginalMessage());
             return;
         }
 
         String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
-            log.error("challenges.results envelope missing eventId/eventType: {}", record.value());
+            log.error("Envelope without eventId/eventType on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope sin eventId/eventType");
             return;
@@ -80,18 +85,18 @@ public class ChallengeEventConsumer {
     }
 
     private void handleChallengeCompleted(ConsumerRecord<String, String> record, String eventId,
-            Integer eventVersion, JsonNode payloadNode) {
+            int eventVersion, JsonNode payloadNode) {
         try {
             ChallengeCompletedPayload payload =
                     objectMapper.treeToValue(payloadNode, ChallengeCompletedPayload.class);
-            log.info("Accepted {} eventId={} eventVersion={} courseId={} studentId={} xpGanada={}",
+            log.info("Accepted {} eventId={} eventVersion={} courseId={} xpGanada={}",
                     EVENT_TYPE_CHALLENGE_COMPLETED, eventId, eventVersion, payload.courseId(),
-                    payload.studentId(), payload.xpGanada());
+                    payload.xpGanada());
         } catch (JsonProcessingException e) {
             log.error("Malformed payload for {} eventId={}: {}", EVENT_TYPE_CHALLENGE_COMPLETED, eventId,
-                    payloadNode, e);
+                    e.getOriginalMessage());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "payload malformado para eventId=" + eventId + ": " + e.getMessage());
+                    "payload malformado para eventId=" + eventId + ": " + e.getOriginalMessage());
         }
     }
 }
