@@ -60,7 +60,7 @@ class LlmModelControllerSecurityTest {
             + "\"modelName\":\"claude-sonnet\",\"modelVersion\":\"2026-06\",\"function\":\"EVALUATOR\","
             + "\"temperature\":0.20,\"maxTokens\":800}";
 
-    private static final String ACCESS_DENIED_MESSAGE = "Acceso denegado o permisos insuficientes";
+    private static final String ACCESS_DENIED_MESSAGE = "Access denied: insufficient permissions";
 
     /**
      * Minimal web context: MVC, method security, the controller, a mocked use

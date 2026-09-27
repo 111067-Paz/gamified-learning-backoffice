@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterReque
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
@@ -16,9 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.modelmapper.ModelMapper;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -51,8 +50,8 @@ class GlobalParameterServiceImplOutboxTest {
     @Mock
     private ParameterAuditPublisher parameterAuditPublisher;
 
-    @Spy
-    private ModelMapper modelMapper = new ModelMapper();
+    @Mock
+    private GlobalParameterMapper parameterMapper;
 
     @InjectMocks
     private GlobalParameterServiceImpl globalParameterService;
@@ -83,6 +82,8 @@ class GlobalParameterServiceImplOutboxTest {
         when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
         when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
                 .thenAnswer(call -> call.getArgument(0));
+        when(parameterMapper.toDto(any(GlobalParameter.class)))
+                .thenReturn(ParameterResponseDto.builder().key("PAR-13").build());
 
         // WHEN
         globalParameterService.update("PAR-13", request, "idem-1", "usr-admin");
