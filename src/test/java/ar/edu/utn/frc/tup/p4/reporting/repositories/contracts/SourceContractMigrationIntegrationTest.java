@@ -1,0 +1,123 @@
+package ar.edu.utn.frc.tup.p4.reporting.repositories.contracts;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+/**
+ * Runs the real Flyway migrations on PostgreSQL and checks the V14 read
+ * contracts seed (S8, HT01). The unit test context uses H2 without Flyway, so
+ * this is the only test that proves the seed and its constraints.
+ */
+@Testcontainers(disabledWithoutDocker = true)
+@DisplayName("Integration tests for the V14 read contracts registry on PostgreSQL")
+class SourceContractMigrationIntegrationTest {
+
+    /** Real PostgreSQL instance, same image as the project compose. */
+    @Container
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
+
+    /**
+     * Applies every migration with the same schemas as the application configuration.
+     */
+    @BeforeAll
+    static void migrate() {
+        Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .schemas("administration", "reporting")
+                .defaultSchema("administration")
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+    }
+
+    @Test
+    @DisplayName("V14 seeds the seven source themes with their contract status")
+    void migrate_v14_seedsSevenThemesWithTheirStatus() throws SQLException {
+        // GIVEN
+        String sql = "SELECT source_team || ':' || mechanism || ':' || contract_status "
+                + "FROM reporting.source_contract ORDER BY source_team";
+        List<String> rows = new ArrayList<>();
+
+        // WHEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            while (resultSet.next()) {
+                rows.add(resultSet.getString(1));
+            }
+        }
+
+        // THEN
+        assertEquals(List.of(
+                "T02:KAFKA:REQUEST_READY",
+                "T03:KAFKA:AGREED",
+                "T04:NONE:NO_CONTRACT",
+                "T05:KAFKA:PENDING",
+                "T07:KAFKA:IN_PROGRESS",
+                "T08:KAFKA_REST:AGREED",
+                "T10:KAFKA:IN_PROGRESS"), rows);
+    }
+
+    @Test
+    @DisplayName("V14 rejects a mechanism outside the enum")
+    void insert_unknownMechanism_isRejected() {
+        // GIVEN
+        String sql = "INSERT INTO reporting.source_contract (source_team, source_name, mechanism, contract_status) "
+                + "VALUES ('T99', 'Unknown', 'FTP', 'PENDING')";
+
+        // WHEN / THEN
+        assertThrows(SQLException.class, () -> execute(sql));
+    }
+
+    @Test
+    @DisplayName("V14 rejects a theme without data mechanism that declares a topic")
+    void insert_noneMechanismWithTopic_isRejected() {
+        // GIVEN
+        String sql = "INSERT INTO reporting.source_contract (source_team, source_name, topic, mechanism, contract_status) "
+                + "VALUES ('T98', 'Unknown', 'some.topic', 'NONE', 'NO_CONTRACT')";
+
+        // WHEN / THEN
+        assertThrows(SQLException.class, () -> execute(sql));
+    }
+
+    /**
+     * Runs one statement on the migrated container.
+     *
+     * @param sql the statement
+     * @throws SQLException if the database rejects it
+     */
+    private static void execute(String sql) throws SQLException {
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate(sql);
+        }
+    }
+
+    /**
+     * Opens a JDBC connection to the migrated container.
+     *
+     * @return an open connection
+     * @throws SQLException if the database is not reachable
+     */
+    private static Connection openConnection() throws SQLException {
+        return DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    }
+}
