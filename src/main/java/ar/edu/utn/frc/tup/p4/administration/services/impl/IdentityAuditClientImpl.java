@@ -3,12 +3,14 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.identity.UpstreamErrorDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.IdentityServiceException;
 import ar.edu.utn.frc.tup.p4.administration.services.IdentityAuditClient;
-import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -84,6 +86,13 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     /** Mensaje generico ante un fallo interno de T01. */
     private static final String DEFAULT_UPSTREAM_ERROR_MESSAGE =
             "El servicio de identidad respondio con un error";
+
+    /** Message when T01 answers 401/403 to the Backoffice call itself. */
+    private static final String CALL_REJECTED_MESSAGE =
+            "El servicio de identidad rechazo la solicitud del Backoffice";
+
+    /** Logger of the calls to T01; never logs tokens or bodies. */
+    private static final Logger LOG = LoggerFactory.getLogger(IdentityAuditClientImpl.class);
 
     /** Cliente HTTP apuntado al Gateway de plataforma. */
     private final RestClient identityRestClient;
@@ -246,6 +255,14 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
      */
     private IdentityServiceException translate(RestClientResponseException upstreamError) {
         HttpStatusCode status = upstreamError.getStatusCode();
+        if (status.value() == HttpStatus.UNAUTHORIZED.value()
+                || status.value() == HttpStatus.FORBIDDEN.value()) {
+            // A 401/403 from T01 rejects the Backoffice call, not the person's
+            // session: answering 401 would make the SPA log the ADMIN out.
+            LOG.warn("T01 rejected the audit call with status {}", status.value());
+            return new IdentityServiceException(HttpStatus.BAD_GATEWAY,
+                    CALL_REJECTED_MESSAGE, upstreamError);
+        }
         if (status.is4xxClientError()) {
             String businessMessage = upstreamMessage(upstreamError);
             String reason = businessMessage == null ? DEFAULT_REJECTION_MESSAGE : businessMessage;
@@ -256,19 +273,22 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
     }
 
     /**
-     * Extrae el mensaje de negocio del ErrorApi devuelto por T01.
+     * Reads the business message from an ErrorApi or a problem+json body.
      * @param upstreamError respuesta de error devuelta por T01
      * @return el mensaje recibido o null si no vino informado
      */
     private String upstreamMessage(RestClientResponseException upstreamError) {
         try {
-            ErrorApi body = upstreamError.getResponseBodyAs(ErrorApi.class);
-            if (body != null && StringUtils.hasText(body.getMessage())) {
+            UpstreamErrorDto body = upstreamError.getResponseBodyAs(UpstreamErrorDto.class);
+            if (body == null) {
+                return null;
+            }
+            if (StringUtils.hasText(body.getMessage())) {
                 return body.getMessage();
             }
+            return StringUtils.hasText(body.getDetail()) ? body.getDetail() : null;
         } catch (RestClientException | IllegalStateException conversionError) {
             return null;
         }
-        return null;
     }
 }

@@ -60,6 +60,16 @@ public class IdentityAuditClientImplTest {
             "message":"La plataforma no puede quedar con cero administradores activos"}
             """;
 
+    private static final String PROBLEM_JSON_409 = """
+            {"type":"https://tpi.utn.frc/errors/last-admin","title":"Conflict","status":409,
+            "detail":"No puede quedar la plataforma sin administradores","instance":"/api/users/audit"}
+            """;
+
+    private static final String PROBLEM_JSON_401 = """
+            {"type":"https://tpi.utn.frc/errors/not-authenticated","title":"Unauthorized","status":401,
+            "detail":"Missing or invalid credentials"}
+            """;
+
     private static final String BEARER_TOKEN = "Bearer eyJhbGciOiJSUzI1NiJ9.payload.signature";
 
     private MockRestServiceServer server;
@@ -318,11 +328,11 @@ public class IdentityAuditClientImplTest {
     }
 
     /**
-     * Un rechazo 4xx de T01 conserva su estado HTTP original.
+     * A 403 from T01 rejects the Backoffice call, not the ADMIN's session.
      */
     @Test
-    @DisplayName("Un 403 de T01 se propaga como 403")
-    public void findAuditEvents_conRechazo4xx_propagaElMismoEstado() {
+    @DisplayName("A 403 from T01 becomes 502 so the SPA does not treat it as a local denial")
+    public void findAuditEvents_whenT01Answers403_returnsBadGateway() {
         // GIVEN
         server.expect(method(HttpMethod.GET)).andRespond(withStatus(HttpStatus.FORBIDDEN));
 
@@ -331,7 +341,71 @@ public class IdentityAuditClientImplTest {
                 () -> client.findAuditEvents(null));
 
         // THEN
-        assertEquals(HttpStatus.FORBIDDEN, thrown.getStatusCode());
+        assertEquals(HttpStatus.BAD_GATEWAY, thrown.getStatusCode());
+        assertEquals("El servicio de identidad rechazo la solicitud del Backoffice", thrown.getReason());
+    }
+
+    /**
+     * A 401 from T01 must never reach the SPA as a 401 (it would log out).
+     */
+    @Test
+    @DisplayName("A 401 from T01 becomes 502 and never an invalid local session")
+    public void findAuditEvents_whenT01Answers401_returnsBadGateway() {
+        // GIVEN
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED)
+                        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .body(PROBLEM_JSON_401));
+
+        // WHEN
+        IdentityServiceException thrown = assertThrows(IdentityServiceException.class,
+                () -> client.findAuditEvents(null));
+
+        // THEN
+        assertEquals(HttpStatus.BAD_GATEWAY, thrown.getStatusCode());
+        assertEquals("El servicio de identidad rechazo la solicitud del Backoffice", thrown.getReason());
+    }
+
+    /**
+     * users-service answers problem+json: its detail reaches the SPA.
+     */
+    @Test
+    @DisplayName("Keeps the detail of a problem+json rejection from T01")
+    public void findAuditEvents_withProblemJsonFromT01_keepsTheDetail() {
+        // GIVEN
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.CONFLICT)
+                        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .body(PROBLEM_JSON_409));
+
+        // WHEN
+        IdentityServiceException thrown = assertThrows(IdentityServiceException.class,
+                () -> client.findAuditEvents(null));
+
+        // THEN
+        assertEquals(HttpStatus.CONFLICT, thrown.getStatusCode());
+        assertEquals("No puede quedar la plataforma sin administradores", thrown.getReason());
+    }
+
+    /**
+     * A problem+json without detail falls back to the generic message.
+     */
+    @Test
+    @DisplayName("Uses the generic message when the problem+json has no detail")
+    public void findAuditEvents_withProblemJsonWithoutDetail_usesGenericMessage() {
+        // GIVEN
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND)
+                        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .body("{\"type\":\"https://tpi.utn.frc/errors/route-not-found\",\"status\":404}"));
+
+        // WHEN
+        IdentityServiceException thrown = assertThrows(IdentityServiceException.class,
+                () -> client.findAuditEvents(null));
+
+        // THEN
+        assertEquals(HttpStatus.NOT_FOUND, thrown.getStatusCode());
+        assertEquals("El servicio de identidad rechazo la operacion", thrown.getReason());
     }
 
     /**
