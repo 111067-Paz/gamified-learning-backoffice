@@ -32,7 +32,7 @@ import java.util.List;
  * The contract is described in {@code docs/openapi/administration-parameters.yaml}.
  */
 @RestController
-@RequestMapping({"${app.api.private-path}/parameters", "/api/administration/parameters"})
+@RequestMapping({"${app.api.private-path:/api/backoffice}/parameters", "/api/administration/parameters"})
 @RequiredArgsConstructor
 @Tag(name = "Parameters", description = "Current catalog and mutation of global parameters")
 public class ParameterController {
