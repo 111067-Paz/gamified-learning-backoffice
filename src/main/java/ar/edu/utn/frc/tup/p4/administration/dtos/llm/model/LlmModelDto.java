@@ -1,7 +1,5 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.llm.model;
 
-import ar.edu.utn.frc.tup.p4.administration.entities.llm.model.LlmFunction;
-import ar.edu.utn.frc.tup.p4.administration.entities.llm.model.LlmModelStatus;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;

@@ -1,239 +1,175 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.model;
 
-import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.DeployModelRequestDto;
-import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
-import ar.edu.utn.frc.tup.p4.administration.entities.llm.model.LlmFunction;
-import ar.edu.utn.frc.tup.p4.administration.entities.llm.model.LlmModelStatus;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmModelService;
+import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.access.AccessDeniedException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
-import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Tests the role rules of LlmModelController (@PreAuthorize ADMIN) over a minimal
- * context with method security enabled only for the test.
+ * Role rules of {@link LlmModelController} (@PreAuthorize ADMIN) exercised over
+ * HTTP: a minimal web context with method security and the real
+ * {@link GlobalExceptionHandler}, so a denial is checked as a 403 ErrorApi and
+ * not only as a thrown exception. The Gateway filter chain (401 without
+ * identity) is covered by GatewaySecurityIntegrationTest.
  */
-@SpringJUnitConfig(LlmModelControllerSecurityTest.TestConfig.class)
+@SpringJUnitWebConfig(LlmModelControllerSecurityTest.TestConfig.class)
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
+@Tag("security")
+@DisplayName("LlmModelController security")
 class LlmModelControllerSecurityTest {
 
+    private static final String MODELS_URL = "/api/backoffice/llm/models";
+
+    private static final UUID MODEL_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
+
+    private static final String VALID_DEPLOY_BODY = "{\"credentialId\":\"" + UUID.randomUUID() + "\","
+            + "\"modelName\":\"claude-sonnet\",\"modelVersion\":\"2026-06\",\"function\":\"EVALUATOR\","
+            + "\"temperature\":0.20,\"maxTokens\":800}";
+
+    private static final String ACCESS_DENIED_MESSAGE = "Acceso denegado o permisos insuficientes";
+
     /**
-     * Minimal context: method security, the controller and a mocked use case.
+     * Minimal web context: MVC, method security, the controller, a mocked use
+     * case and the real exception handler.
      */
     @Configuration
+    @EnableWebMvc
     @EnableMethodSecurity
     static class TestConfig {
 
-        /**
-         * Mocked model service.
-         *
-         * @return the mock.
-         */
         @Bean
-        public LlmModelService modelService() {
+        LlmModelService modelService() {
             return Mockito.mock(LlmModelService.class);
         }
 
-        /**
-         * Controller under test.
-         *
-         * @param modelService the mocked service.
-         * @return the controller.
-         */
         @Bean
-        public LlmModelController llmModelController(LlmModelService modelService) {
+        LlmModelController llmModelController(LlmModelService modelService) {
             return new LlmModelController(modelService);
+        }
+
+        @Bean
+        GlobalExceptionHandler globalExceptionHandler() {
+            return new GlobalExceptionHandler();
         }
     }
 
-    /**
-     * Controller proxied with method security.
-     */
-    @Autowired
-    private LlmModelController controller;
+    private final MockMvc mockMvc;
 
-    /**
-     * Mocked model service.
-     */
-    @Autowired
-    private LlmModelService modelService;
+    private final LlmModelService modelService;
 
-    /**
-     * Resets the mock before each test.
-     */
+    LlmModelControllerSecurityTest(WebApplicationContext webApplicationContext, LlmModelService modelService) {
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+        this.modelService = modelService;
+    }
+
     @BeforeEach
     void resetMock() {
         Mockito.reset(modelService);
     }
 
-    /**
-     * Clears the security context after each test.
-     */
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
     }
 
     /**
-     * Helper to authenticate the current thread with a single role.
+     * Every endpoint of the controller, named for readable test reports.
      *
-     * @param role the role name, e.g. ADMIN.
+     * @return one request builder per endpoint.
      */
-    private void authenticateAs(String role) {
+    static Stream<Arguments> endpoints() {
+        return Stream.of(
+                Arguments.of(Named.of("GET /models", get(MODELS_URL))),
+                Arguments.of(Named.of("GET /models/active", get(MODELS_URL + "/active"))),
+                Arguments.of(Named.of("POST /models", post(MODELS_URL)
+                        .contentType(MediaType.APPLICATION_JSON).content(VALID_DEPLOY_BODY))),
+                Arguments.of(Named.of("POST /models/{id}/activate", post(MODELS_URL + "/{id}/activate", MODEL_ID))),
+                Arguments.of(Named.of("DELETE /models/{id}", delete(MODELS_URL + "/{id}", MODEL_ID))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("endpoints")
+    @DisplayName("ADMIN reaches every endpoint")
+    void endpoint_adminRole_isAllowed(MockHttpServletRequestBuilder request) throws Exception {
+        // GIVEN
+        authenticateAs(List.of("ROLE_ADMIN"));
+
+        // WHEN / THEN
+        mockMvc.perform(request).andExpect(status().is2xxSuccessful());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("endpoints")
+    @DisplayName("PROFESSOR gets 403 ErrorApi on every endpoint and the service is never called")
+    void endpoint_professorRole_returns403WithErrorApi(MockHttpServletRequestBuilder request) throws Exception {
+        // GIVEN
+        authenticateAs(List.of("ROLE_PROFESSOR"));
+
+        // WHEN / THEN
+        assertForbidden(request);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("endpoints")
+    @DisplayName("A service token (MS) gets 403 even holding the parameter read scope")
+    void endpoint_serviceRoleWithReadScope_returns403WithErrorApi(MockHttpServletRequestBuilder request)
+            throws Exception {
+        // GIVEN
+        authenticateAs(List.of("ROLE_MS", "SCOPE_READ_PARAMS"));
+
+        // WHEN / THEN
+        assertForbidden(request);
+    }
+
+    private void assertForbidden(MockHttpServletRequestBuilder request) throws Exception {
+        mockMvc.perform(request)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(HttpStatus.FORBIDDEN.value()))
+                .andExpect(jsonPath("$.error").value(HttpStatus.FORBIDDEN.getReasonPhrase()))
+                .andExpect(jsonPath("$.message").value(ACCESS_DENIED_MESSAGE));
+        verifyNoInteractions(modelService);
+    }
+
+    private void authenticateAs(List<String> authorities) {
+        List<GrantedAuthority> grantedAuthorities = authorities.stream()
+                .map(SimpleGrantedAuthority::new)
+                .map(GrantedAuthority.class::cast)
+                .toList();
         SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(
-                        "usr-1", null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
-    }
-
-    /**
-     * ADMIN can list the models.
-     */
-    @Test
-    @DisplayName("listModels delegates to the service when the role is ADMIN")
-    void listModels_adminRole_delegatesToTheService() {
-        // GIVEN
-        authenticateAs("ADMIN");
-        when(modelService.getModels()).thenReturn(List.of());
-
-        // WHEN
-        List<LlmModelDto> result = controller.listModels().getBody();
-
-        // THEN
-        assertEquals(List.of(), result);
-        verify(modelService).getModels();
-    }
-
-    /**
-     * PROFESSOR cannot list the models.
-     */
-    @Test
-    @DisplayName("listModels throws AccessDenied and never calls the service for PROFESSOR")
-    void listModels_professorRole_throwsAccessDenied() {
-        // GIVEN
-        authenticateAs("PROFESSOR");
-
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.listModels());
-        verifyNoInteractions(modelService);
-    }
-
-    /**
-     * ADMIN can read the active model.
-     */
-    @Test
-    @DisplayName("getActiveModel delegates to the service when the role is ADMIN")
-    void getActiveModel_adminRole_delegatesToTheService() {
-        // GIVEN
-        authenticateAs("ADMIN");
-        LlmModelDto active = LlmModelDto.builder().id(UUID.randomUUID()).status(LlmModelStatus.ACTIVE).build();
-        when(modelService.getActiveModel()).thenReturn(Optional.of(active));
-
-        // WHEN
-        LlmModelDto result = controller.getActiveModel().getBody();
-
-        // THEN
-        assertEquals(active, result);
-        verify(modelService).getActiveModel();
-    }
-
-    /**
-     * ADMIN can deploy a model.
-     */
-    @Test
-    @DisplayName("deployModel delegates to the service when the role is ADMIN")
-    void deployModel_adminRole_delegatesToTheService() {
-        // GIVEN
-        authenticateAs("ADMIN");
-        DeployModelRequestDto request = DeployModelRequestDto.builder()
-                .credentialId(UUID.randomUUID())
-                .modelName("claude-sonnet")
-                .modelVersion("2026-06")
-                .function(LlmFunction.EVALUATOR)
-                .temperature(new BigDecimal("0.20"))
-                .maxTokens(800)
-                .build();
-        LlmModelDto created = LlmModelDto.builder().id(UUID.randomUUID()).modelName("claude-sonnet").build();
-        when(modelService.deployModel(any(DeployModelRequestDto.class))).thenReturn(created);
-
-        // WHEN
-        LlmModelDto result = controller.deployModel(request).getBody();
-
-        // THEN
-        assertEquals(created, result);
-        verify(modelService).deployModel(request);
-    }
-
-    /**
-     * ADMIN can activate a model.
-     */
-    @Test
-    @DisplayName("activateModel delegates to the service when the role is ADMIN")
-    void activateModel_adminRole_delegatesToTheService() {
-        // GIVEN
-        authenticateAs("ADMIN");
-        UUID id = UUID.randomUUID();
-        LlmModelDto activated = LlmModelDto.builder().id(id).status(LlmModelStatus.ACTIVE).build();
-        when(modelService.activateModel(eq(id))).thenReturn(activated);
-
-        // WHEN
-        LlmModelDto result = controller.activateModel(id).getBody();
-
-        // THEN
-        assertEquals(activated, result);
-        verify(modelService).activateModel(id);
-    }
-
-    /**
-     * PROFESSOR cannot activate a model.
-     */
-    @Test
-    @DisplayName("activateModel throws AccessDenied and never calls the service for PROFESSOR")
-    void activateModel_professorRole_throwsAccessDenied() {
-        // GIVEN
-        authenticateAs("PROFESSOR");
-
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.activateModel(UUID.randomUUID()));
-        verifyNoInteractions(modelService);
-    }
-
-    /**
-     * ADMIN can delete a model.
-     */
-    @Test
-    @DisplayName("deleteModel delegates to the service when the role is ADMIN")
-    void deleteModel_adminRole_delegatesToTheService() {
-        // GIVEN
-        authenticateAs("ADMIN");
-        UUID id = UUID.randomUUID();
-
-        // WHEN
-        controller.deleteModel(id);
-
-        // THEN
-        verify(modelService).deleteModel(id);
+                UsernamePasswordAuthenticationToken.authenticated("usr-1", null, grantedAuthorities));
     }
 }

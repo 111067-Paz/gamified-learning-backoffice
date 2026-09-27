@@ -1,4 +1,4 @@
-package ar.edu.utn.frc.tup.p4.administration.entities.llm.model;
+package ar.edu.utn.frc.tup.p4.administration.dtos.llm.model;
 
 /**
  * Lifecycle status of an LLM model managed by T07.

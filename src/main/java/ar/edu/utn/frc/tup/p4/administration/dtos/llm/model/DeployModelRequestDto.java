@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.llm.model;
 
-import ar.edu.utn.frc.tup.p4.administration.entities.llm.model.LlmFunction;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -28,30 +27,30 @@ public class DeployModelRequestDto {
     private static final int MAX_TOKENS_PER_CALL = 100000;
 
     /** Credential used to deploy the model. */
-    @NotNull
+    @NotNull(message = "credentialId is required")
     private UUID credentialId;
 
     /** Model name, e.g. "claude-sonnet". */
-    @NotBlank
+    @NotBlank(message = "modelName cannot be blank")
     private String modelName;
 
     /** Model version, e.g. "2026-06". */
-    @NotBlank
+    @NotBlank(message = "modelVersion cannot be blank")
     private String modelVersion;
 
     /** Function this model is configured for. */
-    @NotNull
+    @NotNull(message = "function is required")
     private LlmFunction function;
 
     /** Sampling temperature between 0 and 2. */
-    @NotNull
-    @DecimalMin("0.0")
-    @DecimalMax("2.0")
+    @NotNull(message = "temperature is required")
+    @DecimalMin(value = "0.0", message = "temperature must be between 0.0 and 2.0")
+    @DecimalMax(value = "2.0", message = "temperature must be between 0.0 and 2.0")
     private BigDecimal temperature;
 
     /** Maximum tokens per call. */
-    @NotNull
-    @Min(1)
-    @Max(MAX_TOKENS_PER_CALL)
+    @NotNull(message = "maxTokens is required")
+    @Min(value = 1, message = "maxTokens must be between 1 and 100000")
+    @Max(value = MAX_TOKENS_PER_CALL, message = "maxTokens must be between 1 and 100000")
     private Integer maxTokens;
 }

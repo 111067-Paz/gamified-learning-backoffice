@@ -1,4 +1,4 @@
-package ar.edu.utn.frc.tup.p4.administration.entities.llm.model;
+package ar.edu.utn.frc.tup.p4.administration.dtos.llm.model;
 
 /**
  * LLM function a model is configured for.

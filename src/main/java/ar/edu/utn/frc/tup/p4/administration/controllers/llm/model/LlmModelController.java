@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmModelService;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -16,7 +17,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 
@@ -46,26 +46,28 @@ public class LlmModelController {
     /**
      * Returns the evaluator model currently active, if any.
      *
-     * @return the active model, or 404 when none is active.
+     * @return the active model, or 204 No Content when none is active: having no
+     *         active model is a valid state, not an error.
      */
     @GetMapping("/models/active")
     @PreAuthorize(SecurityExpressions.ADMIN)
     public ResponseEntity<LlmModelDto> getActiveModel() {
-        return ResponseEntity.of(modelService.getActiveModel());
+        return modelService.getActiveModel()
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     /**
      * Deploys a new evaluator model using a provider credential.
      *
      * @param request the deployment request.
-     * @return the deployed model.
+     * @return 201 with the deployed model; no Location header because this facade
+     *         exposes no GET by id.
      */
     @PostMapping("/models")
     @PreAuthorize(SecurityExpressions.ADMIN)
     public ResponseEntity<LlmModelDto> deployModel(@Valid @RequestBody DeployModelRequestDto request) {
-        LlmModelDto created = modelService.deployModel(request);
-        URI location = URI.create("/api/backoffice/llm/models/" + created.getId());
-        return ResponseEntity.created(location).body(created);
+        return ResponseEntity.status(HttpStatus.CREATED).body(modelService.deployModel(request));
     }
 
     /**
