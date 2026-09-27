@@ -23,6 +23,9 @@ import static org.mockito.Mockito.when;
  */
 class SecurityConfigTest {
 
+    /** Anonymous prefix of the API Gateway contract v3. */
+    private static final String PUBLIC_PATH = "/api/backoffice/public";
+
     private SecurityConfig securityConfig;
     private HttpSecurity http;
     private ObjectMapper objectMapper;
@@ -46,7 +49,7 @@ class SecurityConfigTest {
         DefaultSecurityFilterChain expectedChain = mock(DefaultSecurityFilterChain.class);
         when(http.build()).thenReturn(expectedChain);
 
-        SecurityFilterChain result = securityConfig.securityFilterChain(http, objectMapper);
+        SecurityFilterChain result = securityConfig.securityFilterChain(http, objectMapper, PUBLIC_PATH);
 
         assertSame(expectedChain, result);
     }
@@ -61,7 +64,7 @@ class SecurityConfigTest {
         when(http.build()).thenThrow(buildFailure);
 
         IllegalStateException thrown = assertThrows(IllegalStateException.class,
-                () -> securityConfig.securityFilterChain(http, objectMapper));
+                () -> securityConfig.securityFilterChain(http, objectMapper, PUBLIC_PATH));
 
         assertEquals("No se pudo construir la cadena de filtros de seguridad", thrown.getMessage());
         assertSame(buildFailure, thrown.getCause());

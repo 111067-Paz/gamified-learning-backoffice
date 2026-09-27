@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.configs;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,10 +33,13 @@ public class SecurityConfig {
      * Declara la cadena de filtros del borde de seguridad.
      * @param http el builder de configuracion HTTP de Spring Security.
      * @param objectMapper serializador para responder ErrorApi.
+     * @param publicPath anonymous prefix of the API Gateway contract v3, read
+     *     from app.api.public-path; its default is the contract value.
      * @return la cadena de filtros configurada.
      */
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper) {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper objectMapper,
+            @Value("${app.api.public-path:/api/backoffice/public}") String publicPath) {
         ErrorApiSecurityHandler securityHandler = new ErrorApiSecurityHandler(objectMapper);
         try {
             http
@@ -43,7 +47,7 @@ public class SecurityConfig {
                     .sessionManagement(session ->
                             session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                     .authorizeHttpRequests(auth -> auth
-                            .requestMatchers("/ping", "/api/public/backoffice/**").permitAll()
+                            .requestMatchers("/ping", publicPath + "/**").permitAll()
                             .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                             .requestMatchers("/actuator/info").permitAll()
                             .requestMatchers("/v3/api-docs", "/v3/api-docs/**").permitAll()

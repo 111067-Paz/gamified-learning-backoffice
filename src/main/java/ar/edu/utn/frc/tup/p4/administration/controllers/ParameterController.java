@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -46,7 +47,8 @@ public class ParameterController {
      */
     @Operation(
             summary = "Catalogo vigente de parametros",
-            description = "Devuelve el valor vigente y la version de cada parametro. Roles: ADMIN, PROFESOR. "
+            description = "Devuelve el valor vigente y la version de cada parametro. "
+                    + "Roles: ADMIN, PROFESSOR y servicios con MS + READ_PARAMS. "
                     + "Nunca expone quien lo modifico ni el historial.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Catalogo vigente"),
@@ -59,7 +61,7 @@ public class ParameterController {
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasAnyRole('ADMIN', 'PROFESOR')")
+    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
     @GetMapping
     public List<ParameterResponseDto> findAll() {
         return parameterService.findAll();
@@ -72,7 +74,8 @@ public class ParameterController {
      */
     @Operation(
             summary = "Valor vigente de un parametro",
-            description = "Devuelve el valor vigente y la version del parametro. Roles: ADMIN, PROFESOR. "
+            description = "Devuelve el valor vigente y la version del parametro. "
+                    + "Roles: ADMIN, PROFESSOR y servicios con MS + READ_PARAMS. "
                     + "Nunca expone quien lo modifico ni el historial.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Valor vigente del parametro"),
@@ -89,7 +92,7 @@ public class ParameterController {
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasAnyRole('ADMIN', 'PROFESOR')")
+    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
     @GetMapping("/{key}")
     public ParameterResponseDto findByKey(
             @Parameter(description = "Identificador del parametro en el registro (PAR-XX)", example = "PAR-13")
