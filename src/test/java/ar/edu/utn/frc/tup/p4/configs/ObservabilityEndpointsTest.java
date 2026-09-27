@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import io.micrometer.tracing.Tracer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -11,6 +13,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -42,12 +45,16 @@ class ObservabilityEndpointsTest {
     /** MockMvc over the full web application context. */
     private final MockMvc mockMvc;
 
+    /** Application context, used to probe the Tracer bean registered by the tracing autoconfig. */
+    private final ApplicationContext applicationContext;
+
     /**
      * Builds MockMvc from the web context received by constructor.
      * @param webApplicationContext the application context under test
      */
     ObservabilityEndpointsTest(WebApplicationContext webApplicationContext) {
         this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+        this.applicationContext = webApplicationContext;
     }
 
     @Test
@@ -77,5 +84,17 @@ class ObservabilityEndpointsTest {
         // GIVEN / WHEN / THEN
         mockMvc.perform(get("/actuator/health/readiness"))
                 .andExpect(content().string(containsString("\"status\"")));
+    }
+
+    @Test
+    @DisplayName("Exactly one Tracer bean is registered so traceId/spanId are not silently empty")
+    void tracerBean_withOtelBridgeAndAutoconfig_isRegisteredExactlyOnce() {
+        // GIVEN / WHEN
+        String[] tracerBeanNames = applicationContext.getBeanNamesForType(Tracer.class);
+
+        // THEN
+        assertEquals(1, tracerBeanNames.length,
+                "spring-boot-micrometer-tracing-opentelemetry and spring-boot-opentelemetry "
+                        + "must be on the classpath next to the bridge, or no Tracer bean is created");
     }
 }
