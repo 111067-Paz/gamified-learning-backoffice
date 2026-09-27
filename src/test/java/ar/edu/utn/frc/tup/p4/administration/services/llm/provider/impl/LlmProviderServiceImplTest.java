@@ -1,0 +1,350 @@
+package ar.edu.utn.frc.tup.p4.administration.services.llm.provider.impl;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.CreateProviderCredentialRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.DiscoveredModelDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderCredentialSummaryDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderSummaryDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.provider.LlmProviderException;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderClient;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+/**
+ * Unit tests for {@link LlmProviderServiceImpl}.
+ */
+@ExtendWith(MockitoExtension.class)
+public class LlmProviderServiceImplTest {
+
+    @Mock
+    private LlmProviderClient client;
+
+    @InjectMocks
+    private LlmProviderServiceImpl service;
+
+    @Test
+    @DisplayName("getProviders returns list when providers exist")
+    public void getProviders_whenProvidersExist_shouldReturnList() {
+        // GIVEN
+        List<ProviderSummaryDto> expected = List.of(
+                ProviderSummaryDto.builder().providerKey("anthropic").displayName("Anthropic").status("ACTIVE").build(),
+                ProviderSummaryDto.builder().providerKey("openai").displayName("OpenAI").status("ACTIVE").build()
+        );
+        when(client.listInstalledProviders()).thenReturn(expected);
+
+        // WHEN
+        List<ProviderSummaryDto> actual = service.getProviders();
+
+        // THEN
+        assertNotNull(actual);
+        assertEquals(2, actual.size());
+        assertEquals("anthropic", actual.get(0).getProviderKey());
+        verify(client).listInstalledProviders();
+    }
+
+    @Test
+    @DisplayName("getProviders returns empty list when client returns null")
+    public void getProviders_whenClientReturnsNull_shouldReturnEmptyList() {
+        // GIVEN
+        when(client.listInstalledProviders()).thenReturn(null);
+
+        // WHEN
+        List<ProviderSummaryDto> actual = service.getProviders();
+
+        // THEN
+        assertNotNull(actual);
+        assertTrue(actual.isEmpty());
+        verify(client).listInstalledProviders();
+    }
+
+    @Test
+    @DisplayName("getCredentials returns list when credentials exist")
+    public void getCredentials_whenCredentialsExist_shouldReturnList() {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        List<ProviderCredentialSummaryDto> expected = List.of(
+                ProviderCredentialSummaryDto.builder()
+                        .credentialId(credentialId)
+                        .providerKey("anthropic")
+                        .displayName("Claude Production")
+                        .status("ACTIVE")
+                        .createdAt(Instant.now())
+                        .build()
+        );
+        when(client.listProviderCredentials()).thenReturn(expected);
+
+        // WHEN
+        List<ProviderCredentialSummaryDto> actual = service.getCredentials();
+
+        // THEN
+        assertNotNull(actual);
+        assertEquals(1, actual.size());
+        assertEquals(credentialId, actual.get(0).getCredentialId());
+        verify(client).listProviderCredentials();
+    }
+
+    @Test
+    @DisplayName("getCredentials returns empty list when client returns null")
+    public void getCredentials_whenClientReturnsNull_shouldReturnEmptyList() {
+        // GIVEN
+        when(client.listProviderCredentials()).thenReturn(null);
+
+        // WHEN
+        List<ProviderCredentialSummaryDto> actual = service.getCredentials();
+
+        // THEN
+        assertNotNull(actual);
+        assertTrue(actual.isEmpty());
+        verify(client).listProviderCredentials();
+    }
+
+    @Test
+    @DisplayName("createCredential creates credential successfully when request is valid")
+    public void createCredential_whenRequestIsValid_shouldReturnCreatedCredential() {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey("anthropic")
+                .displayName("Anthropic Primary")
+                .configuration(Map.of("baseUrl", "https://api.anthropic.com"))
+                .secrets(Map.of("apiKey", "sk-ant-test-secret-key-12345"))
+                .build();
+
+        ProviderCredentialSummaryDto expected = ProviderCredentialSummaryDto.builder()
+                .credentialId(credentialId)
+                .providerKey("anthropic")
+                .displayName("Anthropic Primary")
+                .status("ACTIVE")
+                .createdAt(Instant.now())
+                .build();
+
+        when(client.createProviderCredential(request)).thenReturn(expected);
+
+        // WHEN
+        ProviderCredentialSummaryDto actual = service.createCredential(request);
+
+        // THEN
+        assertNotNull(actual);
+        assertEquals(credentialId, actual.getCredentialId());
+        assertEquals("anthropic", actual.getProviderKey());
+        verify(client).createProviderCredential(request);
+    }
+
+    @Test
+    @DisplayName("createCredential throws exception when request is null")
+    public void createCredential_whenRequestIsNull_shouldThrowException() {
+        // GIVEN
+        CreateProviderCredentialRequestDto request = null;
+
+        // WHEN & THEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
+                service.createCredential(request));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("createCredential throws exception when providerKey is blank")
+    public void createCredential_whenProviderKeyIsBlank_shouldThrowException() {
+        // GIVEN
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey("  ")
+                .displayName("DisplayName")
+                .build();
+
+        // WHEN & THEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
+                service.createCredential(request));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("createCredential throws exception when displayName is blank")
+    public void createCredential_whenDisplayNameIsBlank_shouldThrowException() {
+        // GIVEN
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey("anthropic")
+                .displayName("")
+                .build();
+
+        // WHEN & THEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
+                service.createCredential(request));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("disableCredential delegates to client when ID is valid")
+    public void disableCredential_whenIdIsValid_shouldDelegateToClient() {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        doNothing().when(client).disableProviderCredential(credentialId);
+
+        // WHEN
+        service.disableCredential(credentialId);
+
+        // THEN
+        verify(client).disableProviderCredential(credentialId);
+    }
+
+    @Test
+    @DisplayName("disableCredential throws exception when credentialId is null")
+    public void disableCredential_whenIdIsNull_shouldThrowException() {
+        // GIVEN
+        UUID credentialId = null;
+
+        // WHEN & THEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
+                service.disableCredential(credentialId));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("discoverModels returns list when credentialId is valid")
+    public void discoverModels_whenIdIsValid_shouldReturnDiscoveredModels() {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        List<DiscoveredModelDto> expected = List.of(
+                DiscoveredModelDto.builder().modelId("claude-3-7-sonnet").name("Claude 3.7 Sonnet").contextWindow(200000).build()
+        );
+        when(client.discoverProviderModels(credentialId)).thenReturn(expected);
+
+        // WHEN
+        List<DiscoveredModelDto> actual = service.discoverModels(credentialId);
+
+        // THEN
+        assertNotNull(actual);
+        assertEquals(1, actual.size());
+        assertEquals("claude-3-7-sonnet", actual.get(0).getModelId());
+        verify(client).discoverProviderModels(credentialId);
+    }
+
+    @Test
+    @DisplayName("discoverModels returns empty list when client returns null")
+    public void discoverModels_whenClientReturnsNull_shouldReturnEmptyList() {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        when(client.discoverProviderModels(credentialId)).thenReturn(null);
+
+        // WHEN
+        List<DiscoveredModelDto> actual = service.discoverModels(credentialId);
+
+        // THEN
+        assertNotNull(actual);
+        assertTrue(actual.isEmpty());
+        verify(client).discoverProviderModels(credentialId);
+    }
+
+    @Test
+    @DisplayName("discoverModels throws exception when credentialId is null")
+    public void discoverModels_whenIdIsNull_shouldThrowException() {
+        // GIVEN
+        UUID credentialId = null;
+
+        // WHEN & THEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
+                service.discoverModels(credentialId));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("testModel returns outcome when request is valid")
+    public void testModel_whenRequestIsValid_shouldReturnOutcome() {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        TestModelRequestDto request = TestModelRequestDto.builder()
+                .modelId("claude-3-7-sonnet")
+                .slot(1)
+                .build();
+        TestModelResponseDto expected = TestModelResponseDto.builder()
+                .modelId("claude-3-7-sonnet")
+                .success(true)
+                .message("Model responded in 240 ms")
+                .latencyMs(240L)
+                .build();
+        when(client.testProviderModel(credentialId, request)).thenReturn(expected);
+
+        // WHEN
+        TestModelResponseDto actual = service.testModel(credentialId, request);
+
+        // THEN
+        assertNotNull(actual);
+        assertTrue(actual.isSuccess());
+        assertEquals(240L, actual.getLatencyMs());
+        verify(client).testProviderModel(credentialId, request);
+    }
+
+    @Test
+    @DisplayName("testModel throws exception when credentialId is null")
+    public void testModel_whenIdIsNull_shouldThrowException() {
+        // GIVEN
+        UUID credentialId = null;
+        TestModelRequestDto request = TestModelRequestDto.builder().modelId("claude").build();
+
+        // WHEN & THEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
+                service.testModel(credentialId, request));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("testModel throws exception when modelId is blank")
+    public void testModel_whenModelIdIsBlank_shouldThrowException() {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        TestModelRequestDto request = TestModelRequestDto.builder().modelId("   ").build();
+
+        // WHEN & THEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
+                service.testModel(credentialId, request));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("CreateProviderCredentialRequestDto toString masks secret material")
+    public void createCredentialRequestDto_toString_shouldMaskSecrets() {
+        // GIVEN
+        String rawSecret = "sk-super-secret-api-key-value";
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey("anthropic")
+                .displayName("Anthropic Key")
+                .configuration(Map.of("baseUrl", "https://api.anthropic.com"))
+                .secrets(Map.of("apiKey", rawSecret))
+                .build();
+
+        // WHEN
+        String result = request.toString();
+
+        // THEN
+        assertNotNull(result);
+        assertFalse(result.contains(rawSecret), "toString must never expose raw secrets");
+        assertTrue(result.contains("[PROTECTED]"));
+    }
+}
