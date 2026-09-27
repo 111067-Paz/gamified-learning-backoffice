@@ -31,7 +31,7 @@ import java.util.List;
  * The contract is described in {@code docs/openapi/administration-parameters.yaml}.
  */
 @RestController
-@RequestMapping("/api/administration/parameters")
+@RequestMapping({"${app.api.private-path}/parameters", "/api/administration/parameters"})
 @RequiredArgsConstructor
 @Tag(name = "Parameters", description = "Catalogo vigente y modificacion de parametros globales")
 public class ParameterController {

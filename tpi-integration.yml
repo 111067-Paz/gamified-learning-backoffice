@@ -1,0 +1,6 @@
+backoffice-service:
+  segment: backoffice
+  # Puerto pendiente de confirmacion por el equipo (sugerido en la secuencia del registry: 8096)
+  port: 8096
+  team: grupo-06
+  database: postgres
