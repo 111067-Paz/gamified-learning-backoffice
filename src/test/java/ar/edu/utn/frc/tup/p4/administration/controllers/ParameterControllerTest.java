@@ -1,10 +1,14 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -16,10 +20,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -35,6 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Unit tests for the HTTP mapping, headers and validation of ParameterController.
  * Authorization by role is covered in ParameterControllerSecurityTest.
  */
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
 public class ParameterControllerTest {
 
@@ -56,7 +59,7 @@ public class ParameterControllerTest {
     /**
      * A valid reason for the change.
      */
-    private static final String VALID_REASON = "Ajuste acordado en la reunion de catedra";
+    private static final String VALID_REASON = "Adjustment agreed in department meeting";
 
     /**
      * Mocked use case port.
@@ -76,11 +79,13 @@ public class ParameterControllerTest {
     private MockMvc mockMvc;
 
     /**
-     * Builds a standalone MockMvc before each test.
+     * Builds a standalone MockMvc with GlobalExceptionHandler before each test.
      */
     @BeforeEach
     public void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
     }
 
     /**
@@ -95,7 +100,7 @@ public class ParameterControllerTest {
      */
     @Test
     @DisplayName("findAll returns 200 with key, value and version and no author when the catalog exists")
-    public void findAll_catalogoVigente_devuelve200SinAutorNiHistorial() throws Exception {
+    public void findAll_existingCatalog_returns200WithoutAuthorOrHistory() throws Exception {
         // GIVEN
         when(parameterService.findAll()).thenReturn(List.of(
                 ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build()));
@@ -114,7 +119,7 @@ public class ParameterControllerTest {
      */
     @Test
     @DisplayName("findByKey returns 200 with the current value when the parameter exists")
-    public void findByKey_parametroExistente_devuelve200ConValorVigente() throws Exception {
+    public void findByKey_existingParameter_returns200WithCurrentValue() throws Exception {
         // GIVEN
         when(parameterService.findByKey("PAR-13"))
                 .thenReturn(ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build());
@@ -132,7 +137,7 @@ public class ParameterControllerTest {
      */
     @Test
     @DisplayName("update returns 200 with resulting value and version and forwards key, actor and idempotency key")
-    public void update_cambioValido_devuelve200YDelegaConActorEIdempotencyKey() throws Exception {
+    public void update_validChange_returns200AndDelegatesWithActorAndIdempotencyKey() throws Exception {
         // GIVEN
         when(parameterService.update(anyString(), any(UpdateParameterRequestDto.class), anyString(), anyString()))
                 .thenReturn(ParameterResponseDto.builder().key("PAR-13").value(4).version(3).build());
@@ -161,7 +166,7 @@ public class ParameterControllerTest {
      */
     @Test
     @DisplayName("update returns 400 and does not call the service when the Idempotency-Key header is missing")
-    public void update_sinIdempotencyKey_devuelve400SinLlamarAlServicio() throws Exception {
+    public void update_missingIdempotencyKey_returns400WithoutCallingService() throws Exception {
         // GIVEN / WHEN / THEN
         mockMvc.perform(put(BASE_URL + "/PAR-13")
                         .header(USER_ID_HEADER, "usr-admin-1")
@@ -177,7 +182,7 @@ public class ParameterControllerTest {
      */
     @Test
     @DisplayName("update returns 400 and does not call the service when the reason is blank")
-    public void update_motivoEnBlanco_devuelve400SinLlamarAlServicio() throws Exception {
+    public void update_blankReason_returns400WithoutCallingService() throws Exception {
         // GIVEN / WHEN / THEN
         mockMvc.perform(put(BASE_URL + "/PAR-13")
                         .header(IDEMPOTENCY_HEADER, "idem-1")
@@ -194,7 +199,7 @@ public class ParameterControllerTest {
      */
     @Test
     @DisplayName("update returns 400 and does not call the service when the reason is below the minimum length")
-    public void update_motivoPorDebajoDelMinimo_devuelve400SinLlamarAlServicio() throws Exception {
+    public void update_reasonBelowMinimum_returns400WithoutCallingService() throws Exception {
         // GIVEN
         String shortReason = "a".repeat(UpdateParameterRequestDto.REASON_MIN_LENGTH - 1);
 
@@ -214,7 +219,7 @@ public class ParameterControllerTest {
      */
     @Test
     @DisplayName("update returns 200 when the reason has exactly the minimum length")
-    public void update_motivoEnElMinimo_devuelve200() throws Exception {
+    public void update_reasonAtMinimum_returns200() throws Exception {
         // GIVEN
         String minReason = "a".repeat(UpdateParameterRequestDto.REASON_MIN_LENGTH);
         when(parameterService.update(anyString(), any(UpdateParameterRequestDto.class), anyString(), anyString()))
@@ -234,7 +239,7 @@ public class ParameterControllerTest {
      */
     @Test
     @DisplayName("update returns 400 and does not call the service when the value is missing")
-    public void update_valorAusente_devuelve400SinLlamarAlServicio() throws Exception {
+    public void update_missingValue_returns400WithoutCallingService() throws Exception {
         // GIVEN / WHEN / THEN
         mockMvc.perform(put(BASE_URL + "/PAR-13")
                         .header(IDEMPOTENCY_HEADER, "idem-1")
@@ -247,15 +252,64 @@ public class ParameterControllerTest {
     }
 
     /**
-     * The controller does not swallow the service exceptions: they reach the centralized handler.
+     * GET /{key} returns 404 with ErrorApi when parameter does not exist.
      */
     @Test
-    @DisplayName("findByKey propagates NoSuchElementException so the centralized handler answers 404")
-    public void findByKey_parametroInexistente_propagaNoSuchElementException() {
+    @DisplayName("findByKey returns 404 with ErrorApi when parameter does not exist")
+    public void findByKey_nonExistingParameter_returns404NotFound() throws Exception {
         // GIVEN
-        when(parameterService.findByKey("PAR-99")).thenThrow(new NoSuchElementException("Parametro no encontrado"));
+        when(parameterService.findByKey("PAR-99")).thenThrow(new ParameterNotFoundException("PAR-99"));
 
         // WHEN / THEN
-        assertThrows(NoSuchElementException.class, () -> controller.findByKey("PAR-99"));
+        mockMvc.perform(get(BASE_URL + "/PAR-99"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.message").value("Parameter not found with key: PAR-99"));
+    }
+
+    /**
+     * GET /{key}/history returns 200 with the version list.
+     */
+    @Test
+    @DisplayName("findHistoryByKey returns 200 with list of history entries")
+    public void findHistoryByKey_existingParameter_returns200WithHistory() throws Exception {
+        // GIVEN
+        ParameterHistoryResponseDto entry =
+                ParameterHistoryResponseDto.builder()
+                        .version(2)
+                        .value(4)
+                        .previousValue(3)
+                        .reason("Adjusted after feedback")
+                        .changedBy("admin-001")
+                        .build();
+
+        when(parameterService.findHistoryByKey("PAR-13")).thenReturn(List.of(entry));
+
+        // WHEN / THEN
+        mockMvc.perform(get(BASE_URL + "/PAR-13/history"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].version").value(2))
+                .andExpect(jsonPath("$[0].value").value(4))
+                .andExpect(jsonPath("$[0].previousValue").value(3))
+                .andExpect(jsonPath("$[0].reason").value("Adjusted after feedback"))
+                .andExpect(jsonPath("$[0].changedBy").value("admin-001"));
+    }
+
+    /**
+     * GET /{key}/history returns 404 with ErrorApi when parameter does not exist.
+     */
+    @Test
+    @DisplayName("findHistoryByKey returns 404 with ErrorApi when parameter does not exist")
+    public void findHistoryByKey_nonExistingKey_returns404NotFound() throws Exception {
+        // GIVEN
+        when(parameterService.findHistoryByKey("PAR-99")).thenThrow(new ParameterNotFoundException("PAR-99"));
+
+        // WHEN / THEN
+        mockMvc.perform(get(BASE_URL + "/PAR-99/history"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.message").value("Parameter not found with key: PAR-99"));
     }
 }

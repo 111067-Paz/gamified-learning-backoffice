@@ -18,7 +18,7 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@Schema(description = "Nuevo valor del parametro y motivo del cambio.")
+@Schema(description = "New parameter value and change justification.")
 public class UpdateParameterRequestDto {
 
     /**
@@ -29,16 +29,16 @@ public class UpdateParameterRequestDto {
     /**
      * New value. Free JSON (number, text, array or object); it cannot be null.
      */
-    @NotNull(message = "El valor es obligatorio")
-    @Schema(description = "Nuevo valor. JSON libre; no puede ser nulo", example = "3")
+    @NotNull(message = "Value is mandatory")
+    @Schema(description = "New value. Free JSON shape; cannot be null", example = "3")
     private Object value;
 
     /**
      * Reason for the change. Mandatory and not blank, with a minimum length.
      */
-    @NotBlank(message = "El motivo es obligatorio")
-    @Size(min = REASON_MIN_LENGTH, message = "El motivo debe tener al menos {min} caracteres")
-    @Schema(description = "Motivo del cambio. Obligatorio, minimo " + REASON_MIN_LENGTH + " caracteres",
-            example = "Ajuste acordado en la reunion de catedra del sprint 1")
+    @NotBlank(message = "Reason is mandatory")
+    @Size(min = REASON_MIN_LENGTH, message = "Reason must contain at least {min} characters")
+    @Schema(description = "Reason for change. Mandatory, minimum " + REASON_MIN_LENGTH + " characters",
+            example = "Adjusted after sprint 1 faculty meeting")
     private String reason;
 }

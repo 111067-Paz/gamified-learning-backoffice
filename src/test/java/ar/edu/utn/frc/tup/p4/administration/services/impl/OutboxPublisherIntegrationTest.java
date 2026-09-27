@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * parameter key as Message Key (CA4), and transition to PUBLISHED.
  */
 @SpringBootTest
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 public class OutboxPublisherIntegrationTest {
 
     /** Destination topic of the administration domain events. */

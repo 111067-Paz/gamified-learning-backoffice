@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +37,7 @@ import static org.mockito.Mockito.when;
  * enabled only for the test. The real wiring (gateway headers filter and SecurityConfig) is verified by the
  * integration tests.
  */
+@Tag("security")
 @SpringJUnitConfig(ParameterControllerSecurityTest.TestConfig.class)
 public class ParameterControllerSecurityTest {
 
@@ -103,18 +106,30 @@ public class ParameterControllerSecurityTest {
     }
 
     /**
-     * Helper to build a valid request.
+     * Helper to authenticate the current thread with raw authorities.
      */
-    private UpdateParameterRequestDto validRequest() {
-        return new UpdateParameterRequestDto(4, "Ajuste acordado en la reunion de catedra");
+    private void authenticateWith(String... authorities) {
+        List<SimpleGrantedAuthority> granted = new ArrayList<>();
+        for (String authority : authorities) {
+            granted.add(new SimpleGrantedAuthority(authority));
+        }
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.authenticated("svc-1", null, granted));
     }
 
     /**
-     * CA3: a PROFESSOR cannot modify and nothing changes.
+     * Helper to build a valid request.
+     */
+    private UpdateParameterRequestDto validRequest() {
+        return new UpdateParameterRequestDto(4, "Adjusted after sprint 1 faculty meeting");
+    }
+
+    /**
+     * A PROFESSOR cannot modify and nothing changes.
      */
     @Test
     @DisplayName("update throws AccessDenied and never calls the service when the role is PROFESSOR")
-    public void update_rolProfesor_lanzaAccessDeniedSinLlamarAlServicio() {
+    public void update_professorRole_throwsAccessDeniedWithoutCallingService() {
         // GIVEN
         authenticateAs("PROFESSOR");
 
@@ -129,7 +144,7 @@ public class ParameterControllerSecurityTest {
      */
     @Test
     @DisplayName("update throws AccessDenied and never calls the service when the role is STUDENT")
-    public void update_rolAlumno_lanzaAccessDeniedSinLlamarAlServicio() {
+    public void update_studentRole_throwsAccessDeniedWithoutCallingService() {
         // GIVEN
         authenticateAs("STUDENT");
 
@@ -140,11 +155,26 @@ public class ParameterControllerSecurityTest {
     }
 
     /**
+     * A microservice cannot modify parameters even with SCOPE_READ_PARAMS.
+     */
+    @Test
+    @DisplayName("update throws AccessDenied when caller is a microservice even with SCOPE_READ_PARAMS")
+    public void update_microserviceWithScope_throwsAccessDenied() {
+        // GIVEN
+        authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class,
+                () -> controller.update("PAR-13", "idem-1", "svc-1", validRequest()));
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
      * An ADMIN can modify.
      */
     @Test
     @DisplayName("update delegates to the service when the role is ADMIN")
-    public void update_rolAdmin_delegaEnElServicio() {
+    public void update_adminRole_delegatesToService() {
         // GIVEN
         authenticateAs("ADMIN");
         UpdateParameterRequestDto request = validRequest();
@@ -165,7 +195,7 @@ public class ParameterControllerSecurityTest {
      */
     @Test
     @DisplayName("findAll delegates to the service when the role is PROFESSOR")
-    public void findAll_rolProfesor_delegaEnElServicio() {
+    public void findAll_professorRole_delegatesToService() {
         // GIVEN
         authenticateAs("PROFESSOR");
         when(parameterService.findAll()).thenReturn(List.of());
@@ -183,7 +213,7 @@ public class ParameterControllerSecurityTest {
      */
     @Test
     @DisplayName("findByKey delegates to the service when the role is PROFESSOR")
-    public void findByKey_rolProfesor_delegaEnElServicio() {
+    public void findByKey_professorRole_delegatesToService() {
         // GIVEN
         authenticateAs("PROFESSOR");
         ParameterResponseDto expected = ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build();
@@ -201,7 +231,7 @@ public class ParameterControllerSecurityTest {
      */
     @Test
     @DisplayName("findAll delegates to the service when the role is ADMIN")
-    public void findAll_rolAdmin_delegaEnElServicio() {
+    public void findAll_adminRole_delegatesToService() {
         // GIVEN
         authenticateAs("ADMIN");
         when(parameterService.findAll()).thenReturn(List.of());
@@ -219,7 +249,7 @@ public class ParameterControllerSecurityTest {
      */
     @Test
     @DisplayName("findAll throws AccessDenied and never calls the service when the role is STUDENT")
-    public void findAll_rolAlumno_lanzaAccessDeniedSinLlamarAlServicio() {
+    public void findAll_studentRole_throwsAccessDeniedWithoutCallingService() {
         // GIVEN
         authenticateAs("STUDENT");
 
@@ -233,7 +263,7 @@ public class ParameterControllerSecurityTest {
      */
     @Test
     @DisplayName("findByKey throws AccessDenied and never calls the service when the role is STUDENT")
-    public void findByKey_rolAlumno_lanzaAccessDeniedSinLlamarAlServicio() {
+    public void findByKey_studentRole_throwsAccessDeniedWithoutCallingService() {
         // GIVEN
         authenticateAs("STUDENT");
 
@@ -261,6 +291,25 @@ public class ParameterControllerSecurityTest {
     }
 
     /**
+     * A microservice with MS and SCOPE_READ_PARAMS can read one parameter.
+     */
+    @Test
+    @DisplayName("findByKey delegates to the service for a service caller with MS and the read scope")
+    public void findByKey_serviceWithMsAndReadScope_delegatesToService() {
+        // GIVEN
+        authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
+        ParameterResponseDto expected = ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build();
+        when(parameterService.findByKey("PAR-13")).thenReturn(expected);
+
+        // WHEN
+        ParameterResponseDto result = controller.findByKey("PAR-13");
+
+        // THEN
+        assertEquals(expected, result);
+        verify(parameterService).findByKey("PAR-13");
+    }
+
+    /**
      * The read scope alone is not enough: the Gateway contract also requires the MS role.
      */
     @Test
@@ -275,14 +324,76 @@ public class ParameterControllerSecurityTest {
     }
 
     /**
-     * Helper to authenticate the current thread with raw authorities.
+     * A microservice without SCOPE_READ_PARAMS cannot read the catalog.
      */
-    private void authenticateWith(String... authorities) {
-        List<SimpleGrantedAuthority> granted = new ArrayList<>();
-        for (String authority : authorities) {
-            granted.add(new SimpleGrantedAuthority(authority));
-        }
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated("svc-1", null, granted));
+    @Test
+    @DisplayName("findAll throws AccessDenied when microservice lacks SCOPE_READ_PARAMS")
+    public void findAll_microserviceWithoutScope_throwsAccessDenied() {
+        // GIVEN
+        authenticateWith("ROLE_MS");
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> controller.findAll());
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * An ADMIN can read parameter history.
+     */
+    @Test
+    @DisplayName("findHistoryByKey delegates to the service when the role is ADMIN")
+    public void findHistoryByKey_adminRole_delegatesToService() {
+        // GIVEN
+        authenticateAs("ADMIN");
+        when(parameterService.findHistoryByKey("PAR-13")).thenReturn(List.of());
+
+        // WHEN
+        List<ParameterHistoryResponseDto> result = controller.findHistoryByKey("PAR-13");
+
+        // THEN
+        assertNotNull(result);
+        verify(parameterService).findHistoryByKey("PAR-13");
+    }
+
+    /**
+     * A PROFESSOR cannot read parameter history.
+     */
+    @Test
+    @DisplayName("findHistoryByKey throws AccessDenied when the role is PROFESSOR")
+    public void findHistoryByKey_professorRole_throwsAccessDenied() {
+        // GIVEN
+        authenticateAs("PROFESSOR");
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * A STUDENT cannot read parameter history.
+     */
+    @Test
+    @DisplayName("findHistoryByKey throws AccessDenied when the role is STUDENT")
+    public void findHistoryByKey_studentRole_throwsAccessDenied() {
+        // GIVEN
+        authenticateAs("STUDENT");
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * A microservice cannot read parameter history.
+     */
+    @Test
+    @DisplayName("findHistoryByKey throws AccessDenied when caller is a microservice")
+    public void findHistoryByKey_microservice_throwsAccessDenied() {
+        // GIVEN
+        authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
+        verifyNoInteractions(parameterService);
     }
 }
