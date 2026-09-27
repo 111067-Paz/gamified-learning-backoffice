@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import ar.edu.utn.frc.tup.p4.administration.controllers.ParameterController;
+import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import testsupport.SecuredTestController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -7,10 +9,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.util.List;
+
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -35,7 +44,23 @@ class GatewaySecurityIntegrationTest {
     @Autowired
     private WebApplicationContext webApplicationContext;
 
+    @Autowired
+    private Environment environment;
+
+    /** Service behind the real ParameterController, so the edge is tested without the database. */
+    @MockitoBean
+    private GlobalParameterService parameterService;
+
     private MockMvc mockMvc;
+
+    /**
+     * Base path of the real ParameterController, resolved from its mapping so the
+     * test keeps working when the literal becomes the app.api.private-path placeholder.
+     */
+    private String parametersPath() {
+        RequestMapping mapping = ParameterController.class.getAnnotation(RequestMapping.class);
+        return environment.resolveRequiredPlaceholders(mapping.value()[0]);
+    }
 
     @BeforeEach
     void setUpMockMvc() {
@@ -216,6 +241,52 @@ class GatewaySecurityIntegrationTest {
                         .header("X-Service-Id", "svc-reports")
                         .header("X-Service-Scopes", "MS,WRITE_EVERYTHING"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR identity reads the real parameters catalog through the Gateway filter")
+    void parametersCatalog_withProfessorRole_returns200() throws Exception {
+        when(parameterService.findAll()).thenReturn(List.of());
+
+        mockMvc.perform(get(parametersPath())
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "usr-professor-1")
+                        .header("X-User-Roles", "PROFESSOR"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("A STUDENT identity is rejected from the real parameters catalog")
+    void parametersCatalog_withStudentRole_returns403() throws Exception {
+        mockMvc.perform(get(parametersPath())
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "usr-student-1")
+                        .header("X-User-Roles", "STUDENT"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(parameterService);
+    }
+
+    @Test
+    @DisplayName("A service declaring MS and the read scope reads the real parameters catalog")
+    void parametersCatalog_withServiceRoleAndScope_returns200() throws Exception {
+        when(parameterService.findAll()).thenReturn(List.of());
+
+        mockMvc.perform(get(parametersPath())
+                        .header("X-Principal-Type", "service")
+                        .header("X-Service-Id", "challenge-service")
+                        .header("X-Service-Scopes", "MS,READ_PARAMS"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("A service with the read scope but without MS is rejected from the real parameters catalog")
+    void parametersCatalog_withScopeButWithoutServiceRole_returns403() throws Exception {
+        mockMvc.perform(get(parametersPath())
+                        .header("X-Principal-Type", "service")
+                        .header("X-Service-Id", "challenge-service")
+                        .header("X-Service-Scopes", "READ_PARAMS"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(parameterService);
     }
 
     @Test
