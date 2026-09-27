@@ -1,17 +1,20 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -19,7 +22,6 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.modelmapper.ModelMapper;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -36,6 +38,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Unit tests for GlobalParameterServiceImpl (US-01 T7 / T12)")
 class GlobalParameterServiceImplTest {
@@ -56,7 +59,7 @@ class GlobalParameterServiceImplTest {
     private ParameterAuditPublisher parameterAuditPublisher;
 
     @Spy
-    private ModelMapper modelMapper = new ModelMapper();
+    private GlobalParameterMapper parameterMapper = new GlobalParameterMapper();
 
     @InjectMocks
     private GlobalParameterServiceImpl globalParameterService;
@@ -134,7 +137,10 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findByParamKey("PAR-99")).thenReturn(Optional.empty());
 
         // WHEN & THEN
-        assertThrows(ParameterNotFoundException.class, () -> globalParameterService.findByKey("PAR-99"));
+        ParameterNotFoundException ex = assertThrows(
+                ParameterNotFoundException.class,
+                () -> globalParameterService.findByKey("PAR-99"));
+        assertEquals("Parameter not found with key: PAR-99", ex.getMessage());
         verify(globalParameterRepository).findByParamKey("PAR-99");
     }
 
@@ -229,7 +235,10 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.empty());
 
         // WHEN & THEN
-        assertThrows(ParameterNotFoundException.class, () -> globalParameterService.update(key, request, "idem-1", "admin"));
+        ParameterNotFoundException ex = assertThrows(
+                ParameterNotFoundException.class,
+                () -> globalParameterService.update(key, request, "idem-1", "admin"));
+        assertEquals("Parameter not found with key: " + key, ex.getMessage());
     }
 
     @Test
@@ -246,11 +255,14 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
 
         // WHEN & THEN
-        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, request, "idem-1", "admin"));
+        InvalidParameterValueException ex = assertThrows(
+                InvalidParameterValueException.class,
+                () -> globalParameterService.update(key, request, "idem-1", "admin"));
+        assertEquals("Parameter value cannot be null", ex.getMessage());
     }
 
     @Test
-    @DisplayName("update should throw InvalidParameterValueException when percentage is out of 0-100 range")
+    @DisplayName("update should throw InvalidParameterValueException when percentage is out of 0-100 range or decimal")
     void update_percentageOutOfRange_throwsInvalidParameterValueException() {
         // GIVEN
         String key = "PAR-04";
@@ -265,11 +277,24 @@ class GlobalParameterServiceImplTest {
 
         // WHEN & THEN: Negative
         UpdateParameterRequestDto reqNeg = UpdateParameterRequestDto.builder().value(-0.01).reason("Negativo").build();
-        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqNeg, "k", "admin"));
+        InvalidParameterValueException exNeg = assertThrows(
+                InvalidParameterValueException.class,
+                () -> globalParameterService.update(key, reqNeg, "k", "admin"));
+        assertEquals("Value for PAR-04 must be an integer percentage between 0 and 100", exNeg.getMessage());
 
         // WHEN & THEN: Greater than 100
         UpdateParameterRequestDto reqHigh = UpdateParameterRequestDto.builder().value(100.01).reason("Exceso").build();
-        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqHigh, "k", "admin"));
+        InvalidParameterValueException exHigh = assertThrows(
+                InvalidParameterValueException.class,
+                () -> globalParameterService.update(key, reqHigh, "k", "admin"));
+        assertEquals("Value for PAR-04 must be an integer percentage between 0 and 100", exHigh.getMessage());
+
+        // WHEN & THEN: Decimal percentage (e.g. 15.5)
+        UpdateParameterRequestDto reqDecimal = UpdateParameterRequestDto.builder().value(15.5).reason("Decimal").build();
+        InvalidParameterValueException exDecimal = assertThrows(
+                InvalidParameterValueException.class,
+                () -> globalParameterService.update(key, reqDecimal, "k", "admin"));
+        assertEquals("Value for PAR-04 must be an integer percentage between 0 and 100", exDecimal.getMessage());
     }
 
     @Test
@@ -282,11 +307,17 @@ class GlobalParameterServiceImplTest {
 
         // WHEN & THEN: Decimal value (2.5)
         UpdateParameterRequestDto reqDecimal = UpdateParameterRequestDto.builder().value(2.5).reason("Decimal invalido").build();
-        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqDecimal, "k", "admin"));
+        InvalidParameterValueException exDecimal = assertThrows(
+                InvalidParameterValueException.class,
+                () -> globalParameterService.update(key, reqDecimal, "k", "admin"));
+        assertEquals("Value for PAR-13 must be an integer greater than 0", exDecimal.getMessage());
 
         // WHEN & THEN: Zero
         UpdateParameterRequestDto reqZero = UpdateParameterRequestDto.builder().value(0).reason("Cero").build();
-        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqZero, "k", "admin"));
+        InvalidParameterValueException exZero = assertThrows(
+                InvalidParameterValueException.class,
+                () -> globalParameterService.update(key, reqZero, "k", "admin"));
+        assertEquals("Value for PAR-13 must be an integer greater than 0", exZero.getMessage());
     }
 
     @Test
@@ -305,7 +336,10 @@ class GlobalParameterServiceImplTest {
 
         // WHEN & THEN: String "25" passed for numeric parameter
         UpdateParameterRequestDto reqString = UpdateParameterRequestDto.builder().value("25").reason("String invalido").build();
-        assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqString, "k", "admin"));
+        InvalidParameterValueException ex = assertThrows(
+                InvalidParameterValueException.class,
+                () -> globalParameterService.update(key, reqString, "k", "admin"));
+        assertEquals("Data type for PAR-10 must be numeric", ex.getMessage());
     }
 
     @Test
@@ -352,5 +386,171 @@ class GlobalParameterServiceImplTest {
         // WHEN & THEN
         UpdateParameterRequestDto reqEmpty = UpdateParameterRequestDto.builder().value(Map.of()).reason("Mapa vacio").build();
         assertThrows(InvalidParameterValueException.class, () -> globalParameterService.update(key, reqEmpty, "k", "admin"));
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey should return ordered history with previousValue populated")
+    void findHistoryByKey_existingKey_returnsOrderedHistoryWithPreviousValues() {
+        // GIVEN
+        String key = "PAR-13";
+        GlobalParameterHistory v1 = GlobalParameterHistory.builder()
+                .paramKey(key)
+                .value(3)
+                .version(1)
+                .reason("SYSTEM_SEED")
+                .updatedBy("SYSTEM")
+                .updatedAt(LocalDateTime.now().minusDays(2))
+                .build();
+        GlobalParameterHistory v2 = GlobalParameterHistory.builder()
+                .paramKey(key)
+                .value(4)
+                .version(2)
+                .reason("Adjusted after teacher feedback")
+                .updatedBy("admin-001")
+                .updatedAt(LocalDateTime.now().minusDays(1))
+                .build();
+
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionAsc(key)).thenReturn(List.of(v1, v2));
+
+        // WHEN
+        List<ParameterHistoryResponseDto> history =
+                globalParameterService.findHistoryByKey(key);
+
+        // THEN
+        assertNotNull(history);
+        assertEquals(2, history.size());
+        // Descending order (v2 first, then v1)
+        assertEquals(2, history.get(0).getVersion());
+        assertEquals(4, history.get(0).getValue());
+        assertEquals(3, history.get(0).getPreviousValue());
+        assertEquals("Adjusted after teacher feedback", history.get(0).getReason());
+
+        assertEquals(1, history.get(1).getVersion());
+        assertEquals(3, history.get(1).getValue());
+        assertEquals(null, history.get(1).getPreviousValue());
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey should throw ParameterNotFoundException when key does not exist")
+    void findHistoryByKey_nonExistingKey_throwsParameterNotFoundException() {
+        // GIVEN
+        when(globalParameterRepository.existsByParamKey("PAR-99")).thenReturn(false);
+
+        // WHEN & THEN
+        ParameterNotFoundException ex = assertThrows(
+                ParameterNotFoundException.class,
+                () -> globalParameterService.findHistoryByKey("PAR-99"));
+        assertEquals("Parameter not found with key: PAR-99", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("update should successfully validate and update candidate parameters PAR-15, 19, 20, 22, 23")
+    void update_candidateParameters_validRanges_success() {
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // PAR-15 (STRING, non-blank)
+        GlobalParameter p15 = GlobalParameter.builder().paramKey("PAR-15").value("WEEKLY").version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-15")).thenReturn(Optional.of(p15));
+        ParameterResponseDto r15 = globalParameterService.update("PAR-15", new UpdateParameterRequestDto("DAILY", "Recalibrate daily"), "k", "admin");
+        assertEquals("DAILY", r15.getValue());
+
+        // PAR-19 (0..100%)
+        GlobalParameter p19 = GlobalParameter.builder().paramKey("PAR-19").value(30).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-19")).thenReturn(Optional.of(p19));
+        ParameterResponseDto r19Zero = globalParameterService.update("PAR-19", new UpdateParameterRequestDto(0, "No penalty"), "k", "admin");
+        assertEquals(0, r19Zero.getValue());
+        ParameterResponseDto r19Hundred = globalParameterService.update("PAR-19", new UpdateParameterRequestDto(100, "Full penalty"), "k", "admin");
+        assertEquals(100, r19Hundred.getValue());
+
+        // PAR-20 (1..168 hours)
+        GlobalParameter p20 = GlobalParameter.builder().paramKey("PAR-20").value(48).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-20")).thenReturn(Optional.of(p20));
+        ParameterResponseDto r20Min = globalParameterService.update("PAR-20", new UpdateParameterRequestDto(1, "Window 1h"), "k", "admin");
+        assertEquals(1, r20Min.getValue());
+        ParameterResponseDto r20Max = globalParameterService.update("PAR-20", new UpdateParameterRequestDto(168, "Window 168h"), "k", "admin");
+        assertEquals(168, r20Max.getValue());
+
+        // PAR-22 (1..20 challenges)
+        GlobalParameter p22 = GlobalParameter.builder().paramKey("PAR-22").value(3).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-22")).thenReturn(Optional.of(p22));
+        ParameterResponseDto r22Min = globalParameterService.update("PAR-22", new UpdateParameterRequestDto(1, "Daily limit 1"), "k", "admin");
+        assertEquals(1, r22Min.getValue());
+        ParameterResponseDto r22Max = globalParameterService.update("PAR-22", new UpdateParameterRequestDto(20, "Daily limit 20"), "k", "admin");
+        assertEquals(20, r22Max.getValue());
+
+        // PAR-23 (1..120 minutes)
+        GlobalParameter p23 = GlobalParameter.builder().paramKey("PAR-23").value(15).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-23")).thenReturn(Optional.of(p23));
+        ParameterResponseDto r23Min = globalParameterService.update("PAR-23", new UpdateParameterRequestDto(1, "Freshness 1m"), "k", "admin");
+        assertEquals(1, r23Min.getValue());
+        ParameterResponseDto r23Max = globalParameterService.update("PAR-23", new UpdateParameterRequestDto(120, "Freshness 120m"), "k", "admin");
+        assertEquals(120, r23Max.getValue());
+    }
+
+    @Test
+    @DisplayName("update should throw InvalidParameterValueException when candidate values are out of range or malformed")
+    void update_candidateParameters_outOfRange_throwsInvalidParameterValueException() {
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+
+        // PAR-15 blank or non-string
+        GlobalParameter p15 = GlobalParameter.builder().paramKey("PAR-15").value("WEEKLY").version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-15")).thenReturn(Optional.of(p15));
+        InvalidParameterValueException exBlank = assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-15", new UpdateParameterRequestDto("   ", "Blank"), "k", "admin"));
+        assertEquals("Value for PAR-15 must be a non-blank string", exBlank.getMessage());
+
+        InvalidParameterValueException exNonStr = assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-15", new UpdateParameterRequestDto(123, "Number"), "k", "admin"));
+        assertEquals("Value for PAR-15 must be a non-blank string", exNonStr.getMessage());
+
+        // PAR-19 < 0 or > 100 or decimal
+        GlobalParameter p19 = GlobalParameter.builder().paramKey("PAR-19").value(30).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-19")).thenReturn(Optional.of(p19));
+        InvalidParameterValueException ex19Neg = assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-19", new UpdateParameterRequestDto(-0.1, "Negative"), "k", "admin"));
+        assertEquals("Value for PAR-19 must be an integer percentage between 0 and 100", ex19Neg.getMessage());
+
+        InvalidParameterValueException ex19High = assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-19", new UpdateParameterRequestDto(100.1, "Exceeds 100"), "k", "admin"));
+        assertEquals("Value for PAR-19 must be an integer percentage between 0 and 100", ex19High.getMessage());
+
+        // PAR-20 < 1 or > 168 or decimal
+        GlobalParameter p20 = GlobalParameter.builder().paramKey("PAR-20").value(48).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-20")).thenReturn(Optional.of(p20));
+        InvalidParameterValueException ex20Low = assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-20", new UpdateParameterRequestDto(0, "Below min"), "k", "admin"));
+        assertEquals("Value for PAR-20 must be an integer between 1 and 168", ex20Low.getMessage());
+
+        InvalidParameterValueException ex20High = assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-20", new UpdateParameterRequestDto(169, "Above max"), "k", "admin"));
+        assertEquals("Value for PAR-20 must be an integer between 1 and 168", ex20High.getMessage());
+
+        InvalidParameterValueException ex20Dec = assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-20", new UpdateParameterRequestDto(12.5, "Decimal"), "k", "admin"));
+        assertEquals("Value for PAR-20 must be an integer between 1 and 168", ex20Dec.getMessage());
+
+        // PAR-22 < 1 or > 20
+        GlobalParameter p22 = GlobalParameter.builder().paramKey("PAR-22").value(3).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-22")).thenReturn(Optional.of(p22));
+        InvalidParameterValueException ex22Low = assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-22", new UpdateParameterRequestDto(0, "Below min"), "k", "admin"));
+        assertEquals("Value for PAR-22 must be an integer between 1 and 20", ex22Low.getMessage());
+
+        InvalidParameterValueException ex22High = assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-22", new UpdateParameterRequestDto(21, "Above max"), "k", "admin"));
+        assertEquals("Value for PAR-22 must be an integer between 1 and 20", ex22High.getMessage());
+
+        // PAR-23 < 1 or > 120
+        GlobalParameter p23 = GlobalParameter.builder().paramKey("PAR-23").value(15).version(1).build();
+        when(globalParameterRepository.findByParamKey("PAR-23")).thenReturn(Optional.of(p23));
+        InvalidParameterValueException ex23Low = assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-23", new UpdateParameterRequestDto(0, "Below min"), "k", "admin"));
+        assertEquals("Value for PAR-23 must be an integer between 1 and 120", ex23Low.getMessage());
+
+        InvalidParameterValueException ex23High = assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.update("PAR-23", new UpdateParameterRequestDto(121, "Above max"), "k", "admin"));
+        assertEquals("Value for PAR-23 must be an integer between 1 and 120", ex23High.getMessage());
     }
 }

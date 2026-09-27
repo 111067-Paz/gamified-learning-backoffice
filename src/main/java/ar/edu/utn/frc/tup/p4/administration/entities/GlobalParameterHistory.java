@@ -39,7 +39,7 @@ public class GlobalParameterHistory {
     private String paramKey;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "value", nullable = false, columnDefinition = "jsonb")
+    @Column(name = "`value`", nullable = false)
     private Object value;
 
     @Column(name = "version", nullable = false)

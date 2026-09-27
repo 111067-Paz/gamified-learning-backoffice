@@ -60,6 +60,15 @@ public class GlobalParameter {
     @Column(name = "version", nullable = false)
     private Integer version;
 
+    @Column(name = "status", nullable = false, length = 20)
+    private String status;
+
+    @Column(name = "value_type", nullable = false, length = 20)
+    private String valueType;
+
+    @Column(name = "consumers", columnDefinition = "TEXT")
+    private String consumers;
+
     @Column(name = "updated_by", length = 100)
     private String updatedBy;
 

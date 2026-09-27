@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 
@@ -41,4 +42,12 @@ public interface GlobalParameterService {
      */
     ParameterResponseDto update(String key, UpdateParameterRequestDto request, String idempotencyKey,
                                 String actorId);
+
+    /**
+     * Returns the historical version log for a given parameter key.
+     *
+     * @param key parameter identifier, e.g. "PAR-13"
+     * @return list of historical versions, ordered from newest to oldest
+     */
+    List<ParameterHistoryResponseDto> findHistoryByKey(String key);
 }
