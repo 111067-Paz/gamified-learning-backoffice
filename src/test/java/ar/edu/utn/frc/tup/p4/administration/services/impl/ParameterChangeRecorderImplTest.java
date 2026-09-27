@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
+import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -68,6 +70,7 @@ class ParameterChangeRecorderImplTest {
     @AfterEach
     void tearDown() {
         RequestContextHolder.resetRequestAttributes();
+        MDC.clear();
     }
 
     @Test
@@ -198,6 +201,55 @@ class ParameterChangeRecorderImplTest {
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
         assertTrue(payload.get("correlationId").isNull());
+    }
+
+    @Test
+    @DisplayName("record should store the requestId and traceparent of the MDC in the outbox row (US-02 T11)")
+    void record_conTrazaEnMdc_guardaRequestIdYTraceparentEnLaFila() {
+        // GIVEN
+        String traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        MDC.put(GatewayAuthenticationFilter.MDC_REQUEST_ID, "req-123");
+        MDC.put(GatewayAuthenticationFilter.MDC_TRACEPARENT, traceparent);
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 1);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        assertEquals("req-123", captor.getValue().getRequestId());
+        assertEquals(traceparent, captor.getValue().getTraceparent());
+    }
+
+    @Test
+    @DisplayName("record should store only the requestId when the MDC has no traceparent (US-02 T11)")
+    void record_mdcSoloConRequestId_guardaRequestIdYTraceparentNulo() {
+        // GIVEN
+        MDC.put(GatewayAuthenticationFilter.MDC_REQUEST_ID, "req-123");
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 1);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        assertEquals("req-123", captor.getValue().getRequestId());
+        assertNull(captor.getValue().getTraceparent());
+    }
+
+    @Test
+    @DisplayName("record should leave the trace columns null when the MDC has no trace (US-02 T11)")
+    void record_sinTrazaEnMdc_dejaColumnasDeTrazaNulas() {
+        // GIVEN
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 1);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        assertNull(captor.getValue().getRequestId());
+        assertNull(captor.getValue().getTraceparent());
     }
 
     @Test

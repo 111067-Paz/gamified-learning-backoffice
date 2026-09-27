@@ -6,9 +6,11 @@ import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
+import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -107,6 +109,9 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
         message.setPayload(buildEnvelope(payload));
         message.setStatus(OutboxStatus.PENDING);
         message.setCreatedAt(OffsetDateTime.now());
+        // Trace context left in the MDC by the Gateway filter (US-02 T11).
+        message.setRequestId(MDC.get(GatewayAuthenticationFilter.MDC_REQUEST_ID));
+        message.setTraceparent(MDC.get(GatewayAuthenticationFilter.MDC_TRACEPARENT));
 
         outboxMessageRepository.save(message);
     }

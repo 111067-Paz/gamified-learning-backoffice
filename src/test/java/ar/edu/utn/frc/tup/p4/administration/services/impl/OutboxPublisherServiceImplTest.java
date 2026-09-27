@@ -4,17 +4,21 @@ import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
 import ar.edu.utn.frc.tup.p4.configs.OutboxPublisherProperties;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.header.Header;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 
+import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.Collections;
 import java.util.List;
@@ -24,7 +28,7 @@ import java.util.concurrent.CompletableFuture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -51,12 +55,19 @@ class OutboxPublisherServiceImplTest {
     private static final int MAX_RETRIES = 5;
     private static final long BACKOFF_BASE_MS = 2000L;
     private static final long BACKOFF_MAX_MS = 120000L;
+    private static final String REQUEST_ID_HEADER = "X-Request-Id";
+    private static final String TRACEPARENT_HEADER = "traceparent";
+    private static final String REQUEST_ID = "c7b2377a-6bdf-4ef8-a536-22442cf28d1c";
+    private static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
     @Mock
     private OutboxMessageRepository outboxMessageRepository;
 
     @Mock
     private KafkaTemplate<String, String> kafkaTemplate;
+
+    @Captor
+    private ArgumentCaptor<ProducerRecord<String, String>> recordCaptor;
 
     private OutboxPublisherServiceImpl outboxPublisherService;
 
@@ -94,6 +105,22 @@ class OutboxPublisherServiceImplTest {
 
     private CompletableFuture<SendResult<String, String>> rejected() {
         return CompletableFuture.failedFuture(new IllegalStateException("broker unavailable"));
+    }
+
+    private ProducerRecord<String, String> recordFor(String topic, String key) {
+        return argThat(producerRecord -> producerRecord != null
+                && topic.equals(producerRecord.topic())
+                && key.equals(producerRecord.key())
+                && PAYLOAD.equals(producerRecord.value()));
+    }
+
+    private ProducerRecord<String, String> anyRecord() {
+        return any();
+    }
+
+    private String headerValue(ProducerRecord<String, String> producerRecord, String headerName) {
+        Header header = producerRecord.headers().lastHeader(headerName);
+        return header == null ? null : new String(header.value(), StandardCharsets.UTF_8);
     }
 
     @Test
@@ -139,13 +166,13 @@ class OutboxPublisherServiceImplTest {
         when(outboxMessageRepository.findReadyToPublish(
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
-        when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(acknowledged());
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(acknowledged());
 
         // WHEN
         outboxPublisherService.publishPendingMessages();
 
         // THEN
-        verify(kafkaTemplate).send(TOPIC, PARAM_KEY, PAYLOAD);
+        verify(kafkaTemplate).send(recordFor(TOPIC, PARAM_KEY));
     }
 
     @Test
@@ -156,7 +183,7 @@ class OutboxPublisherServiceImplTest {
         when(outboxMessageRepository.findReadyToPublish(
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
-        when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(acknowledged());
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(acknowledged());
 
         // WHEN
         outboxPublisherService.publishPendingMessages();
@@ -177,8 +204,8 @@ class OutboxPublisherServiceImplTest {
         when(outboxMessageRepository.findReadyToPublish(
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(failing, succeeding));
-        when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(rejected());
-        when(kafkaTemplate.send(TOPIC, OTHER_PARAM_KEY, PAYLOAD)).thenReturn(acknowledged());
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(rejected());
+        when(kafkaTemplate.send(recordFor(TOPIC, OTHER_PARAM_KEY))).thenReturn(acknowledged());
         OffsetDateTime before = OffsetDateTime.now();
 
         // WHEN
@@ -202,14 +229,14 @@ class OutboxPublisherServiceImplTest {
         when(outboxMessageRepository.findReadyToPublish(
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
-        when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(rejected());
-        when(kafkaTemplate.send(DLT_TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(acknowledged());
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(rejected());
+        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenReturn(acknowledged());
 
         // WHEN
         outboxPublisherService.publishPendingMessages();
 
         // THEN
-        verify(kafkaTemplate).send(DLT_TOPIC, PARAM_KEY, PAYLOAD);
+        verify(kafkaTemplate).send(recordFor(DLT_TOPIC, PARAM_KEY));
         ArgumentCaptor<OutboxMessage> savedCaptor = ArgumentCaptor.forClass(OutboxMessage.class);
         verify(outboxMessageRepository).save(savedCaptor.capture());
         assertThat(savedCaptor.getValue().getStatus()).isEqualTo(OutboxStatus.DEAD_LETTER);
@@ -225,8 +252,8 @@ class OutboxPublisherServiceImplTest {
         when(outboxMessageRepository.findReadyToPublish(
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
-        when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(rejected());
-        when(kafkaTemplate.send(DLT_TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(rejected());
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(rejected());
+        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenReturn(rejected());
 
         // WHEN
         outboxPublisherService.publishPendingMessages();
@@ -245,7 +272,7 @@ class OutboxPublisherServiceImplTest {
         when(outboxMessageRepository.findReadyToPublish(
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
-        when(kafkaTemplate.send(TOPIC, PARAM_KEY, PAYLOAD)).thenReturn(new CompletableFuture<>());
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(new CompletableFuture<>());
         Thread.currentThread().interrupt();
 
         // WHEN
@@ -265,9 +292,135 @@ class OutboxPublisherServiceImplTest {
         when(outboxMessageRepository.findReadyToPublish(
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
-        when(kafkaTemplate.send(anyString(), anyString(), anyString())).thenReturn(rejected());
+        when(kafkaTemplate.send(anyRecord())).thenReturn(rejected());
 
         // WHEN + THEN
         assertThatCode(() -> outboxPublisherService.publishPendingMessages()).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("A row with trace context carries X-Request-Id and traceparent as Kafka headers (T11)")
+    void publishPendingMessages_rowWithTraceContext_addsRequestIdAndTraceparentHeaders() {
+        // GIVEN
+        OutboxMessage message = pendingMessage(PARAM_KEY);
+        message.setRequestId(REQUEST_ID);
+        message.setTraceparent(TRACEPARENT);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message));
+        when(kafkaTemplate.send(anyRecord())).thenReturn(acknowledged());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        verify(kafkaTemplate).send(recordCaptor.capture());
+        assertThat(headerValue(recordCaptor.getValue(), REQUEST_ID_HEADER)).isEqualTo(REQUEST_ID);
+        assertThat(headerValue(recordCaptor.getValue(), TRACEPARENT_HEADER)).isEqualTo(TRACEPARENT);
+    }
+
+    @Test
+    @DisplayName("A row that only knows its request id carries that single header")
+    void publishPendingMessages_rowWithOnlyRequestId_addsOnlyTheRequestIdHeader() {
+        // GIVEN
+        OutboxMessage message = pendingMessage(PARAM_KEY);
+        message.setRequestId(REQUEST_ID);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message));
+        when(kafkaTemplate.send(anyRecord())).thenReturn(acknowledged());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        verify(kafkaTemplate).send(recordCaptor.capture());
+        assertThat(headerValue(recordCaptor.getValue(), REQUEST_ID_HEADER)).isEqualTo(REQUEST_ID);
+        assertThat(recordCaptor.getValue().headers().lastHeader(TRACEPARENT_HEADER)).isNull();
+    }
+
+    @Test
+    @DisplayName("A row written outside an HTTP request is published without trace headers")
+    void publishPendingMessages_rowWithoutTraceContext_addsNoHeaders() {
+        // GIVEN
+        OutboxMessage message = pendingMessage(PARAM_KEY);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message));
+        when(kafkaTemplate.send(anyRecord())).thenReturn(acknowledged());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        verify(kafkaTemplate).send(recordCaptor.capture());
+        assertThat(recordCaptor.getValue().headers()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Blank trace values are never emitted as empty Kafka headers")
+    void publishPendingMessages_rowWithBlankTraceContext_addsNoHeaders() {
+        // GIVEN
+        OutboxMessage message = pendingMessage(PARAM_KEY);
+        message.setRequestId("   ");
+        message.setTraceparent("");
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message));
+        when(kafkaTemplate.send(anyRecord())).thenReturn(acknowledged());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        verify(kafkaTemplate).send(recordCaptor.capture());
+        assertThat(recordCaptor.getValue().headers()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A row forwarded to the DLT keeps its trace headers")
+    void publishPendingMessages_exhaustsRetriesWithTraceContext_forwardsTheTraceHeadersToTheDlt() {
+        // GIVEN
+        OutboxMessage message = pendingMessage(PARAM_KEY);
+        message.setRetryCount(MAX_RETRIES - 1);
+        message.setRequestId(REQUEST_ID);
+        message.setTraceparent(TRACEPARENT);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message));
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(rejected());
+        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenReturn(acknowledged());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        verify(kafkaTemplate, times(2)).send(recordCaptor.capture());
+        ProducerRecord<String, String> dltRecord = recordCaptor.getAllValues().get(1);
+        assertThat(dltRecord.topic()).isEqualTo(DLT_TOPIC);
+        assertThat(headerValue(dltRecord, REQUEST_ID_HEADER)).isEqualTo(REQUEST_ID);
+        assertThat(headerValue(dltRecord, TRACEPARENT_HEADER)).isEqualTo(TRACEPARENT);
+    }
+
+    @Test
+    @DisplayName("Trace headers never alter the message key nor the serialized envelope")
+    void publishPendingMessages_rowWithTraceContext_keepsTheKeyAndTheEnvelopeUntouched() {
+        // GIVEN
+        OutboxMessage message = pendingMessage(PARAM_KEY);
+        message.setRequestId(REQUEST_ID);
+        message.setTraceparent(TRACEPARENT);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message));
+        when(kafkaTemplate.send(anyRecord())).thenReturn(acknowledged());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        verify(kafkaTemplate).send(recordCaptor.capture());
+        assertThat(recordCaptor.getValue().topic()).isEqualTo(TOPIC);
+        assertThat(recordCaptor.getValue().key()).isEqualTo(PARAM_KEY);
+        assertThat(recordCaptor.getValue().value()).isEqualTo(PAYLOAD);
     }
 }

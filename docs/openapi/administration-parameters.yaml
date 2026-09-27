@@ -1,13 +1,14 @@
 openapi: 3.0.3
 info:
   title: Backoffice - Parametros globales (HU01)
-  version: 0.1.0-draft
+  version: 1.0.0
   description: |
     Contrato REST de los parametros globales del Backoffice (Tema 12), HU01 - Modificacion y versionado.
 
-    **ESTADO: BORRADOR - NO CONGELADO.**
-    El formato de `{key}` (`PAR-XX`) ya esta confirmado por el seed del registro (#229). Se congela cuando se
-    confirme la longitud minima del motivo (hoy 10 caracteres, provisional).
+    **ESTADO: CONGELADO (2026-09-24).**
+    El formato de `{key}` (`PAR-XX`) esta confirmado por el seed del registro (#229), la longitud minima del
+    motivo quedo definida en 10 caracteres, y `GlobalExceptionHandler` mapea `ParameterNotFoundException` (404)
+    e `InvalidParameterValueException` (400). Cambios posteriores requieren una nueva version del contrato.
 
     Reglas generales:
     - El Gateway de T01 valida el JWT y propaga el contexto (`X-User-Id`, `X-User-Roles`, `traceparent`,
@@ -21,7 +22,7 @@ info:
   contact:
     name: tpi-backoffice
     email: tpi-backoffice@tup.com
-  x-contract-status: draft
+  x-contract-status: frozen
 servers:
   - url: http://localhost:8080
     description: Local
@@ -102,7 +103,7 @@ paths:
         - **CA4** - Valor fuera de rango: `400` con un mensaje claro. (El `422` para validacion semantica queda
           pendiente hasta que se mapee la excepcion correspondiente.)
 
-        El motivo es obligatorio. Su longitud minima esta **PENDIENTE de confirmar** con teammate.
+        El motivo es obligatorio, con un minimo de 10 caracteres.
         El actor del cambio se toma del header `X-User-Id` que inyecta el Gateway; el cliente no lo envia.
       parameters:
         - $ref: '#/components/parameters/ParameterKey'
@@ -226,8 +227,7 @@ components:
         reason:
           type: string
           description: |
-            Motivo del cambio. Obligatorio, no puede estar en blanco. Longitud minima **PENDIENTE de confirmar** con
-            teammate.
+            Motivo del cambio. Obligatorio, no puede estar en blanco. Longitud minima: 10 caracteres.
           example: Ajuste acordado en la reunion de catedra del sprint 1
     ErrorApi:
       type: object

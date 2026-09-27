@@ -1,0 +1,167 @@
+package ar.edu.utn.frc.tup.p4.reporting.consumers;
+
+import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
+import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class CourseEventConsumerTest {
+
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
+    private static final String TOPIC = "courses.lifecycle";
+    private static final String CONSUMER_NAME = "courses-lifecycle-consumer";
+    private static final String ROSTER_UPDATED_ENVELOPE = "{"
+            + "\"eventId\":\"29d0e1f2-a3b4-4567-89cd-012345678901\",\"eventType\":\"ROSTER_UPDATED\","
+            + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:25:00Z\",\"producer\":\"tema-02-cursos\","
+            + "\"payload\":{\"courseId\":\"cur-2026-2w2\",\"action\":\"ENROLL\",\"studentId\":\"alu-9843\"}}";
+    private static final String SURVEY_SUBMITTED_ENVELOPE = "{"
+            + "\"eventId\":\"3ae1f2a3-b4c5-4678-90de-123456789012\",\"eventType\":\"SURVEY_SUBMITTED\","
+            + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:30:00Z\",\"producer\":\"tema-02-cursos\","
+            + "\"payload\":{\"courseId\":\"cur-2026-2w2\",\"satisfaccionGeneral\":4.5}}";
+    private static final String MALFORMED_ENVELOPE = "{ not a json }";
+    private static final String MISSING_EVENT_TYPE = "{\"eventId\":\"4b1e2c3d-0004-4a5b-8c6d-000000000004\",\"payload\":{}}";
+
+    @Mock
+    private ProcessedEventRegistry processedEventRegistry;
+
+    @Mock
+    private DeadLetterPublisher deadLetterPublisher;
+
+    @Mock
+    private IngestionRecorder ingestionRecorder;
+
+    private CourseEventConsumer courseEventConsumer;
+
+    @BeforeEach
+    void setUp() {
+        courseEventConsumer = new CourseEventConsumer(
+                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder);
+    }
+
+    private ConsumerRecord<String, String> record(String key, String value) {
+        return new ConsumerRecord<>(TOPIC, 0, 0L, key, value);
+    }
+
+    @Test
+    @DisplayName("A ROSTER_UPDATED envelope is evaluated by the idempotency registry")
+    void onCourseEvent_rosterUpdated_evaluatesIdempotency() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
+        verify(processedEventRegistry)
+                .shouldProcess("29d0e1f2-a3b4-4567-89cd-012345678901", "ROSTER_UPDATED", TOPIC, CONSUMER_NAME);
+    }
+
+    @Test
+    @DisplayName("A SURVEY_SUBMITTED envelope is accepted without throwing")
+    void onCourseEvent_surveySubmitted_doesNotThrow() {
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("A duplicate eventId is discarded without throwing")
+    void onCourseEvent_duplicateEventId_doesNotThrow() {
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("A malformed envelope is logged, sent to the DLT and never reaches the registry")
+    void onCourseEvent_malformedEnvelope_doesNotReachTheRegistry() {
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(record(null, MALFORMED_ENVELOPE)))
+                .doesNotThrowAnyException();
+        verifyNoInteractions(processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MALFORMED_ENVELOPE), anyString());
+    }
+
+    @Test
+    @DisplayName("An envelope missing eventType is logged, sent to the DLT and never reaches the registry")
+    void onCourseEvent_missingEventType_doesNotReachTheRegistry() {
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(record(null, MISSING_EVENT_TYPE)))
+                .doesNotThrowAnyException();
+        verifyNoInteractions(processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MISSING_EVENT_TYPE), anyString());
+    }
+
+    @Test
+    @DisplayName("A valid event is never sent to the DLT")
+    void onCourseEvent_validEvent_neverSendsToDlt() {
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+        verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("A new courses.lifecycle event is recorded as processed for T02")
+    void onCourseEvent_newEvent_recordsProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A duplicate eventId is recorded as duplicate and never as processed")
+    void onCourseEvent_duplicateEventId_recordsDuplicate() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A malformed envelope is recorded as dead-lettered without an envelope")
+    void onCourseEvent_malformedEnvelope_recordsDeadLettered() {
+        // WHEN
+        courseEventConsumer.onCourseEvent(record(null, MALFORMED_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+
+    @Test
+    @DisplayName("An envelope missing eventType is recorded as dead-lettered")
+    void onCourseEvent_missingEventType_recordsDeadLettered() {
+        // WHEN
+        courseEventConsumer.onCourseEvent(record(null, MISSING_EVENT_TYPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+}
