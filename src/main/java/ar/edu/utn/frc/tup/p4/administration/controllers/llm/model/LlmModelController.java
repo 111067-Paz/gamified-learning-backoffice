@@ -25,7 +25,7 @@ import java.util.UUID;
  * LLM service (T07) through the outbound client. No local tables or domain logic.
  */
 @RestController
-@RequestMapping("/api/backoffice/llm")
+@RequestMapping("${app.api.private-path:/api/backoffice}/llm")
 @RequiredArgsConstructor
 public class LlmModelController {
 
