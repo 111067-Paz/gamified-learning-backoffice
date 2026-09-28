@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 class IngestionRecorderImplTest {
 
     private static final String TEAM = "T03";
-    private static final String TOPIC = "challenges.results";
+    private static final String TOPIC = "challenges.events";
     private static final UUID EVENT_ID = UUID.fromString("18c9d0e1-f2a3-4456-78bc-901234567890");
     private static final Instant TIMESTAMP = Instant.parse("2026-09-19T15:20:00Z");
 

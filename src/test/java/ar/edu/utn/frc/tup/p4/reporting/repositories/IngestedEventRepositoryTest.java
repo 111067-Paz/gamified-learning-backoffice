@@ -26,8 +26,8 @@ class IngestedEventRepositoryTest {
 
     private static final String CHALLENGES_TEAM = "T03";
     private static final String COURSES_TEAM = "T02";
-    private static final String CHALLENGES_TOPIC = "challenges.results";
-    private static final String COURSES_TOPIC = "courses.lifecycle";
+    private static final String CHALLENGES_TOPIC = "challenges.events";
+    private static final String COURSES_TOPIC = "courses.events";
     private static final OffsetDateTime BASE = OffsetDateTime.of(2026, 9, 26, 12, 0, 0, 0, ZoneOffset.UTC);
 
     @Autowired

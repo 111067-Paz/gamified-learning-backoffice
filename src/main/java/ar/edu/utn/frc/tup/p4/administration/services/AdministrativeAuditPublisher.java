@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.p4.administration.services;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 
 /**
- * Publishes administrative actions to the identity.audit stream through the
+ * Publishes administrative actions to the identity.audit.events stream through the
  * transactional outbox (S2 2.3). Meant for the ADMIN facades over T07 (S4-S6).
  */
 public interface AdministrativeAuditPublisher {

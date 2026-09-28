@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Consumer of {@code courses.lifecycle} (T02), US-08 T2a/T3/T4 and S7 7.1.
+ * Consumer of {@code courses.events} (T02), US-08 T2a/T3/T4 and S7 7.1.
  *
  * <p>T02's contract is unconfirmed (see CONTRATOS_LECTURA_US08.md §2):
  * only envelope-level fields are read until a schema is agreed.</p>
@@ -50,7 +50,7 @@ public class CourseEventConsumer {
 
     // Same single transaction as ChallengeEventConsumer#onChallengeEvent.
     /**
-     * Handles a raw Kafka record from {@code courses.lifecycle}.
+     * Handles a raw Kafka record from {@code courses.events}.
      *
      * @param record the Kafka record (key = courseId, value = envelope)
      */
@@ -83,12 +83,12 @@ public class CourseEventConsumer {
         }
 
         if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), CONSUMER_NAME)) {
-            log.debug("Discarded duplicate courses.lifecycle eventId={}", eventId);
+            log.debug("Discarded duplicate courses.events eventId={}", eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;
         }
 
-        log.info("Received courses.lifecycle eventType={} eventId={} eventVersion={} "
+        log.info("Received courses.events eventType={} eventId={} eventVersion={} "
                         + "(schema pending T02 confirmation, see docs/Contracts/CONTRATOS_LECTURA_US08.md)",
                 eventType, eventId, envelope.eventVersion());
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);

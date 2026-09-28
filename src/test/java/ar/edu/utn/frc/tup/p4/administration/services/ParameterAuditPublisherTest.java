@@ -81,7 +81,7 @@ public class ParameterAuditPublisherTest {
         ProducerRecord<String, String> capturedRecord = recordCaptor.getValue();
 
         assertEquals(ParameterAuditPublisherImpl.TOPIC_AUDIT_EVENTS, capturedRecord.topic());
-        assertEquals("identity.audit", capturedRecord.topic());
+        assertEquals("identity.audit.events", capturedRecord.topic());
         assertEquals("usr-admin-8831", capturedRecord.key());
         assertEquals(traceparent, getHeaderValue(capturedRecord, "traceparent"));
         assertEquals(requestId, getHeaderValue(capturedRecord, "X-Request-Id"));
@@ -129,7 +129,7 @@ public class ParameterAuditPublisherTest {
         ProducerRecord<String, String> capturedRecord = recordCaptor.getValue();
 
         assertEquals(ParameterAuditPublisherImpl.TOPIC_AUDIT_EVENTS, capturedRecord.topic());
-        assertEquals("identity.audit", capturedRecord.topic());
+        assertEquals("identity.audit.events", capturedRecord.topic());
         assertEquals("usr-admin-9999", capturedRecord.key());
         assertNull(getHeaderValue(capturedRecord, "traceparent"));
         assertNull(getHeaderValue(capturedRecord, "X-Request-Id"));

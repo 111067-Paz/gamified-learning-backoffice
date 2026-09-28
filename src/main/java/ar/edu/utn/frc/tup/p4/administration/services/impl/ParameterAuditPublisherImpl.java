@@ -32,7 +32,7 @@ public class ParameterAuditPublisherImpl implements ParameterAuditPublisher {
      * Destination Kafka topic for audit records according
      * to cross-team contract (Security & Audit, T01).
      */
-    public static final String TOPIC_AUDIT_EVENTS = "identity.audit";
+    public static final String TOPIC_AUDIT_EVENTS = "identity.audit.events";
 
     /**
      * Standard event type name.
@@ -56,7 +56,7 @@ public class ParameterAuditPublisherImpl implements ParameterAuditPublisher {
 
     /**
      * Publishes a ParameterChanged audit event to the
-     * identity.audit topic in Kafka.
+     * identity.audit.events topic in Kafka.
      *
      * @param payload parameter change details
      * @param traceparent distributed trace header value

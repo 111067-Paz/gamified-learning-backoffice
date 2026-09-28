@@ -28,7 +28,7 @@ class RawEnvelopeIngestorTest {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
     private static final String EVENT_ID = "4b1e2c3d-0008-4a5b-8c6d-000000000008";
-    private static final String TOPIC = "economy.transactions";
+    private static final String TOPIC = "accounting.events";
     private static final String TEAM = "T08";
     private static final String CONSUMER_NAME = "economy-transactions-consumer";
     private static final String VALID_ENVELOPE = "{\"eventId\":\"" + EVENT_ID + "\",\"eventType\":\"BALANCE_CHANGED\","

@@ -24,7 +24,7 @@ class JpaProcessedEventRegistryTest {
 
     private static final String EVENT_ID = "evt-1";
     private static final String EVENT_TYPE = "CHALLENGE_COMPLETED";
-    private static final String SOURCE_TOPIC = "challenges.results";
+    private static final String SOURCE_TOPIC = "challenges.events";
     private static final String CONSUMER = "challenges-results-consumer";
 
     @Mock

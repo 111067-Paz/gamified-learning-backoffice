@@ -30,7 +30,7 @@ class FlaggedSourceConsumersTest {
     }
 
     @Test
-    @DisplayName("Con el flag de T08 solo se crea el listener de economy.transactions")
+    @DisplayName("Con el flag de T08 solo se crea el listener de accounting.events")
     void context_t08FlagOn_createsOnlyEconomyListener() {
         contextRunner.withPropertyValues("ingestion.sources.t08.enabled=true").run(context -> {
             assertThat(context).hasSingleBean(EconomyTransactionConsumer.class);
@@ -52,7 +52,7 @@ class FlaggedSourceConsumersTest {
     void onEconomyTransaction_delegatesWithT08() {
         // GIVEN
         RawEnvelopeIngestor ingestor = mock(RawEnvelopeIngestor.class);
-        ConsumerRecord<String, String> record = new ConsumerRecord<>("economy.transactions", 0, 0L, "k", "{}");
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("accounting.events", 0, 0L, "k", "{}");
 
         // WHEN
         new EconomyTransactionConsumer(ingestor).onEconomyTransaction(record);

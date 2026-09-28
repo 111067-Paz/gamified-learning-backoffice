@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.Map;
 
 /**
- * Payload of {@code CHALLENGE_COMPLETED} (challenges.results, T03). Source:
+ * Payload of {@code CHALLENGE_COMPLETED} (challenges.events, T03). Source:
  * {@code CONTRATOS_JSON.md} §3.1.
  *
  * @param intentoId attempt id

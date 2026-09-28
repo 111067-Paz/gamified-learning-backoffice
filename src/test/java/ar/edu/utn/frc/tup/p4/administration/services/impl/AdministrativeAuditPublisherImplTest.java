@@ -50,7 +50,7 @@ class AdministrativeAuditPublisherImplTest {
 
     @BeforeEach
     void setUp() {
-        publisher = new AdministrativeAuditPublisherImpl(domainEventOutbox, "identity.audit");
+        publisher = new AdministrativeAuditPublisherImpl(domainEventOutbox, "identity.audit.events");
     }
 
     @AfterEach
@@ -100,7 +100,7 @@ class AdministrativeAuditPublisherImplTest {
         assertEquals("cred-42", request.getAggregateId());
         assertEquals("usr-admin-1", request.getPartitionKey());
         assertEquals("LLM_PROVIDER_CREDENTIAL_CREATED", request.getEventType());
-        assertEquals("identity.audit", request.getTopic());
+        assertEquals("identity.audit.events", request.getTopic());
         AdministrativeAuditEventDto payload = (AdministrativeAuditEventDto) request.getPayload();
         assertEquals("LLM_PROVIDER_CREDENTIAL_CREATED", payload.getAction());
         assertEquals("LLM_PROVIDER_CREDENTIAL", payload.getTarget());
@@ -116,16 +116,16 @@ class AdministrativeAuditPublisherImplTest {
     void publish_withConfiguredTopic_usesIt() {
         // GIVEN
         AdministrativeAuditPublisherImpl configured =
-                new AdministrativeAuditPublisherImpl(domainEventOutbox, "identity.audit.v2");
+                new AdministrativeAuditPublisherImpl(domainEventOutbox, "identity.audit.events.v2");
 
         // WHEN
         configured.publish(validEvent());
 
         // THEN
-        assertEquals("identity.audit.v2", capturedRequest().getTopic());
+        assertEquals("identity.audit.events.v2", capturedRequest().getTopic());
     }
 
-    @ParameterizedTest(name = "configured topic \"{0}\" falls back to identity.audit")
+    @ParameterizedTest(name = "configured topic \"{0}\" falls back to identity.audit.events")
     @NullAndEmptySource
     @ValueSource(strings = {"   "})
     @DisplayName("publish never lets a blank topic send the audit to administration.events")

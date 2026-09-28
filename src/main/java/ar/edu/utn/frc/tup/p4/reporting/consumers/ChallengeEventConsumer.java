@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Consumer of {@code challenges.results} (T03), US-08 T2a/T3/T4 and S7 7.1.
+ * Consumer of {@code challenges.events} (T03), US-08 T2a/T3/T4 and S7 7.1.
  * Topic and group come from the {@code ingestion.*} properties.
  */
 @Slf4j
@@ -55,7 +55,7 @@ public class ChallengeEventConsumer {
     // eventId is rolled back with them and the redelivery is handled again
     // instead of being discarded as a duplicate.
     /**
-     * Handles a raw Kafka record from {@code challenges.results}.
+     * Handles a raw Kafka record from {@code challenges.events}.
      *
      * @param record the Kafka record (key = studentId, value = envelope)
      */
@@ -88,7 +88,7 @@ public class ChallengeEventConsumer {
         }
 
         if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), CONSUMER_NAME)) {
-            log.debug("Discarded duplicate challenges.results eventId={}", eventId);
+            log.debug("Discarded duplicate challenges.events eventId={}", eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;
         }
@@ -96,7 +96,7 @@ public class ChallengeEventConsumer {
         if (EVENT_TYPE_CHALLENGE_COMPLETED.equals(eventType)) {
             handleChallengeCompleted(record, envelope);
         } else {
-            log.warn("Unhandled challenges.results eventType '{}' (eventId={})", eventType, eventId);
+            log.warn("Unhandled challenges.events eventType '{}' (eventId={})", eventType, eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         }
     }

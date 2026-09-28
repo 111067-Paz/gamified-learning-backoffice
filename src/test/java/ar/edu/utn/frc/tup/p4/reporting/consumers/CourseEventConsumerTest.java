@@ -28,7 +28,7 @@ import static org.mockito.Mockito.when;
 class CourseEventConsumerTest {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
-    private static final String TOPIC = "courses.lifecycle";
+    private static final String TOPIC = "courses.events";
     private static final String CONSUMER_NAME = "courses-lifecycle-consumer";
     private static final String ROSTER_UPDATED_ENVELOPE = "{"
             + "\"eventId\":\"29d0e1f2-a3b4-4567-89cd-012345678901\",\"eventType\":\"ROSTER_UPDATED\","
@@ -119,7 +119,7 @@ class CourseEventConsumerTest {
     }
 
     @Test
-    @DisplayName("A new courses.lifecycle event is recorded as processed for T02")
+    @DisplayName("A new courses.events event is recorded as processed for T02")
     void onCourseEvent_newEvent_recordsProcessed() {
         // GIVEN
         when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
