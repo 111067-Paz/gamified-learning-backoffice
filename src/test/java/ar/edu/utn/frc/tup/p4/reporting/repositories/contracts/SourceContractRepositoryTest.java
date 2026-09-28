@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.contracts.ContractMechanism;
 import ar.edu.utn.frc.tup.p4.reporting.entities.contracts.ContractStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.contracts.SourceContract;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -17,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  * Checks the read contracts registry mapping (S8, HT01). The V14 seed only runs
  * on PostgreSQL and is covered in SourceContractMigrationIntegrationTest.
  */
+@Tag("integration")
 @DataJpaTest
 class SourceContractRepositoryTest {
 

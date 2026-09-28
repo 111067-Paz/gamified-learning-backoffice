@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.contracts.ContractStatus;
 import ar.edu.utn.frc.tup.p4.reporting.services.contracts.ReadContractService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -26,6 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Tests the HTTP mapping of ReadContractController: path and the JSON field
  * names the frontend reads. Roles are covered in ReadContractControllerSecurityTest.
  */
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
 class ReadContractControllerTest {
 

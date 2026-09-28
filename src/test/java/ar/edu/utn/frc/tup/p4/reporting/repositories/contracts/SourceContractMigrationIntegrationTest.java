@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.repositories.contracts;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -19,15 +20,20 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Runs the real Flyway migrations on PostgreSQL and checks the V14 read
  * contracts seed (S8, HT01). The unit test context uses H2 without Flyway, so
  * this is the only test that proves the seed and its constraints.
  */
+@Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("Integration tests for the V14 read contracts registry on PostgreSQL")
 class SourceContractMigrationIntegrationTest {
+
+    /** PostgreSQL SQLSTATE of a CHECK constraint violation. */
+    private static final String CHECK_VIOLATION = "23514";
 
     /** Real PostgreSQL instance, same image as the project compose. */
     @Container
@@ -84,7 +90,18 @@ class SourceContractMigrationIntegrationTest {
                 + "VALUES ('T99', 'Unknown', 'FTP', 'PENDING')";
 
         // WHEN / THEN
-        assertThrows(SQLException.class, () -> execute(sql));
+        assertRejectedBy("ck_source_contract_mechanism", sql);
+    }
+
+    @Test
+    @DisplayName("V14 rejects a contract status outside the enum")
+    void insert_unknownContractStatus_isRejected() {
+        // GIVEN
+        String sql = "INSERT INTO reporting.source_contract (source_team, source_name, mechanism, contract_status) "
+                + "VALUES ('T97', 'Unknown', 'KAFKA', 'SIGNED')";
+
+        // WHEN / THEN
+        assertRejectedBy("ck_source_contract_status", sql);
     }
 
     @Test
@@ -95,7 +112,20 @@ class SourceContractMigrationIntegrationTest {
                 + "VALUES ('T98', 'Unknown', 'some.topic', 'NONE', 'NO_CONTRACT')";
 
         // WHEN / THEN
-        assertThrows(SQLException.class, () -> execute(sql));
+        assertRejectedBy("ck_source_contract_none_without_topic", sql);
+    }
+
+    /**
+     * Runs the statement and asserts that this CHECK constraint rejected it.
+     *
+     * @param constraint name of the constraint that must fail
+     * @param sql the statement
+     */
+    private static void assertRejectedBy(String constraint, String sql) {
+        SQLException ex = assertThrows(SQLException.class, () -> execute(sql));
+        assertEquals(CHECK_VIOLATION, ex.getSQLState());
+        assertTrue(ex.getMessage().contains(constraint),
+                () -> "Expected " + constraint + " to reject the row, got: " + ex.getMessage());
     }
 
     /**

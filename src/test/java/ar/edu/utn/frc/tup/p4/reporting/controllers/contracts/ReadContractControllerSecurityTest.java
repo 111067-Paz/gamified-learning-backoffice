@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.contracts.ReadContractService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +29,7 @@ import static org.mockito.Mockito.when;
  * Tests that the read contracts endpoint is ADMIN only (@PreAuthorize), over a
  * minimal context with method security, as IngestionReportControllerSecurityTest does.
  */
+@Tag("security")
 @SpringJUnitConfig(ReadContractControllerSecurityTest.TestConfig.class)
 class ReadContractControllerSecurityTest {
 

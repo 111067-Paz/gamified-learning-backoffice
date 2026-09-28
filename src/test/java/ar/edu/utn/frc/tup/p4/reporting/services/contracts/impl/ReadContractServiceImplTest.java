@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.contracts.SourceContractRepo
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -25,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
 class ReadContractServiceImplTest {
 

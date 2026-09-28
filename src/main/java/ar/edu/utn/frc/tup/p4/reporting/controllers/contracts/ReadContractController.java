@@ -23,7 +23,7 @@ import java.util.List;
  * Thin layer: delegates to the service and returns a plain JSON array.
  */
 @RestController
-@RequestMapping({"${app.api.private-path}/reports", "/api/reports"})
+@RequestMapping({"${app.api.private-path:/api/backoffice}/reports", "/api/reports"})
 @RequiredArgsConstructor
 @Tag(name = "Read contracts", description = "Registro de contratos de lectura con los temas proveedores")
 public class ReadContractController {
