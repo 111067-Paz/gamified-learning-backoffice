@@ -8,8 +8,10 @@ import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.IdentityAuditClient;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.IngestionReportController;
+import ar.edu.utn.frc.tup.p4.reporting.controllers.contracts.ReadContractController;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.contracts.ReadContractService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -106,6 +108,8 @@ class AuthorizationMatrixIntegrationTest {
                 200, 403, 403, 403, 403, 403, 403, 401),
         REPORTS_INGESTED_EVENTS(HttpMethod.GET, IngestionReportController.class, "/ingestion/events", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
+        REPORTS_READ_CONTRACTS(HttpMethod.GET, ReadContractController.class, "/contracts", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
         LLM_PROVIDERS(HttpMethod.GET, LlmProviderController.class, "/providers", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
         LLM_CREDENTIALS(HttpMethod.GET, LlmProviderController.class, "/provider-credentials", null,
@@ -165,6 +169,9 @@ class AuthorizationMatrixIntegrationTest {
     @MockitoBean
     private LlmProviderService llmProviderService;
 
+    @MockitoBean
+    private ReadContractService readContractService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -219,7 +226,7 @@ class AuthorizationMatrixIntegrationTest {
         if (expected >= 400) {
             result.andExpect(jsonPath("$.status").value(expected));
             verifyNoInteractions(parameterService, identityAuditClient, ingestionStatsQuery,
-                    ingestedEventQuery, llmProviderService);
+                    ingestedEventQuery, llmProviderService, readContractService);
         }
     }
 }
