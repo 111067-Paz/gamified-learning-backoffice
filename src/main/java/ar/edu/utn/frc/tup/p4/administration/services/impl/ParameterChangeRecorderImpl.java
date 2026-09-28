@@ -25,8 +25,9 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Builds the platform event envelope of a parameter change and stores it as a PENDING
- * Transactional Outbox row (US-01 T4). The outbox publisher forwards the row to Kafka.
+ * Builds the platform event envelope of a parameter change and stores it as
+ * a PENDING Transactional Outbox row (US-01 T4). The outbox publisher
+ * forwards the row to Kafka.
  */
 @Service
 @RequiredArgsConstructor
@@ -49,8 +50,8 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
     public static final int EVENT_VERSION = 1;
 
     /**
-     * Canonical producer name agreed with T11 (convention tema-XX-service-name).
-     * It is a constant on purpose: it differs from the value of spring.application.name.
+     * Canonical producer name agreed with T11 (tema-XX-service-name). A
+     * constant on purpose: it differs from spring.application.name.
      */
     public static final String PRODUCER = "tema-12-backoffice-service";
 
@@ -74,15 +75,11 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
      */
     private final ObjectMapper objectMapper;
 
+    // Joins the caller's transaction and fails fast without one, so the change
+    // and its event are always saved together. Throws IllegalArgumentException
+    // for a null parameter and IllegalStateException if serialization fails.
     /**
-     * Writes the configuration-changed event of a parameter into the outbox.
-     * It joins the transaction of the caller and fails fast if there is none, so the
-     * change and its event are always saved together.
-     *
-     * @param savedParameter the parameter already persisted with its new value and version
-     * @param previousVersion the version before the change, or null when there was none
-     * @throws IllegalArgumentException if the saved parameter is null
-     * @throws IllegalStateException if the envelope cannot be serialized
+     * {@inheritDoc}
      */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -117,8 +114,11 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
     }
 
     /**
-     * Builds the six-field platform envelope and serializes it as JSON.
-     * When the official envelope class is available, this is the only method to replace.
+     * Builds the six-field platform envelope and serializes it as JSON; the
+     * only method to replace once the official envelope class is available.
+     *
+     * @param payload business payload of the event
+     * @return the serialized envelope
      */
     private String buildEnvelope(GlobalConfigurationChangedPayloadDto payload) {
         Map<String, Object> envelope = new LinkedHashMap<>();
@@ -136,7 +136,9 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
     }
 
     /**
-     * Reads the correlation identifier from the current HTTP request, if there is one.
+     * Reads the correlation identifier from the current HTTP request.
+     *
+     * @return the X-Request-Id header, or null outside a request
      */
     private String currentRequestId() {
         RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();

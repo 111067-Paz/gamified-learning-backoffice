@@ -50,7 +50,8 @@ public class GlobalParameterMapper {
     }
 
     /**
-     * Maps a GlobalParameterHistory entity and its calculated previous value to ParameterHistoryResponseDto.
+     * Maps a history entity and its computed previous value to
+     * ParameterHistoryResponseDto.
      *
      * @param history the history entity
      * @param previousValue the previous version value, or null

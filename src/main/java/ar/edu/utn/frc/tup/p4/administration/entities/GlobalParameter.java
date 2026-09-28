@@ -19,8 +19,8 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * Entidad JPA que representa un parámetro global de configuración de la plataforma (US-01 / RF-CFG-04).
- * Almacenada en el esquema lógico administration.
+ * Global configuration parameter of the platform (US-01 / RF-CFG-04).
+ * Stored in the administration logical schema.
  */
 @Entity
 @Table(name = "global_parameter", schema = "administration")
@@ -31,17 +31,30 @@ import java.util.UUID;
 @Builder
 public class GlobalParameter {
 
+    /** Column length of the parameter key. */
+    private static final int KEY_LENGTH = 50;
+
+    /** Column length of the parameter name and of the author. */
+    private static final int NAME_LENGTH = 100;
+
+    /** Column length of the status and value type codes. */
+    private static final int CODE_LENGTH = 20;
+
+    /** Technical identifier. */
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @Column(name = "param_key", nullable = false, unique = true, length = 50)
+    /** Registry key, e.g. PAR-13. */
+    @Column(name = "param_key", nullable = false, unique = true, length = KEY_LENGTH)
     private String paramKey;
 
-    @Column(name = "name", nullable = false, length = 100)
+    /** Human readable name. */
+    @Column(name = "name", nullable = false, length = NAME_LENGTH)
     private String name;
 
+    /** What the parameter controls. */
     @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
@@ -52,26 +65,33 @@ public class GlobalParameter {
     // a keyword (it wasn't reserved on Postgres nor on H2 1.4), so schema generation
     // fails on H2 unless the name is quoted. Quoting is a no-op for the real
     // Postgres table already created by V2__global_parameter.sql.
+    /** Current value, free JSON. */
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "`value`", nullable = false)
     private Object value;
 
+    /** Current version, incremented on every change. */
     @Version
     @Column(name = "version", nullable = false)
     private Integer version;
 
-    @Column(name = "status", nullable = false, length = 20)
+    /** Registry status, CONFIRMED or CANDIDATE. */
+    @Column(name = "status", nullable = false, length = CODE_LENGTH)
     private String status;
 
-    @Column(name = "value_type", nullable = false, length = 20)
+    /** Declared type of the value. */
+    @Column(name = "value_type", nullable = false, length = CODE_LENGTH)
     private String valueType;
 
+    /** Themes that consume the parameter. */
     @Column(name = "consumers", columnDefinition = "TEXT")
     private String consumers;
 
-    @Column(name = "updated_by", length = 100)
+    /** Author of the last change. */
+    @Column(name = "updated_by", length = NAME_LENGTH)
     private String updatedBy;
 
+    /** Instant of the last change. */
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 }

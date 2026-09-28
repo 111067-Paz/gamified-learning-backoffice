@@ -29,13 +29,25 @@ import java.util.List;
 /**
  * REST controller for the global parameters registry (HU01).
  * Thin layer: validates the input and delegates to the use case port.
- * The contract is described in {@code docs/openapi/administration-parameters.yaml}.
+ * Contract: {@code docs/openapi/administration-parameters.yaml}.
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/parameters", "/api/administration/parameters"})
 @RequiredArgsConstructor
 @Tag(name = "Parameters", description = "Current catalog and mutation of global parameters")
 public class ParameterController {
+
+    /** OpenAPI response code of a successful call. */
+    private static final String HTTP_OK = "200";
+
+    /** OpenAPI response code of a caller without the required role. */
+    private static final String HTTP_FORBIDDEN = "403";
+
+    /** OpenAPI response code of an unexpected failure. */
+    private static final String HTTP_SERVER_ERROR = "500";
+
+    /** OpenAPI description of an unexpected failure. */
+    private static final String SERVER_ERROR_DESCRIPTION = "Internal Server Error";
 
     /**
      * Use case port for the parameters registry.
@@ -52,14 +64,14 @@ public class ParameterController {
                     + "Roles: ADMIN, PROFESSOR and services with MS + READ_PARAMS. "
                     + "Never exposes change author nor history.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Current catalog"),
+            @ApiResponse(responseCode = HTTP_OK, description = "Current catalog"),
             @ApiResponse(
-                    responseCode = "403",
+                    responseCode = HTTP_FORBIDDEN,
                     description = "Forbidden: insufficient permissions",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
-                    responseCode = "500",
-                    description = "Internal Server Error",
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
@@ -79,9 +91,9 @@ public class ParameterController {
                     + "Roles: ADMIN, PROFESSOR and services with MS + READ_PARAMS. "
                     + "Never exposes change author nor history.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Current parameter value"),
+            @ApiResponse(responseCode = HTTP_OK, description = "Current parameter value"),
             @ApiResponse(
-                    responseCode = "403",
+                    responseCode = HTTP_FORBIDDEN,
                     description = "Forbidden: insufficient permissions",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
@@ -89,8 +101,8 @@ public class ParameterController {
                     description = "Parameter does not exist in registry",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
-                    responseCode = "500",
-                    description = "Internal Server Error",
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
@@ -116,14 +128,14 @@ public class ParameterController {
                     + "creating another version.")
     @ApiResponses(value = {
             @ApiResponse(
-                    responseCode = "200",
+                    responseCode = HTTP_OK,
                     description = "Parameter modified; returns resulting value and version"),
             @ApiResponse(
                     responseCode = "400",
                     description = "Missing Idempotency-Key, invalid body, or out-of-range value",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
-                    responseCode = "403",
+                    responseCode = HTTP_FORBIDDEN,
                     description = "Forbidden: insufficient permissions",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
@@ -131,8 +143,8 @@ public class ParameterController {
                     description = "Parameter does not exist in registry",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
-                    responseCode = "500",
-                    description = "Internal Server Error",
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.ADMIN)
@@ -159,9 +171,9 @@ public class ParameterController {
             summary = "Version history of a parameter",
             description = "Returns immutable change history with previous values, reason and author. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Chronological version history"),
+            @ApiResponse(responseCode = HTTP_OK, description = "Chronological version history"),
             @ApiResponse(
-                    responseCode = "403",
+                    responseCode = HTTP_FORBIDDEN,
                     description = "Forbidden: requires ADMIN role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
@@ -169,8 +181,8 @@ public class ParameterController {
                     description = "Parameter does not exist in registry",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
-                    responseCode = "500",
-                    description = "Internal Server Error",
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.ADMIN)
