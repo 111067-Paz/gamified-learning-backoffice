@@ -55,7 +55,7 @@ public class CourseEventConsumer {
      * @param record the Kafka record (key = courseId, value = envelope)
      */
     @KafkaListener(
-            topics = "${ingestion.topics.courses-lifecycle}",
+            topics = "${ingestion.topics.courses-events}",
             groupId = "${ingestion.consumer.group-id}")
     @Transactional
     public void onCourseEvent(ConsumerRecord<String, String> record) {

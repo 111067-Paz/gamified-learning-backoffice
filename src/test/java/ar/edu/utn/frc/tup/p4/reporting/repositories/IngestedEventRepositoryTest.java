@@ -16,12 +16,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Tag;
 
 /**
  * Checks the queries behind the latest-events table and the uniqueness of an
  * ingested event (S7, HU08).
  */
 @DataJpaTest
+@Tag("unit")
 class IngestedEventRepositoryTest {
 
     private static final String CHALLENGES_TEAM = "T03";
@@ -47,7 +49,7 @@ class IngestedEventRepositoryTest {
     }
 
     @Test
-    @DisplayName("Los últimos eventos vienen del más nuevo al más viejo y respetan el límite")
+@DisplayName("Latest events come newest to oldest and respect the limit")
     void findAllByOrderByReceivedAtDesc_severalEvents_returnsNewestFirstUpToLimit() {
         // GIVEN
         repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
@@ -62,7 +64,7 @@ class IngestedEventRepositoryTest {
     }
 
     @Test
-    @DisplayName("El filtro por tema solo devuelve los eventos de ese equipo")
+    @DisplayName("The topic filter only returns the events of that team")
     void findBySourceTeamOrderByReceivedAtDesc_otherTeamsPresent_returnsOnlyThatTeam() {
         // GIVEN
         repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
@@ -78,7 +80,7 @@ class IngestedEventRepositoryTest {
     }
 
     @Test
-    @DisplayName("Un equipo que nunca publicó devuelve una lista vacía")
+@DisplayName("A team that never published returns an empty list")
     void findBySourceTeamOrderByReceivedAtDesc_teamWithoutEvents_returnsEmptyList() {
         // GIVEN
         repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
@@ -92,7 +94,7 @@ class IngestedEventRepositoryTest {
     }
 
     @Test
-    @DisplayName("El mismo eventId no entra dos veces desde el mismo topic")
+    @DisplayName("The same eventId is not stored twice from the same topic")
     void saveAndFlush_sameEventIdAndTopic_rejectsDuplicate() {
         // GIVEN
         repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
@@ -103,7 +105,7 @@ class IngestedEventRepositoryTest {
     }
 
     @Test
-    @DisplayName("El mismo eventId sí entra desde otro topic: es otro hecho")
+@DisplayName("The same eventId does enter from another topic: it is another fact")
     void saveAndFlush_sameEventIdOtherTopic_isAccepted() {
         // GIVEN
         repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
@@ -116,7 +118,7 @@ class IngestedEventRepositoryTest {
     }
 
     @Test
-    @DisplayName("Si el recorder no pone receivedAt, se estampa al persistir")
+    @DisplayName("If the recorder leaves receivedAt null, it is stamped on persist")
     void saveAndFlush_withoutReceivedAt_stampsReceptionInstant() {
         // GIVEN
         IngestedEvent ingestedEvent = event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1);

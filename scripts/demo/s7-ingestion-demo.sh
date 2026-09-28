@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Paso 16 del guion de la demo (slice S7, ingesta y frescura).
 #
-# Publica en challenges.results un CHALLENGE_COMPLETED, lo reenvía con el mismo
+# Publica en challenges.events un CHALLENGE_COMPLETED, lo reenvía con el mismo
 # eventId y manda un mensaje mal formado. Después compara los contadores de T03
 # antes y después: tienen que subir procesados +1, duplicados +1 y DLT +1, y T03
 # tiene que quedar "al día".
@@ -16,7 +16,7 @@
 # Variables opcionales:
 #   BASE_URL               URL del backoffice             (default http://localhost:8080)
 #   KAFKA_CONTAINER        contenedor de Kafka             (default backoffice-kafka)
-#   TOPIC                  topic de T03                    (default challenges.results)
+#   TOPIC                  topic de T03                    (default challenges.events)
 #   WAIT_SECONDS           espera para que consuma         (default 5)
 #   GATEWAY_SHARED_SECRET  secreto del Gateway, si el backoffice tiene uno configurado
 
@@ -24,7 +24,7 @@ set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://localhost:8080}"
 KAFKA_CONTAINER="${KAFKA_CONTAINER:-backoffice-kafka}"
-TOPIC="${TOPIC:-challenges.results}"
+TOPIC="${TOPIC:-challenges.events}"
 WAIT_SECONDS="${WAIT_SECONDS:-5}"
 SOURCE_TEAM="T03"
 

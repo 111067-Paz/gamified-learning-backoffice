@@ -22,6 +22,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.junit.jupiter.api.Tag;
 
 /**
  * Tests the HTTP mapping of IngestionReportController: paths, parameters and
@@ -29,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * IngestionReportControllerSecurityTest.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class IngestionReportControllerTest {
 
     @Mock
@@ -47,7 +49,7 @@ class IngestionReportControllerTest {
     }
 
     @Test
-    @DisplayName("GET /health/freshness devuelve un array plano con los campos que lee el front")
+    @DisplayName("GET /health/freshness returns a plain array with the fields the front reads")
     void findFreshness_returnsPlainArrayWithFrontendFields() throws Exception {
         // GIVEN
         when(ingestionStatsQuery.findAllSourceStats()).thenReturn(List.of(SourceIngestionStatsDto.builder()
@@ -66,7 +68,7 @@ class IngestionReportControllerTest {
     }
 
     @Test
-    @DisplayName("GET /ingestion/events sin parámetros pide 50 eventos de todos los temas")
+@DisplayName("GET /ingestion/events without parameters requests 50 events of all topics")
     void findLatestEvents_withoutParams_usesDefaults() throws Exception {
         // GIVEN
         when(ingestedEventQuery.findLatestEvents(null, 50)).thenReturn(List.of(IngestedEventDto.builder()
@@ -85,7 +87,7 @@ class IngestionReportControllerTest {
     }
 
     @Test
-    @DisplayName("GET /ingestion/events pasa el tema y el límite recibidos")
+@DisplayName("GET /ingestion/events passes through the received topic and limit")
     void findLatestEvents_withParams_passesThem() throws Exception {
         // GIVEN
         when(ingestedEventQuery.findLatestEvents("T02", 10)).thenReturn(List.of());

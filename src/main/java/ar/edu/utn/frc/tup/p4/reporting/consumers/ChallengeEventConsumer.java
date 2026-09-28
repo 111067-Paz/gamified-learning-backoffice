@@ -60,7 +60,7 @@ public class ChallengeEventConsumer {
      * @param record the Kafka record (key = studentId, value = envelope)
      */
     @KafkaListener(
-            topics = "${ingestion.topics.challenges-results}",
+            topics = "${ingestion.topics.challenges-events}",
             groupId = "${ingestion.consumer.group-id}")
     @Transactional
     public void onChallengeEvent(ConsumerRecord<String, String> record) {

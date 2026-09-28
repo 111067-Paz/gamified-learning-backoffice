@@ -31,7 +31,7 @@ public class EconomyTransactionConsumer {
      * @param record the Kafka record (value = envelope)
      */
     @KafkaListener(
-            topics = "${ingestion.topics.economy-transactions}",
+            topics = "${ingestion.topics.accounting-events}",
             groupId = "${ingestion.consumer.group-id}")
     @Transactional
     public void onEconomyTransaction(ConsumerRecord<String, String> record) {

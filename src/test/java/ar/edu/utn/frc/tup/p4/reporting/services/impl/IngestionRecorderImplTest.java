@@ -29,8 +29,10 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import org.junit.jupiter.api.Tag;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class IngestionRecorderImplTest {
 
     private static final String TEAM = "T03";
@@ -64,7 +66,7 @@ class IngestionRecorderImplTest {
     }
 
     @Test
-    @DisplayName("Un evento procesado se guarda con los datos del envelope y suma al contador del equipo")
+    @DisplayName("A processed event is stored with the envelope data and adds to the team counter")
     void record_processed_storesEventAndIncrementsProcessed() {
         // GIVEN
         EventEnvelope<JsonNode> envelope = envelope(TIMESTAMP, "tema-03-desafios", payload());
@@ -84,7 +86,7 @@ class IngestionRecorderImplTest {
     }
 
     @Test
-    @DisplayName("La primera vez que aparece un equipo se crea su contador en cero")
+    @DisplayName("The first time a team appears its counter is created at zero")
     void record_firstEventOfTeam_createsEmptyCounter() {
         // GIVEN
         when(ingestionCounterRepository.existsById(TEAM)).thenReturn(false);
@@ -100,7 +102,7 @@ class IngestionRecorderImplTest {
     }
 
     @Test
-    @DisplayName("Un equipo que ya tiene contador no se vuelve a crear")
+    @DisplayName("A team that already has a counter is not created again")
     void record_knownTeam_doesNotCreateCounter() {
         // GIVEN
         when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
@@ -113,7 +115,7 @@ class IngestionRecorderImplTest {
     }
 
     @Test
-    @DisplayName("Un duplicado solo suma a duplicados: no se guarda el evento")
+    @DisplayName("A duplicate only adds to duplicates: the event is not stored")
     void record_duplicate_incrementsDuplicatesOnly() {
         // GIVEN
         when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
@@ -129,7 +131,7 @@ class IngestionRecorderImplTest {
     }
 
     @Test
-    @DisplayName("Un evento al DLT solo suma a DLT, aunque no haya envelope")
+    @DisplayName("A dead-lettered event only adds to dead letters, even without an envelope")
     void record_deadLetteredWithoutEnvelope_incrementsDeadLetteredOnly() {
         // GIVEN
         when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
@@ -143,7 +145,7 @@ class IngestionRecorderImplTest {
     }
 
     @Test
-    @DisplayName("Un evento procesado sin envelope es un error de programación")
+@DisplayName("A processed event without an envelope is a programming error")
     void record_processedWithoutEnvelope_throwsIllegalArgument() {
         // GIVEN
         when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
@@ -155,7 +157,7 @@ class IngestionRecorderImplTest {
     }
 
     @Test
-    @DisplayName("Sin timestamp del productor se usa el instante de recepción")
+@DisplayName("Without a producer timestamp the reception instant is used")
     void record_processedWithoutTimestamp_usesReceptionInstant() {
         // WHEN
         IngestedEvent event = recordProcessedAndCaptureEvent(envelope(null, "tema-03-desafios", payload()));
@@ -165,7 +167,7 @@ class IngestionRecorderImplTest {
     }
 
     @Test
-    @DisplayName("Un envelope legado sin producer se guarda como productor desconocido y sin payload")
+    @DisplayName("A legacy envelope without producer is stored as unknown producer and no payload")
     void record_processedWithoutProducerNorPayload_storesUnknownProducer() {
         // WHEN
         IngestedEvent event = recordProcessedAndCaptureEvent(envelope(TIMESTAMP, null, null));

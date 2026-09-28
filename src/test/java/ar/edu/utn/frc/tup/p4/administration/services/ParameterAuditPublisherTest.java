@@ -25,11 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
+import org.junit.jupiter.api.Tag;
 
 /**
  * Unit tests for ParameterAuditPublisherImpl.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 public class ParameterAuditPublisherTest {
 
     @Mock
@@ -57,7 +59,7 @@ public class ParameterAuditPublisherTest {
      */
     @Test
     @DisplayName("publishParameterChangedAudit publishes record with headers and partition key when data is valid")
-    public void publishParameterChangedAudit_datosValidos_publicaEnTopicAuditEventsConHeadersYClaveActorId() throws Exception {
+    public void publishParameterChangedAudit_validData_publishesToAuditEventsWithHeadersAndActorIdKey() throws Exception {
         // GIVEN
         ParameterAuditPayloadDto payload = ParameterAuditPayloadDto.builder()
                 .action("UPDATE")
@@ -108,7 +110,7 @@ public class ParameterAuditPublisherTest {
      */
     @Test
     @DisplayName("publishParameterChangedAudit publishes without optional tracing headers when they are null or blank")
-    public void publishParameterChangedAudit_headersNulosOVacios_publicaCorrectamenteSinHeadersOpcionales() {
+    public void publishParameterChangedAudit_nullOrBlankHeaders_publishesWithoutOptionalHeaders() {
         // GIVEN
         ParameterAuditPayloadDto payload = ParameterAuditPayloadDto.builder()
                 .action("UPDATE")
@@ -142,7 +144,7 @@ public class ParameterAuditPublisherTest {
      */
     @Test
     @DisplayName("publishParameterChangedAudit throws IllegalArgumentException when payload is null")
-    public void publishParameterChangedAudit_payloadNulo_lanzaIllegalArgumentException() {
+    public void publishParameterChangedAudit_nullPayload_throwsIllegalArgumentException() {
         // GIVEN
         ParameterAuditPayloadDto payload = null;
 
