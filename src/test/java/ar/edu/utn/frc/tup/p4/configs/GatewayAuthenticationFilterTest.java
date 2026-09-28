@@ -251,6 +251,93 @@ public class GatewayAuthenticationFilterTest {
     }
 
     /**
+     * Platform scopes travel as bare authorities (header contract of T01):
+     * granted verbatim, without upper-casing and without the SCOPE_ prefix.
+     */
+    @Test
+    @DisplayName("A platform scope is granted as a bare authority, exactly as it arrives")
+    public void doFilter_withPlatformScope_grantsBareAuthority() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "engine-challenge");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_SCOPES,
+                "MS, backoffice.parameters.read ");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(authentication, "The edge must authenticate the microservice");
+        assertEquals(Set.of("ROLE_MS", "backoffice.parameters.read"), authorities(authentication));
+    }
+
+    /**
+     * The legacy scope and the platform scope coexist while callers migrate.
+     */
+    @Test
+    @DisplayName("The legacy READ_PARAMS and the platform scope are both granted")
+    public void doFilter_withLegacyAndPlatformScopes_grantsBoth() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "engine-challenge");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_SCOPES,
+                "MS,READ_PARAMS,backoffice.parameters.read");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(authentication, "The edge must authenticate the microservice");
+        assertEquals(Set.of("ROLE_MS", "SCOPE_READ_PARAMS", "backoffice.parameters.read"),
+                authorities(authentication));
+    }
+
+    /**
+     * Bare authorities are matched case-sensitively: an upper-cased variant is
+     * not the platform scope and must not survive as SCOPE_ either.
+     */
+    @Test
+    @DisplayName("An upper-cased platform scope is discarded")
+    public void doFilter_withUpperCasedPlatformScope_discardsIt() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "engine-challenge");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_SCOPES,
+                "MS,BACKOFFICE.PARAMETERS.READ");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(authentication, "The edge must authenticate the microservice");
+        assertEquals(Set.of("ROLE_MS"), authorities(authentication));
+    }
+
+    /**
+     * Platform scopes are still checked against the allow list.
+     */
+    @Test
+    @DisplayName("A platform scope outside the allow list is discarded")
+    public void doFilter_withUnknownPlatformScope_discardsIt() throws Exception {
+        // GIVEN
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "engine-challenge");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_SCOPES,
+                "MS,backoffice.parameters.write");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertNotNull(authentication, "The edge must authenticate the microservice");
+        assertEquals(Set.of("ROLE_MS"), authorities(authentication));
+    }
+
+    /**
      * Un microservicio sin identificador no obtiene identidad.
      */
     @Test

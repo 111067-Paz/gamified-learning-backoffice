@@ -21,7 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Evaluates the shared {@code @PreAuthorize} expressions with the real Spring Security SpEL
  * engine, using the authorities the Gateway authentication filter builds from the roles of the
- * Identity Gateway contract (ADMIN, GESTOR, PROFESSOR, STUDENT, MS) plus SCOPE_READ_PARAMS.
+ * Identity Gateway contract (ADMIN, GESTOR, PROFESSOR, STUDENT, MS) plus the legacy
+ * SCOPE_READ_PARAMS and the bare platform scope backoffice.parameters.read.
  */
 @DisplayName("Unit tests for the shared SecurityExpressions")
 class SecurityExpressionsTest {
@@ -51,6 +52,14 @@ class SecurityExpressionsTest {
                 Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_MS", "SCOPE_READ_PARAMS"}, true),
                 Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_MS"}, false),
                 Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"SCOPE_READ_PARAMS"}, false),
+                Arguments.of(SecurityExpressions.PARAMETER_READERS,
+                        new String[] {"ROLE_MS", "backoffice.parameters.read"}, true),
+                Arguments.of(SecurityExpressions.PARAMETER_READERS,
+                        new String[] {"backoffice.parameters.read"}, false),
+                Arguments.of(SecurityExpressions.PARAMETER_READERS,
+                        new String[] {"ROLE_MS", "BACKOFFICE.PARAMETERS.READ"}, false),
+                Arguments.of(SecurityExpressions.ADMIN,
+                        new String[] {"ROLE_MS", "backoffice.parameters.read"}, false),
                 Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_STUDENT"}, false),
                 Arguments.of(SecurityExpressions.PARAMETER_READERS, new String[] {"ROLE_GESTOR"}, false));
     }
