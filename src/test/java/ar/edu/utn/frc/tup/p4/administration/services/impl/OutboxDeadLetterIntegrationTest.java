@@ -49,7 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  * against a real PostgreSQL with the Flyway migrations.
  */
 @SpringBootTest
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 @Tag("integration")
 class OutboxDeadLetterIntegrationTest {
 
