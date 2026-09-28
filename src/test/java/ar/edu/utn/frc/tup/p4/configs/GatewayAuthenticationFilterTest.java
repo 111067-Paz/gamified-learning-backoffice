@@ -1,10 +1,15 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -30,6 +35,12 @@ public class GatewayAuthenticationFilterTest {
     private MockHttpServletRequest request;
     private MockHttpServletResponse response;
 
+    /** Captures the filter's log events when a test asks for it; detached in tearDown. */
+    private ListAppender<ILoggingEvent> logAppender;
+
+    /** Level of the filter's logger before the capture, restored in tearDown. */
+    private Level previousLogLevel;
+
     @BeforeEach
     void setUp() {
         filter = new GatewayAuthenticationFilter(new GatewayTrustProperties());
@@ -54,6 +65,11 @@ public class GatewayAuthenticationFilterTest {
     void tearDown() {
         SecurityContextHolder.clearContext();
         MDC.clear();
+        if (logAppender != null) {
+            Logger filterLogger = filterLogger();
+            filterLogger.detachAppender(logAppender);
+            filterLogger.setLevel(previousLogLevel);
+        }
     }
 
     /**
@@ -521,6 +537,43 @@ public class GatewayAuthenticationFilterTest {
         assertNotNull(authentication, "El microservicio debio autenticarse");
         assertEquals(Set.of("ROLE_MS", "SCOPE_READ_PARAMS"), authorities(authentication),
                 "Solo deben sobrevivir los scopes de la lista permitida");
+    }
+
+    /**
+     * A service token carries the scopes of every service it calls, so a scope
+     * owned by another service is routine: it is logged at DEBUG, not as WARN.
+     */
+    @Test
+    @DisplayName("A scope owned by another service is logged at DEBUG, never as WARN")
+    public void doFilter_withScopeOfAnotherService_logsDiscardAtDebug() throws Exception {
+        // GIVEN
+        captureFilterLogsFromDebug();
+        request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, "service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_ID, "engine-challenge-service");
+        request.addHeader(GatewayAuthenticationFilter.HEADER_SERVICE_SCOPES,
+                "MS,READ_PARAMS,roadmap.gate.read");
+
+        // WHEN
+        filter.doFilter(request, response, new MockFilterChain());
+
+        // THEN
+        assertEquals(1, logAppender.list.size(), "Only the foreign scope must be logged");
+        ILoggingEvent event = logAppender.list.get(0);
+        assertEquals(Level.DEBUG, event.getLevel());
+        assertEquals("Unrecognized service scope discarded at the edge", event.getFormattedMessage());
+    }
+
+    private Logger filterLogger() {
+        return (Logger) LoggerFactory.getLogger(GatewayAuthenticationFilter.class);
+    }
+
+    private void captureFilterLogsFromDebug() {
+        Logger filterLogger = filterLogger();
+        previousLogLevel = filterLogger.getLevel();
+        filterLogger.setLevel(Level.DEBUG);
+        logAppender = new ListAppender<>();
+        logAppender.start();
+        filterLogger.addAppender(logAppender);
     }
 
     private String requestIdSeenByChain() throws Exception {

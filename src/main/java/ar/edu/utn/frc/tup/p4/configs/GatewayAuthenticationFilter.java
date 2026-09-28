@@ -268,7 +268,9 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
             } else if (ALLOWED_SERVICE_SCOPES.contains(candidate)) {
                 authorities.add(new SimpleGrantedAuthority(SCOPE_PREFIX + candidate));
             } else if (StringUtils.hasText(candidate)) {
-                LOG.warn("Scope no reconocido descartado en el borde");
+                // A service token carries the scopes of every service it calls,
+                // so a scope owned by another service is routine, not a warning.
+                LOG.debug("Unrecognized service scope discarded at the edge");
             }
         }
         return authorities;
