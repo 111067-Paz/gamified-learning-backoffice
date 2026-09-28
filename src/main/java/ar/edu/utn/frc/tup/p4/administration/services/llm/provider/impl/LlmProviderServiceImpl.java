@@ -17,7 +17,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Implementation of {@link LlmProviderService} that orchestrates credential
- * management and validation while communicating with the upstream LLM service client.
+ * management and validation through the upstream LLM service client.
  */
 @Service
 @RequiredArgsConstructor

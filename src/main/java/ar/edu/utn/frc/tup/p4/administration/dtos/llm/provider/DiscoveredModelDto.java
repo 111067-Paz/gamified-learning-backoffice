@@ -17,7 +17,7 @@ import lombok.Setter;
 public class DiscoveredModelDto {
 
     /**
-     * Unique identifier of the model according to the provider (e.g., claude-3-7-sonnet).
+     * Model identifier according to the provider, e.g. claude-3-7-sonnet.
      */
     private String modelId;
 

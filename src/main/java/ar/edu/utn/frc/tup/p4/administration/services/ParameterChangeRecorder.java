@@ -14,8 +14,8 @@ public interface ParameterChangeRecorder {
      * It must be called within the transaction that persisted the change, so that
      * the change and its event are saved together or not at all.
      *
-     * @param savedParameter the parameter already persisted with its new value and version
-     * @param previousVersion the version before the change, or null when there was none
+     * @param savedParameter parameter persisted with its new value and version
+     * @param previousVersion version before the change, or null if none
      */
     void record(GlobalParameter savedParameter, Integer previousVersion);
 }

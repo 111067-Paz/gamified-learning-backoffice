@@ -41,7 +41,8 @@ public class ParameterResponseDto {
     private String description;
 
     /**
-     * Current value. Free JSON (number, text, array or object); its shape depends on each parameter.
+     * Current value. Free JSON (number, text, array or object) whose shape
+     * depends on each parameter.
      */
     @Schema(description = "Current value. Free JSON shape depending on parameter definition", example = "3")
     private Object value;

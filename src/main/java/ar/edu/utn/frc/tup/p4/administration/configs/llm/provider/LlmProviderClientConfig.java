@@ -15,7 +15,8 @@ import org.springframework.context.annotation.Configuration;
 public class LlmProviderClientConfig {
 
     /**
-     * Declares the default {@link LlmProviderClient} bean if no other candidate exists.
+     * Declares the default {@link LlmProviderClient} bean when no other
+     * candidate exists.
      *
      * @return fallback implementation of {@link LlmProviderClient}
      */
