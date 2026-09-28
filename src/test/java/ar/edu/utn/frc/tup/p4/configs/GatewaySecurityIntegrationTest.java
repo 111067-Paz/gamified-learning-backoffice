@@ -210,6 +210,26 @@ class GatewaySecurityIntegrationTest {
     }
 
     @Test
+    @DisplayName("A service declaring MS and the bare platform scope reads parameters through PARAMETER_READERS")
+    void parameterReaders_withServiceRoleAndPlatformScope_returns200() throws Exception {
+        mockMvc.perform(get(SecuredTestController.PARAMETER_READERS_PATH)
+                        .header("X-Principal-Type", "service")
+                        .header("X-Service-Id", "engine-challenge")
+                        .header("X-Service-Scopes", "MS,backoffice.parameters.read"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("A service with the bare platform scope but without the MS role is rejected by PARAMETER_READERS")
+    void parameterReaders_withPlatformScopeButWithoutServiceRole_returns403() throws Exception {
+        mockMvc.perform(get(SecuredTestController.PARAMETER_READERS_PATH)
+                        .header("X-Principal-Type", "service")
+                        .header("X-Service-Id", "engine-challenge")
+                        .header("X-Service-Scopes", "backoffice.parameters.read"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     @DisplayName("A role outside the closed contract with T01 is discarded, leaving no valid identity")
     void adminOnly_withUnrecognizedRole_returns401() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)

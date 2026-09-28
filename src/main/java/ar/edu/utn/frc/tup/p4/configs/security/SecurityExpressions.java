@@ -15,10 +15,11 @@ public final class SecurityExpressions {
 
     /**
      * Readers of the global parameters: panel users, or another microservice
-     * (role MS) holding the parameters read scope.
+     * (role MS) holding the parameters read scope, either the platform bare
+     * authority or the legacy SCOPE_READ_PARAMS kept while callers migrate.
      */
     public static final String PARAMETER_READERS = "hasAnyRole('ADMIN','PROFESSOR')"
-            + " or (hasRole('MS') and hasAuthority('SCOPE_READ_PARAMS'))";
+            + " or (hasRole('MS') and hasAnyAuthority('backoffice.parameters.read','SCOPE_READ_PARAMS'))";
 
     /** Constants holder: it must not be instantiated. */
     private SecurityExpressions() {

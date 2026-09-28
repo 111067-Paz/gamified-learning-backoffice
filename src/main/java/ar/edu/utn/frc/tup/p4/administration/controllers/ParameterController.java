@@ -61,7 +61,8 @@ public class ParameterController {
     @Operation(
             summary = "Active catalog of parameters",
             description = "Returns current value and version of each parameter. "
-                    + "Roles: ADMIN, PROFESSOR and services with MS + READ_PARAMS. "
+                    + "Roles: ADMIN, PROFESSOR and services with MS + backoffice.parameters.read "
+                    + "(legacy READ_PARAMS still accepted). "
                     + "Never exposes change author nor history.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = HTTP_OK, description = "Current catalog"),
@@ -88,7 +89,8 @@ public class ParameterController {
     @Operation(
             summary = "Current value of a parameter",
             description = "Returns current value and version of the parameter. "
-                    + "Roles: ADMIN, PROFESSOR and services with MS + READ_PARAMS. "
+                    + "Roles: ADMIN, PROFESSOR and services with MS + backoffice.parameters.read "
+                    + "(legacy READ_PARAMS still accepted). "
                     + "Never exposes change author nor history.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = HTTP_OK, description = "Current parameter value"),

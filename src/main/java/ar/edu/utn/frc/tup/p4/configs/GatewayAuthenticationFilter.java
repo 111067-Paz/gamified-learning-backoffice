@@ -91,9 +91,20 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
      */
     private static final Pattern REQUEST_ID_PATTERN = Pattern.compile("[A-Za-z0-9._-]{1,64}");
 
-    /** Scopes de microservicio aceptados por la matriz de roles. */
+    /**
+     * Legacy service scopes, matched upper-cased and granted with the SCOPE_
+     * prefix. Kept while callers migrate to the platform scopes.
+     */
     private static final Set<String> ALLOWED_SERVICE_SCOPES =
             Set.of("READ_PARAMS");
+
+    /**
+     * Platform service scopes. The header contract of T01 sends them as bare
+     * authorities, so they are matched and granted verbatim (case-sensitive,
+     * no SCOPE_ prefix).
+     */
+    private static final Set<String> ALLOWED_BARE_SERVICE_SCOPES =
+            Set.of("backoffice.parameters.read");
 
     /** Logger del filtro de borde. */
     private static final Logger LOG =
@@ -252,7 +263,8 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
 
     /**
      * Translates X-Service-Scopes into authorities: the MS role becomes
-     * ROLE_MS and each allowed scope becomes a SCOPE_ authority.
+     * ROLE_MS, each allowed platform scope stays a bare authority and each
+     * allowed legacy scope becomes a SCOPE_ authority.
      * @param rawScopes contenido crudo del header de scopes
      * @return the derived authorities, empty when none is recognized
      */
@@ -262,9 +274,12 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
             return authorities;
         }
         for (String scope : rawScopes.split(VALUE_SEPARATOR)) {
-            String candidate = scope.trim().toUpperCase(Locale.ROOT);
+            String trimmed = scope.trim();
+            String candidate = trimmed.toUpperCase(Locale.ROOT);
             if (ROLE_SERVICE.equals(candidate)) {
                 authorities.add(new SimpleGrantedAuthority(ROLE_PREFIX + ROLE_SERVICE));
+            } else if (ALLOWED_BARE_SERVICE_SCOPES.contains(trimmed)) {
+                authorities.add(new SimpleGrantedAuthority(trimmed));
             } else if (ALLOWED_SERVICE_SCOPES.contains(candidate)) {
                 authorities.add(new SimpleGrantedAuthority(SCOPE_PREFIX + candidate));
             } else if (StringUtils.hasText(candidate)) {
