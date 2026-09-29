@@ -9,9 +9,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,9 +29,5 @@ public class SpringDocConfigTest {
 
         assertTrue(response.statusCode() >= 200 && response.statusCode() < 300);
         assertNotNull(response.body());
-
-        Path specs = Paths.get("docs/api_doc");
-        Files.createDirectories(specs);
-        Files.writeString(specs.resolve("swagger.json"), response.body());
     }
 }
