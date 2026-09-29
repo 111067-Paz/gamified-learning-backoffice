@@ -9,9 +9,9 @@ import lombok.Setter;
 import java.util.Map;
 
 /**
- * Administrative action audited on identity.audit (S2 2.3). Shared fields keep
- * the names of the PARAMETER_CHANGED payload; version (parameters only) and
- * clientIp (PII) are left out. The schema is still to be agreed with T01.
+ * Administrative action audited on identity.audit.events (S2 2.3).
+ * Shared fields keep the PARAMETER_CHANGED payload names; version (parameters
+ * only) and clientIp (PII) are left out. Schema to be agreed with T01.
  */
 @Getter
 @Setter

@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Consumer of {@code economy.transactions} (T08), S7 7.5. Off unless
+ * Consumer of {@code accounting.events} (T08), S7 7.5. Off unless
  * {@code ingestion.sources.t08.enabled=true}: the contract is for Sprint 2.
  */
 @Component
@@ -26,12 +26,12 @@ public class EconomyTransactionConsumer {
     private final RawEnvelopeIngestor rawEnvelopeIngestor;
 
     /**
-     * Handles a raw Kafka record from {@code economy.transactions}.
+     * Handles a raw Kafka record from {@code accounting.events}.
      *
      * @param record the Kafka record (value = envelope)
      */
     @KafkaListener(
-            topics = "${ingestion.topics.economy-transactions}",
+            topics = "${ingestion.topics.accounting-events}",
             groupId = "${ingestion.consumer.group-id}")
     @Transactional
     public void onEconomyTransaction(ConsumerRecord<String, String> record) {

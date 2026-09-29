@@ -30,7 +30,7 @@ public class IngestedEventDto {
     private String sourceTeam;
 
     /** Topic the event was read from. */
-    @Schema(description = "Topic del que se leyo", example = "challenges.results")
+    @Schema(description = "Topic del que se leyo", example = "challenges.events")
     private String topic;
 
     /** eventType carried by the envelope. */

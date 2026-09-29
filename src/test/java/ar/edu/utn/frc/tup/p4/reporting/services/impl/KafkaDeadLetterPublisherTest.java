@@ -50,12 +50,12 @@ class KafkaDeadLetterPublisherTest {
     @DisplayName("A malformed record is sent to <sourceTopic>.DLT keeping the original key and value")
     void publish_malformedRecord_sendsToDltTopicWithOriginalKeyAndValue() {
         // WHEN
-        deadLetterPublisher.publish("challenges.results", "alu-9843", "{ not a json }", "envelope malformado");
+        deadLetterPublisher.publish("challenges.events", "alu-9843", "{ not a json }", "envelope malformado");
 
         // THEN
         verify(stringKafkaTemplate).send(recordCaptor.capture());
         ProducerRecord<String, String> sent = recordCaptor.getValue();
-        assertThat(sent.topic()).isEqualTo("challenges.results.DLT");
+        assertThat(sent.topic()).isEqualTo("challenges.events.DLT");
         assertThat(sent.key()).isEqualTo("alu-9843");
         assertThat(sent.value()).isEqualTo("{ not a json }");
     }
@@ -64,7 +64,7 @@ class KafkaDeadLetterPublisherTest {
     @DisplayName("The DLT record carries the original topic and the rejection reason as headers")
     void publish_malformedRecord_addsOriginalTopicAndReasonHeaders() {
         // WHEN
-        deadLetterPublisher.publish("courses.lifecycle", "cur-1", "{}", "envelope sin eventId/eventType");
+        deadLetterPublisher.publish("courses.events", "cur-1", "{}", "envelope sin eventId/eventType");
 
         // THEN
         verify(stringKafkaTemplate).send(recordCaptor.capture());
@@ -74,7 +74,7 @@ class KafkaDeadLetterPublisherTest {
         Header reasonHeader = sent.headers().lastHeader("x-dlt-reason");
 
         assertThat(originalTopicHeader).isNotNull();
-        assertThat(new String(originalTopicHeader.value(), StandardCharsets.UTF_8)).isEqualTo("courses.lifecycle");
+        assertThat(new String(originalTopicHeader.value(), StandardCharsets.UTF_8)).isEqualTo("courses.events");
         assertThat(reasonHeader).isNotNull();
         assertThat(new String(reasonHeader.value(), StandardCharsets.UTF_8))
                 .isEqualTo("envelope sin eventId/eventType");
@@ -84,7 +84,7 @@ class KafkaDeadLetterPublisherTest {
     @DisplayName("A null key is preserved, not replaced with a placeholder")
     void publish_nullKey_isPreserved() {
         // WHEN
-        deadLetterPublisher.publish("challenges.results", null, "{ not a json }", "envelope malformado");
+        deadLetterPublisher.publish("challenges.events", null, "{ not a json }", "envelope malformado");
 
         // THEN
         verify(stringKafkaTemplate).send(recordCaptor.capture());
@@ -100,9 +100,9 @@ class KafkaDeadLetterPublisherTest {
         when(stringKafkaTemplate.send(any(ProducerRecord.class))).thenReturn(failed);
 
         // WHEN / THEN
-        assertThatThrownBy(() -> deadLetterPublisher.publish("challenges.results", "k", "{}", "motivo"))
+        assertThatThrownBy(() -> deadLetterPublisher.publish("challenges.events", "k", "{}", "motivo"))
                 .isInstanceOf(DeadLetterPublishException.class)
-                .hasMessageContaining("challenges.results.DLT")
+                .hasMessageContaining("challenges.events.DLT")
                 .hasCauseInstanceOf(ExecutionException.class);
     }
 
@@ -114,7 +114,7 @@ class KafkaDeadLetterPublisherTest {
         when(stringKafkaTemplate.send(any(ProducerRecord.class))).thenReturn(neverAcked);
 
         // WHEN / THEN
-        assertThatThrownBy(() -> deadLetterPublisher.publish("courses.lifecycle", "k", "{}", "motivo"))
+        assertThatThrownBy(() -> deadLetterPublisher.publish("courses.events", "k", "{}", "motivo"))
                 .isInstanceOf(DeadLetterPublishException.class)
                 .hasCauseInstanceOf(TimeoutException.class);
     }

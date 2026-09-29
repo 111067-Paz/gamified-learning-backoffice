@@ -226,7 +226,7 @@ class IngestionReportServiceImplTest {
         IngestedEvent event = new IngestedEvent();
         event.setEventId("evt-1");
         event.setSourceTeam("T03");
-        event.setTopic("challenges.results");
+        event.setTopic("challenges.events");
         event.setEventType("CHALLENGE_COMPLETED");
         event.setProducer("tema-03-desafios");
         event.setOccurredAt(NOW.minusSeconds(5));
@@ -241,7 +241,7 @@ class IngestionReportServiceImplTest {
         // THEN
         assertEquals("evt-1", dto.getEventId());
         assertEquals("T03", dto.getSourceTeam());
-        assertEquals("challenges.results", dto.getTopic());
+        assertEquals("challenges.events", dto.getTopic());
         assertEquals("CHALLENGE_COMPLETED", dto.getEventType());
         assertEquals("tema-03-desafios", dto.getProducer());
         assertEquals(NOW.minusSeconds(5), dto.getOccurredAt());

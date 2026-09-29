@@ -26,12 +26,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import org.junit.jupiter.api.Tag;
 
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 class ChallengeEventConsumerTest {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
-    private static final String TOPIC = "challenges.results";
+    private static final String TOPIC = "challenges.events";
     private static final String CONSUMER_NAME = "challenges-results-consumer";
     private static final String VALID_ENVELOPE = "{"
             + "\"eventId\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
@@ -246,7 +248,7 @@ class ChallengeEventConsumerTest {
     void onChallengeEvent_dltPublishFails_propagates() {
         // GIVEN
         when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
-        doThrow(new DeadLetterPublishException("challenges.results.DLT", new IllegalStateException("broker down")))
+        doThrow(new DeadLetterPublishException("challenges.events.DLT", new IllegalStateException("broker down")))
                 .when(deadLetterPublisher).publish(anyString(), any(), anyString(), anyString());
 
         // WHEN / THEN

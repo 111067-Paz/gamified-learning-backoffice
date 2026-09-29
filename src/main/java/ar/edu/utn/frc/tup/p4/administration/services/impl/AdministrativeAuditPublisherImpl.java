@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 public class AdministrativeAuditPublisherImpl implements AdministrativeAuditPublisher {
 
     /** Topic shared with T01 when app.audit.topic is missing or blank. */
-    public static final String DEFAULT_AUDIT_TOPIC = "identity.audit";
+    public static final String DEFAULT_AUDIT_TOPIC = "identity.audit.events";
 
     /** Written instead of the value of a sensitive key. */
     public static final String MASK = "****";

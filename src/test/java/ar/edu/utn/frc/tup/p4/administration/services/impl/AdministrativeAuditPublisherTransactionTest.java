@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * JPA tests of the administrative audit publisher (S2 2.3) over the real
- * outbox: the row shares the caller's transaction and lands on identity.audit.
+ * outbox: the row shares the caller's transaction and lands on identity.audit.events.
  */
 @Tag("integration")
 @DataJpaTest
@@ -83,7 +83,7 @@ class AdministrativeAuditPublisherTransactionTest {
     }
 
     @Test
-    @DisplayName("Inside the caller transaction the row goes to identity.audit with the full envelope")
+    @DisplayName("Inside the caller transaction the row goes to identity.audit.events with the full envelope")
     void publish_insideTransaction_persistsRowOnAuditTopic() throws Exception {
         // WHEN
         publisher.publish(event("model-7"));
@@ -93,7 +93,7 @@ class AdministrativeAuditPublisherTransactionTest {
         assertEquals(1, rows.size());
         OutboxMessage row = rows.get(0);
         assertEquals(OutboxStatus.PENDING, row.getStatus());
-        assertEquals("identity.audit", row.getTopic());
+        assertEquals("identity.audit.events", row.getTopic());
         assertEquals("usr-admin-1", row.getParamKey());
         assertEquals("LLM_MODEL", row.getAggregateType());
         assertEquals("model-7", row.getAggregateId());

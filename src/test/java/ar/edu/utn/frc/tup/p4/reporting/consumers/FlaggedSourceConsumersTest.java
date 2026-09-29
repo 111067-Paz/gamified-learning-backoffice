@@ -9,11 +9,13 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import org.junit.jupiter.api.Tag;
 
 /**
  * Checks that the Sprint 2 sources (S7 7.5) only exist when their flag is on,
  * and that each one delegates to the shared ingestion with its own team.
  */
+@Tag("unit")
 class FlaggedSourceConsumersTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
@@ -21,7 +23,7 @@ class FlaggedSourceConsumersTest {
             .withUserConfiguration(EconomyTransactionConsumer.class, SandboxEventConsumer.class);
 
     @Test
-    @DisplayName("Sin flags no se crea ningún listener de T08 ni de T10")
+@DisplayName("Without flags no T08 or T10 listener is created")
     void context_flagsOff_createsNoListener() {
         contextRunner.run(context -> {
             assertThat(context).doesNotHaveBean(EconomyTransactionConsumer.class);
@@ -30,7 +32,7 @@ class FlaggedSourceConsumersTest {
     }
 
     @Test
-    @DisplayName("Con el flag de T08 solo se crea el listener de economy.transactions")
+    @DisplayName("With the T08 flag only the accounting.events listener is created")
     void context_t08FlagOn_createsOnlyEconomyListener() {
         contextRunner.withPropertyValues("ingestion.sources.t08.enabled=true").run(context -> {
             assertThat(context).hasSingleBean(EconomyTransactionConsumer.class);
@@ -39,7 +41,7 @@ class FlaggedSourceConsumersTest {
     }
 
     @Test
-    @DisplayName("Con el flag de T10 solo se crea el listener de sandbox.events")
+    @DisplayName("With the T10 flag only the sandbox.events listener is created")
     void context_t10FlagOn_createsOnlySandboxListener() {
         contextRunner.withPropertyValues("ingestion.sources.t10.enabled=true").run(context -> {
             assertThat(context).hasSingleBean(SandboxEventConsumer.class);
@@ -48,11 +50,11 @@ class FlaggedSourceConsumersTest {
     }
 
     @Test
-    @DisplayName("El listener de T08 delega con su tema y su nombre de consumer")
+    @DisplayName("The T08 listener delegates with its topic and consumer name")
     void onEconomyTransaction_delegatesWithT08() {
         // GIVEN
         RawEnvelopeIngestor ingestor = mock(RawEnvelopeIngestor.class);
-        ConsumerRecord<String, String> record = new ConsumerRecord<>("economy.transactions", 0, 0L, "k", "{}");
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("accounting.events", 0, 0L, "k", "{}");
 
         // WHEN
         new EconomyTransactionConsumer(ingestor).onEconomyTransaction(record);
@@ -63,7 +65,7 @@ class FlaggedSourceConsumersTest {
     }
 
     @Test
-    @DisplayName("El listener de T10 delega con su tema y su nombre de consumer")
+    @DisplayName("The T10 listener delegates with its topic and consumer name")
     void onSandboxEvent_delegatesWithT10() {
         // GIVEN
         RawEnvelopeIngestor ingestor = mock(RawEnvelopeIngestor.class);
