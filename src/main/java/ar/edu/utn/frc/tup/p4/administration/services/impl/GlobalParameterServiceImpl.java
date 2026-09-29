@@ -60,7 +60,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     private final ParameterChangeRecorder parameterChangeRecorder;
 
     /**
-     * Publishes administrative actions to the identity.audit.events stream through the
+     * Publishes administrative actions to the
+     * identity.audit.events stream through the
      * transactional outbox (S2 2.3).
      */
     private final AdministrativeAuditPublisher administrativeAuditPublisher;
@@ -142,7 +143,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     }
 
     /**
-     * Emits the parameter changed audit event towards Tema 01 through the transactional outbox.
+     * Emits the parameter changed audit event towards
+     * Tema 01 through the transactional outbox.
      *
      * @param saved the saved parameter entity
      * @param previousValue the value prior to update
@@ -153,7 +155,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .action("PARAMETER_CHANGED")
                 .target("GlobalParameter")
                 .targetKey(saved.getParamKey())
-                .oldValue(toSnapshot(previousValue))
+                .oldValue(previousValue == null ? null : toSnapshot(previousValue))
                 .newValue(toSnapshot(saved.getValue()))
                 .actorId(actorId)
                 .actorRole("ADMIN")
@@ -163,14 +165,15 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     }
 
     /**
-     * Converts a parameter value to a snapshot map for the audit event.
+     * Converts a parameter value to a snapshot map
+     * for the audit event.
      *
      * @param val parameter value
-     * @return snapshot map or null
+     * @return snapshot map, never null
      */
     private Map<String, Object> toSnapshot(Object val) {
         if (val == null) {
-            return null;
+            return Collections.emptyMap();
         }
         if (val instanceof Map<?, ?> map) {
             Map<String, Object> result = new LinkedHashMap<>();
