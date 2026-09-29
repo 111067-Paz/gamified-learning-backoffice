@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
@@ -8,7 +9,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
-import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
+import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,7 +49,7 @@ class GlobalParameterServiceImplOutboxTest {
     private ParameterChangeRecorder parameterChangeRecorder;
 
     @Mock
-    private ParameterAuditPublisher parameterAuditPublisher;
+    private AdministrativeAuditPublisher administrativeAuditPublisher;
 
     @Mock
     private GlobalParameterMapper parameterMapper;
@@ -89,9 +90,11 @@ class GlobalParameterServiceImplOutboxTest {
         globalParameterService.update("PAR-13", request, "idem-1", "usr-admin");
 
         // THEN
-        InOrder order = inOrder(globalParameterRepository, parameterChangeRecorder, idempotencyKeyGuard);
+        InOrder order = inOrder(globalParameterRepository, parameterChangeRecorder, administrativeAuditPublisher,
+                idempotencyKeyGuard);
         order.verify(globalParameterRepository).saveAndFlush(sampleParameter);
         order.verify(parameterChangeRecorder).record(sampleParameter, 1);
+        order.verify(administrativeAuditPublisher).publish(any(AdministrativeAuditEventDto.class));
         order.verify(idempotencyKeyGuard).remember(any(String.class), any(String.class),
                 any(ParameterResponseDto.class));
     }
@@ -115,6 +118,7 @@ class GlobalParameterServiceImplOutboxTest {
 
         // THEN
         verify(parameterChangeRecorder).record(sampleParameter, null);
+        verify(administrativeAuditPublisher).publish(any(AdministrativeAuditEventDto.class));
     }
 
     @Test
@@ -134,6 +138,7 @@ class GlobalParameterServiceImplOutboxTest {
         // THEN
         assertSame(cached, result);
         verifyNoInteractions(parameterChangeRecorder);
+        verifyNoInteractions(administrativeAuditPublisher);
     }
 
     @Test
@@ -151,6 +156,7 @@ class GlobalParameterServiceImplOutboxTest {
         assertThrows(ParameterNotFoundException.class,
                 () -> globalParameterService.update("PAR-99", request, "idem-4", "usr-admin"));
         verifyNoInteractions(parameterChangeRecorder);
+        verifyNoInteractions(administrativeAuditPublisher);
     }
 
     @Test
@@ -169,5 +175,6 @@ class GlobalParameterServiceImplOutboxTest {
         assertThrows(InvalidParameterValueException.class,
                 () -> globalParameterService.update("PAR-18", request, "idem-5", "usr-admin"));
         verifyNoInteractions(parameterChangeRecorder);
+        verifyNoInteractions(administrativeAuditPublisher);
     }
 }

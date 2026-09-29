@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.dtos.audit.ParameterAuditPayloadDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
@@ -10,21 +10,19 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
-import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.context.request.RequestAttributes;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -62,9 +60,10 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     private final ParameterChangeRecorder parameterChangeRecorder;
 
     /**
-     * Publishes parameter change audit events to Kafka for Tema 01 (US-01 T11).
+     * Publishes administrative actions to the identity.audit.events stream through the
+     * transactional outbox (S2 2.3).
      */
-    private final ParameterAuditPublisher parameterAuditPublisher;
+    private final AdministrativeAuditPublisher administrativeAuditPublisher;
 
     /**
      * Returns the full catalog of active global parameters.
@@ -143,35 +142,46 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     }
 
     /**
-     * Emits the parameter changed audit event towards Tema 01.
+     * Emits the parameter changed audit event towards Tema 01 through the transactional outbox.
      *
      * @param saved the saved parameter entity
      * @param previousValue the value prior to update
      * @param actorId identifier of the actor
      */
     private void publishAuditEvent(GlobalParameter saved, Object previousValue, String actorId) {
-        ParameterAuditPayloadDto auditPayload = ParameterAuditPayloadDto.builder()
-                .action("UPDATE")
+        AdministrativeAuditEventDto auditPayload = AdministrativeAuditEventDto.builder()
+                .action("PARAMETER_CHANGED")
                 .target("GlobalParameter")
                 .targetKey(saved.getParamKey())
-                .oldValue(previousValue)
-                .newValue(saved.getValue())
-                .version(saved.getVersion())
+                .oldValue(toSnapshot(previousValue))
+                .newValue(toSnapshot(saved.getValue()))
                 .actorId(actorId)
                 .actorRole("ADMIN")
                 .build();
 
-        String traceparent = null;
-        String requestId = null;
-        RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
-        if (requestAttributes instanceof ServletRequestAttributes servletAttributes) {
-            HttpServletRequest httpRequest = servletAttributes.getRequest();
-            traceparent = httpRequest.getHeader("traceparent");
-            requestId = httpRequest.getHeader("X-Request-Id");
-            auditPayload.setClientIp(httpRequest.getRemoteAddr());
-        }
+        administrativeAuditPublisher.publish(auditPayload);
+    }
 
-        parameterAuditPublisher.publishParameterChangedAudit(auditPayload, traceparent, requestId);
+    /**
+     * Converts a parameter value to a snapshot map for the audit event.
+     *
+     * @param val parameter value
+     * @return snapshot map or null
+     */
+    private Map<String, Object> toSnapshot(Object val) {
+        if (val == null) {
+            return null;
+        }
+        if (val instanceof Map<?, ?> map) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                result.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+            return result;
+        }
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("value", val);
+        return snapshot;
     }
 
     /**
