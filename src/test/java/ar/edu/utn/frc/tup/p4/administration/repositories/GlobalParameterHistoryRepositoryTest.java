@@ -18,15 +18,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("Tests unitarios para GlobalParameterHistoryRepository")
+@DisplayName("Unit tests for GlobalParameterHistoryRepository")
 class GlobalParameterHistoryRepositoryTest {
 
     @Mock
     private GlobalParameterHistoryRepository globalParameterHistoryRepository;
 
     @Test
-    @DisplayName("findByParamKeyOrderByVersionAsc debe retornar el historial cronológico")
-    void findByParamKeyOrderByVersionAsc_claveExistente_retornaListaOrdenada() {
+    @DisplayName("findByParamKeyOrderByVersionAsc returns chronological history")
+    void findByParamKeyOrderByVersionAsc_existingKey_returnsChronologicalList() {
         // GIVEN
         String key = "PAR-13";
         GlobalParameterHistory h1 = GlobalParameterHistory.builder()
@@ -42,7 +42,7 @@ class GlobalParameterHistoryRepositoryTest {
                 .paramKey(key)
                 .value(5)
                 .version(2)
-                .reason("Ajuste por reunión")
+                .reason("Meeting adjustment")
                 .updatedAt(LocalDateTime.now())
                 .build();
 
@@ -60,8 +60,8 @@ class GlobalParameterHistoryRepositoryTest {
     }
 
     @Test
-    @DisplayName("findByParamKeyOrderByVersionAsc debe retornar lista vacía si no hay historial")
-    void findByParamKeyOrderByVersionAsc_claveInexistente_retornaVacio() {
+    @DisplayName("findByParamKeyOrderByVersionAsc returns empty list when no history exists")
+    void findByParamKeyOrderByVersionAsc_nonExistingKey_returnsEmptyList() {
         // GIVEN
         String key = "PAR-99";
         when(globalParameterHistoryRepository.findByParamKeyOrderByVersionAsc(key)).thenReturn(List.of());
@@ -71,7 +71,7 @@ class GlobalParameterHistoryRepositoryTest {
 
         // THEN
         assertNotNull(result);
-        assertFalse(!result.isEmpty());
+        assertTrue(result.isEmpty());
         verify(globalParameterHistoryRepository).findByParamKeyOrderByVersionAsc(key);
     }
 }
