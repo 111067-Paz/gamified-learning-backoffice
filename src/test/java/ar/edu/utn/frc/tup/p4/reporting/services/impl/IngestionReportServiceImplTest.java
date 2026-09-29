@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -72,7 +73,7 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Borde: 15 minutos exactos con umbral 15 sigue al día")
+    @DisplayName("Boundary: exactly threshold minutes is considered fresh")
     void toStats_exactlyThresholdMinutes_isFresh() {
         // WHEN
         SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(
@@ -85,7 +86,7 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Borde: 16 minutos con umbral 15 está desactualizado")
+    @DisplayName("Boundary: one minute over threshold is considered stale")
     void toStats_oneMinuteOverThreshold_isStale() {
         // WHEN
         SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(
@@ -97,7 +98,7 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Un tema que nunca publicó está desactualizado y sin minutos")
+    @DisplayName("A source team that never published is stale without minutes")
     void toStats_neverPublished_isStaleWithoutMinutes() {
         // WHEN
         SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter("T02", null), THRESHOLD, NOW);
@@ -109,7 +110,7 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Un último evento en el futuro (relojes desfasados) cuenta como 0 minutos")
+    @DisplayName("Last event in the future counts as zero minutes")
     void toStats_lastEventInTheFuture_countsAsZeroMinutes() {
         // WHEN
         SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(
@@ -121,7 +122,7 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Los contadores del tema pasan tal cual al reporte")
+    @DisplayName("Counters from source team are copied as is to stats")
     void toStats_counters_areCopied() {
         // WHEN
         SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(
@@ -136,7 +137,7 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("El umbral sale de PAR-23 cuando está configurado")
+    @DisplayName("Freshness threshold comes from PAR-23 when configured")
     void findAllSourceStats_par23Configured_usesItsValue() {
         // GIVEN
         givenPar23(30);
@@ -152,7 +153,7 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Sin PAR-23 en el registro el umbral es 15")
+    @DisplayName("Without PAR-23 in registry threshold defaults to 15")
     void freshnessThresholdMinutes_par23Missing_returnsDefault() {
         // GIVEN
         when(globalParameterService.findByKey(anyString())).thenThrow(new ParameterNotFoundException("PAR-23"));
@@ -162,7 +163,7 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Un PAR-23 que no es número usa 15")
+    @DisplayName("A non-numeric PAR-23 value defaults threshold to 15")
     void freshnessThresholdMinutes_par23NotANumber_returnsDefault() {
         // GIVEN
         givenPar23("quince");
@@ -172,7 +173,7 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Un PAR-23 en cero usa 15")
+    @DisplayName("A zero PAR-23 value defaults threshold to 15")
     void freshnessThresholdMinutes_par23Zero_returnsDefault() {
         // GIVEN
         givenPar23(0);
@@ -182,21 +183,24 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Sin tema se piden los últimos eventos de todos con el límite pedido")
-    void findLatestEvents_withoutSourceTeam_queriesEveryTeam() {
+    @DisplayName("Null or blank source team queries latest events of all teams")
+    void findLatestEvents_nullOrBlankSourceTeam_queriesEveryTeam() {
         // GIVEN
         when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50))).thenReturn(List.of());
 
         // WHEN
-        List<IngestedEventDto> events = service.findLatestEvents(" ", 50);
+        List<IngestedEventDto> eventsNull = service.findLatestEvents(null, 50);
+        List<IngestedEventDto> eventsBlank = service.findLatestEvents(" ", 50);
 
         // THEN
-        assertTrue(events.isEmpty());
+        assertTrue(eventsNull.isEmpty());
+        assertTrue(eventsBlank.isEmpty());
+        verify(ingestedEventRepository, times(2)).findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50));
         verify(ingestedEventRepository, never()).findBySourceTeamOrderByReceivedAtDesc(anyString(), any());
     }
 
     @Test
-    @DisplayName("Con tema se filtra por ese tema, sin espacios")
+    @DisplayName("With source team filters by trimmed team name")
     void findLatestEvents_withSourceTeam_filtersByTrimmedTeam() {
         // GIVEN
         when(ingestedEventRepository.findBySourceTeamOrderByReceivedAtDesc("T03", PageRequest.of(0, 10)))
@@ -210,7 +214,7 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Un límite fuera de 1..200 se rechaza sin consultar")
+    @DisplayName("Limit out of 1..200 range is rejected without querying repository")
     void findLatestEvents_limitOutOfRange_throwsIllegalArgument() {
         // WHEN / THEN
         assertThrows(IllegalArgumentException.class, () -> service.findLatestEvents(null, 0));
@@ -220,7 +224,7 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("El mapeo de evento a DTO copia cada campo")
+    @DisplayName("Mapping from ingested event entity to DTO copies every field")
     void findLatestEvents_mapsEveryField() {
         // GIVEN
         IngestedEvent event = new IngestedEvent();

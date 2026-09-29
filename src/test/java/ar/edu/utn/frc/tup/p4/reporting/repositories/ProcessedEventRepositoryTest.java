@@ -38,7 +38,7 @@ class ProcessedEventRepositoryTest {
 
     @Test
     @DisplayName("The same eventId cannot be inserted twice for the same consumer")
-    void mismoEventIdYConsumidor_rechazaDuplicado() {
+    void saveAndFlush_duplicateEventIdSameConsumer_throwsDataIntegrityViolationException() {
         repository.saveAndFlush(event(CONSUMER, EVENT_ID, "PAR-13", 1));
 
         assertThrows(DataIntegrityViolationException.class,
@@ -47,7 +47,7 @@ class ProcessedEventRepositoryTest {
 
     @Test
     @DisplayName("The same eventId is accepted for a different consumer")
-    void mismoEventIdOtroConsumidor_seAcepta() {
+    void saveAndFlush_sameEventIdDifferentConsumer_persistsSuccessfully() {
         repository.saveAndFlush(event(CONSUMER, EVENT_ID, "PAR-13", 1));
         repository.saveAndFlush(event(OTHER_CONSUMER, EVENT_ID, "PAR-13", 1));
 
@@ -57,13 +57,13 @@ class ProcessedEventRepositoryTest {
 
     @Test
     @DisplayName("existsByConsumerAndEventId distinguishes an unseen event")
-    void eventoNuevo_noFiguraComoProcesado() {
+    void existsByConsumerAndEventId_unseenEvent_returnsFalse() {
         assertFalse(repository.existsByConsumerAndEventId(CONSUMER, EVENT_ID));
     }
 
     @Test
     @DisplayName("findLastVersion returns the highest version applied for the key")
-    void ultimaVersionPorClave_devuelveLaMasAlta() {
+    void findLastVersion_multipleVersionsForAggregateKey_returnsHighestVersion() {
         repository.saveAndFlush(event(CONSUMER, "evt-1", "PAR-13", 1));
         repository.saveAndFlush(event(CONSUMER, "evt-2", "PAR-13", 3));
         repository.saveAndFlush(event(CONSUMER, "evt-3", "PAR-01", 9));
@@ -73,13 +73,13 @@ class ProcessedEventRepositoryTest {
 
     @Test
     @DisplayName("findLastVersion is empty when the key has not been seen yet")
-    void ultimaVersionClaveNueva_vacia() {
+    void findLastVersion_unseenAggregateKey_returnsEmpty() {
         assertTrue(repository.findLastVersion(CONSUMER, "PAR-99").isEmpty());
     }
 
     @Test
     @DisplayName("processed_at is automatically populated in UTC upon persisting")
-    void processedAt_seCompletaAlPersistir() {
+    void saveAndFlush_validEvent_populatesProcessedAtInUtc() {
         ProcessedEvent saved = repository.saveAndFlush(event(CONSUMER, EVENT_ID, "PAR-13", 1));
 
         assertEquals(0, saved.getProcessedAt().getOffset().getTotalSeconds());
