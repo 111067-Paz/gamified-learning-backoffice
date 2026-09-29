@@ -24,7 +24,7 @@ class IngestionCounterRepositoryTest {
     private IngestionCounterRepository repository;
 
     @Test
-    @DisplayName("Un contador nuevo arranca en cero y sin último evento")
+    @DisplayName("New counter starts at zero and without last event")
     void saveAndFlush_newCounter_startsAtZeroWithoutLastEvent() {
         // GIVEN
         repository.saveAndFlush(IngestionCounter.emptyFor("T02"));
@@ -40,7 +40,7 @@ class IngestionCounterRepositoryTest {
     }
 
     @Test
-    @DisplayName("Los contadores y el último evento se actualizan sobre la misma fila del equipo")
+    @DisplayName("Counters and last event are updated on the same team row")
     void saveAndFlush_existingTeam_updatesSameRow() {
         // GIVEN
         repository.saveAndFlush(IngestionCounter.emptyFor("T03"));
@@ -64,7 +64,7 @@ class IngestionCounterRepositoryTest {
     }
 
     @Test
-    @DisplayName("El reporte de frescura recibe los equipos ordenados por código")
+    @DisplayName("Freshness report retrieves teams sorted by code")
     void findAllByOrderBySourceTeamAsc_severalTeams_returnsSortedByTeam() {
         // GIVEN
         repository.saveAndFlush(IngestionCounter.emptyFor("T03"));
@@ -78,7 +78,7 @@ class IngestionCounterRepositoryTest {
     }
 
     @Test
-    @DisplayName("Procesar un evento suma uno y mueve el último evento sin tocar los otros contadores")
+    @DisplayName("Increment processed adds one and updates last event without touching other counters")
     void incrementProcessed_existingTeam_addsOneAndMovesLastEvent() {
         // GIVEN
         repository.saveAndFlush(IngestionCounter.emptyFor("T03"));
@@ -98,7 +98,7 @@ class IngestionCounterRepositoryTest {
     }
 
     @Test
-    @DisplayName("Duplicados y DLT suman en su propia columna y no mueven el último evento")
+    @DisplayName("Duplicates and dead letter increments add to their own columns without modifying last event")
     void incrementDuplicatesAndDeadLettered_existingTeam_addOneEachWithoutLastEvent() {
         // GIVEN
         repository.saveAndFlush(IngestionCounter.emptyFor("T02"));
@@ -117,7 +117,7 @@ class IngestionCounterRepositoryTest {
     }
 
     @Test
-    @DisplayName("Sumar a un equipo sin contador no actualiza ninguna fila")
+    @DisplayName("Incrementing non-existing team counter updates zero rows")
     void incrementDuplicates_unknownTeam_updatesNothing() {
         // WHEN
         int updated = repository.incrementDuplicates("T99");
