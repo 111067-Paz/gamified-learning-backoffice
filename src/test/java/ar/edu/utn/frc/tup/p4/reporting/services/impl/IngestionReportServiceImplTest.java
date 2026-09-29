@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -182,16 +183,19 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Blank source team returns empty list without querying repository")
-    void findLatestEvents_blankSourceTeam_returnsEmptyList() {
+    @DisplayName("Null or blank source team queries latest events of all teams")
+    void findLatestEvents_nullOrBlankSourceTeam_queriesEveryTeam() {
         // GIVEN
         when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50))).thenReturn(List.of());
 
         // WHEN
-        List<IngestedEventDto> events = service.findLatestEvents(" ", 50);
+        List<IngestedEventDto> eventsNull = service.findLatestEvents(null, 50);
+        List<IngestedEventDto> eventsBlank = service.findLatestEvents(" ", 50);
 
         // THEN
-        assertTrue(events.isEmpty());
+        assertTrue(eventsNull.isEmpty());
+        assertTrue(eventsBlank.isEmpty());
+        verify(ingestedEventRepository, times(2)).findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50));
         verify(ingestedEventRepository, never()).findBySourceTeamOrderByReceivedAtDesc(anyString(), any());
     }
 
