@@ -148,6 +148,20 @@ public class GlobalExceptionHandlerTest {
     }
 
     @Test
+    @DisplayName("Spring routes IllegalStateException to the catch-all (500), not to the bad-request handler")
+    public void resolveMethod_illegalStateException_resolvesToGeneralHandler() {
+        // GIVEN
+        ExceptionHandlerMethodResolver resolver = new ExceptionHandlerMethodResolver(GlobalExceptionHandler.class);
+
+        // WHEN
+        Method resolved = resolver.resolveMethod(new IllegalStateException("Broken internal state"));
+
+        // THEN
+        assertNotNull(resolved);
+        assertEquals("handleGeneralException", resolved.getName());
+    }
+
+    @Test
     @DisplayName("handleAccessDenied returns 403 with the same message as the security edge")
     public void handleAccessDenied_insufficientPermissions_returnsForbidden() {
         // GIVEN
