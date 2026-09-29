@@ -1,0 +1,258 @@
+package ar.edu.utn.frc.tup.p4.reporting.consumers;
+
+import ar.edu.utn.frc.tup.p4.reporting.exceptions.DeadLetterPublishException;
+import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
+import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import org.junit.jupiter.api.Tag;
+
+@ExtendWith(MockitoExtension.class)
+@Tag("unit")
+class ChallengeEventConsumerTest {
+
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
+    private static final String TOPIC = "challenges.events";
+    private static final String CONSUMER_NAME = "challenges-results-consumer";
+    private static final String VALID_ENVELOPE = "{"
+            + "\"eventId\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
+            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"eventVersion\":1,"
+            + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-desafios\","
+            + "\"payload\":{\"intentoId\":\"int-77412\",\"desafioId\":\"des-prog4-001\","
+            + "\"studentId\":\"alu-9843\",\"courseId\":\"cur-2026-2w2\",\"resultado\":\"APROBADO\","
+            + "\"tiempoResolucionSegundos\":420,\"intentosRealizados\":2,\"usoTutorIa\":true,"
+            + "\"cantidadConsultasIa\":3,\"xpGanada\":240,"
+            + "\"parametrosAplicados\":{\"xpBase\":250,\"versionXpBase\":2}}}";
+    private static final String LEGACY_ENVELOPE_NO_VERSION = "{"
+            + "\"eventId\":\"4b1e2c3d-0001-4a5b-8c6d-000000000001\",\"eventType\":\"CHALLENGE_COMPLETED\","
+            + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-desafios\","
+            + "\"payload\":{\"intentoId\":\"int-1\",\"studentId\":\"alu-1\",\"courseId\":\"cur-1\","
+            + "\"xpGanada\":100}}";
+    private static final String UNHANDLED_EVENT_TYPE = "{"
+            + "\"eventId\":\"4b1e2c3d-0002-4a5b-8c6d-000000000002\",\"eventType\":\"CHALLENGE_STARTED\","
+            + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-desafios\",\"payload\":{}}";
+    private static final String MALFORMED_ENVELOPE = "{ not a json }";
+    private static final String MISSING_EVENT_ID = "{\"eventType\":\"CHALLENGE_COMPLETED\",\"payload\":{}}";
+    private static final String MALFORMED_PAYLOAD = "{\"eventId\":\"4b1e2c3d-0003-4a5b-8c6d-000000000003\","
+            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"payload\":\"not-an-object\"}";
+    private static final String NON_UUID_EVENT_ID = "{\"eventId\":\"evt-1\",\"eventType\":\"CHALLENGE_COMPLETED\","
+            + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:20:00Z\",\"payload\":{}}";
+
+    @Mock
+    private ProcessedEventRegistry processedEventRegistry;
+
+    @Mock
+    private DeadLetterPublisher deadLetterPublisher;
+
+    @Mock
+    private IngestionRecorder ingestionRecorder;
+
+    private ChallengeEventConsumer challengeEventConsumer;
+
+    @BeforeEach
+    void setUp() {
+        challengeEventConsumer = new ChallengeEventConsumer(
+                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder);
+    }
+
+    private ConsumerRecord<String, String> record(String key, String value) {
+        return new ConsumerRecord<>(TOPIC, 0, 0L, key, value);
+    }
+
+    @Test
+    @DisplayName("A valid CHALLENGE_COMPLETED envelope is evaluated by the idempotency registry")
+    void onChallengeEvent_validChallengeCompleted_evaluatesIdempotency() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
+
+        // THEN
+        verify(processedEventRegistry)
+                .shouldProcess("18c9d0e1-f2a3-4456-78bc-901234567890", "CHALLENGE_COMPLETED", TOPIC, CONSUMER_NAME);
+    }
+
+    @Test
+    @DisplayName("A duplicate eventId is discarded without throwing")
+    void onChallengeEvent_duplicateEventId_doesNotThrow() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+
+        // WHEN & THEN
+        assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("An envelope without eventVersion (legacy 5-field format) is still accepted")
+    void onChallengeEvent_envelopeWithoutEventVersion_doesNotThrow() {
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", LEGACY_ENVELOPE_NO_VERSION)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("An unhandled eventType is logged and does not throw")
+    void onChallengeEvent_unhandledEventType_doesNotThrow() {
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", UNHANDLED_EVENT_TYPE)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("A malformed envelope is logged, sent to the DLT and never reaches the registry")
+    void onChallengeEvent_malformedEnvelope_doesNotReachTheRegistry() {
+        assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record(null, MALFORMED_ENVELOPE)))
+                .doesNotThrowAnyException();
+        verifyNoInteractions(processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MALFORMED_ENVELOPE), anyString());
+    }
+
+    @Test
+    @DisplayName("An envelope missing eventId is logged, sent to the DLT and never reaches the registry")
+    void onChallengeEvent_missingEventId_doesNotReachTheRegistry() {
+        assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record(null, MISSING_EVENT_ID)))
+                .doesNotThrowAnyException();
+        verifyNoInteractions(processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MISSING_EVENT_ID), anyString());
+    }
+
+    @Test
+    @DisplayName("A payload that cannot be mapped to ChallengeCompletedPayload is logged, sent to the DLT "
+            + "and does not throw")
+    void onChallengeEvent_malformedPayload_sendsToDlt() {
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD)))
+                .doesNotThrowAnyException();
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MALFORMED_PAYLOAD), anyString());
+    }
+
+    @Test
+    @DisplayName("A valid event is never sent to the DLT")
+    void onChallengeEvent_validEvent_neverSendsToDlt() {
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
+        verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("A valid CHALLENGE_COMPLETED is recorded as processed for T03")
+    void onChallengeEvent_validChallengeCompleted_recordsProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("An unhandled eventType is still recorded as processed: it was received and accepted")
+    void onChallengeEvent_unhandledEventType_recordsProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", UNHANDLED_EVENT_TYPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A duplicate eventId is recorded as duplicate and never as processed")
+    void onChallengeEvent_duplicateEventId_recordsDuplicate() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A malformed envelope is recorded as dead-lettered without an envelope")
+    void onChallengeEvent_malformedEnvelope_recordsDeadLettered() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record(null, MALFORMED_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+
+    @Test
+    @DisplayName("An envelope missing eventId is recorded as dead-lettered")
+    void onChallengeEvent_missingEventId_recordsDeadLettered() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record(null, MISSING_EVENT_ID));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+
+    @Test
+    @DisplayName("A payload that cannot be mapped is recorded as dead-lettered, not as processed")
+    void onChallengeEvent_malformedPayload_recordsDeadLetteredOnly() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("An eventId that is not a UUID breaks the contract: sent to the DLT, never reaches the registry")
+    void onChallengeEvent_nonUuidEventId_sendsToDlt() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", NON_UUID_EVENT_ID));
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(NON_UUID_EVENT_ID), anyString());
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
+        verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("A failed DLT publish propagates, so the transaction rolls back and the offset is not committed")
+    void onChallengeEvent_dltPublishFails_propagates() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        doThrow(new DeadLetterPublishException("challenges.events.DLT", new IllegalStateException("broker down")))
+                .when(deadLetterPublisher).publish(anyString(), any(), anyString(), anyString());
+
+        // WHEN / THEN
+        assertThatThrownBy(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD)))
+                .isInstanceOf(DeadLetterPublishException.class);
+    }
+}

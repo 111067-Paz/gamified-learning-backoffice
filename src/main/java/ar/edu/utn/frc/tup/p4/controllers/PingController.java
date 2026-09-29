@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.controllers;
 
-import ar.edu.utn.frc.tup.p4.dtos.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -37,7 +37,7 @@ public class PingController {
                             schema = @Schema(implementation = ErrorApi.class))
             )
     })
-    @GetMapping("/ping")
+    @GetMapping({"${app.api.public-path}/ping", "/ping"})
     public String pong() {
         return "pong";
     }

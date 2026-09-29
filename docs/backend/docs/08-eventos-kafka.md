@@ -1,0 +1,78 @@
+# 08 — Eventos con Kafka
+
+Broker elegido: **Kafka** (ADR-003). **RabbitMQ** queda como alternativa. Mismos patrones de confiabilidad: **Outbox + at-least-once + idempotencia**.
+
+## Envelope común (`EventEnvelope<T>`)
+
+Todos los eventos de la plataforma se publican en el Value de Kafka serializados en JSON bajo el contrato canónico acordado con Tema 11 (Notificaciones):
+
+```json
+{
+  "eventId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "eventType": "GLOBAL_CONFIGURATION_CHANGED",
+  "eventVersion": 1,
+  "timestamp": "2026-09-20T14:30:00Z",
+  "producer": "tema-12-backoffice",
+  "payload": {}
+}
+```
+
+> **Metadatos de Transporte (Headers de Kafka):** `traceparent`, `X-Request-Id`, `actorId` y `role` no van en el body; viajan en los **headers del registro de Kafka** para separar contexto de transporte de la carga útil de negocio.
+
+
+## Topics y particiones
+
+| Topic | Eventos | Rol Backoffice | Partición |
+|---|---|---|---|
+| `administration.events` | GlobalConfigurationChanged, ModelProviderChanged, ModelFunctionChanged | **Publica** | por `key` |
+| `audit.events` (v1) | ParameterChanged, ModelProviderChanged, EvaluatorActivated, GlobalRead (auditoría RF-AUD-*) | **Publica** (T01 persiste) | por `actorId` |
+| `identity.events` | AdminCreated/Deleted, AdminRecoveryExecuted, RoleChanged | Tema 01; payloads **pendientes de contrato** | por `actorId` |
+| `retention.events` | RetentionDecisionCreated, DataAnonymized | Tema 01; payload acordado, schema externo **pendiente** | por `courseId` |
+| `course.events` | CourseCreated/Activated/Archived, matrícula | **Consume** (lectura) | por `courseId` |
+| `challenge.events` | **IntentoDesafioFinalizado** (hecho único con XP/monedas y desglose) · **IntentoDesafioCerrado** | **Consume** (read models engagement) | por `courseId` |
+| `bank.events` | **AccountBalanceChanged** (saldo por alumno/curso) | **Consume** (frescura; REST para replay) | por `courseId` |
+| `survey.events`, `ranking.events`, `roadmap.events` | eventos de los Temas 02 (encuestas CSAT)/10 | **Consume** (lectura) | por `courseId` |
+
+> **T08 (Banco):** además del **REST** (`/api/bank/**`) para replay/inicial, **nos suscribimos** al evento de actualización de saldo por alumno/curso (nombre/payload a confirmar con Banco; naming alineado con la lista de canales que publica **T11**).
+> **T03 (Desafíos):** ingesta por **eventos** (`challenge.events` — hecho único), no por endpoints de agregación (acordado con T03).
+
+Cada **consumer group** pertenece a un consumidor. Idempotencia por `event_id` y `version` (descarta `v <= local`). Los read models se reconstruyen vía **contratos de lectura (REST)**. **Frescura de lectura ≤ 15 min** (decisión de arquitectura).
+
+## Outbox
+
+Persistir el cambio y el `OutboxMessage` en la **misma transacción**; un publisher envía luego al topic. Evita "commit sin evento". T01 usa el mismo mecanismo (`outbox_events`).
+
+### Trazabilidad como headers de Kafka (US-02 T11)
+
+Quien crea el `OutboxMessage` guarda en la fila el `X-Request-Id` y el `traceparent` del request HTTP (columnas opcionales `request_id` y `traceparent`). En los cambios de parámetro lo hace `ParameterChangeRecorderImpl`, que toma ambos valores del MDC que completa `GatewayAuthenticationFilter` (claves `MDC_REQUEST_ID` y `MDC_TRACEPARENT`). El publisher los reenvía como **headers de Kafka** con esos mismos nombres, también cuando deriva la fila al DLT. El envelope guardado en `payload` no se modifica. Una fila escrita fuera de un request HTTP se publica sin esos headers.
+
+## Idempotencia
+
+Cada evento lleva `event_id`; el consumidor registra los procesados en `ProcessedEvent(event_id, consumer)` y ignora duplicados.
+
+## Retención (acuerdo con T01)
+
+Al recibir `DataAnonymized`/`RetentionDecisionCreated` (payload `entityType`/`entityId`), el Backoffice **alinea sus read models de reporting** (purga/anonimiza el dato correspondiente). **Nunca purga por su cuenta** ni inicia retención.
+
+## Flujo de ejemplo
+
+```text
+Administration & Configuration Service
+  │ GlobalConfigurationChanged / ModelProviderChanged (administration.events)
+  │ ParameterChanged / ModelProviderChanged / EvaluatorActivated / GlobalRead (audit.events)
+  ▼
+Kafka
+  ├──► Temas 03/05/07/08/10 (consumen la configuración)
+  └──► Tema 01 — persiste auditoría (audit.events)
+```
+
+```text
+Temas 02/04/05/07/08/10
+  │ eventos de cohorte, encuestas, práctica, evaluación, banco, roadmap
+  ▼
+Kafka (topics de cada tema)
+  ▼
+Reporting & Analytics Service (consumer group: reporting → read models)
+```
+
+> Fuente: `backoffice_backend_requerimientos_arquitectura.md` (§11-§14, §12 topics).

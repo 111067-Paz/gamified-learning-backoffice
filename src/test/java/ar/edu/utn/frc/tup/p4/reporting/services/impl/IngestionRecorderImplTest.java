@@ -1,0 +1,179 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.impl;
+
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
+import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import org.junit.jupiter.api.Tag;
+
+@ExtendWith(MockitoExtension.class)
+@Tag("unit")
+class IngestionRecorderImplTest {
+
+    private static final String TEAM = "T03";
+    private static final String TOPIC = "challenges.events";
+    private static final UUID EVENT_ID = UUID.fromString("18c9d0e1-f2a3-4456-78bc-901234567890");
+    private static final Instant TIMESTAMP = Instant.parse("2026-09-19T15:20:00Z");
+
+    @Mock
+    private IngestedEventRepository ingestedEventRepository;
+
+    @Mock
+    private IngestionCounterRepository ingestionCounterRepository;
+
+    @InjectMocks
+    private IngestionRecorderImpl ingestionRecorder;
+
+    private static EventEnvelope<JsonNode> envelope(Instant timestamp, String producer, JsonNode payload) {
+        return new EventEnvelope<>(EVENT_ID, "CHALLENGE_COMPLETED", 1, timestamp, producer, payload);
+    }
+
+    private static JsonNode payload() {
+        return JsonNodeFactory.instance.objectNode().put("courseId", "cur-2026-2w2");
+    }
+
+    private IngestedEvent recordProcessedAndCaptureEvent(EventEnvelope<JsonNode> envelope) {
+        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
+        ingestionRecorder.record(TEAM, TOPIC, envelope, IngestionOutcome.PROCESSED);
+        ArgumentCaptor<IngestedEvent> saved = ArgumentCaptor.forClass(IngestedEvent.class);
+        verify(ingestedEventRepository).save(saved.capture());
+        return saved.getValue();
+    }
+
+    @Test
+    @DisplayName("A processed event is stored with the envelope data and adds to the team counter")
+    void record_processed_storesEventAndIncrementsProcessed() {
+        // GIVEN
+        EventEnvelope<JsonNode> envelope = envelope(TIMESTAMP, "tema-03-desafios", payload());
+
+        // WHEN
+        IngestedEvent event = recordProcessedAndCaptureEvent(envelope);
+
+        // THEN
+        assertEquals(EVENT_ID.toString(), event.getEventId());
+        assertEquals(TEAM, event.getSourceTeam());
+        assertEquals(TOPIC, event.getTopic());
+        assertEquals("CHALLENGE_COMPLETED", event.getEventType());
+        assertEquals("tema-03-desafios", event.getProducer());
+        assertEquals(OffsetDateTime.ofInstant(TIMESTAMP, ZoneOffset.UTC), event.getOccurredAt());
+        assertEquals("{\"courseId\":\"cur-2026-2w2\"}", event.getPayload());
+        verify(ingestionCounterRepository).incrementProcessed(TEAM, event.getReceivedAt());
+    }
+
+    @Test
+    @DisplayName("The first time a team appears its counter is created at zero")
+    void record_firstEventOfTeam_createsEmptyCounter() {
+        // GIVEN
+        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(false);
+
+        // WHEN
+        ingestionRecorder.record(TEAM, TOPIC, null, IngestionOutcome.DEAD_LETTERED);
+
+        // THEN
+        ArgumentCaptor<IngestionCounter> created = ArgumentCaptor.forClass(IngestionCounter.class);
+        verify(ingestionCounterRepository).saveAndFlush(created.capture());
+        assertEquals(TEAM, created.getValue().getSourceTeam());
+        assertEquals(0, created.getValue().getEventsProcessed());
+    }
+
+    @Test
+    @DisplayName("A team that already has a counter is not created again")
+    void record_knownTeam_doesNotCreateCounter() {
+        // GIVEN
+        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
+
+        // WHEN
+        ingestionRecorder.record(TEAM, TOPIC, null, IngestionOutcome.DEAD_LETTERED);
+
+        // THEN
+        verify(ingestionCounterRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("A duplicate only adds to duplicates: the event is not stored")
+    void record_duplicate_incrementsDuplicatesOnly() {
+        // GIVEN
+        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
+
+        // WHEN
+        ingestionRecorder.record(TEAM, TOPIC, envelope(TIMESTAMP, "tema-03-desafios", payload()),
+                IngestionOutcome.DUPLICATE);
+
+        // THEN
+        verify(ingestionCounterRepository).incrementDuplicates(TEAM);
+        verify(ingestedEventRepository, never()).save(any());
+        verify(ingestionCounterRepository, never()).incrementProcessed(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("A dead-lettered event only adds to dead letters, even without an envelope")
+    void record_deadLetteredWithoutEnvelope_incrementsDeadLetteredOnly() {
+        // GIVEN
+        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
+
+        // WHEN
+        ingestionRecorder.record(TEAM, TOPIC, null, IngestionOutcome.DEAD_LETTERED);
+
+        // THEN
+        verify(ingestionCounterRepository).incrementDeadLettered(TEAM);
+        verify(ingestedEventRepository, never()).save(any());
+    }
+
+    @Test
+@DisplayName("A processed event without an envelope is a programming error")
+    void record_processedWithoutEnvelope_throwsIllegalArgument() {
+        // GIVEN
+        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
+
+        // WHEN / THEN
+        assertThrows(IllegalArgumentException.class,
+                () -> ingestionRecorder.record(TEAM, TOPIC, null, IngestionOutcome.PROCESSED));
+        verify(ingestedEventRepository, never()).save(any());
+    }
+
+    @Test
+@DisplayName("Without a producer timestamp the reception instant is used")
+    void record_processedWithoutTimestamp_usesReceptionInstant() {
+        // WHEN
+        IngestedEvent event = recordProcessedAndCaptureEvent(envelope(null, "tema-03-desafios", payload()));
+
+        // THEN
+        assertEquals(event.getReceivedAt(), event.getOccurredAt());
+    }
+
+    @Test
+    @DisplayName("A legacy envelope without producer is stored as unknown producer and no payload")
+    void record_processedWithoutProducerNorPayload_storesUnknownProducer() {
+        // WHEN
+        IngestedEvent event = recordProcessedAndCaptureEvent(envelope(TIMESTAMP, null, null));
+
+        // THEN
+        assertEquals(IngestionRecorderImpl.UNKNOWN_PRODUCER, event.getProducer());
+        assertNull(event.getPayload());
+    }
+}

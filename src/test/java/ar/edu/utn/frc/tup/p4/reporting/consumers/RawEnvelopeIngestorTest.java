@@ -1,0 +1,113 @@
+package ar.edu.utn.frc.tup.p4.reporting.consumers;
+
+import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
+import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class RawEnvelopeIngestorTest {
+
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
+    private static final String EVENT_ID = "4b1e2c3d-0008-4a5b-8c6d-000000000008";
+    private static final String TOPIC = "accounting.events";
+    private static final String TEAM = "T08";
+    private static final String CONSUMER_NAME = "economy-transactions-consumer";
+    private static final String VALID_ENVELOPE = "{\"eventId\":\"" + EVENT_ID + "\",\"eventType\":\"BALANCE_CHANGED\","
+            + "\"eventVersion\":1,\"timestamp\":\"2026-09-26T12:00:00Z\",\"producer\":\"tema-08-banco\","
+            + "\"payload\":{\"studentId\":\"alu-1\",\"balance\":120}}";
+    private static final String MALFORMED_ENVELOPE = "{ not a json }";
+    private static final String MISSING_EVENT_ID = "{\"eventType\":\"BALANCE_CHANGED\",\"payload\":{}}";
+
+    @Mock
+    private ProcessedEventRegistry processedEventRegistry;
+
+    @Mock
+    private DeadLetterPublisher deadLetterPublisher;
+
+    @Mock
+    private IngestionRecorder ingestionRecorder;
+
+    private RawEnvelopeIngestor ingestor;
+
+    @BeforeEach
+    void setUp() {
+        ingestor = new RawEnvelopeIngestor(
+                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder);
+    }
+
+    private static ConsumerRecord<String, String> record(String value) {
+        return new ConsumerRecord<>(TOPIC, 0, 0L, "alu-1", value);
+    }
+
+    @Test
+    @DisplayName("Un envelope válido se deduplica con el consumer indicado y se registra como procesado")
+    void ingest_validEnvelope_recordsProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess(EVENT_ID, "BALANCE_CHANGED", TOPIC, CONSUMER_NAME);
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+        verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Un reenvío se registra como duplicado y no como procesado")
+    void ingest_duplicate_recordsDuplicate() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("Un envelope mal formado va al DLT y se registra sin envelope")
+    void ingest_malformedEnvelope_sendsToDltAndRecordsDeadLettered() {
+        // WHEN
+        ingestor.ingest(record(MALFORMED_ENVELOPE), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MALFORMED_ENVELOPE), anyString());
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
+        verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("Un envelope sin eventId va al DLT y no llega a la deduplicación")
+    void ingest_missingEventId_sendsToDltAndRecordsDeadLettered() {
+        // WHEN
+        ingestor.ingest(record(MISSING_EVENT_ID), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MISSING_EVENT_ID), anyString());
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verifyNoInteractions(processedEventRegistry);
+    }
+}

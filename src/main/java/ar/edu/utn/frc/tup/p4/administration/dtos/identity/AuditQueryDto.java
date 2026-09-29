@@ -1,0 +1,62 @@
+package ar.edu.utn.frc.tup.p4.administration.dtos.identity;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+
+import java.time.Instant;
+
+/**
+ * Query filters of the T01 audit history. Every field is optional; the
+ * dates are ISO-8601 instants in UTC (Z) or with an explicit offset.
+ */
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class AuditQueryDto {
+
+    /** Smallest page size accepted. */
+    public static final int MIN_LIMIT = 1;
+
+    /** Largest page size agreed with T01. */
+    public static final int MAX_LIMIT = 100;
+
+    /** Audited resource, for example PAR-01. */
+    @Schema(description = "Audited resource", example = "PAR-13")
+    private String resource;
+
+    /** Identifier of the actor who ran the operation. */
+    @Schema(description = "Identifier of the actor who ran the operation")
+    private String actorId;
+
+    /** Event type to filter by. */
+    @Schema(description = "Event type to filter by", example = "PARAMETER_CHANGED")
+    private String eventType;
+
+    /** Lower bound of the time range. */
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+    @Schema(description = "Start of the time range (ISO-8601 instant)", example = "2026-09-26T00:00:00Z")
+    private Instant from;
+
+    /** Upper bound of the time range. */
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
+    @Schema(description = "End of the time range (ISO-8601 instant)", example = "2026-09-27T23:59:59Z")
+    private Instant to;
+
+    /** Number of records requested in the page. */
+    @Min(value = MIN_LIMIT, message = "limit must be between 1 and 100")
+    @Max(value = MAX_LIMIT, message = "limit must be between 1 and 100")
+    @Schema(description = "Page size: 1 to 100, 50 by default", example = "50")
+    private Integer limit;
+
+    /** Initial offset of the page. */
+    @Min(value = 0, message = "offset must be zero or positive")
+    @Schema(description = "Initial offset, 0 by default", example = "0")
+    private Integer offset;
+}

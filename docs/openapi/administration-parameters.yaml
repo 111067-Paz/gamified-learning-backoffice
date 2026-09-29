@@ -1,0 +1,381 @@
+openapi: 3.0.3
+info:
+  title: Backoffice - Parametros globales (HU01)
+  version: 1.0.0
+  description: |
+    Contrato REST de los parametros globales del Backoffice (Tema 12), HU01 - Modificacion y versionado.
+
+    **ESTADO: CONGELADO (2026-09-24).**
+    El formato de `{key}` (`PAR-XX`) esta confirmado por el seed del registro (#229), la longitud minima del
+    motivo quedo definida en 10 caracteres, y `GlobalExceptionHandler` mapea `ParameterNotFoundException` (404)
+    e `InvalidParameterValueException` (400). Cambios posteriores requieren una nueva version del contrato.
+
+    Reglas generales:
+    - El Gateway de T01 valida el JWT y propaga el contexto (`X-User-Id`, `X-User-Roles`, `traceparent`,
+      `X-Request-Id`). El Backoffice nunca valida firma ni expiracion del token; el cliente no envia esos headers.
+    - Roles reales: `ADMIN`, `PROFESOR`, `ALUMNO`. Solo `ADMIN` modifica. `PROFESOR` solo lee los valores vigentes,
+      sin ver quien los cambio ni el historial (RF-CFG-05). No existe el rol `AUDITOR`.
+    - El cambio aplica de inmediato y hacia adelante: no hay fecha de vigencia y nunca recalcula valores historicos
+      (RF-CFG-06).
+    - Los parametros validos son los del registro (PAR-01..18 confirmados, sin PAR-03/06/07/12, que son externos).
+    - Todo error usa el DTO `ErrorApi` de catedra: `{timestamp, status, error, message}`.
+  contact:
+    name: tpi-backoffice
+    email: tpi-backoffice@tup.com
+  x-contract-status: frozen
+servers:
+  - url: http://localhost:8080
+    description: Local
+tags:
+  - name: Parameters
+    description: Catalogo vigente y modificacion de parametros globales.
+paths:
+  /api/administration/parameters:
+    get:
+      tags: [Parameters]
+      operationId: listParameters
+      summary: Catalogo vigente de parametros
+      description: |
+        Devuelve el valor vigente y la version de cada parametro del registro.
+        Roles: `ADMIN`, `PROFESOR`. La respuesta nunca incluye quien modifico el parametro ni su historial.
+      responses:
+        '200':
+          description: Catalogo vigente.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ParameterResponse'
+              example:
+                - key: PAR-01
+                  value:
+                    easy: 100
+                    medium: 250
+                    hard: 500
+                  version: 3
+                - key: PAR-13
+                  value: 3
+                  version: 1
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/administration/parameters/{key}:
+    get:
+      tags: [Parameters]
+      operationId: getParameter
+      summary: Valor vigente de un parametro
+      description: |
+        Devuelve el valor vigente y la version del parametro indicado.
+        Roles: `ADMIN`, `PROFESOR`. La respuesta nunca incluye quien modifico el parametro ni su historial.
+      parameters:
+        - $ref: '#/components/parameters/ParameterKey'
+      responses:
+        '200':
+          description: Valor vigente del parametro.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParameterResponse'
+              example:
+                key: PAR-13
+                value: 3
+                version: 1
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ParameterNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Parameters]
+      operationId: updateParameter
+      summary: Modificar un parametro
+      description: |
+        Crea una nueva version del parametro con el valor indicado. Rol: solo `ADMIN`.
+
+        - **CA1** - Cambio valido: `200 OK` con el valor y la version resultantes. Aplica de inmediato, hacia adelante.
+        - **CA2** - Si se reenvia la misma `Idempotency-Key` dentro del TTL (24 h), se devuelve el resultado anterior sin
+          crear otra version. La clave identifica la operacion: no se compara con el parametro ni con el cuerpo del
+          reintento. Pasado el TTL, se procesa como una solicitud nueva.
+        - **CA3** - Un `PROFESOR` (o cualquier rol distinto de `ADMIN`) recibe `403` y no se modifica nada.
+        - **CA4** - Valor fuera de rango: `400` con un mensaje claro. (El `422` para validacion semantica queda
+          pendiente hasta que se mapee la excepcion correspondiente.)
+
+        El motivo es obligatorio, con un minimo de 10 caracteres.
+        El actor del cambio se toma del header `X-User-Id` que inyecta el Gateway; el cliente no lo envia.
+      parameters:
+        - $ref: '#/components/parameters/ParameterKey'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateParameterRequest'
+            example:
+              value: 3
+              reason: Ajuste acordado en la reunion de catedra del sprint 1
+      responses:
+        '200':
+          description: |
+            Parametro modificado (o resultado previo si la `Idempotency-Key` ya fue procesada).
+            Devuelve el valor y la version resultantes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ParameterResponse'
+              example:
+                key: PAR-13
+                value: 3
+                version: 2
+        '400':
+          description: |
+            Solicitud invalida: falta el header `Idempotency-Key`, el cuerpo es invalido (valor nulo, motivo vacio o
+            demasiado corto) o el valor esta fuera de rango.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorApi'
+              examples:
+                missingIdempotencyKey:
+                  summary: Falta el header Idempotency-Key (mensaje indicativo, lo define el handler centralizado)
+                  value:
+                    timestamp: '2026-09-19T10:15:30.123'
+                    status: 400
+                    error: Bad Request
+                    message: El header Idempotency-Key es obligatorio
+                invalidBody:
+                  summary: Cuerpo invalido (si fallan varias validaciones, los mensajes se unen con "; ")
+                  value:
+                    timestamp: '2026-09-19T10:15:30.123'
+                    status: 400
+                    error: Bad Request
+                    message: El motivo debe tener al menos 10 caracteres
+                outOfRangePercentage:
+                  summary: Valor fuera de rango (parametro porcentual)
+                  value:
+                    timestamp: '2026-09-19T10:15:30.123'
+                    status: 400
+                    error: Bad Request
+                    message: El valor para PAR-04 debe ser un porcentaje entre 0 y 100
+                outOfRangePositiveInteger:
+                  summary: Valor fuera de rango (entero positivo)
+                  value:
+                    timestamp: '2026-09-19T10:15:30.123'
+                    status: 400
+                    error: Bad Request
+                    message: El valor para PAR-13 debe ser un número entero mayor a 0
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ParameterNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /api/administration/parameters/{key}/history:
+    get:
+      tags: [Parameters]
+      operationId: getParameterHistory
+      summary: Historial de versiones de un parametro
+      description: |
+        Devuelve la lista inmutable de cambios historicos de un parametro ordenados de forma descendente (version mas reciente primero).
+        Roles: `ADMIN`. Incluye el valor anterior, motivo, actor y fecha del cambio.
+      parameters:
+        - $ref: '#/components/parameters/ParameterKey'
+      responses:
+        '200':
+          description: Historial de versiones del parametro.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ParameterHistoryResponse'
+              example:
+                - version: 2
+                  value: 4
+                  previousValue: 3
+                  reason: "Ajuste tras feedback de docentes"
+                  changedBy: "admin-001"
+                  changedAt: "2026-09-20T14:30:00"
+                - version: 1
+                  value: 3
+                  previousValue: null
+                  reason: "SYSTEM_SEED"
+                  changedBy: "SYSTEM"
+                  changedAt: "2026-09-18T10:00:00"
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/ParameterNotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+components:
+  parameters:
+    ParameterKey:
+      name: key
+      in: path
+      required: true
+      description: |
+        Identificador del parametro en el registro, con el formato `PAR-XX` (ej. `PAR-01`).
+      schema:
+        type: string
+        example: PAR-13
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Clave de idempotencia generada por el cliente (se recomienda un UUID v4). Reenviar la misma clave devuelve el
+        resultado anterior sin crear otra version. Si falta, la respuesta es `400`.
+      schema:
+        type: string
+        example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+  schemas:
+    ParameterResponse:
+      type: object
+      description: Estado vigente de un parametro.
+      required: [key, name, description, value, version, status, valueType, consumers]
+      properties:
+        key:
+          type: string
+          description: Identificador del parametro en el registro (`PAR-XX`).
+          example: PAR-13
+        name:
+          type: string
+          description: Nombre descriptivo del parametro.
+          example: "Maximo de reintentos"
+        description:
+          type: string
+          description: Descripcion detallada del impacto del parametro.
+          example: "Limite de reintentos permitidos por desafio antes de penalizar."
+        value:
+          description: |
+            Valor vigente. Es JSON libre (numero, texto, arreglo u objeto) y su forma depende de cada parametro.
+          example: 3
+        version:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Numero de version vigente; se incrementa en cada cambio.
+          example: 2
+        status:
+          type: string
+          description: Estado del parametro (ACTIVE, DEPRECATED, CANDIDATE).
+          example: ACTIVE
+        valueType:
+          type: string
+          description: Tipo de dato del parametro (INTEGER, PERCENTAGE, STRING, JSON, ARRAY).
+          example: INTEGER
+        consumers:
+          type: array
+          items:
+            type: string
+          description: Lista de microservicios consumidores (ej. T03, T05).
+          example: ["T03", "T05"]
+        updatedAt:
+          type: string
+          format: date-time
+          description: Fecha y hora de la ultima modificacion.
+          example: "2026-09-20T14:30:00"
+    ParameterHistoryResponse:
+      type: object
+      description: Registro de una version historica de un parametro.
+      required: [version, value, reason, changedBy, changedAt]
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: Numero de version registrado.
+          example: 2
+        value:
+          description: Valor asignado en esta version.
+          example: 4
+        previousValue:
+          description: Valor de la version previa inmediata (null en la version inicial).
+          example: 3
+        reason:
+          type: string
+          description: Motivo o justificacion documentada del cambio.
+          example: "Ajuste tras feedback de docentes"
+        changedBy:
+          type: string
+          description: Identificador del usuario o servicio que realizo el cambio.
+          example: "admin-001"
+        changedAt:
+          type: string
+          format: date-time
+          description: Fecha y hora en que se registro el cambio.
+          example: "2026-09-20T14:30:00"
+    UpdateParameterRequest:
+      type: object
+      description: Nuevo valor del parametro y motivo del cambio.
+      required: [value, reason]
+      properties:
+        value:
+          description: |
+            Nuevo valor. JSON libre (numero, texto, arreglo u objeto); no puede ser nulo. Debe estar dentro del rango
+            permitido para el parametro.
+          example: 3
+        reason:
+          type: string
+          description: |
+            Motivo del cambio. Obligatorio, no puede estar en blanco. Longitud minima: 10 caracteres.
+          example: Ajuste acordado en la reunion de catedra del sprint 1
+    ErrorApi:
+      type: object
+      description: Formato oficial de error de la catedra.
+      required: [timestamp, status, error, message]
+      properties:
+        timestamp:
+          type: string
+          description: Instante del error en formato ISO-8601 sin zona horaria.
+          example: '2026-09-19T10:15:30.123'
+        status:
+          type: integer
+          format: int32
+          description: Codigo HTTP.
+          example: 400
+        error:
+          type: string
+          description: Descripcion estandar del codigo HTTP.
+          example: Bad Request
+        message:
+          type: string
+          description: Detalle legible del error.
+          example: El valor del parametro PAR-13 esta fuera del rango permitido
+  responses:
+    Forbidden:
+      description: El rol del solicitante no tiene permiso para esta operacion. No se modifica nada.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApi'
+          example:
+            timestamp: '2026-09-19T10:15:30.123'
+            status: 403
+            error: Forbidden
+            message: Acceso denegado o permisos insuficientes
+    ParameterNotFound:
+      description: El parametro indicado no existe en el registro.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApi'
+          example:
+            timestamp: '2026-09-19T10:15:30.123'
+            status: 404
+            error: Not Found
+            message: 'Parámetro no encontrado con la clave: PAR-99'
+    InternalServerError:
+      description: Error interno del servidor.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApi'
+          example:
+            timestamp: '2026-09-19T10:15:30.123'
+            status: 500
+            error: Internal Server Error
+            message: Ha ocurrido un error interno en el servidor.

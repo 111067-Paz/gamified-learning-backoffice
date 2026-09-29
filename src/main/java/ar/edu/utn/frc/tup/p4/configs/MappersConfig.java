@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.configs;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import org.modelmapper.Conditions;
 import org.modelmapper.ModelMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,18 +19,6 @@ public class MappersConfig {
     @Bean
     public ModelMapper modelMapper() {
         return new ModelMapper();
-    }
-
-    /**
-     * The ModelMapper bean to merge objects.
-     * @return the ModelMapper to use in updates.
-     */
-    @Bean("mergerMapper")
-    public ModelMapper mergerMapper() {
-        ModelMapper mapper =  new ModelMapper();
-        mapper.getConfiguration()
-                .setPropertyCondition(Conditions.isNotNull());
-        return mapper;
     }
 
     /**

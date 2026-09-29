@@ -1,0 +1,143 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.impl;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
+import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+
+/**
+ * Read side of the ingestion monitor (S7, HU08/HU10): per-team counters with
+ * their freshness, and the latest accepted events.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class IngestionReportServiceImpl implements IngestionStatsQuery, IngestedEventQuery {
+
+    /** Global parameter holding the freshness threshold in minutes. */
+    static final String FRESHNESS_PARAMETER_KEY = "PAR-23";
+
+    /** Threshold used while PAR-23 is not configured or holds an invalid value. */
+    static final int DEFAULT_THRESHOLD_MINUTES = 15;
+
+    /** Upper bound of the latest-events page. */
+    static final int MAX_EVENTS_LIMIT = 200;
+
+    /** Per-team running totals. */
+    private final IngestionCounterRepository ingestionCounterRepository;
+
+    /** Append-only store of the accepted events. */
+    private final IngestedEventRepository ingestedEventRepository;
+
+    /** Source of PAR-23. */
+    private final GlobalParameterService globalParameterService;
+
+    /** Entity to DTO mapping. */
+    private final ModelMapper modelMapper;
+
+    // Deliberately not @Transactional: a missing PAR-23 makes findByKey throw
+    // inside its own transaction, which marks any enclosing one rollback-only;
+    // the fallback to 15 would then end in UnexpectedRollbackException (500).
+    /**
+     * Counters and freshness of every source team, sorted by team.
+     *
+     * @return one entry per source team, empty when none was recorded
+     */
+    @Override
+    public List<SourceIngestionStatsDto> findAllSourceStats() {
+        int thresholdMinutes = freshnessThresholdMinutes();
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        return ingestionCounterRepository.findAllByOrderBySourceTeamAsc().stream()
+                .map(counter -> toStats(counter, thresholdMinutes, now))
+                .toList();
+    }
+
+    /**
+     * Latest accepted events, newest first.
+     *
+     * @param sourceTeam team to filter by; null or blank returns every team
+     * @param limit maximum number of events, between 1 and 200
+     * @return the events, empty when none matches
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<IngestedEventDto> findLatestEvents(String sourceTeam, int limit) {
+        if (limit < 1 || limit > MAX_EVENTS_LIMIT) {
+            throw new IllegalArgumentException("limit debe estar entre 1 y " + MAX_EVENTS_LIMIT);
+        }
+        PageRequest page = PageRequest.of(0, limit);
+        List<IngestedEvent> events = sourceTeam == null || sourceTeam.isBlank()
+                ? ingestedEventRepository.findAllByOrderByReceivedAtDesc(page)
+                : ingestedEventRepository.findBySourceTeamOrderByReceivedAtDesc(sourceTeam.trim(), page);
+        return events.stream()
+                .map(event -> modelMapper.map(event, IngestedEventDto.class))
+                .toList();
+    }
+
+    /**
+     * Freshness threshold from PAR-23, or 15 when missing or not a positive number.
+     *
+     * @return the threshold in minutes
+     */
+    int freshnessThresholdMinutes() {
+        ParameterResponseDto parameter;
+        try {
+            parameter = globalParameterService.findByKey(FRESHNESS_PARAMETER_KEY);
+        } catch (ParameterNotFoundException e) {
+            return DEFAULT_THRESHOLD_MINUTES;
+        }
+        if (parameter.getValue() instanceof Number minutes && minutes.intValue() > 0) {
+            return minutes.intValue();
+        }
+        log.warn("{} holds an invalid freshness threshold '{}', using {} minutes",
+                FRESHNESS_PARAMETER_KEY, parameter.getValue(), DEFAULT_THRESHOLD_MINUTES);
+        return DEFAULT_THRESHOLD_MINUTES;
+    }
+
+    // A team is fresh while the whole minutes since its last event do not
+    // exceed the threshold: with 15, 15 minutes is still fresh and 16 is stale.
+    // A team that never published is stale, there is no fresh data from it.
+    /**
+     * Builds the stats of one team at a given instant.
+     *
+     * @param counter the team's running totals
+     * @param thresholdMinutes freshness threshold in minutes
+     * @param now instant the report is computed at
+     * @return the team's stats
+     */
+    static SourceIngestionStatsDto toStats(IngestionCounter counter, int thresholdMinutes, OffsetDateTime now) {
+        OffsetDateTime lastEventAt = counter.getLastEventAt();
+        Long minutesSinceLastEvent = lastEventAt == null
+                ? null
+                : Math.max(0L, Duration.between(lastEventAt, now).toMinutes());
+        boolean stale = minutesSinceLastEvent == null || minutesSinceLastEvent > thresholdMinutes;
+        return SourceIngestionStatsDto.builder()
+                .sourceTeam(counter.getSourceTeam())
+                .lastEventAt(lastEventAt)
+                .eventsProcessed(counter.getEventsProcessed())
+                .duplicatesDiscarded(counter.getDuplicatesDiscarded())
+                .deadLettered(counter.getDeadLettered())
+                .stale(stale)
+                .minutesSinceLastEvent(minutesSinceLastEvent)
+                .thresholdMinutes(thresholdMinutes)
+                .build();
+    }
+}

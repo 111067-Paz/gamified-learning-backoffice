@@ -1,0 +1,197 @@
+package ar.edu.utn.frc.tup.p4.administration.controllers;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/**
+ * REST controller for the global parameters registry (HU01).
+ * Thin layer: validates the input and delegates to the use case port.
+ * Contract: {@code docs/openapi/administration-parameters.yaml}.
+ */
+@RestController
+@RequestMapping({"${app.api.private-path:/api/backoffice}/parameters", "/api/administration/parameters"})
+@RequiredArgsConstructor
+@Tag(name = "Parameters", description = "Current catalog and mutation of global parameters")
+public class ParameterController {
+
+    /** OpenAPI response code of a successful call. */
+    private static final String HTTP_OK = "200";
+
+    /** OpenAPI response code of a caller without the required role. */
+    private static final String HTTP_FORBIDDEN = "403";
+
+    /** OpenAPI response code of an unexpected failure. */
+    private static final String HTTP_SERVER_ERROR = "500";
+
+    /** OpenAPI description of an unexpected failure. */
+    private static final String SERVER_ERROR_DESCRIPTION = "Internal Server Error";
+
+    /**
+     * Use case port for the parameters registry.
+     */
+    private final GlobalParameterService parameterService;
+
+    /**
+     * Lists the current catalog of parameters.
+     * @return the current value and version of every parameter
+     */
+    @Operation(
+            summary = "Active catalog of parameters",
+            description = "Returns current value and version of each parameter. "
+                    + "Roles: ADMIN, PROFESSOR and services with MS + backoffice.parameters.read "
+                    + "(legacy READ_PARAMS still accepted). "
+                    + "Never exposes change author nor history.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = HTTP_OK, description = "Current catalog"),
+            @ApiResponse(
+                    responseCode = HTTP_FORBIDDEN,
+                    description = "Forbidden: insufficient permissions",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
+    @GetMapping
+    public List<ParameterResponseDto> findAll() {
+        return parameterService.findAll();
+    }
+
+    /**
+     * Gets the current value of one parameter.
+     * @param key parameter identifier, e.g. "PAR-01"
+     * @return the current value and version of the parameter
+     */
+    @Operation(
+            summary = "Current value of a parameter",
+            description = "Returns current value and version of the parameter. "
+                    + "Roles: ADMIN, PROFESSOR and services with MS + backoffice.parameters.read "
+                    + "(legacy READ_PARAMS still accepted). "
+                    + "Never exposes change author nor history.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = HTTP_OK, description = "Current parameter value"),
+            @ApiResponse(
+                    responseCode = HTTP_FORBIDDEN,
+                    description = "Forbidden: insufficient permissions",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Parameter does not exist in registry",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
+    @GetMapping("/{key}")
+    public ParameterResponseDto findByKey(
+            @Parameter(description = "Parameter identifier in registry (PAR-XX)", example = "PAR-13")
+            @PathVariable("key") String key) {
+        return parameterService.findByKey(key);
+    }
+
+    /**
+     * Modifies a parameter, going forward and creating a new version.
+     * @param key parameter identifier, e.g. "PAR-01"
+     * @param idempotencyKey client generated key used to deduplicate retries
+     * @param actorId identifier of the acting user, injected by the gateway
+     * @param request new value and reason for the change
+     * @return the resulting value and version
+     */
+    @Operation(
+            summary = "Modify a parameter",
+            description = "Creates a new version with the specified value; applies immediately going forward. "
+                    + "Role: ADMIN only. Resending the same Idempotency-Key returns the previous result without "
+                    + "creating another version.")
+    @ApiResponses(value = {
+            @ApiResponse(
+                    responseCode = HTTP_OK,
+                    description = "Parameter modified; returns resulting value and version"),
+            @ApiResponse(
+                    responseCode = "400",
+                    description = "Missing Idempotency-Key, invalid body, or out-of-range value",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_FORBIDDEN,
+                    description = "Forbidden: insufficient permissions",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Parameter does not exist in registry",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PutMapping("/{key}")
+    public ParameterResponseDto update(
+            @Parameter(description = "Parameter identifier in registry (PAR-XX)", example = "PAR-13")
+            @PathVariable("key") String key,
+            @Parameter(description = "Idempotency key generated by client (UUID v4 recommended)")
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            // Optional on purpose: arguments resolve before @PreAuthorize, so a
+            // required header answered 400 to a service token instead of 403.
+            // Every user principal carries it: the Gateway filter requires it.
+            @Parameter(hidden = true) @RequestHeader(value = "X-User-Id", required = false) String actorId,
+            @Valid @RequestBody UpdateParameterRequestDto request) {
+        return parameterService.update(key, request, idempotencyKey, actorId);
+    }
+
+    /**
+     * Gets the historical audit log of a parameter.
+     * @param key parameter identifier, e.g. "PAR-13"
+     * @return list of versions and change reasons, from newest to oldest
+     */
+    @Operation(
+            summary = "Version history of a parameter",
+            description = "Returns immutable change history with previous values, reason and author. Role: ADMIN only.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = HTTP_OK, description = "Chronological version history"),
+            @ApiResponse(
+                    responseCode = HTTP_FORBIDDEN,
+                    description = "Forbidden: requires ADMIN role",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Parameter does not exist in registry",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PreAuthorize(SecurityExpressions.ADMIN)
+    @GetMapping("/{key}/history")
+    public List<ParameterHistoryResponseDto> findHistoryByKey(
+            @Parameter(description = "Parameter identifier in registry (PAR-XX)", example = "PAR-13")
+            @PathVariable("key") String key) {
+        return parameterService.findHistoryByKey(key);
+    }
+}
