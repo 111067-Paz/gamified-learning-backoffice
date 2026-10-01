@@ -1,0 +1,375 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.risk;
+
+import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class AcademicRiskClassifierTest {
+
+    private static final OffsetDateTime REFERENCE_NOW = OffsetDateTime.of(2026, 10, 1, 12, 0, 0, 0, ZoneOffset.UTC);
+
+    private AcademicRiskClassifier classifier;
+    private RiskProperties properties;
+
+    @BeforeEach
+    void setUp() {
+        classifier = new AcademicRiskClassifier();
+        properties = new RiskProperties();
+    }
+
+    @Test
+    @DisplayName("Case 1 - Inactivity limit RED: 11 days inactive -> RED with INACTIVITY_GT_10_DAYS")
+    void evaluate_inactivityLimitRed_returnsRed() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(5)
+                .passed(4)
+                .failed(1)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(11))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INACTIVITY_RED));
+    }
+
+    @Test
+    @DisplayName("Case 2 - Inactivity limit YELLOW: 5 days inactive -> YELLOW with INACTIVITY_5_TO_10_DAYS")
+    void evaluate_inactivityLimitYellow_returnsYellow() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(5)
+                .passed(4)
+                .failed(1)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(5))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INACTIVITY_YELLOW));
+    }
+
+    @Test
+    @DisplayName("Case 3 - Failure rate limit RED: 100 attempts, 61 failed (61% > 60%) -> RED with FAILURE_RATE_GT_60")
+    void evaluate_failureRateLimitRed_returnsRed() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(100)
+                .passed(39)
+                .failed(61)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_FAILURE_RATE_RED));
+    }
+
+    @Test
+    @DisplayName("Case 4 - Failure rate limit YELLOW: 100 attempts, 40 failed (40% >= 40%) -> YELLOW with FAILURE_RATE_40_TO_60")
+    void evaluate_failureRateLimitYellow_returnsYellow() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(100)
+                .passed(60)
+                .failed(40)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_FAILURE_RATE_YELLOW));
+    }
+
+    @Test
+    @DisplayName("Case 5 - Approval rate limit GREEN: 100 attempts, 70 passed (70% >= 70%) -> GREEN with APPROVAL_RATE_GE_70")
+    void evaluate_approvalRateLimitGreen_returnsGreen() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(100)
+                .passed(70)
+                .failed(30)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_APPROVAL_RATE_GREEN));
+    }
+
+    @Test
+    @DisplayName("Case 6 (Rule R-1) - Intermediate gap: 3 attempts, 2 passed (67% approval, 33% fail), 2 days inactive -> YELLOW with MODERATE_PERFORMANCE_GAP")
+    void evaluate_intermediateGapRuleR1_returnsYellow() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(3)
+                .passed(2)
+                .failed(1)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(2))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_MODERATE_GAP));
+    }
+
+    @Test
+    @DisplayName("Case 7 (Rule R-2) - Below min attempts: 2 attempts, 0 passed, 1 day inactive -> GREEN with INSUFFICIENT_SAMPLE")
+    void evaluate_belowMinAttemptsRuleR2_returnsGreen() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(2)
+                .passed(0)
+                .failed(2)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INSUFFICIENT_SAMPLE));
+    }
+
+    @Test
+    @DisplayName("Case 8 (Rule R-2) - At min attempts: 3 attempts, 1 passed, 2 failed (67% fail) -> RED with FAILURE_RATE_GT_60")
+    void evaluate_atMinAttemptsRuleR2_returnsRed() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(3)
+                .passed(1)
+                .failed(2)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_FAILURE_RATE_RED));
+    }
+
+    @Test
+    @DisplayName("Case 9 (Precedence) - 10 attempts (90% passed) but 14 days inactive -> Inactivity wins -> RED")
+    void evaluate_precedenceInactivityWins_returnsRed() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(10)
+                .passed(9)
+                .failed(1)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(14))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INACTIVITY_RED));
+    }
+
+    @Test
+    @DisplayName("Case 10 (Taiga Scenario 1) - 5 attempts (40% passed / 60% fail), 14 days inactive -> RED")
+    void evaluate_taigaScenario1_returnsRed() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(5)
+                .passed(2)
+                .failed(3)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(14))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INACTIVITY_RED));
+    }
+
+    @Test
+    @DisplayName("Case 11 (Taiga Scenario 2) - 5 attempts (80% passed / 20% fail), 7 days inactive -> YELLOW")
+    void evaluate_taigaScenario2_returnsYellow() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(5)
+                .passed(4)
+                .failed(1)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(7))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INACTIVITY_YELLOW));
+    }
+
+    @Test
+    @DisplayName("Case 12 (Taiga Scenario 3) - 5 attempts (80% passed / 20% fail), 1 day inactive -> GREEN")
+    void evaluate_taigaScenario3_returnsGreen() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(5)
+                .passed(4)
+                .failed(1)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_APPROVAL_RATE_GREEN));
+    }
+
+    @Test
+    @DisplayName("Lives exhausted flag - when enabled and lives exhausted > 0, returns RED")
+    void evaluate_livesExhaustedEnabled_returnsRed() {
+        // GIVEN
+        properties.setLivesExhaustedEnabled(true);
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(5)
+                .passed(5)
+                .failed(0)
+                .livesExhausted(2)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_LIVES_EXHAUSTED));
+    }
+
+    @Test
+    @DisplayName("Lives exhausted flag - when disabled and lives exhausted > 0, does not trigger RED")
+    void evaluate_livesExhaustedDisabled_doesNotTriggerRed() {
+        // GIVEN
+        properties.setLivesExhaustedEnabled(false);
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(5)
+                .passed(5)
+                .failed(0)
+                .livesExhausted(2)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+    }
+
+    @Test
+    @DisplayName("Baseline fallback - when lastActivityAt is null, uses enrolledAt")
+    void evaluate_nullLastActivityAt_usesEnrolledAt() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(0)
+                .passed(0)
+                .failed(0)
+                .livesExhausted(0)
+                .lastActivityAt(null)
+                .enrolledAt(REFERENCE_NOW.minusDays(15))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INACTIVITY_RED));
+    }
+
+    @Test
+    @DisplayName("Baseline fallback - when both lastActivityAt and enrolledAt are null, defaults to 0 days inactivity")
+    void evaluate_nullBaselines_defaultsToZeroInactivity() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(0)
+                .lastActivityAt(null)
+                .enrolledAt(null)
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INSUFFICIENT_SAMPLE));
+    }
+
+    @Test
+    @DisplayName("Null arguments throw IllegalArgumentException")
+    void evaluate_nullArguments_throwException() {
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder().build();
+        assertThrows(IllegalArgumentException.class, () -> classifier.classify(null, properties, REFERENCE_NOW));
+        assertThrows(IllegalArgumentException.class, () -> classifier.classify(metrics, null, REFERENCE_NOW));
+        assertThrows(IllegalArgumentException.class, () -> classifier.classify(metrics, properties, null));
+    }
+
+    @Test
+    @DisplayName("RiskEvaluationResult - getJoinedRiskFactors formatting")
+    void riskEvaluationResult_getJoinedRiskFactors() {
+        RiskEvaluationResult empty = RiskEvaluationResult.builder().build();
+        assertNull(empty.getJoinedRiskFactors());
+
+        RiskEvaluationResult single = RiskEvaluationResult.builder()
+                .riskFactors(new java.util.ArrayList<>(java.util.List.of("FACTOR_A")))
+                .build();
+        assertEquals("FACTOR_A", single.getJoinedRiskFactors());
+
+        RiskEvaluationResult multiple = RiskEvaluationResult.builder()
+                .riskFactors(new java.util.ArrayList<>(java.util.List.of("FACTOR_A", "FACTOR_B")))
+                .build();
+        assertEquals("FACTOR_A,FACTOR_B", multiple.getJoinedRiskFactors());
+    }
+}
