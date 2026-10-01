@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Result of an academic risk classification containing the assigned level and contributing factor descriptors.
+ * Result of an academic risk classification.
  */
 @Getter
 @Setter
@@ -23,12 +23,12 @@ public class RiskEvaluationResult {
     /** Calculated academic risk level. */
     private RiskLevel riskLevel;
 
-    /** List of factor identifiers explaining why this risk level was assigned. */
+    /** Factor identifiers explaining why this level was assigned. */
     @Builder.Default
     private List<String> riskFactors = new ArrayList<>();
 
     /**
-     * Formats the list of risk factors as a comma-separated string, or returns null if empty.
+     * Formats factors as comma-separated string, or null if empty.
      *
      * @return comma-separated risk factors or null
      */

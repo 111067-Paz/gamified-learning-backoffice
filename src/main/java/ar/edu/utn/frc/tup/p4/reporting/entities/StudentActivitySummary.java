@@ -17,7 +17,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
 /**
- * Read model entity holding aggregated activity metrics and risk level for a student in a course.
+ * Read model entity for student activity metrics and risk level.
  */
 @Entity
 @Table(name = "student_activity_summary", schema = "reporting")
@@ -72,7 +72,7 @@ public class StudentActivitySummary {
     @Column(name = "risk_level", nullable = false, length = RISK_LEVEL_LENGTH)
     private RiskLevel riskLevel = RiskLevel.GREEN;
 
-    /** Descriptors of triggers that contributed to risk level (e.g. INACTIVITY_10_DAYS, FAILURE_RATE_60). */
+    /** Descriptors of triggers contributing to risk level. */
     @Column(name = "risk_factors", length = RISK_FACTORS_LENGTH)
     private String riskFactors;
 

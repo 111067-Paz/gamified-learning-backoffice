@@ -8,7 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * Configuration properties holding threshold values for academic risk calculation.
+ * Configuration properties for academic risk calculation.
  */
 @Component
 @ConfigurationProperties(prefix = "reporting.risk")
@@ -18,27 +18,45 @@ import org.springframework.stereotype.Component;
 @AllArgsConstructor
 public class RiskProperties {
 
-    /** Days of inactivity to trigger RED risk level. Default: 10 days. */
-    private int redInactivityDays = 10;
+    /** Default days of inactivity for RED risk. */
+    private static final int DEFAULT_RED_INACTIVITY_DAYS = 10;
 
-    /** Days of inactivity to trigger YELLOW risk level. Default: 5 days. */
-    private int yellowInactivityDays = 5;
+    /** Default days of inactivity for YELLOW risk. */
+    private static final int DEFAULT_YELLOW_INACTIVITY_DAYS = 5;
 
-    /** Failure rate percentage (failed / attempts * 100) to trigger RED risk level. Default: 60%. */
-    private double redFailureRate = 60.0;
+    /** Default failure rate percentage for RED risk. */
+    private static final double DEFAULT_RED_FAILURE_RATE = 60.0;
 
-    /** Failure rate percentage to trigger YELLOW risk level. Default: 40%. */
-    private double yellowFailureRate = 40.0;
+    /** Default failure rate percentage for YELLOW risk. */
+    private static final double DEFAULT_YELLOW_FAILURE_RATE = 40.0;
 
-    /** Approval rate percentage (passed / attempts * 100) to qualify for GREEN risk level. Default: 70%. */
-    private double greenApprovalRate = 70.0;
+    /** Default approval rate percentage for GREEN risk. */
+    private static final double DEFAULT_GREEN_APPROVAL_RATE = 70.0;
 
-    /** Minimum number of challenge attempts required to evaluate approval/failure rates. Default: 3. */
-    private int minAttempts = 3;
+    /** Default minimum attempts required to evaluate rates. */
+    private static final int DEFAULT_MIN_ATTEMPTS = 3;
 
-    /** Feature flag to enable/disable evaluation of lives exhausted from T08 bank events. Default: false. */
-    private boolean livesExhaustedEnabled = false;
+    /** Days of inactivity to trigger RED risk level. */
+    private int redInactivityDays = DEFAULT_RED_INACTIVITY_DAYS;
 
-    /** Destination topic for high risk student notification events. Default: notifications.events. */
+    /** Days of inactivity to trigger YELLOW risk level. */
+    private int yellowInactivityDays = DEFAULT_YELLOW_INACTIVITY_DAYS;
+
+    /** Failure rate percentage to trigger RED risk level. */
+    private double redFailureRate = DEFAULT_RED_FAILURE_RATE;
+
+    /** Failure rate percentage to trigger YELLOW risk level. */
+    private double yellowFailureRate = DEFAULT_YELLOW_FAILURE_RATE;
+
+    /** Approval rate percentage to qualify for GREEN risk level. */
+    private double greenApprovalRate = DEFAULT_GREEN_APPROVAL_RATE;
+
+    /** Minimum challenge attempts to evaluate rates. */
+    private int minAttempts = DEFAULT_MIN_ATTEMPTS;
+
+    /** Flag to enable evaluation of lives exhausted. */
+    private boolean livesExhaustedEnabled;
+
+    /** Destination topic for notification events. */
     private String notificationEventsTopic = "notifications.events";
 }
