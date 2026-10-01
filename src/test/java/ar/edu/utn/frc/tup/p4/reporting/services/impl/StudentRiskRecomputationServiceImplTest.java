@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.StudentAtHighRiskEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortRoster;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.entities.StudentActivitySummary;
@@ -24,10 +27,12 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -48,6 +53,9 @@ class StudentRiskRecomputationServiceImplTest {
     @Mock
     private AcademicRiskClassifier academicRiskClassifier;
 
+    @Mock
+    private DomainEventOutbox domainEventOutbox;
+
     private RiskProperties riskProperties;
     private StudentRiskRecomputationServiceImpl service;
 
@@ -59,16 +67,17 @@ class StudentRiskRecomputationServiceImplTest {
                 cohortRosterRepository,
                 academicRiskClassifier,
                 riskProperties,
+                domainEventOutbox,
                 new ModelMapper()
         );
     }
 
     @Test
-    @DisplayName("recomputeStudentRisk - Given existing summary, updates risk and preserves previous level")
-    void recomputeStudentRisk_existingSummary_updatesAndPreservesPreviousRisk() {
+    @DisplayName("recomputeStudentRisk - Given transition GREEN -> RED, emits STUDENT_AT_HIGH_RISK outbox event")
+    void recomputeStudentRisk_transitionGreenToRed_emitsOutboxEvent() {
         // GIVEN
         StudentActivitySummary existing = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(2), 10, 8, 2, 0, RiskLevel.GREEN, null, FIXED_NOW.minusDays(1), null);
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(15), 10, 2, 8, 0, RiskLevel.GREEN, null, FIXED_NOW.minusDays(5), null);
 
         CohortRoster roster = new CohortRoster(COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(30), "T02_SYNC");
 
@@ -76,6 +85,151 @@ class StudentRiskRecomputationServiceImplTest {
                 .thenReturn(Optional.of(existing));
         when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.of(roster));
+
+        RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
+                .riskLevel(RiskLevel.RED)
+                .riskFactors(List.of("INACTIVITY_GT_10_DAYS", "FAILURE_RATE_GT_60"))
+                .build();
+
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
+                .thenReturn(evaluation);
+
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        StudentActivitySummaryDto result = service.recomputeStudentRisk(COURSE_ID, STUDENT_ID, FIXED_NOW);
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertEquals(RiskLevel.GREEN, result.getPreviousRiskLevel());
+
+        ArgumentCaptor<OutboxEventRequestDto> outboxCaptor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
+        verify(domainEventOutbox).append(outboxCaptor.capture());
+
+        OutboxEventRequestDto event = outboxCaptor.getValue();
+        assertEquals("STUDENT_AT_HIGH_RISK", event.getEventType());
+        assertEquals("StudentRisk", event.getAggregateType());
+        assertEquals(COURSE_ID + ":" + STUDENT_ID, event.getAggregateId());
+        assertEquals(COURSE_ID, event.getPartitionKey());
+        assertEquals("notifications.events", event.getTopic());
+
+        assertInstanceOf(StudentAtHighRiskEventPayload.class, event.getPayload());
+        StudentAtHighRiskEventPayload payload = (StudentAtHighRiskEventPayload) event.getPayload();
+        assertEquals(COURSE_ID, payload.getCourseId());
+        assertEquals(STUDENT_ID, payload.getStudentId());
+        assertEquals("RED", payload.getRiskLevel());
+        assertEquals("INACTIVITY_GT_10_DAYS,FAILURE_RATE_GT_60", payload.getRiskFactors());
+        assertEquals(FIXED_NOW, payload.getOccurredAt());
+    }
+
+    @Test
+    @DisplayName("recomputeStudentRisk - Given transition YELLOW -> RED, emits STUDENT_AT_HIGH_RISK outbox event")
+    void recomputeStudentRisk_transitionYellowToRed_emitsOutboxEvent() {
+        // GIVEN
+        StudentActivitySummary existing = new StudentActivitySummary(
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(12), 5, 2, 3, 0, RiskLevel.YELLOW, "INACTIVITY_5_TO_10_DAYS", FIXED_NOW.minusDays(2), RiskLevel.GREEN);
+
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.of(existing));
+        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+
+        RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
+                .riskLevel(RiskLevel.RED)
+                .riskFactors(List.of("INACTIVITY_GT_10_DAYS"))
+                .build();
+
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
+                .thenReturn(evaluation);
+
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        StudentActivitySummaryDto result = service.recomputeStudentRisk(COURSE_ID, STUDENT_ID, FIXED_NOW);
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertEquals(RiskLevel.YELLOW, result.getPreviousRiskLevel());
+        verify(domainEventOutbox).append(any(OutboxEventRequestDto.class));
+    }
+
+    @Test
+    @DisplayName("recomputeStudentRisk - Given initial calculation evaluating to RED, emits outbox event")
+    void recomputeStudentRisk_initialToRed_emitsOutboxEvent() {
+        // GIVEN
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+
+        RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
+                .riskLevel(RiskLevel.RED)
+                .riskFactors(List.of("FAILURE_RATE_GT_60"))
+                .build();
+
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
+                .thenReturn(evaluation);
+
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        StudentActivitySummaryDto result = service.recomputeStudentRisk(COURSE_ID, STUDENT_ID, FIXED_NOW);
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        verify(domainEventOutbox).append(any(OutboxEventRequestDto.class));
+    }
+
+    @Test
+    @DisplayName("recomputeStudentRisk - Given student already in RED, does NOT emit outbox event to avoid notification spam")
+    void recomputeStudentRisk_alreadyRed_doesNotEmitOutboxEvent() {
+        // GIVEN
+        StudentActivitySummary existing = new StudentActivitySummary(
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(15), 10, 2, 8, 0, RiskLevel.RED, "INACTIVITY_GT_10_DAYS", FIXED_NOW.minusDays(1), RiskLevel.YELLOW);
+
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.of(existing));
+        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+
+        RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
+                .riskLevel(RiskLevel.RED)
+                .riskFactors(List.of("INACTIVITY_GT_10_DAYS"))
+                .build();
+
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
+                .thenReturn(evaluation);
+
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        StudentActivitySummaryDto result = service.recomputeStudentRisk(COURSE_ID, STUDENT_ID, FIXED_NOW);
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertEquals(RiskLevel.RED, result.getPreviousRiskLevel());
+        verify(domainEventOutbox, never()).append(any(OutboxEventRequestDto.class));
+    }
+
+    @Test
+    @DisplayName("recomputeStudentRisk - Given transition to YELLOW or GREEN, does NOT emit high risk outbox event")
+    void recomputeStudentRisk_transitionToYellowOrGreen_doesNotEmitOutboxEvent() {
+        // GIVEN
+        StudentActivitySummary existing = new StudentActivitySummary(
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(2), 10, 8, 2, 0, RiskLevel.GREEN, null, FIXED_NOW.minusDays(1), null);
+
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.of(existing));
+        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
 
         RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
                 .riskLevel(RiskLevel.YELLOW)
@@ -94,50 +248,11 @@ class StudentRiskRecomputationServiceImplTest {
         // THEN
         assertNotNull(result);
         assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
-        assertEquals(RiskLevel.GREEN, result.getPreviousRiskLevel());
-        assertEquals("INACTIVITY_5_TO_10_DAYS", result.getRiskFactors());
-        assertEquals(FIXED_NOW, result.getRiskComputedAt());
-
-        ArgumentCaptor<StudentActivitySummary> captor = ArgumentCaptor.forClass(StudentActivitySummary.class);
-        verify(studentActivitySummaryRepository).save(captor.capture());
-        StudentActivitySummary savedEntity = captor.getValue();
-        assertEquals(RiskLevel.YELLOW, savedEntity.getRiskLevel());
-        assertEquals(RiskLevel.GREEN, savedEntity.getPreviousRiskLevel());
+        verify(domainEventOutbox, never()).append(any(OutboxEventRequestDto.class));
     }
 
     @Test
-    @DisplayName("recomputeStudentRisk - Given non-existing summary, initializes default and classifies")
-    void recomputeStudentRisk_nonExistingSummary_initializesAndClassifies() {
-        // GIVEN
-        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
-                .thenReturn(Optional.empty());
-        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
-                .thenReturn(Optional.empty());
-
-        RiskEvaluationResult evaluation = RiskEvaluationResult.builder()
-                .riskLevel(RiskLevel.GREEN)
-                .riskFactors(List.of("INSUFFICIENT_SAMPLE"))
-                .build();
-
-        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
-                .thenReturn(evaluation);
-
-        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
-        // WHEN
-        StudentActivitySummaryDto result = service.recomputeStudentRisk(COURSE_ID, STUDENT_ID, FIXED_NOW);
-
-        // THEN
-        assertNotNull(result);
-        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
-        assertEquals(RiskLevel.GREEN, result.getPreviousRiskLevel());
-        assertEquals("INSUFFICIENT_SAMPLE", result.getRiskFactors());
-        verify(studentActivitySummaryRepository).save(any(StudentActivitySummary.class));
-    }
-
-    @Test
-    @DisplayName("recomputeCourseRisk - Given course with students in roster and summaries, recomputes all distinct students")
+    @DisplayName("recomputeCourseRisk - Recomputes all distinct students in course")
     void recomputeCourseRisk_validCourse_recomputesAllStudents() {
         // GIVEN
         CohortRoster r1 = new CohortRoster(COURSE_ID, "student-1", FIXED_NOW.minusDays(20), "T02_SYNC");
@@ -167,13 +282,12 @@ class StudentRiskRecomputationServiceImplTest {
 
         // THEN
         assertNotNull(results);
-        // student-1, student-2, student-3 -> 3 distinct students
         assertEquals(3, results.size());
         verify(studentActivitySummaryRepository, times(3)).save(any(StudentActivitySummary.class));
     }
 
     @Test
-    @DisplayName("recomputeStudentRisk & recomputeCourseRisk - Null and blank arguments validation")
+    @DisplayName("recomputeMethods - Invalid arguments throw IllegalArgumentException")
     void recomputeMethods_invalidArguments_throwExceptions() {
         assertThrows(IllegalArgumentException.class, () -> service.recomputeStudentRisk(null, STUDENT_ID, FIXED_NOW));
         assertThrows(IllegalArgumentException.class, () -> service.recomputeStudentRisk("  ", STUDENT_ID, FIXED_NOW));

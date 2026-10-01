@@ -38,4 +38,7 @@ public class RiskProperties {
 
     /** Feature flag to enable/disable evaluation of lives exhausted from T08 bank events. Default: false. */
     private boolean livesExhaustedEnabled = false;
+
+    /** Destination topic for high risk student notification events. Default: notifications.events. */
+    private String notificationEventsTopic = "notifications.events";
 }
