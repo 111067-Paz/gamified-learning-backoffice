@@ -20,6 +20,7 @@ import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -42,6 +43,9 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
 
     /** Aggregate type for student risk domain events. */
     public static final String AGGREGATE_TYPE_STUDENT_RISK = "StudentRisk";
+
+    /** Risk level label matching CONTRATOS_JSON.md §2.3. */
+    public static final String RISK_LEVEL_CRITICO_ROJO = "CRITICO_ROJO";
 
     /** Repository for student activity summaries. */
     private final StudentActivitySummaryRepository studentActivitySummaryRepository;
@@ -76,11 +80,14 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
         String trimmedStudentId = studentId.trim();
 
         // 1. Retrieve or initialize StudentActivitySummary entity
+        boolean isFirstComputation = !studentActivitySummaryRepository
+                .findByCourseIdAndStudentId(trimmedCourseId, trimmedStudentId).isPresent();
+
         StudentActivitySummary entity = studentActivitySummaryRepository
                 .findByCourseIdAndStudentId(trimmedCourseId, trimmedStudentId)
                 .orElseGet(() -> createInitialSummary(trimmedCourseId, trimmedStudentId, evaluationTime));
 
-        RiskLevel previousLevel = entity.getRiskLevel();
+        RiskLevel previousLevel = isFirstComputation ? null : entity.getRiskLevel();
 
         // 2. Lookup enrollment info if available
         Optional<CohortRoster> rosterRecord = cohortRosterRepository
@@ -111,10 +118,13 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
         log.debug("Recomputed risk for student {} in course {}: level={}, factors={}",
                 trimmedStudentId, trimmedCourseId, saved.getRiskLevel(), saved.getRiskFactors());
 
-        // 7. Emit outbox event ONLY on transition to RED
-        boolean isTransitionToRed = previousLevel != RiskLevel.RED && saved.getRiskLevel() == RiskLevel.RED;
+        // 7. Emit outbox event ONLY on genuine transition to RED (previousLevel != null && previousLevel != RED)
+        boolean isTransitionToRed = previousLevel != null
+                && previousLevel != RiskLevel.RED
+                && saved.getRiskLevel() == RiskLevel.RED;
+
         if (isTransitionToRed) {
-            publishStudentAtHighRiskEvent(saved);
+            publishStudentAtHighRiskEvent(saved, metrics, evaluationTime);
         }
 
         return modelMapper.map(saved, StudentActivitySummaryDto.class);
@@ -146,12 +156,24 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
     /**
      * Publishes a {@code STUDENT_AT_HIGH_RISK} domain event to the Transactional Outbox.
      */
-    private void publishStudentAtHighRiskEvent(StudentActivitySummary summary) {
+    private void publishStudentAtHighRiskEvent(StudentActivitySummary summary,
+                                               StudentRiskMetrics metrics,
+                                               OffsetDateTime now) {
+        Duration inactivity = academicRiskClassifier.calculateInactivity(metrics, now);
+        long inactivityDays = Math.max(0L, inactivity.toDays());
+
+        int attempts = summary.getAttempts() != null ? summary.getAttempts() : 0;
+        int failed = summary.getFailed() != null ? summary.getFailed() : 0;
+        double failedAttemptsRate = attempts > 0 ? (double) failed / attempts : 0.0;
+
         StudentAtHighRiskEventPayload payload = StudentAtHighRiskEventPayload.builder()
                 .courseId(summary.getCourseId())
                 .studentId(summary.getStudentId())
-                .riskLevel(summary.getRiskLevel().name())
+                .riskLevel(RISK_LEVEL_CRITICO_ROJO)
+                .inactivityDays(inactivityDays)
+                .failedAttemptsRate(Math.round(failedAttemptsRate * 100.0) / 100.0)
                 .riskFactors(summary.getRiskFactors())
+                .suggestedAction("Intervencion docente recomendada")
                 .occurredAt(summary.getRiskComputedAt())
                 .build();
 
@@ -180,7 +202,7 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
         summary.setPassed(0);
         summary.setFailed(0);
         summary.setLivesExhausted(0);
-        summary.setRiskLevel(null);
+        summary.setRiskLevel(RiskLevel.GREEN);
         summary.setRiskComputedAt(now);
         return summary;
     }

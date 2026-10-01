@@ -21,6 +21,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -73,11 +74,11 @@ class StudentRiskRecomputationServiceImplTest {
     }
 
     @Test
-    @DisplayName("recomputeStudentRisk - Given transition GREEN -> RED, emits STUDENT_AT_HIGH_RISK outbox event")
+    @DisplayName("recomputeStudentRisk - Given transition GREEN -> RED, emits STUDENT_AT_HIGH_RISK with full enriched payload")
     void recomputeStudentRisk_transitionGreenToRed_emitsOutboxEvent() {
         // GIVEN
         StudentActivitySummary existing = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(15), 10, 2, 8, 0, RiskLevel.GREEN, null, FIXED_NOW.minusDays(5), null);
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(14), 10, 2, 8, 0, RiskLevel.GREEN, null, FIXED_NOW.minusDays(5), null);
 
         CohortRoster roster = new CohortRoster(COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(30), "T02_SYNC");
 
@@ -93,6 +94,8 @@ class StudentRiskRecomputationServiceImplTest {
 
         when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
                 .thenReturn(evaluation);
+        when(academicRiskClassifier.calculateInactivity(any(), eq(FIXED_NOW)))
+                .thenReturn(Duration.ofDays(14));
 
         when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -119,8 +122,11 @@ class StudentRiskRecomputationServiceImplTest {
         StudentAtHighRiskEventPayload payload = (StudentAtHighRiskEventPayload) event.getPayload();
         assertEquals(COURSE_ID, payload.getCourseId());
         assertEquals(STUDENT_ID, payload.getStudentId());
-        assertEquals("RED", payload.getRiskLevel());
+        assertEquals("CRITICO_ROJO", payload.getRiskLevel());
+        assertEquals(14L, payload.getInactivityDays());
+        assertEquals(0.8, payload.getFailedAttemptsRate());
         assertEquals("INACTIVITY_GT_10_DAYS,FAILURE_RATE_GT_60", payload.getRiskFactors());
+        assertEquals("Intervencion docente recomendada", payload.getSuggestedAction());
         assertEquals(FIXED_NOW, payload.getOccurredAt());
     }
 
@@ -143,6 +149,8 @@ class StudentRiskRecomputationServiceImplTest {
 
         when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
                 .thenReturn(evaluation);
+        when(academicRiskClassifier.calculateInactivity(any(), eq(FIXED_NOW)))
+                .thenReturn(Duration.ofDays(12));
 
         when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -158,8 +166,8 @@ class StudentRiskRecomputationServiceImplTest {
     }
 
     @Test
-    @DisplayName("recomputeStudentRisk - Given initial calculation evaluating to RED, emits outbox event")
-    void recomputeStudentRisk_initialToRed_emitsOutboxEvent() {
+    @DisplayName("recomputeStudentRisk - Given initial calculation evaluating to RED (previous == null), does NOT emit event to prevent avalanche")
+    void recomputeStudentRisk_initialToRed_doesNotEmitOutboxEvent() {
         // GIVEN
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.empty());
@@ -183,7 +191,8 @@ class StudentRiskRecomputationServiceImplTest {
         // THEN
         assertNotNull(result);
         assertEquals(RiskLevel.RED, result.getRiskLevel());
-        verify(domainEventOutbox).append(any(OutboxEventRequestDto.class));
+        // Because previous level was null, it's an initial backfill / calculation, not a transition -> NO outbox event
+        verify(domainEventOutbox, never()).append(any(OutboxEventRequestDto.class));
     }
 
     @Test

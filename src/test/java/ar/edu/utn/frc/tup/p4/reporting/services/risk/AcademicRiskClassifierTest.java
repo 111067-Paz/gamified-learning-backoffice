@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
@@ -28,7 +29,7 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
-    @DisplayName("Case 1 - Inactivity limit RED: 11 days inactive -> RED with INACTIVITY_GT_10_DAYS")
+    @DisplayName("Case 1 - Inactivity limit RED: 10 days + 1 hour inactive (> 10 days) -> RED with INACTIVITY_GT_10_DAYS")
     void evaluate_inactivityLimitRed_returnsRed() {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
@@ -36,7 +37,7 @@ class AcademicRiskClassifierTest {
                 .passed(4)
                 .failed(1)
                 .livesExhausted(0)
-                .lastActivityAt(REFERENCE_NOW.minusDays(11))
+                .lastActivityAt(REFERENCE_NOW.minusDays(10).minusHours(1))
                 .build();
 
         // WHEN
@@ -48,7 +49,7 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
-    @DisplayName("Case 2 - Inactivity limit YELLOW: 5 days inactive -> YELLOW with INACTIVITY_5_TO_10_DAYS")
+    @DisplayName("Case 2 - Inactivity limit YELLOW: exactly 5 days inactive -> YELLOW with INACTIVITY_5_TO_10_DAYS")
     void evaluate_inactivityLimitYellow_returnsYellow() {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
@@ -57,6 +58,26 @@ class AcademicRiskClassifierTest {
                 .failed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(5))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INACTIVITY_YELLOW));
+    }
+
+    @Test
+    @DisplayName("Inactivity boundary: exactly 10 days 0 hours -> YELLOW (upper boundary of 5-10 days)")
+    void evaluate_inactivityBoundaryTenDays_returnsYellow() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(5)
+                .passed(4)
+                .failed(1)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(10))
                 .build();
 
         // WHEN
@@ -330,7 +351,7 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
-    @DisplayName("Baseline fallback - when both lastActivityAt and enrolledAt are null, defaults to 0 days inactivity")
+    @DisplayName("Baseline fallback - when both lastActivityAt and enrolledAt are null, defaults to zero Duration inactivity")
     void evaluate_nullBaselines_defaultsToZeroInactivity() {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
@@ -345,6 +366,7 @@ class AcademicRiskClassifierTest {
         // THEN
         assertEquals(RiskLevel.GREEN, result.getRiskLevel());
         assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INSUFFICIENT_SAMPLE));
+        assertEquals(Duration.ZERO, classifier.calculateInactivity(metrics, REFERENCE_NOW));
     }
 
     @Test

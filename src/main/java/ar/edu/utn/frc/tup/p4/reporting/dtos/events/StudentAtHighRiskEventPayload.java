@@ -10,8 +10,8 @@ import java.time.OffsetDateTime;
 
 /**
  * Payload of the {@code STUDENT_AT_HIGH_RISK} integration event sent to {@code notifications.events}
- * when a student transitions into the RED academic risk classification.
- * Strictly free of PII (contains only identifiers and analytical risk factors).
+ * when a student transitions into the RED academic risk classification (CONTRATOS_JSON.md §2.3).
+ * Strictly free of PII (contains only identifiers, analytical metrics and suggested action).
  */
 @Getter
 @Setter
@@ -26,11 +26,21 @@ public class StudentAtHighRiskEventPayload {
     /** Unique student identifier. */
     private String studentId;
 
-    /** Academic risk level (e.g. "RED"). */
+    /** Academic risk level representation (e.g. "CRITICO_ROJO" or "RED"). */
     private String riskLevel;
+
+    /** Number of elapsed days of student inactivity. */
+    private Long inactivityDays;
+
+    /** Rate of failed challenge attempts as a fraction between 0.0 and 1.0. */
+    private Double failedAttemptsRate;
 
     /** Comma-separated descriptors of contributing risk factors. */
     private String riskFactors;
+
+    /** Recommended pedagogical action for teaching staff. */
+    @Builder.Default
+    private String suggestedAction = "Intervencion docente recomendada";
 
     /** Instant when the high risk transition was detected. */
     private OffsetDateTime occurredAt;

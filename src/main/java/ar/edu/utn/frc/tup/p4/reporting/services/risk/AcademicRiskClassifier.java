@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * Pure domain classification engine that evaluates academic risk levels according
- * to canonical precedence rules, inactivity thresholds and attempt volume criteria.
+ * to canonical precedence rules, exact inactivity duration criteria and attempt volume criteria.
  */
 @Component
 public class AcademicRiskClassifier {
@@ -33,7 +33,7 @@ public class AcademicRiskClassifier {
     /** Factor descriptor when attempt count is below the evaluation minimum. */
     public static final String FACTOR_INSUFFICIENT_SAMPLE = "INSUFFICIENT_SAMPLE";
 
-    /** Factor descriptor when lives exhausted flag condition is met. */
+    /** Factor descriptor when lives exhausted flag condition is met (T08 Bank domain). */
     public static final String FACTOR_LIVES_EXHAUSTED = "LIVES_EXHAUSTED";
 
     /** Factor descriptor for unclassified intermediate performance gaps (Rule R-1). */
@@ -58,7 +58,14 @@ public class AcademicRiskClassifier {
             throw new IllegalArgumentException("Reference instant 'now' must not be null");
         }
 
-        long inactivityDays = calculateInactivityDays(metrics, now);
+        Duration inactivity = calculateInactivity(metrics, now);
+        Duration redInactivityThreshold = Duration.ofDays(properties.getRedInactivityDays());
+        Duration yellowInactivityThreshold = Duration.ofDays(properties.getYellowInactivityDays());
+
+        boolean isRedInactivity = inactivity.compareTo(redInactivityThreshold) > 0;
+        boolean isYellowInactivity = inactivity.compareTo(yellowInactivityThreshold) >= 0
+                && inactivity.compareTo(redInactivityThreshold) <= 0;
+
         int attempts = metrics.getAttempts() != null ? metrics.getAttempts() : 0;
         int passed = metrics.getPassed() != null ? metrics.getPassed() : 0;
         int failed = metrics.getFailed() != null ? metrics.getFailed() : 0;
@@ -72,7 +79,7 @@ public class AcademicRiskClassifier {
         // ORDER 1: Evaluate RED conditions
         // -------------------------------------------------------------------------
         List<String> redFactors = new ArrayList<>();
-        if (inactivityDays > properties.getRedInactivityDays()) {
+        if (isRedInactivity) {
             redFactors.add(FACTOR_INACTIVITY_RED);
         }
         if (hasMinAttempts && failureRate > properties.getRedFailureRate()) {
@@ -93,7 +100,7 @@ public class AcademicRiskClassifier {
         // ORDER 2: Evaluate YELLOW conditions
         // -------------------------------------------------------------------------
         List<String> yellowFactors = new ArrayList<>();
-        if (inactivityDays >= properties.getYellowInactivityDays() && inactivityDays <= properties.getRedInactivityDays()) {
+        if (isYellowInactivity) {
             yellowFactors.add(FACTOR_INACTIVITY_YELLOW);
         }
         if (hasMinAttempts && failureRate >= properties.getYellowFailureRate() && failureRate <= properties.getRedFailureRate()) {
@@ -138,21 +145,21 @@ public class AcademicRiskClassifier {
     }
 
     /**
-     * Calculates the elapsed days of inactivity relative to the reference instant.
+     * Calculates the exact elapsed duration of inactivity relative to the reference instant.
      *
      * @param metrics student metrics
      * @param now current instant
-     * @return days of inactivity (minimum 0)
+     * @return duration of inactivity (minimum zero)
      */
-    private long calculateInactivityDays(StudentRiskMetrics metrics, OffsetDateTime now) {
+    public Duration calculateInactivity(StudentRiskMetrics metrics, OffsetDateTime now) {
         OffsetDateTime baseline = metrics.getLastActivityAt();
         if (baseline == null) {
             baseline = metrics.getEnrolledAt();
         }
         if (baseline == null) {
-            return 0L;
+            return Duration.ZERO;
         }
-        long days = Duration.between(baseline, now).toDays();
-        return Math.max(0L, days);
+        Duration duration = Duration.between(baseline, now);
+        return duration.isNegative() ? Duration.ZERO : duration;
     }
 }
