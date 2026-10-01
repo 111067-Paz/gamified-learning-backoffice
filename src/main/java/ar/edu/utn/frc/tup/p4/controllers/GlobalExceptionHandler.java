@@ -126,13 +126,14 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * Handles illegal arguments and invalid states.
+     * Handles illegal arguments (client mistakes). IllegalStateException is
+     * left to the catch-all so internal state failures answer 500, not 400.
      *
      * @param ex IllegalArgumentException
      * @return ResponseEntity with ErrorApi and 400 status
      */
-    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
-    public ResponseEntity<ErrorApi> handleBadRequestExceptions(RuntimeException ex) {
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ErrorApi> handleBadRequestExceptions(IllegalArgumentException ex) {
         LOG.warn("Bad request exception: {}", ex.getMessage());
         return buildErrorResponse(HttpStatus.BAD_REQUEST, ex.getMessage());
     }

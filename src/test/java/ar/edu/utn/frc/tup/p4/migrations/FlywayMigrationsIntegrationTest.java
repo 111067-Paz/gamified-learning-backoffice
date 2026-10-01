@@ -15,6 +15,8 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,13 +53,34 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V17")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV17() {
+    @DisplayName("Every migration applies on an empty database, up to V18")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV18() {
         // GIVEN / WHEN: migrated in @BeforeAll
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("17", migrateResult.targetSchemaVersion);
+        assertEquals("18", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V18 updates source contracts to canonical topics")
+    void migrate_v18_updatesSourceContractTopics() throws SQLException {
+        // GIVEN
+        String sql = "SELECT source_team, topic FROM reporting.source_contract "
+                + "WHERE source_team IN ('T02', 'T03', 'T08')";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            Map<String, String> topics = new HashMap<>();
+            while (resultSet.next()) {
+                topics.put(resultSet.getString("source_team"), resultSet.getString("topic"));
+            }
+            assertEquals("courses.events", topics.get("T02"));
+            assertEquals("challenges.events", topics.get("T03"));
+            assertEquals("accounting.events", topics.get("T08"));
+        }
     }
 
     @Test

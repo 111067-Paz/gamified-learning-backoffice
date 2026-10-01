@@ -7,10 +7,11 @@ import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
-import ar.edu.utn.frc.tup.p4.administration.services.ParameterAuditPublisher;
+import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -56,7 +57,7 @@ class GlobalParameterServiceImplTest {
     private ParameterChangeRecorder parameterChangeRecorder;
 
     @Mock
-    private ParameterAuditPublisher parameterAuditPublisher;
+    private AdministrativeAuditPublisher administrativeAuditPublisher;
 
     @Spy
     private GlobalParameterMapper parameterMapper = new GlobalParameterMapper();
@@ -189,7 +190,17 @@ class GlobalParameterServiceImplTest {
 
         // Verificar outbox y auditoria
         verify(parameterChangeRecorder).record(sampleParameter, 1);
-        verify(parameterAuditPublisher).publishParameterChangedAudit(any(), any(), any());
+        ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
+                ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        AdministrativeAuditEventDto capturedAudit = auditCaptor.getValue();
+        assertEquals("PARAMETER_CHANGED", capturedAudit.getAction());
+        assertEquals("GlobalParameter", capturedAudit.getTarget());
+        assertEquals("PAR-13", capturedAudit.getTargetKey());
+        assertEquals(actorId, capturedAudit.getActorId());
+        assertEquals("ADMIN", capturedAudit.getActorRole());
+        assertEquals(Map.of("value", 3), capturedAudit.getOldValue());
+        assertEquals(Map.of("value", 5), capturedAudit.getNewValue());
         verify(idempotencyKeyGuard).remember(idempotencyKey, key, result);
     }
 
@@ -219,6 +230,7 @@ class GlobalParameterServiceImplTest {
         verify(globalParameterRepository, never()).findByParamKey(any());
         verify(globalParameterRepository, never()).save(any());
         verify(globalParameterHistoryRepository, never()).save(any());
+        verify(administrativeAuditPublisher, never()).publish(any());
     }
 
     @Test
