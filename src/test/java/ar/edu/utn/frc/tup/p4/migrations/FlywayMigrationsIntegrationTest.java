@@ -54,13 +54,30 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V24")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV24() {
+    @DisplayName("Every migration applies on an empty database, up to V26")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV26() {
         // GIVEN / WHEN: migrated in @BeforeAll
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("24", migrateResult.targetSchemaVersion);
+        assertEquals("26", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V26 seeds the read model projector checkpoint at the beginning")
+    void migrate_v26_seedsProjectorCheckpointAtTheBeginning() throws SQLException {
+        // GIVEN
+        String sql = "SELECT last_received_at, last_event_row_id FROM reporting.projection_checkpoint "
+                + "WHERE projector = 'cohort-read-model'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            assertTrue(resultSet.next(), "V26 must seed the cohort-read-model checkpoint");
+            assertEquals(0L, resultSet.getTimestamp("last_received_at").getTime());
+            assertEquals("00000000-0000-0000-0000-000000000000", resultSet.getString("last_event_row_id"));
+        }
     }
 
     @Test
