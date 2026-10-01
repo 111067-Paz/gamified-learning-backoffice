@@ -46,6 +46,21 @@ Persistir el cambio y el `OutboxMessage` en la **misma transacción**; un publis
 
 Quien crea el `OutboxMessage` guarda en la fila el `X-Request-Id` y el `traceparent` del request HTTP (columnas opcionales `request_id` y `traceparent`). En los cambios de parámetro lo hace `ParameterChangeRecorderImpl`, que toma ambos valores del MDC que completa `GatewayAuthenticationFilter` (claves `MDC_REQUEST_ID` y `MDC_TRACEPARENT`). El publisher los reenvía como **headers de Kafka** con esos mismos nombres, también cuando deriva la fila al DLT. El envelope guardado en `payload` no se modifica. Una fila escrita fuera de un request HTTP se publica sin esos headers.
 
+### Orden por clave de partición (HT06, 06B-T1)
+
+La clave de partición de Kafka es la columna `param_key` de la fila. Aunque se llame así, el outbox es genérico: también la usan la auditoría, el riesgo y el export. El publisher garantiza que **las filas de una misma clave salen en el orden en que se crearon**:
+
+- Una fila `PENDING` oculta a las más nuevas de su clave hasta que sale. Esto vale también mientras espera su reintento (backoff), así una v2 nunca adelanta a una v1 que falló.
+- Dentro de un mismo ciclo, si una fila falla, el publisher salta las siguientes de esa clave y las retoma en el ciclo próximo. Las demás claves siguen.
+- Una fila `PUBLISHED` o `DEAD_LETTER` no bloquea a las siguientes. Si el DLT también falla, la fila sigue `PENDING` y sigue bloqueando su clave.
+- Si dos filas de una clave tienen el mismo instante de creación, se ordenan por `id` para que el orden sea determinista.
+
+**Qué puede asumir un consumidor:**
+
+- Dentro de una clave (una partición) los eventos llegan en orden de ocurrencia. **Entre claves distintas no hay orden.**
+- La entrega es *at-least-once*: puede haber duplicados, por eso se mantiene la idempotencia por `event_id` y `version` (ver la sección siguiente).
+- Un evento enviado al DLT deja un **hueco en las versiones** de su clave: el consumidor no debe asumir que las versiones son contiguas, solo que nunca decrecen.
+
 ## Idempotencia
 
 Cada evento lleva `event_id`; el consumidor registra los procesados en `ProcessedEvent(event_id, consumer)` y ignora duplicados.
