@@ -50,9 +50,9 @@ Quien crea el `OutboxMessage` guarda en la fila el `X-Request-Id` y el `tracepar
 
 La clave de partición de Kafka es la columna `param_key` de la fila. Aunque se llame así, el outbox es genérico: también la usan la auditoría, el riesgo y el export. El publisher garantiza que **las filas de una misma clave salen en el orden en que se crearon**:
 
-- Una fila `PENDING` oculta a las más nuevas de su clave hasta que sale. Esto vale también mientras espera su reintento (backoff), así una v2 nunca adelanta a una v1 que falló.
+- Una fila en backoff (`nextAttemptAt > now`) oculta a las más nuevas de su clave hasta que su ventana de reintento transcurre, evitando que una v2 adelante a una v1 que falló. Si múltiples filas de una misma clave están listas, se recuperan en el mismo lote en orden cronológico (`createdAt ASC, id ASC`).
 - Dentro de un mismo ciclo, si una fila falla, el publisher salta las siguientes de esa clave y las retoma en el ciclo próximo. Las demás claves siguen.
-- Una fila `PUBLISHED` o `DEAD_LETTER` no bloquea a las siguientes. Si el DLT también falla, la fila sigue `PENDING` y sigue bloqueando su clave.
+- Una fila `PUBLISHED` o `DEAD_LETTER` no bloquea a las siguientes. Si el DLT también falla, la fila queda en backoff y sigue bloqueando su clave.
 - Si dos filas de una clave tienen el mismo instante de creación, se ordenan por `id` para que el orden sea determinista.
 
 **Qué puede asumir un consumidor:**

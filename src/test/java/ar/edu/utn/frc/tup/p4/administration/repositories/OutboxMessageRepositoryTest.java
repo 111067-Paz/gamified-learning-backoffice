@@ -71,17 +71,17 @@ class OutboxMessageRepositoryTest {
     }
 
     @Test
-    @DisplayName("An older pending row of the same key hides the newer one until it is published")
-    void findReadyToPublish_olderPendingOfSameKey_returnsOnlyTheOlderRow() {
+    @DisplayName("Multiple ready pending rows of the same key are returned in creation order")
+    void findReadyToPublish_multiplePendingOfSameKey_returnsAllRowsInCreationOrder() {
         // GIVEN
         OutboxMessage olderOfKey = row(KEY_A, OutboxStatus.PENDING, 1);
-        row(KEY_A, OutboxStatus.PENDING, 2);
+        OutboxMessage newerOfKey = row(KEY_A, OutboxStatus.PENDING, 2);
 
         // WHEN
         List<UUID> ready = readyIds(BASE.plusHours(1));
 
         // THEN
-        assertThat(ready).containsExactly(olderOfKey.getId());
+        assertThat(ready).containsExactly(olderOfKey.getId(), newerOfKey.getId());
     }
 
     @Test
@@ -143,16 +143,36 @@ class OutboxMessageRepositoryTest {
     }
 
     @Test
-    @DisplayName("Two rows of the same key created at the same instant: exactly one is returned")
-    void findReadyToPublish_sameKeySameInstant_returnsExactlyOneRow() {
+    @DisplayName("Two ready rows of the same key created at the same instant are both returned ordered by id")
+    void findReadyToPublish_sameKeySameInstant_returnsBothRowsOrderedById() {
         // GIVEN
-        row(KEY_A, OutboxStatus.PENDING, 1);
-        row(KEY_A, OutboxStatus.PENDING, 1);
+        OutboxMessage first = row(KEY_A, OutboxStatus.PENDING, 1);
+        OutboxMessage second = row(KEY_A, OutboxStatus.PENDING, 1);
+        List<UUID> expected = first.getId().compareTo(second.getId()) < 0
+                ? List.of(first.getId(), second.getId())
+                : List.of(second.getId(), first.getId());
 
         // WHEN
         List<UUID> ready = readyIds(BASE.plusHours(1));
 
         // THEN
-        assertThat(ready).hasSize(1);
+        assertThat(ready).containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    @DisplayName("When two rows have the same instant and the older by id is in backoff, the newer is blocked")
+    void findReadyToPublish_sameInstantOlderInBackoff_blocksNewerRow() {
+        // GIVEN
+        OutboxMessage first = row(KEY_A, OutboxStatus.PENDING, 1);
+        OutboxMessage second = row(KEY_A, OutboxStatus.PENDING, 1);
+        OutboxMessage older = first.getId().compareTo(second.getId()) < 0 ? first : second;
+        older.setNextAttemptAt(BASE.plusHours(2));
+        repository.saveAndFlush(older);
+
+        // WHEN
+        List<UUID> ready = readyIds(BASE.plusHours(1));
+
+        // THEN
+        assertThat(ready).isEmpty();
     }
 }
