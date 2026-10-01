@@ -79,7 +79,7 @@ public class DataFreshnessProviderImpl implements DataFreshnessProvider {
                         .filter(team -> !team.isEmpty())
                         .collect(Collectors.toCollection(LinkedHashSet::new));
         if (teams.isEmpty()) {
-            throw new IllegalArgumentException("El reporte debe declarar al menos una fuente");
+            throw new IllegalArgumentException("A report must declare at least one source team");
         }
         return teams;
     }
