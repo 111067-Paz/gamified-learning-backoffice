@@ -160,14 +160,14 @@ class ParameterValueRulesTest {
     }
 
     @Test
-    @DisplayName("PAR-14 tolerancia acepta average y dimension validos (Skill Hub)")
+    @DisplayName("PAR-14 tolerance accepts valid average and dimension (Skill Hub)")
     void validate_par14_acceptsValidAverageDimension() {
         // WHEN / THEN
         assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-14", Map.of("average", 5, "dimension", 10)));
     }
 
     @Test
-    @DisplayName("PAR-14 rechaza promedio (clave vieja), campos faltantes, no numericos y average > dimension")
+    @DisplayName("PAR-14 rejects the old promedio key, missing or non-numeric fields, and average > dimension")
     void validate_par14_rejectsInvalidTolerance() {
         // GIVEN
         String expected = "Value for PAR-14 must satisfy 0 < average <= dimension <= 100";
@@ -182,14 +182,14 @@ class ParameterValueRulesTest {
     }
 
     @Test
-    @DisplayName("PAR-12 vidas acepta initialLives <= maxLives (Skill Hub)")
+    @DisplayName("PAR-12 lives accepts initialLives <= maxLives (Skill Hub)")
     void validate_par12_acceptsValidLives() {
         // WHEN / THEN
         assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 3, "maxLives", 3)));
     }
 
     @Test
-    @DisplayName("PAR-12 rechaza vidas invalidas (0, inicial > max, no enteras)")
+    @DisplayName("PAR-12 lives rejects invalid values (zero, initial > max, non-integer)")
     void validate_par12_rejectsInvalidLives() {
         // GIVEN
         String expected = "Value for PAR-12 must satisfy 1 <= initialLives <= maxLives (integers)";
@@ -203,7 +203,7 @@ class ParameterValueRulesTest {
     }
 
     @Test
-    @DisplayName("PAR-06 y PAR-24 aceptan un entero positivo")
+    @DisplayName("PAR-06 and PAR-24 accept a positive integer")
     void validate_par06_par24_acceptPositiveInteger() {
         // WHEN / THEN
         assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-06", 300));

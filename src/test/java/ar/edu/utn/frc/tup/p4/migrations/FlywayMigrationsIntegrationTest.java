@@ -12,6 +12,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -53,13 +54,35 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V18")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV18() {
+    @DisplayName("Every migration applies on an empty database, up to V24")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV24() {
         // GIVEN / WHEN: migrated in @BeforeAll
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("18", migrateResult.targetSchemaVersion);
+        assertEquals("24", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V24 seeds the Skill Hub parameters and renames PAR-14 to average")
+    void migrate_v24_seedsSkillHubParameters() throws SQLException {
+        // GIVEN
+        String sql = "SELECT param_key, value FROM administration.global_parameter "
+                + "WHERE param_key IN ('PAR-03', 'PAR-06', 'PAR-07', 'PAR-12', 'PAR-14', 'PAR-24')";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            Map<String, String> values = new HashMap<>();
+            while (resultSet.next()) {
+                values.put(resultSet.getString("param_key"), resultSet.getString("value"));
+            }
+            assertEquals(6, values.size(), "V24 must leave every Skill Hub parameter seeded");
+            assertTrue(values.get("PAR-14").contains("average"), "PAR-14 must use the average key");
+            assertTrue(values.get("PAR-12").contains("initialLives"), "PAR-12 must use initialLives");
+            assertEquals("T10", getConsumers("PAR-08", connection));
+        }
     }
 
     @Test
@@ -123,5 +146,24 @@ class FlywayMigrationsIntegrationTest {
      */
     private static Connection openConnection() throws SQLException {
         return DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    }
+
+    /**
+     * Reads the consumers column of a parameter.
+     *
+     * @param paramKey   the parameter key
+     * @param connection an open connection
+     * @return the consumers value
+     * @throws SQLException if the database is not reachable
+     */
+    private static String getConsumers(String paramKey, Connection connection) throws SQLException {
+        String sql = "SELECT consumers FROM administration.global_parameter WHERE param_key = ?";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, paramKey);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                assertTrue(resultSet.next(), "Missing parameter " + paramKey);
+                return resultSet.getString(1);
+            }
+        }
     }
 }
