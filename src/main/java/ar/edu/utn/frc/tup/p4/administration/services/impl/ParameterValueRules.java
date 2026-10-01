@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -48,13 +49,16 @@ public final class ParameterValueRules {
 
         switch (key) {
             case "PAR-04", "PAR-05", "PAR-10", "PAR-11", "PAR-19" -> validatePercentage(key, value);
-            case "PAR-08", "PAR-13", "PAR-16", "PAR-17", "PAR-18" -> validatePositiveInteger(key, value);
+            case "PAR-06", "PAR-08", "PAR-13", "PAR-16", "PAR-17", "PAR-18", "PAR-24" ->
+                    validatePositiveInteger(key, value);
             case "PAR-20" -> validateIntegerRange(key, value, 1, MAX_GRACE_HOURS);
             case "PAR-22" -> validateIntegerRange(key, value, 1, MAX_AI_CHALLENGES);
             case "PAR-23" -> validateIntegerRange(key, value, 1, MAX_FRESHNESS_MINUTES);
             case "PAR-15" -> validateNonBlankString(key, value);
             case "PAR-09" -> validateLevelCurve(key, value);
-            case "PAR-01", "PAR-02", "PAR-14" -> validateMapStructure(key, value);
+            case "PAR-01", "PAR-02", "PAR-03", "PAR-07" -> validateMapStructure(key, value);
+            case "PAR-14" -> validatePar14Tolerance(key, value);
+            case "PAR-12" -> validatePar12Lives(key, value);
             default -> {
                 // No specific rule: any non-null JSON value is accepted.
             }
@@ -151,6 +155,87 @@ public final class ParameterValueRules {
         if (map.isEmpty()) {
             throw new InvalidParameterValueException("Value structure for " + key + " cannot be empty");
         }
+    }
+
+    /**
+     * Requires the Golden Set tolerance of PAR-14 (Skill Hub
+     * {@code backoffice-t07-evaluacion-llm-contract}): an object with numeric
+     * {@code average} and {@code dimension} fields satisfying
+     * {@code 0 < average <= dimension <= 100}.
+     *
+     * @param key parameter key
+     * @param value new value
+     */
+    private static void validatePar14Tolerance(String key, Object value) {
+        Map<String, Number> fields = requireObjectOfNumbers(key, value);
+        double average = requireField(key, fields, "average");
+        double dimension = requireField(key, fields, "dimension");
+        if (average <= 0 || average > MAX_PERCENTAGE
+                || dimension <= 0 || dimension > MAX_PERCENTAGE
+                || average > dimension) {
+            throw new InvalidParameterValueException(
+                    VALUE_FOR + key + " must satisfy 0 < average <= dimension <= " + MAX_PERCENTAGE);
+        }
+    }
+
+    /**
+     * Requires the lives capacity of PAR-12 (Skill Hub
+     * {@code backoffice-t08-banco-contract}): integer {@code initialLives} and
+     * {@code maxLives} satisfying {@code 1 <= initialLives <= maxLives}.
+     *
+     * @param key parameter key
+     * @param value new value
+     */
+    private static void validatePar12Lives(String key, Object value) {
+        Map<String, Number> fields = requireObjectOfNumbers(key, value);
+        double initial = requireField(key, fields, "initialLives");
+        double max = requireField(key, fields, "maxLives");
+        if (initial < 1 || max < 1 || initial > max
+                || initial != Math.floor(initial) || max != Math.floor(max)) {
+            throw new InvalidParameterValueException(
+                    VALUE_FOR + key + " must satisfy 1 <= initialLives <= maxLives (integers)");
+        }
+    }
+
+    /**
+     * Requires a non-empty object whose fields are all numeric.
+     *
+     * @param key parameter key
+     * @param value new value
+     * @return the fields as numbers
+     */
+    private static Map<String, Number> requireObjectOfNumbers(String key, Object value) {
+        if (!(value instanceof Map<?, ?> map) || map.isEmpty()) {
+            throw new InvalidParameterValueException(
+                    "Value format for " + key + " must be a non-empty JSON object");
+        }
+        Map<String, Number> numbers = new HashMap<>();
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            if (!(entry.getKey() instanceof String field)) {
+                throw new InvalidParameterValueException("Value keys for " + key + " must be strings");
+            }
+            if (!(entry.getValue() instanceof Number number)) {
+                throw new InvalidParameterValueException("Value fields for " + key + " must be numeric");
+            }
+            numbers.put(field, number);
+        }
+        return numbers;
+    }
+
+    /**
+     * Reads a required numeric field of a parameter object.
+     *
+     * @param key parameter key
+     * @param fields numeric fields of the value
+     * @param field field name
+     * @return the numeric value
+     */
+    private static double requireField(String key, Map<String, Number> fields, String field) {
+        Number number = fields.get(field);
+        if (number == null) {
+            throw new InvalidParameterValueException("Value for " + key + " is missing field '" + field + "'");
+        }
+        return number.doubleValue();
     }
 
     /**
