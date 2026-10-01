@@ -6,8 +6,6 @@ import lombok.Getter;
 /**
  * Payload of the event that announces the change of a global parameter (US-01 T4).
  * The actor and the correlation travel inside the payload, as agreed with T11.
- * PROVISIONAL: the parameter field names are still to be confirmed with
- * the consumers.
  */
 @Getter
 @Builder
@@ -15,7 +13,8 @@ public class GlobalConfigurationChangedPayloadDto {
 
     /**
      * Parameter identifier in the registry, e.g. "PAR-01". Serialized as
-     * "paramKey", the field name fixed in the PAR-12 contract with T11.
+     * "paramKey", the field name fixed by the global parameters contract
+     * for every parameter.
      */
     private final String paramKey;
 
