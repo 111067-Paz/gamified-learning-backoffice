@@ -16,13 +16,13 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Implementation of {@link CohortSummaryQuery} port providing read operations over cohort read models.
+ * Implementation of {@link CohortSummaryQuery} port for cohort read models.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
-public class CohortSummaryQueryImpl implements CohortSummaryQuery {
+public final class CohortSummaryQueryImpl implements CohortSummaryQuery {
 
     /** Repository for accessing cohort roster records. */
     private final CohortRosterRepository cohortRosterRepository;
