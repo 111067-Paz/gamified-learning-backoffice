@@ -14,9 +14,10 @@ import lombok.Getter;
 public class GlobalConfigurationChangedPayloadDto {
 
     /**
-     * Parameter identifier in the registry, e.g. "PAR-01".
+     * Parameter identifier in the registry, e.g. "PAR-01". Serialized as
+     * "paramKey", the field name fixed in the PAR-12 contract with T11.
      */
-    private final String key;
+    private final String paramKey;
 
     /**
      * New value. Free JSON (number, text, array or object) whose shape
