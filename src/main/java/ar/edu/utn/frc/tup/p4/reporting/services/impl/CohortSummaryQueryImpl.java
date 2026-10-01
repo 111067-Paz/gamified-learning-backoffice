@@ -22,7 +22,7 @@ import java.util.Optional;
 @Service
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
-public final class CohortSummaryQueryImpl implements CohortSummaryQuery {
+public class CohortSummaryQueryImpl implements CohortSummaryQuery {
 
     /** Repository for accessing cohort roster records. */
     private final CohortRosterRepository cohortRosterRepository;

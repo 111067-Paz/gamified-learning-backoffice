@@ -36,7 +36,7 @@ import java.util.Set;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public final class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputationService {
+public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputationService {
 
     /** Event type emitted when a student enters high academic risk. */
     public static final String EVENT_TYPE_STUDENT_AT_HIGH_RISK = "STUDENT_AT_HIGH_RISK";
