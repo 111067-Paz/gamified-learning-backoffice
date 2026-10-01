@@ -28,8 +28,8 @@ public interface OutboxMessageRepository extends JpaRepository<OutboxMessage, UU
     List<OutboxMessage> findByStatusOrderByCreatedAtAsc(OutboxStatus status, Pageable pageable);
 
     /**
-     * Finds rows ready to be published (backoff elapsed). Skips a row while
-     * an older row of the same key and state waits in backoff, so each key leaves in order.
+     * Finds rows ready to be published (backoff elapsed). Skips a row while an
+     * older row of the same key is in backoff, so each key leaves in order.
      * @param status the publication state.
      * @param now the current instant for the backoff window.
      * @param pageable the maximum batch size.

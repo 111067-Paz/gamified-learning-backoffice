@@ -56,6 +56,17 @@ class OutboxMessageRepositoryTest {
                 .toList();
     }
 
+    /**
+     * Orders UUIDs like the database does (unsigned). UUID.compareTo in Java
+     * compares signed values, so it disagrees with the query for half of the ids.
+     */
+    private static int compareAsDatabase(UUID left, UUID right) {
+        int byHighBits = Long.compareUnsigned(left.getMostSignificantBits(), right.getMostSignificantBits());
+        return byHighBits != 0
+                ? byHighBits
+                : Long.compareUnsigned(left.getLeastSignificantBits(), right.getLeastSignificantBits());
+    }
+
     @Test
     @DisplayName("Without older pending rows of the same key every ready row is returned oldest first")
     void findReadyToPublish_independentKeys_returnsAllRowsOldestFirst() {
@@ -148,7 +159,7 @@ class OutboxMessageRepositoryTest {
         // GIVEN
         OutboxMessage first = row(KEY_A, OutboxStatus.PENDING, 1);
         OutboxMessage second = row(KEY_A, OutboxStatus.PENDING, 1);
-        List<UUID> expected = first.getId().compareTo(second.getId()) < 0
+        List<UUID> expected = compareAsDatabase(first.getId(), second.getId()) < 0
                 ? List.of(first.getId(), second.getId())
                 : List.of(second.getId(), first.getId());
 
@@ -165,7 +176,7 @@ class OutboxMessageRepositoryTest {
         // GIVEN
         OutboxMessage first = row(KEY_A, OutboxStatus.PENDING, 1);
         OutboxMessage second = row(KEY_A, OutboxStatus.PENDING, 1);
-        OutboxMessage older = first.getId().compareTo(second.getId()) < 0 ? first : second;
+        OutboxMessage older = compareAsDatabase(first.getId(), second.getId()) < 0 ? first : second;
         older.setNextAttemptAt(BASE.plusHours(2));
         repository.saveAndFlush(older);
 
