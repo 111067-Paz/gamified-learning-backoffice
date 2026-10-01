@@ -89,7 +89,7 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
         }
 
         GlobalConfigurationChangedPayloadDto payload = GlobalConfigurationChangedPayloadDto.builder()
-                .key(savedParameter.getParamKey())
+                .paramKey(savedParameter.getParamKey())
                 .value(savedParameter.getValue())
                 .version(savedParameter.getVersion())
                 .previousVersion(previousVersion)
