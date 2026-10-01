@@ -120,7 +120,7 @@ class ParameterChangeRecorderImplTest {
     }
 
     @Test
-    @DisplayName("record should put key, value, version and previousVersion in the event payload")
+    @DisplayName("record should put paramKey, value, version and previousVersion in the event payload")
     void record_cambioValido_incluyePayloadConClaveValorYVersiones() throws JsonProcessingException {
         // GIVEN
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
@@ -131,7 +131,7 @@ class ParameterChangeRecorderImplTest {
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertEquals("PAR-13", payload.get("key").asText());
+        assertEquals("PAR-13", payload.get("paramKey").asText());
         assertEquals(5, payload.get("value").asInt());
         assertEquals(2, payload.get("version").asInt());
         assertEquals(1, payload.get("previousVersion").asInt());
