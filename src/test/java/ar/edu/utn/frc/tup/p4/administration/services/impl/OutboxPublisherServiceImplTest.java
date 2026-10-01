@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
@@ -30,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -422,5 +424,94 @@ class OutboxPublisherServiceImplTest {
         assertThat(recordCaptor.getValue().topic()).isEqualTo(TOPIC);
         assertThat(recordCaptor.getValue().key()).isEqualTo(PARAM_KEY);
         assertThat(recordCaptor.getValue().value()).isEqualTo(PAYLOAD);
+    }
+
+    @Test
+    @DisplayName("A failed row blocks the newer rows of its key in the same cycle, not other keys")
+    void publishPendingMessages_olderRowFails_skipsNewerRowsOfThatKeyOnly() {
+        // GIVEN
+        OutboxMessage olderOfKey = pendingMessage(PARAM_KEY);
+        OutboxMessage newerOfKey = pendingMessage(PARAM_KEY);
+        OutboxMessage otherKey = pendingMessage(OTHER_PARAM_KEY);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(olderOfKey, newerOfKey, otherKey));
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(rejected());
+        when(kafkaTemplate.send(recordFor(TOPIC, OTHER_PARAM_KEY))).thenReturn(acknowledged());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        verify(kafkaTemplate, times(1)).send(recordFor(TOPIC, PARAM_KEY));
+        verify(outboxMessageRepository, never()).save(newerOfKey);
+        assertThat(newerOfKey.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(newerOfKey.getRetryCount()).isZero();
+        assertThat(otherKey.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+    }
+
+    @Test
+    @DisplayName("Rows of the same key are published in order when the older one is acknowledged")
+    void publishPendingMessages_olderRowPublished_publishesNewerRowOfSameKeyInOrder() {
+        // GIVEN
+        OutboxMessage olderOfKey = pendingMessage(PARAM_KEY);
+        OutboxMessage newerOfKey = pendingMessage(PARAM_KEY);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(olderOfKey, newerOfKey));
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(acknowledged());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        InOrder inOrder = inOrder(outboxMessageRepository);
+        inOrder.verify(outboxMessageRepository).save(olderOfKey);
+        inOrder.verify(outboxMessageRepository).save(newerOfKey);
+        assertThat(olderOfKey.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(newerOfKey.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+    }
+
+    @Test
+    @DisplayName("A row forwarded to the DLT does not block the newer rows of its key")
+    void publishPendingMessages_olderRowDeadLettered_publishesNewerRowOfSameKey() {
+        // GIVEN
+        OutboxMessage olderOfKey = pendingMessage(PARAM_KEY);
+        olderOfKey.setRetryCount(MAX_RETRIES - 1);
+        OutboxMessage newerOfKey = pendingMessage(PARAM_KEY);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(olderOfKey, newerOfKey));
+        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenReturn(acknowledged());
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(rejected(), acknowledged());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        assertThat(olderOfKey.getStatus()).isEqualTo(OutboxStatus.DEAD_LETTER);
+        assertThat(newerOfKey.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+    }
+
+    @Test
+    @DisplayName("A row stuck because the DLT is unavailable keeps blocking the newer rows of its key")
+    void publishPendingMessages_dltUnavailableForOlderRow_skipsNewerRowOfSameKey() {
+        // GIVEN
+        OutboxMessage olderOfKey = pendingMessage(PARAM_KEY);
+        olderOfKey.setRetryCount(MAX_RETRIES - 1);
+        OutboxMessage newerOfKey = pendingMessage(PARAM_KEY);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(olderOfKey, newerOfKey));
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(rejected());
+        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenReturn(rejected());
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        assertThat(olderOfKey.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(newerOfKey.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        verify(outboxMessageRepository, never()).save(newerOfKey);
     }
 }
