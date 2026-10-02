@@ -14,35 +14,28 @@ public final class PlatformCsatAggregator {
     private PlatformCsatAggregator() {
     }
 
-    // A course below the minimum sample is listed as insufficient but left out
-    // of the consolidated: otherwise subtracting the visible courses from it
-    // would reveal the hidden one. Throws IllegalArgumentException when the
-    // minimum is not positive and NullPointerException when the list is null.
+    // The ADMIN sees every course, so the consolidated adds them all. The
+    // breakdown is sorted by id on purpose: ordering it by a metric would be a
+    // ranking of courses. Throws NullPointerException when the list is null.
     /**
-     * Consolidates the courses and builds the breakdown by course.
+     * Consolidates every course and builds the breakdown by course.
      * @param courses survey aggregate of every course
-     * @param minResponses minimum answers to show values (PAR-18)
      * @return the consolidated KPIs and the breakdown, sorted by course id
      */
-    public static PlatformCsatResult aggregate(List<CourseSurveyCounts> courses, int minResponses) {
+    public static PlatformCsatResult aggregate(List<CourseSurveyCounts> courses) {
         Objects.requireNonNull(courses, "courses");
-        CsatKpiCalculator.requirePositiveMinimum(minResponses);
         if (courses.isEmpty()) {
-            return new PlatformCsatResult(CsatKpiCalculator.calculate(null, minResponses, KpiViewer.ADMIN),
-                    List.of());
+            return new PlatformCsatResult(CsatKpiCalculator.forAdmin(null), List.of());
         }
-        // Sorted by id on purpose: ordering by a metric would be a ranking of courses.
         List<CourseCsatKpi> byCourse = courses.stream()
                 .sorted(Comparator.comparing(CourseSurveyCounts::courseId))
                 .map(course -> new CourseCsatKpi(course.courseId(),
-                        CsatKpiCalculator.calculate(course.counts(), minResponses, KpiViewer.ADMIN)))
+                        CsatKpiCalculator.forAdmin(course.counts())))
                 .toList();
         SurveyCounts consolidated = courses.stream()
                 .map(CourseSurveyCounts::counts)
-                .filter(counts -> counts.responses() >= minResponses)
                 .reduce(new SurveyCounts(0, 0, 0, 0, 0, 0, true), PlatformCsatAggregator::merge);
-        return new PlatformCsatResult(
-                CsatKpiCalculator.calculate(consolidated, minResponses, KpiViewer.ADMIN), byCourse);
+        return new PlatformCsatResult(CsatKpiCalculator.forAdmin(consolidated), byCourse);
     }
 
     /**

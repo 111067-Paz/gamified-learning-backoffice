@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.p4.reporting.services.kpi;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Computes the CSAT KPIs of HU13 applying the anonymity rules.
@@ -30,17 +29,28 @@ public final class CsatKpiCalculator {
     private CsatKpiCalculator() {
     }
 
-    // Throws IllegalArgumentException when the minimum is not positive and
-    // NullPointerException when the viewer is null.
     /**
-     * Computes the KPIs of one course.
+     * Computes the KPIs of one course for an ADMIN, who sees every course.
+     * @param counts survey aggregate, or null when T02 sent none
+     * @return the KPIs, with the progress even before the first answer
+     */
+    public static CsatKpiResult forAdmin(SurveyCounts counts) {
+        if (counts == null) {
+            return hidden(KpiStatus.NO_DATA, 0);
+        }
+        return available(counts);
+    }
+
+    // Throws IllegalArgumentException when the minimum is not positive. The
+    // closing is checked after the sample, so a small open survey is not
+    // promised for later when closing it would not show anything.
+    /**
+     * Computes the KPIs of one course for a PROFESSOR.
      * @param counts survey aggregate, or null when T02 sent none
      * @param minResponses minimum answers to show values (PAR-18)
-     * @param viewer who is looking at the KPIs
      * @return the KPIs, or why they are hidden
      */
-    public static CsatKpiResult calculate(SurveyCounts counts, int minResponses, KpiViewer viewer) {
-        Objects.requireNonNull(viewer, "viewer");
+    public static CsatKpiResult forProfessor(SurveyCounts counts, int minResponses) {
         requirePositiveMinimum(minResponses);
         if (counts == null) {
             return hidden(KpiStatus.NO_DATA, 0);
@@ -49,40 +59,42 @@ public final class CsatKpiCalculator {
         if (responses < minResponses) {
             return hidden(KpiStatus.INSUFFICIENT_SAMPLE, responses);
         }
-        // Closing the course only matters to the teacher (RF-ENC-13); it is checked
-        // after the sample so a small open course is not promised for later.
-        if (viewer == KpiViewer.PROFESSOR && !counts.courseClosed()) {
+        if (!counts.courseClosed()) {
             return hidden(KpiStatus.AVAILABLE_AFTER_COURSE_CLOSE, responses);
         }
-        return available(counts, responses);
+        return available(counts);
     }
 
     /**
      * Requires PAR-18 to be a positive integer.
      *
      * @param minResponses minimum answers to show values
-     * @throws IllegalArgumentException if it is not positive
      */
-    static void requirePositiveMinimum(int minResponses) {
+    private static void requirePositiveMinimum(int minResponses) {
         if (minResponses < LOWEST_MINIMUM) {
             throw new IllegalArgumentException("PAR-18 must be a positive integer, got " + minResponses);
         }
     }
 
     /**
-     * Builds the KPIs of a sample that can be shown.
+     * Builds the KPIs of a sample that can be shown. Without answers there is
+     * nothing to divide, so both percentages stay null.
      *
      * @param counts survey aggregate
-     * @param responses emitted answers, at least the minimum so never zero
      * @return the visible KPIs
      */
-    private static CsatKpiResult available(SurveyCounts counts, int responses) {
+    private static CsatKpiResult available(SurveyCounts counts) {
+        int responses = counts.responses();
         List<Integer> distribution = List.of(counts.oneStar(), counts.twoStars(), counts.threeStars(),
                 counts.fourStars(), counts.fiveStars());
+        BigDecimal satisfaction = null;
+        BigDecimal detractors = null;
+        if (responses > 0) {
+            satisfaction = percent(counts.fourStars() + counts.fiveStars(), responses);
+            detractors = percent(counts.oneStar() + counts.twoStars(), responses);
+        }
         return new CsatKpiResult(KpiStatus.AVAILABLE, responses, counts.abstentions(), distribution,
-                percent(counts.fourStars() + counts.fiveStars(), responses),
-                percent(counts.oneStar() + counts.twoStars(), responses),
-                SATISFACTION_TARGET, DETRACTORS_TARGET);
+                satisfaction, detractors, SATISFACTION_TARGET, DETRACTORS_TARGET);
     }
 
     /**

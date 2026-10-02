@@ -6,18 +6,16 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Specification of the ADMIN platform view of HU13: consolidated KPIs plus a
- * per-course breakdown, with no ranking and without letting a hidden small
- * course be inferred by subtraction.
+ * per-course breakdown. The ADMIN sees every course, so the consolidated adds
+ * them all, and the breakdown is never ordered by a metric (no ranking).
  */
 class PlatformCsatAggregatorTest {
-
-    /** PAR-18 value used by the BDD scenarios of HU13. */
-    private static final int MIN_RESPONSES = 5;
 
     private static CourseSurveyCounts course(String courseId, int oneStar, int twoStars, int threeStars,
                                              int fourStars, int fiveStars, int abstentions,
@@ -42,7 +40,7 @@ class PlatformCsatAggregatorTest {
                 course("C-2", 2, 0, 0, 0, 3, 6, true));
 
         // WHEN
-        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses);
 
         // THEN
         CsatKpiResult consolidated = result.consolidated();
@@ -55,73 +53,75 @@ class PlatformCsatAggregatorTest {
     }
 
     @Test
-    @DisplayName("Each course is computed with its own sample, so a small course is shown as insufficient")
-    void aggregate_smallCourse_isInsufficientInTheBreakdown() {
-        // GIVEN: C-2 has 3 answers and PAR-18 = 5 (scenario 2 of HU13)
+    @DisplayName("A course with few answers is shown in the breakdown: the ADMIN sees every course")
+    void aggregate_smallCourse_isVisibleInTheBreakdown() {
+        // GIVEN: C-2 has 3 answers, below the PAR-18 minimum a PROFESSOR needs
         List<CourseSurveyCounts> courses = List.of(
                 course("C-1", 0, 0, 0, 5, 5, 0, true),
                 course("C-2", 0, 0, 0, 3, 0, 0, true));
 
         // WHEN
-        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses);
 
         // THEN
         CsatKpiResult small = breakdownOf(result, "C-2").kpi();
-        assertEquals(KpiStatus.INSUFFICIENT_SAMPLE, small.status());
+        assertEquals(KpiStatus.AVAILABLE, small.status());
         assertEquals(3, small.responses());
-        assertTrue(small.distribution().isEmpty());
-        assertEquals(KpiStatus.AVAILABLE, breakdownOf(result, "C-1").kpi().status());
+        assertEquals(List.of(0, 0, 0, 3, 0), small.distribution());
+        assertEquals("100.0", small.satisfactionPercent().toPlainString());
     }
 
     @Test
-    @DisplayName("A hidden small course cannot be recovered by subtracting from the consolidated")
-    void aggregate_smallCourse_isLeftOutOfTheConsolidated() {
-        // GIVEN: a visible course of 10 answers and a hidden one of 3
+    @DisplayName("A course with few answers also counts in the consolidated")
+    void aggregate_smallCourse_isIncludedInTheConsolidated() {
+        // GIVEN: a course of 10 answers and another of 3
         List<CourseSurveyCounts> courses = List.of(
                 course("C-1", 0, 0, 0, 5, 5, 2, true),
                 course("C-2", 0, 0, 0, 3, 0, 9, true));
 
         // WHEN
-        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
-
-        // THEN: consolidated minus the visible course would reveal C-2 if it were included
-        CsatKpiResult consolidated = result.consolidated();
-        assertEquals(10, consolidated.responses());
-        assertEquals(List.of(0, 0, 0, 5, 5), consolidated.distribution());
-        assertEquals(2, consolidated.abstentions());
-    }
-
-    @Test
-    @DisplayName("When no course reaches the minimum the consolidated is insufficient, not no data")
-    void aggregate_everyCourseSmall_consolidatedIsInsufficient() {
-        // GIVEN: two courses of 3 answers each
-        List<CourseSurveyCounts> courses = List.of(
-                course("C-1", 0, 0, 0, 3, 0, 0, true),
-                course("C-2", 0, 0, 0, 0, 3, 0, true));
-
-        // WHEN
-        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses);
 
         // THEN
-        assertEquals(KpiStatus.INSUFFICIENT_SAMPLE, result.consolidated().status());
-        assertEquals(0, result.consolidated().responses());
-        assertTrue(result.consolidated().distribution().isEmpty());
-        assertEquals(2, result.byCourse().size());
+        CsatKpiResult consolidated = result.consolidated();
+        assertEquals(13, consolidated.responses());
+        assertEquals(List.of(0, 0, 0, 8, 5), consolidated.distribution());
+        assertEquals(11, consolidated.abstentions());
     }
 
     @Test
-    @DisplayName("The ADMIN consolidated includes courses that have not closed yet")
-    void aggregate_openCourse_contributesToTheAdminConsolidated() {
+    @DisplayName("A survey that has not closed contributes to the ADMIN consolidated and breakdown")
+    void aggregate_openCourse_isIncluded() {
         // GIVEN
         List<CourseSurveyCounts> courses = List.of(course("C-1", 0, 0, 0, 5, 5, 0, false));
 
         // WHEN
-        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses);
 
         // THEN
         assertEquals(KpiStatus.AVAILABLE, result.consolidated().status());
         assertEquals(10, result.consolidated().responses());
         assertEquals(KpiStatus.AVAILABLE, breakdownOf(result, "C-1").kpi().status());
+    }
+
+    @Test
+    @DisplayName("Courses without answers yet give a consolidated with the progress but no percentage")
+    void aggregate_coursesWithoutAnswers_showsProgressWithoutPercentages() {
+        // GIVEN: surveys just opened, only abstentions so far
+        List<CourseSurveyCounts> courses = List.of(
+                course("C-1", 0, 0, 0, 0, 0, 2, false),
+                course("C-2", 0, 0, 0, 0, 0, 3, false));
+
+        // WHEN
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses);
+
+        // THEN
+        CsatKpiResult consolidated = result.consolidated();
+        assertEquals(KpiStatus.AVAILABLE, consolidated.status());
+        assertEquals(0, consolidated.responses());
+        assertEquals(5, consolidated.abstentions());
+        assertNull(consolidated.satisfactionPercent());
+        assertNull(consolidated.detractorsPercent());
     }
 
     @Test
@@ -134,7 +134,7 @@ class PlatformCsatAggregatorTest {
                 course("C-2", 0, 0, 10, 0, 0, 0, true));
 
         // WHEN
-        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses);
 
         // THEN
         assertEquals(List.of("C-1", "C-2", "C-3"),
@@ -145,7 +145,7 @@ class PlatformCsatAggregatorTest {
     @DisplayName("Without courses the consolidated answers no data and the breakdown is empty")
     void aggregate_noCourses_returnsNoData() {
         // WHEN
-        PlatformCsatResult result = PlatformCsatAggregator.aggregate(List.of(), MIN_RESPONSES);
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(List.of());
 
         // THEN
         assertEquals(KpiStatus.NO_DATA, result.consolidated().status());
@@ -153,19 +153,9 @@ class PlatformCsatAggregatorTest {
     }
 
     @Test
-    @DisplayName("PAR-18 must be a positive integer")
-    void aggregate_nonPositiveMinimum_isRejected() {
-        // GIVEN
-        List<CourseSurveyCounts> courses = List.of(course("C-1", 0, 0, 0, 5, 5, 0, true));
-
-        // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> PlatformCsatAggregator.aggregate(courses, 0));
-    }
-
-    @Test
     @DisplayName("The list of courses is required")
     void aggregate_nullCourses_isRejected() {
         // WHEN / THEN
-        assertThrows(NullPointerException.class, () -> PlatformCsatAggregator.aggregate(null, MIN_RESPONSES));
+        assertThrows(NullPointerException.class, () -> PlatformCsatAggregator.aggregate(null));
     }
 }
