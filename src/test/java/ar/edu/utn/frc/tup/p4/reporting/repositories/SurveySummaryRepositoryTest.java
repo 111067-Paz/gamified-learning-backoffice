@@ -58,8 +58,11 @@ class SurveySummaryRepositoryTest {
         repository.saveAndFlush(summary("C-1", SurveyDimension.COURSE, 1, 1, false));
         repository.saveAndFlush(summary("C-1", SurveyDimension.CONTENT, 2, 2, false));
 
-        // WHEN / THEN
-        assertEquals(2, repository.count());
+        // WHEN
+        long rows = repository.count();
+
+        // THEN
+        assertEquals(2, rows);
     }
 
     @Test

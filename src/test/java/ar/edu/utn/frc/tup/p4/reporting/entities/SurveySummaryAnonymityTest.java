@@ -32,9 +32,12 @@ class SurveySummaryAnonymityTest {
 
     @Test
     @DisplayName("The summary has no identifying or temporal field")
-    void surveySummary_hasNoIdentityOrTimeFields() {
+    void declaredFields_surveySummaryEntity_haveNoIdentityOrTimeFields() {
+        // GIVEN: the fields declared by the entity
+        Field[] declared = SurveySummary.class.getDeclaredFields();
+
         // WHEN
-        List<String> offending = Arrays.stream(SurveySummary.class.getDeclaredFields())
+        List<String> offending = Arrays.stream(declared)
                 .filter(field -> !field.isSynthetic())
                 .filter(field -> isTemporal(field.getType()) || FORBIDDEN_FRAGMENTS.stream()
                         .anyMatch(fragment -> field.getName().toLowerCase(Locale.ROOT).contains(fragment)))
@@ -47,9 +50,12 @@ class SurveySummaryAnonymityTest {
 
     @Test
     @DisplayName("The composite key is only the course and the dimension")
-    void surveySummaryId_isOnlyCourseAndDimension() {
+    void declaredFields_surveySummaryId_areOnlyCourseAndDimension() {
+        // GIVEN: the fields declared by the composite key
+        Field[] declared = SurveySummaryId.class.getDeclaredFields();
+
         // WHEN
-        List<String> components = Arrays.stream(SurveySummaryId.class.getDeclaredFields())
+        List<String> components = Arrays.stream(declared)
                 .filter(field -> !field.isSynthetic())
                 .filter(field -> !Modifier.isStatic(field.getModifiers()))
                 .map(Field::getName)

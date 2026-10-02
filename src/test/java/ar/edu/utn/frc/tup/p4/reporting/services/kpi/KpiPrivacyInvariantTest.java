@@ -28,9 +28,12 @@ class KpiPrivacyInvariantTest {
 
     @Test
     @DisplayName("No KPI type carries an author, a teacher or a precise timestamp")
-    void kpiTypes_haveNoIdentityOrTimestampFields() {
+    void recordComponents_kpiTypes_haveNoIdentityOrTimestampFields() {
+        // GIVEN: the five aggregate records of HU13
+        List<Class<? extends Record>> types = KPI_TYPES;
+
         // WHEN
-        List<String> offending = KPI_TYPES.stream()
+        List<String> offending = types.stream()
                 .flatMap(type -> Arrays.stream(type.getRecordComponents())
                         .map(RecordComponent::getName)
                         .filter(name -> FORBIDDEN_FRAGMENTS.stream()
@@ -44,8 +47,17 @@ class KpiPrivacyInvariantTest {
 
     @Test
     @DisplayName("The KPI types are the five aggregate records of HU13")
-    void kpiTypes_areRecords() {
+    void isRecord_kpiTypes_isTrueForEveryType() {
+        // GIVEN: the five aggregate records of HU13
+        List<Class<? extends Record>> types = KPI_TYPES;
+
+        // WHEN
+        List<String> notRecords = types.stream()
+                .filter(type -> !type.isRecord())
+                .map(Class::getSimpleName)
+                .toList();
+
         // THEN: a record cannot hide extra mutable state behind its components
-        KPI_TYPES.forEach(type -> assertTrue(type.isRecord(), type.getSimpleName() + " must be a record"));
+        assertTrue(notRecords.isEmpty(), "These KPI types must be records: " + notRecords);
     }
 }
