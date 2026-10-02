@@ -55,7 +55,7 @@ public class ReadModelProjectionProperties {
     @Positive
     private int batchSize = DEFAULT_BATCH_SIZE;
 
-    /** Maximum number of batches per run, so one run never holds the scheduler for long. */
+    /** Maximum number of batches per run, so a run never holds the scheduler. */
     @Positive
     private int maxBatchesPerRun = DEFAULT_MAX_BATCHES_PER_RUN;
 
@@ -65,7 +65,9 @@ public class ReadModelProjectionProperties {
 
     /**
      * Whether T02 ROSTER_UPDATED feeds the roster. While false (contract C3
-     * pending), the roster is derived from the students seen in T03.
+     * pending), the roster is derived from the students seen in T03. The roster
+     * keeps its own checkpoint, so turning this on later also projects the
+     * enrollments ingested while it was off.
      */
     private boolean t02RosterEnabled;
 }

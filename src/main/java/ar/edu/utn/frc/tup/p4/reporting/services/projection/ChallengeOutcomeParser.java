@@ -16,7 +16,10 @@ import java.util.Set;
 
 // T03 confirmed (C8) that result.status, id_user and id_course are final, but
 // it still publishes resultado, studentId and courseId until its migration
-// lands. Both shapes are read here; drop the legacy one once T03 announces it.
+// lands. Each field is read by its contract name first and its legacy name
+// second, so a payload that is halfway through the migration (e.g. result
+// already nested but courseId still at the root) is not dropped. Remove the
+// legacy names once T03 announces the migration is done.
 /**
  * Reads a T03 challenge event stored in {@code ingested_event} into a
  * {@link ChallengeOutcome}, accepting the contract format and the legacy one.
@@ -66,19 +69,21 @@ public class ChallengeOutcomeParser {
             return Optional.empty();
         }
 
-        JsonNode result = payload.path("result");
-        boolean contractFormat = result.isObject();
-        String courseId = contractFormat ? text(payload, "id_course") : text(payload, "courseId");
-        String studentId = contractFormat ? text(payload, "id_user") : text(payload, "studentId");
+        String courseId = firstText(payload, "id_course", "courseId");
+        String studentId = firstText(payload, "id_user", "studentId");
         if (courseId == null || studentId == null) {
             log.warn("Skipping {} eventId={}: no course or student", event.getEventType(), event.getEventId());
             return Optional.empty();
         }
 
-        String status = contractFormat ? text(result, "status") : text(payload, "resultado");
-        OffsetDateTime completedAt = contractFormat
-                ? instantOr(text(result, "completedAt"), event.getOccurredAt())
-                : event.getOccurredAt();
+        // path() yields a missing node when result is absent, and text() reads
+        // nothing from it, so the legacy fields take over.
+        JsonNode result = payload.path("result");
+        String status = text(result, "status");
+        if (status == null) {
+            status = text(payload, "resultado");
+        }
+        OffsetDateTime completedAt = instantOr(text(result, "completedAt"), event.getOccurredAt());
         return Optional.of(new ChallengeOutcome(courseId, studentId, verdictOf(event, status), completedAt));
     }
 
@@ -119,6 +124,23 @@ public class ChallengeOutcomeParser {
         }
         String text = value.asText().trim();
         return text.isEmpty() ? null : text;
+    }
+
+    /**
+     * Text of the first field present among the given names.
+     *
+     * @param node the JSON object
+     * @param fields candidate field names, in order
+     * @return the text, null when none is present
+     */
+    static String firstText(JsonNode node, String... fields) {
+        for (String field : fields) {
+            String text = text(node, field);
+            if (text != null) {
+                return text;
+            }
+        }
+        return null;
     }
 
     /**

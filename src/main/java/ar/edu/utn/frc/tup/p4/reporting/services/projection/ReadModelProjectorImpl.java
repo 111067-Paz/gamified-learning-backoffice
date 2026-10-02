@@ -26,7 +26,7 @@ import java.util.Set;
 
 /**
  * Cohort read model projector (#305). Each batch, its counters, the derived
- * roster, the risk recomputation and the checkpoint commit together, so an
+ * roster, the risk recomputation and the checkpoints commit together, so an
  * event is counted exactly once even if a run fails halfway.
  */
 @Slf4j
@@ -34,8 +34,22 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ReadModelProjectorImpl implements ReadModelProjector {
 
-    /** Name of this projector in reporting.projection_checkpoint (V26 seed). */
+    /** Name of the T03 challenge projection (V26 seed). */
     static final String PROJECTOR_NAME = "cohort-read-model";
+
+    /**
+     * Name of the T02 roster projection (V26 seed). It keeps its own position
+     * so that turning t02-roster-enabled on later still projects the
+     * enrollments received while it was off.
+     */
+    static final String ROSTER_PROJECTOR_NAME = "cohort-roster";
+
+    /** Event types of the challenge projection. */
+    static final List<String> CHALLENGE_EVENT_TYPES =
+            List.of(ChallengeOutcomeParser.CHALLENGE_COMPLETED, ChallengeOutcomeParser.CHALLENGE_ABORTED);
+
+    /** Event types of the roster projection. */
+    static final List<String> ROSTER_EVENT_TYPES = List.of(RosterEnrollmentParser.ROSTER_UPDATED);
 
     /** Roster source of the students seen in T03 while T02 does not feed it. */
     static final String DERIVED_ROSTER_SOURCE = "T03_DERIVED";
@@ -71,20 +85,54 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     private final ReadModelProjectionProperties properties;
 
     /**
-     * Projects the next batch after the checkpoint.
+     * Projects the next batch after each checkpoint: the T02 roster first
+     * (only with t02-roster-enabled), then the T03 challenges.
      *
      * @param now instant of the run
-     * @return what was projected
+     * @return what was projected, adding up both projections
      */
     @Override
     @Transactional
     public ProjectionBatchResult projectNextBatch(OffsetDateTime now) {
-        ProjectionCheckpoint checkpoint = projectionCheckpointRepository.lockByProjector(PROJECTOR_NAME)
-                .orElseGet(() -> ProjectionCheckpoint.initial(PROJECTOR_NAME));
-        List<IngestedEvent> events = ingestedEventRepository.findProjectableAfter(
-                projectedEventTypes(), checkpoint.getLastReceivedAt(), checkpoint.getLastEventRowId(),
-                now.minus(Duration.ofMillis(properties.getSafetyLagMs())),
-                PageRequest.of(0, properties.getBatchSize()));
+        OffsetDateTime receivedUntil = now.minus(Duration.ofMillis(properties.getSafetyLagMs()));
+        int rosterEvents = properties.isT02RosterEnabled() ? projectRosterBatch(receivedUntil) : 0;
+        ProjectionBatchResult challenges = projectChallengeBatch(receivedUntil, now);
+        if (rosterEvents == 0) {
+            return challenges;
+        }
+        return new ProjectionBatchResult(rosterEvents + challenges.projectedEvents(),
+                challenges.affectedStudents(), rosterEvents == properties.getBatchSize() || challenges.hasMore());
+    }
+
+    /**
+     * Projects the next T02 enrollments after the roster checkpoint.
+     *
+     * @param receivedUntil latest receivedAt to read
+     * @return number of events read
+     */
+    private int projectRosterBatch(OffsetDateTime receivedUntil) {
+        ProjectionCheckpoint checkpoint = lockCheckpoint(ROSTER_PROJECTOR_NAME);
+        List<IngestedEvent> events = nextEvents(checkpoint, ROSTER_EVENT_TYPES, receivedUntil);
+        for (IngestedEvent event : events) {
+            rosterEnrollmentParser.parse(event)
+                    .filter(enrollment -> fitsColumns(enrollment.courseId(), enrollment.studentId(), event))
+                    .ifPresent(this::enroll);
+        }
+        moveCheckpoint(checkpoint, events);
+        return events.size();
+    }
+
+    /**
+     * Projects the next T03 challenge outcomes after the challenge checkpoint
+     * and recomputes the risk of every student that changed.
+     *
+     * @param receivedUntil latest receivedAt to read
+     * @param now instant of the run, used to recompute the risk
+     * @return what was projected
+     */
+    private ProjectionBatchResult projectChallengeBatch(OffsetDateTime receivedUntil, OffsetDateTime now) {
+        ProjectionCheckpoint checkpoint = lockCheckpoint(PROJECTOR_NAME);
+        List<IngestedEvent> events = nextEvents(checkpoint, CHALLENGE_EVENT_TYPES, receivedUntil);
         if (events.isEmpty()) {
             return ProjectionBatchResult.EMPTY;
         }
@@ -92,52 +140,59 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         Map<CohortStudentId, StudentActivitySummary> summaries = new LinkedHashMap<>();
         Set<CohortStudentId> rosterChecked = new HashSet<>();
         for (IngestedEvent event : events) {
-            project(event, summaries, rosterChecked);
+            challengeOutcomeParser.parse(event)
+                    .filter(outcome -> fitsColumns(outcome.courseId(), outcome.studentId(), event))
+                    .ifPresent(outcome -> apply(outcome, summaries, rosterChecked));
         }
         for (StudentActivitySummary summary : summaries.values()) {
             studentActivitySummaryRepository.save(summary);
             studentRiskRecomputationService.recomputeStudentRisk(
                     summary.getCourseId(), summary.getStudentId(), now);
         }
-
-        IngestedEvent last = events.get(events.size() - 1);
-        checkpoint.setLastReceivedAt(last.getReceivedAt());
-        checkpoint.setLastEventRowId(last.getId());
-        projectionCheckpointRepository.save(checkpoint);
+        moveCheckpoint(checkpoint, events);
         return new ProjectionBatchResult(events.size(), summaries.size(),
                 events.size() == properties.getBatchSize());
     }
 
     /**
-     * Event types this projector reads; the roster ones only with T02 enabled.
+     * Locks a projection's position until the transaction ends.
      *
-     * @return the event types
+     * @param projector the projection name
+     * @return its checkpoint, or the initial one when the row is missing
      */
-    List<String> projectedEventTypes() {
-        return properties.isT02RosterEnabled()
-                ? List.of(ChallengeOutcomeParser.CHALLENGE_COMPLETED, ChallengeOutcomeParser.CHALLENGE_ABORTED,
-                        RosterEnrollmentParser.ROSTER_UPDATED)
-                : List.of(ChallengeOutcomeParser.CHALLENGE_COMPLETED, ChallengeOutcomeParser.CHALLENGE_ABORTED);
+    private ProjectionCheckpoint lockCheckpoint(String projector) {
+        return projectionCheckpointRepository.lockByProjector(projector)
+                .orElseGet(() -> ProjectionCheckpoint.initial(projector));
     }
 
     /**
-     * Applies one event to the batch state.
+     * Next batch of events of the given types after a checkpoint.
      *
-     * @param event the ingested event
-     * @param summaries summaries touched by the batch, by student
-     * @param rosterChecked students whose roster entry was already checked
+     * @param checkpoint the projection's position
+     * @param eventTypes the event types it reads
+     * @param receivedUntil latest receivedAt to read
+     * @return the events, oldest first
      */
-    private void project(IngestedEvent event, Map<CohortStudentId, StudentActivitySummary> summaries,
-            Set<CohortStudentId> rosterChecked) {
-        if (RosterEnrollmentParser.ROSTER_UPDATED.equals(event.getEventType())) {
-            rosterEnrollmentParser.parse(event)
-                    .filter(enrollment -> fitsColumns(enrollment.courseId(), enrollment.studentId(), event))
-                    .ifPresent(this::enroll);
+    private List<IngestedEvent> nextEvents(ProjectionCheckpoint checkpoint, List<String> eventTypes,
+            OffsetDateTime receivedUntil) {
+        return ingestedEventRepository.findProjectableAfter(eventTypes, checkpoint.getLastReceivedAt(),
+                checkpoint.getLastEventRowId(), receivedUntil, PageRequest.of(0, properties.getBatchSize()));
+    }
+
+    /**
+     * Moves a checkpoint to the last event of the batch, if there is one.
+     *
+     * @param checkpoint the projection's position
+     * @param events the batch, oldest first
+     */
+    private void moveCheckpoint(ProjectionCheckpoint checkpoint, List<IngestedEvent> events) {
+        if (events.isEmpty()) {
             return;
         }
-        challengeOutcomeParser.parse(event)
-                .filter(outcome -> fitsColumns(outcome.courseId(), outcome.studentId(), event))
-                .ifPresent(outcome -> apply(outcome, summaries, rosterChecked));
+        IngestedEvent last = events.get(events.size() - 1);
+        checkpoint.setLastReceivedAt(last.getReceivedAt());
+        checkpoint.setLastEventRowId(last.getId());
+        projectionCheckpointRepository.save(checkpoint);
     }
 
     /**

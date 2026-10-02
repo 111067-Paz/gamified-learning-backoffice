@@ -37,7 +37,9 @@ public interface IngestedEventRepository extends JpaRepository<IngestedEvent, UU
 
     // Keyset over (receivedAt, id) instead of an offset: the projector resumes
     // right after its checkpoint, and the upper bound leaves out the events
-    // whose consumer transaction may still be committing.
+    // whose consumer transaction may still be committing. The receivedAt >=
+    // bound is redundant with the OR, but it is what lets PostgreSQL start the
+    // index scan at the checkpoint instead of filtering every older event.
     /**
      * Events of the given types received after a position, oldest first.
      *
@@ -52,6 +54,7 @@ public interface IngestedEventRepository extends JpaRepository<IngestedEvent, UU
     @Query("""
             select e from IngestedEvent e
             where e.eventType in :eventTypes
+              and e.receivedAt >= :afterReceivedAt
               and (e.receivedAt > :afterReceivedAt
                    or (e.receivedAt = :afterReceivedAt and e.id > :afterId))
               and e.receivedAt <= :receivedUntil

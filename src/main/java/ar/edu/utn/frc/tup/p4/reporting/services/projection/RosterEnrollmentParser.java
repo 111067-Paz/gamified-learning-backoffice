@@ -57,36 +57,19 @@ public class RosterEnrollmentParser {
             return Optional.empty();
         }
 
-        String change = firstText(payload, "change", "action");
+        String change = ChallengeOutcomeParser.firstText(payload, "change", "action");
         if (change != null && UNENROLL_CHANGES.contains(change.toUpperCase(Locale.ROOT))) {
             log.info("Unenrollment in eventId={} not projected yet (pending contract C3)", event.getEventId());
             return Optional.empty();
         }
-        String courseId = firstText(payload, "courseId", "id_course");
-        String studentId = firstText(payload, "studentId", "id_user");
+        String courseId = ChallengeOutcomeParser.firstText(payload, "courseId", "id_course");
+        String studentId = ChallengeOutcomeParser.firstText(payload, "studentId", "id_user");
         if (courseId == null || studentId == null) {
             log.warn("Skipping {} eventId={}: no course or student", ROSTER_UPDATED, event.getEventId());
             return Optional.empty();
         }
+        String enrolledAt = ChallengeOutcomeParser.firstText(payload, "enrolledAt", "enrolled_at");
         return Optional.of(new RosterEnrollment(courseId, studentId,
-                ChallengeOutcomeParser.instantOr(firstText(payload, "enrolledAt", "enrolled_at"),
-                        event.getOccurredAt())));
-    }
-
-    /**
-     * Text of the first field present among the given names.
-     *
-     * @param node the JSON object
-     * @param fields candidate field names, in order
-     * @return the text, null when none is present
-     */
-    private static String firstText(JsonNode node, String... fields) {
-        for (String field : fields) {
-            String text = ChallengeOutcomeParser.text(node, field);
-            if (text != null) {
-                return text;
-            }
-        }
-        return null;
+                ChallengeOutcomeParser.instantOr(enrolledAt, event.getOccurredAt())));
     }
 }

@@ -17,9 +17,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -64,19 +66,23 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("V26 seeds the read model projector checkpoint at the beginning")
-    void migrate_v26_seedsProjectorCheckpointAtTheBeginning() throws SQLException {
+    @DisplayName("V26 seeds the challenge and roster projection checkpoints at the beginning")
+    void migrate_v26_seedsProjectorCheckpointsAtTheBeginning() throws SQLException {
         // GIVEN
-        String sql = "SELECT last_received_at, last_event_row_id FROM reporting.projection_checkpoint "
-                + "WHERE projector = 'cohort-read-model'";
+        String sql = "SELECT projector, last_received_at, last_event_row_id FROM reporting.projection_checkpoint "
+                + "ORDER BY projector";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
-            assertTrue(resultSet.next(), "V26 must seed the cohort-read-model checkpoint");
-            assertEquals(0L, resultSet.getTimestamp("last_received_at").getTime());
-            assertEquals("00000000-0000-0000-0000-000000000000", resultSet.getString("last_event_row_id"));
+            for (String projector : List.of("cohort-read-model", "cohort-roster")) {
+                assertTrue(resultSet.next(), "V26 must seed the " + projector + " checkpoint");
+                assertEquals(projector, resultSet.getString("projector"));
+                assertEquals(0L, resultSet.getTimestamp("last_received_at").getTime());
+                assertEquals("00000000-0000-0000-0000-000000000000", resultSet.getString("last_event_row_id"));
+            }
+            assertFalse(resultSet.next(), "V26 seeds exactly two checkpoints");
         }
     }
 

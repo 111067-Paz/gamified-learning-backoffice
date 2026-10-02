@@ -103,6 +103,28 @@ class ReadModelProjectorImplTest {
                 .thenReturn(List.of(events));
     }
 
+    // With T02 enabled both projections query the same repository, so each
+    // one is stubbed by its own event types.
+    private void givenChallengeEvents(IngestedEvent... events) {
+        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.of(checkpoint));
+        when(ingestedEventRepository.findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+                any(), any(), any(), any())).thenReturn(List.of(events));
+    }
+
+    private void givenRosterEvents(ProjectionCheckpoint rosterCheckpoint, IngestedEvent... events) {
+        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME))
+                .thenReturn(Optional.of(rosterCheckpoint));
+        when(ingestedEventRepository.findProjectableAfter(eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES),
+                any(), any(), any(), any())).thenReturn(List.of(events));
+    }
+
+    private static IngestedEvent enrollment(int minutesAgo) {
+        return event(RosterEnrollmentParser.ROSTER_UPDATED,
+                "{\"courseId\":\"c-1\",\"studentId\":\"u-1\",\"enrolledAt\":\"2026-09-01T00:00:00Z\"}",
+                minutesAgo);
+    }
+
     private StudentActivitySummary savedSummary() {
         ArgumentCaptor<StudentActivitySummary> captor = ArgumentCaptor.forClass(StudentActivitySummary.class);
         verify(studentActivitySummaryRepository).save(captor.capture());
@@ -246,23 +268,85 @@ class ReadModelProjectorImplTest {
         properties.setT02RosterEnabled(true);
         CohortRoster derived = new CohortRoster("c-1", "u-1", NOW.minusDays(3),
                 ReadModelProjectorImpl.DERIVED_ROSTER_SOURCE);
-        givenEvents(event(RosterEnrollmentParser.ROSTER_UPDATED,
-                "{\"courseId\":\"c-1\",\"studentId\":\"u-1\",\"enrolledAt\":\"2026-09-01T00:00:00Z\"}", 8),
-                completed("APPROVED", 3));
+        givenRosterEvents(ProjectionCheckpoint.initial(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME),
+                enrollment(8));
+        givenChallengeEvents(completed("APPROVED", 3));
         when(cohortRosterRepository.findById(KEY)).thenReturn(Optional.of(derived));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        ProjectionBatchResult result = projector.projectNextBatch(NOW);
+
+        // THEN
+        assertEquals(new ProjectionBatchResult(2, 1, false), result);
+        verify(cohortRosterRepository).save(derived);
+        assertEquals(ReadModelProjectorImpl.T02_ROSTER_SOURCE, derived.getSource());
+        assertEquals(OffsetDateTime.of(2026, 9, 1, 0, 0, 0, 0, ZoneOffset.UTC), derived.getEnrolledAt());
+        verify(cohortRosterRepository, never()).existsById(any());
+    }
+
+    @Test
+    @DisplayName("Turning T02 on later reads the roster from its own checkpoint, not from the challenge one")
+    void projectNextBatch_t02EnabledLater_readsRosterFromItsOwnCheckpoint() {
+        // GIVEN: challenges already projected up to a minute ago, roster never ran
+        properties.setT02RosterEnabled(true);
+        IngestedEvent lastChallenge = completed("APPROVED", 1);
+        checkpoint.setLastReceivedAt(lastChallenge.getReceivedAt());
+        checkpoint.setLastEventRowId(lastChallenge.getId());
+        ProjectionCheckpoint rosterCheckpoint =
+                ProjectionCheckpoint.initial(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME);
+        IngestedEvent oldEnrollment = enrollment(60 * 24 * 30);
+        givenRosterEvents(rosterCheckpoint, oldEnrollment);
+        givenChallengeEvents();
+        when(cohortRosterRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        projector.projectNextBatch(NOW);
+
+        // THEN: the enrollment of a month ago is read and only the roster position moves
+        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES),
+                eq(OffsetDateTime.of(1970, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC)), eq(new UUID(0L, 0L)),
+                eq(NOW.minusSeconds(5)), any(Pageable.class));
+        verify(cohortRosterRepository).save(any(CohortRoster.class));
+        assertEquals(oldEnrollment.getReceivedAt(), rosterCheckpoint.getLastReceivedAt());
+        assertEquals(oldEnrollment.getId(), rosterCheckpoint.getLastEventRowId());
+        assertEquals(lastChallenge.getId(), checkpoint.getLastEventRowId());
+        verify(projectionCheckpointRepository).save(rosterCheckpoint);
+        verify(projectionCheckpointRepository, never()).save(checkpoint);
+    }
+
+    @Test
+    @DisplayName("With T02 off the roster checkpoint is never locked nor moved")
+    void projectNextBatch_t02Disabled_neverTouchesRosterCheckpoint() {
+        // GIVEN
+        givenEvents(completed("APPROVED", 3));
         when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
 
         // WHEN
         projector.projectNextBatch(NOW);
 
         // THEN
-        verify(ingestedEventRepository).findProjectableAfter(eq(List.of(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
-                ChallengeOutcomeParser.CHALLENGE_ABORTED, RosterEnrollmentParser.ROSTER_UPDATED)),
+        verify(projectionCheckpointRepository, never()).lockByProjector(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME);
+        verify(ingestedEventRepository, never()).findProjectableAfter(eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES),
                 any(), any(), any(), any());
-        verify(cohortRosterRepository).save(derived);
-        assertEquals(ReadModelProjectorImpl.T02_ROSTER_SOURCE, derived.getSource());
-        assertEquals(OffsetDateTime.of(2026, 9, 1, 0, 0, 0, 0, ZoneOffset.UTC), derived.getEnrolledAt());
-        verify(cohortRosterRepository, never()).existsById(any());
+    }
+
+    @Test
+    @DisplayName("A full roster batch reports that more events may be waiting, even without challenges")
+    void projectNextBatch_fullRosterBatchWithoutChallenges_hasMore() {
+        // GIVEN
+        properties.setT02RosterEnabled(true);
+        properties.setBatchSize(1);
+        givenRosterEvents(ProjectionCheckpoint.initial(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME),
+                enrollment(8));
+        givenChallengeEvents();
+        when(cohortRosterRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        ProjectionBatchResult result = projector.projectNextBatch(NOW);
+
+        // THEN
+        assertEquals(new ProjectionBatchResult(1, 0, true), result);
     }
 
     @Test

@@ -154,6 +154,48 @@ class ChallengeOutcomeParserTest {
     }
 
     @Test
+    @DisplayName("Mid-migration: nested result with the ids still at the root under their legacy names")
+    void parse_nestedResultWithLegacyIds_readsLegacyIds() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                """
+                {"studentId":"u-3","courseId":"c-3",
+                 "result":{"status":"APPROVED","completedAt":"2026-10-01T11:50:00Z"}}
+                """));
+
+        // THEN
+        assertEquals(Optional.of(new ChallengeOutcome("c-3", "u-3", ChallengeVerdict.APPROVED,
+                OffsetDateTime.of(2026, 10, 1, 11, 50, 0, 0, ZoneOffset.UTC))), outcome);
+    }
+
+    @Test
+    @DisplayName("Mid-migration: contract ids with the legacy resultado still at the root")
+    void parse_contractIdsWithLegacyResultado_readsResultado() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_user\":\"u-4\",\"id_course\":\"c-4\",\"resultado\":\"DESAPROBADO\"}"));
+
+        // THEN
+        assertEquals(Optional.of(new ChallengeOutcome("c-4", "u-4", ChallengeVerdict.DISAPPROVED, OCCURRED_AT)),
+                outcome);
+    }
+
+    @Test
+    @DisplayName("When both names are sent, the contract one wins")
+    void parse_bothNamesPresent_prefersContractNames() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                """
+                {"id_user":"u-new","studentId":"u-old","id_course":"c-new","courseId":"c-old",
+                 "resultado":"DESAPROBADO","result":{"status":"APPROVED"}}
+                """));
+
+        // THEN
+        assertEquals(new ChallengeOutcome("c-new", "u-new", ChallengeVerdict.APPROVED, OCCURRED_AT),
+                outcome.orElseThrow());
+    }
+
+    @Test
     @DisplayName("Unreadable, missing or non-object payloads are skipped without failing")
     void parse_badPayloads_returnEmpty() {
         assertTrue(parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED, "{ not json")).isEmpty());
