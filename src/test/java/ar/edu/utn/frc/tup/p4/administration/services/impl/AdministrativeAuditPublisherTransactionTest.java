@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.configs.audit.AuditProperties;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxStatus;
@@ -36,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @Tag("integration")
 @DataJpaTest
-@Import({DomainEventOutboxImpl.class, AdministrativeAuditPublisherImpl.class,
+@Import({DomainEventOutboxImpl.class, AdministrativeAuditPublisherImpl.class, AuditProperties.class,
         AdministrativeAuditPublisherTransactionTest.JsonConfig.class})
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @DisplayName("JPA tests for AdministrativeAuditPublisherImpl")
