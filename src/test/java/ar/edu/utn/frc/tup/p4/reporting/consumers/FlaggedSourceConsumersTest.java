@@ -20,14 +20,14 @@ class FlaggedSourceConsumersTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withBean(RawEnvelopeIngestor.class, () -> Mockito.mock(RawEnvelopeIngestor.class))
-            .withUserConfiguration(EconomyTransactionConsumer.class, SandboxEventConsumer.class);
+            .withUserConfiguration(EconomyTransactionConsumer.class, RoadmapEventConsumer.class);
 
     @Test
 @DisplayName("Without flags no T08 or T10 listener is created")
     void context_flagsOff_createsNoListener() {
         contextRunner.run(context -> {
             assertThat(context).doesNotHaveBean(EconomyTransactionConsumer.class);
-            assertThat(context).doesNotHaveBean(SandboxEventConsumer.class);
+            assertThat(context).doesNotHaveBean(RoadmapEventConsumer.class);
         });
     }
 
@@ -36,15 +36,15 @@ class FlaggedSourceConsumersTest {
     void context_t08FlagOn_createsOnlyEconomyListener() {
         contextRunner.withPropertyValues("ingestion.sources.t08.enabled=true").run(context -> {
             assertThat(context).hasSingleBean(EconomyTransactionConsumer.class);
-            assertThat(context).doesNotHaveBean(SandboxEventConsumer.class);
+            assertThat(context).doesNotHaveBean(RoadmapEventConsumer.class);
         });
     }
 
     @Test
-    @DisplayName("With the T10 flag only the sandbox.events listener is created")
-    void context_t10FlagOn_createsOnlySandboxListener() {
+    @DisplayName("With the T10 flag only the Roadmap listener is created")
+    void context_t10FlagOn_createsOnlyRoadmapListener() {
         contextRunner.withPropertyValues("ingestion.sources.t10.enabled=true").run(context -> {
-            assertThat(context).hasSingleBean(SandboxEventConsumer.class);
+            assertThat(context).hasSingleBean(RoadmapEventConsumer.class);
             assertThat(context).doesNotHaveBean(EconomyTransactionConsumer.class);
         });
     }
@@ -66,15 +66,15 @@ class FlaggedSourceConsumersTest {
 
     @Test
     @DisplayName("The T10 listener delegates with its topic and consumer name")
-    void onSandboxEvent_delegatesWithT10() {
+    void onRoadmapEvent_delegatesWithT10() {
         // GIVEN
         RawEnvelopeIngestor ingestor = mock(RawEnvelopeIngestor.class);
-        ConsumerRecord<String, String> record = new ConsumerRecord<>("sandbox.events", 0, 0L, "k", "{}");
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("roadmap.events", 0, 0L, "k", "{}");
 
         // WHEN
-        new SandboxEventConsumer(ingestor).onSandboxEvent(record);
+        new RoadmapEventConsumer(ingestor).onRoadmapEvent(record);
 
         // THEN
-        verify(ingestor).ingest(record, SandboxEventConsumer.SOURCE_TEAM, SandboxEventConsumer.CONSUMER_NAME);
+        verify(ingestor).ingest(record, RoadmapEventConsumer.SOURCE_TEAM, RoadmapEventConsumer.CONSUMER_NAME);
     }
 }

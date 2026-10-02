@@ -105,6 +105,31 @@ class SourceContractMigrationIntegrationTest {
     }
 
     @Test
+    @DisplayName("After V18 and V27 each source theme points to its own topic, T10 to the Roadmap topic")
+    void migrate_v27_pointsEachThemeToItsOwnTopic() throws SQLException {
+        // GIVEN
+        String sql = "SELECT source_team || ':' || topic FROM reporting.source_contract "
+                + "WHERE topic IS NOT NULL ORDER BY source_team";
+        List<String> rows = new ArrayList<>();
+
+        // WHEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            while (resultSet.next()) {
+                rows.add(resultSet.getString(1));
+            }
+        }
+
+        // THEN
+        assertEquals(List.of(
+                "T02:courses.events",
+                "T03:challenges.events",
+                "T08:accounting.events",
+                "T10:roadmap.events"), rows);
+    }
+
+    @Test
     @DisplayName("V14 rejects a theme without data mechanism that declares a topic")
     void insert_noneMechanismWithTopic_isRejected() {
         // GIVEN

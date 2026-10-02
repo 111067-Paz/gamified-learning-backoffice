@@ -56,7 +56,7 @@ class SourceContractRepositoryTest {
     @DisplayName("The contracts screen receives the themes sorted by code")
     void findAllByOrderBySourceTeamAsc_severalThemes_returnsSortedByTeam() {
         // GIVEN
-        repository.saveAndFlush(contract("T10", ContractMechanism.KAFKA, "sandbox.events"));
+        repository.saveAndFlush(contract("T10", ContractMechanism.KAFKA, "roadmap.events"));
         repository.saveAndFlush(contract("T02", ContractMechanism.KAFKA, "courses.lifecycle"));
         repository.saveAndFlush(contract("T08", ContractMechanism.KAFKA_REST, "economy.transactions"));
 
