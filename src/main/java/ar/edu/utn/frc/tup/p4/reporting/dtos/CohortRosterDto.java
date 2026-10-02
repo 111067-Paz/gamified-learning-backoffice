@@ -9,7 +9,7 @@ import lombok.Setter;
 import java.time.OffsetDateTime;
 
 /**
- * Data Transfer Object representing an enrolled student record in a cohort roster.
+ * DTO for an enrolled student record in a cohort roster.
  */
 @Getter
 @Setter

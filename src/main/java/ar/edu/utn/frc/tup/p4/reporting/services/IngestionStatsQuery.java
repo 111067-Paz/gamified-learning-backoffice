@@ -17,4 +17,10 @@ public interface IngestionStatsQuery {
      *   ingested yet
      */
     List<SourceIngestionStatsDto> findAllSourceStats();
+
+    /**
+     * Freshness threshold applied to the statistics.
+     * @return PAR-23 in minutes, or 15 when it is missing or invalid
+     */
+    int freshnessThresholdMinutes();
 }
