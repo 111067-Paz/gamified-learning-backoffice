@@ -187,6 +187,36 @@ class DataFreshnessProviderImplTest {
     }
 
     @Test
+    @DisplayName("A team declared in lower case matches its stats, which are stored in upper case")
+    void freshnessOf_lowerCaseTeam_matchesUpperCaseStats() {
+        // GIVEN
+        givenStats(stats("T03", 2L, THRESHOLD));
+
+        // WHEN
+        DataFreshnessDto freshness = provider.freshnessOf(List.of("t03"));
+
+        // THEN
+        assertFalse(freshness.isStale());
+        SourceFreshnessDto t03 = freshness.getSources().get(0);
+        assertEquals("T03", t03.getSourceTeam());
+        assertEquals(FreshnessStatus.FRESH, t03.getStatus());
+    }
+
+    @Test
+    @DisplayName("The same team in different cases is listed once")
+    void freshnessOf_sameTeamInDifferentCases_isDeduplicated() {
+        // GIVEN
+        givenStats(stats("T02", 1L, THRESHOLD), stats("T03", 1L, THRESHOLD));
+
+        // WHEN
+        DataFreshnessDto freshness = provider.freshnessOf(List.of("T03", "t03", " t02 "));
+
+        // THEN
+        assertEquals(List.of("T03", "T02"),
+                freshness.getSources().stream().map(SourceFreshnessDto::getSourceTeam).toList());
+    }
+
+    @Test
     @DisplayName("A report that declares no source is a programming error")
     void freshnessOf_noSources_throwsIllegalArgument() {
         assertThrows(IllegalArgumentException.class, () -> provider.freshnessOf(null));

@@ -12,7 +12,8 @@ import java.util.Collection;
 public interface DataFreshnessProvider {
 
     // A source without events is listed as NO_EVENTS and makes the report
-    // stale; the report itself does not fail. Blanks and repeats are ignored.
+    // stale; the report itself does not fail. Teams match in any case ("t03" is
+    // "T03"); blanks and repeats are ignored.
     /**
      * Computes, at read time, how fresh the given sources are.
      *

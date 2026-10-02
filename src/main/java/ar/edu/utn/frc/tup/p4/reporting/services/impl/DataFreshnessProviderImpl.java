@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -65,7 +66,8 @@ public class DataFreshnessProviderImpl implements DataFreshnessProvider {
     }
 
     /**
-     * Trims the teams and drops blanks and repeats, keeping the declared order.
+     * Trims and upper-cases the teams (they are stored as "T03"), then drops
+     * blanks and repeats, keeping the declared order.
      *
      * @param sourceTeams the teams as declared by the report
      * @return the distinct teams
@@ -75,7 +77,7 @@ public class DataFreshnessProviderImpl implements DataFreshnessProvider {
                 ? Set.of()
                 : sourceTeams.stream()
                         .filter(Objects::nonNull)
-                        .map(String::trim)
+                        .map(team -> team.trim().toUpperCase(Locale.ROOT))
                         .filter(team -> !team.isEmpty())
                         .collect(Collectors.toCollection(LinkedHashSet::new));
         if (teams.isEmpty()) {
