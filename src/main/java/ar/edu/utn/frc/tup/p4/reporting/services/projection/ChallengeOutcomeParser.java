@@ -83,7 +83,8 @@ public class ChallengeOutcomeParser {
         if (status == null) {
             status = text(payload, "resultado");
         }
-        OffsetDateTime completedAt = instantOr(text(result, "completedAt"), event.getOccurredAt());
+        OffsetDateTime completedAt =
+                notAfterEnvelope(instantOr(text(result, "completedAt"), event.getOccurredAt()), event);
         return Optional.of(new ChallengeOutcome(courseId, studentId, verdictOf(event, status), completedAt));
     }
 
@@ -124,6 +125,24 @@ public class ChallengeOutcomeParser {
         }
         String text = value.asText().trim();
         return text.isEmpty() ? null : text;
+    }
+
+    /**
+     * Caps the producer's instant at the envelope one: a future completedAt
+     * would freeze lastActivityAt and hide the student's inactivity.
+     *
+     * @param completedAt the instant sent by the producer, may be null
+     * @param event the stored event, for its occurredAt and id
+     * @return completedAt, or the envelope occurredAt when it is later
+     */
+    static OffsetDateTime notAfterEnvelope(OffsetDateTime completedAt, IngestedEvent event) {
+        OffsetDateTime occurredAt = event.getOccurredAt();
+        if (completedAt == null || occurredAt == null || !completedAt.isAfter(occurredAt)) {
+            return completedAt;
+        }
+        log.warn("completedAt {} is after the envelope in eventId={}, capped to {}",
+                completedAt, event.getEventId(), occurredAt);
+        return occurredAt;
     }
 
     /**

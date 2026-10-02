@@ -132,6 +132,28 @@ class ChallengeOutcomeParserTest {
     }
 
     @Test
+    @DisplayName("A completedAt after the envelope is capped to it, so a skewed clock never freezes the activity")
+    void parse_completedAtAfterEnvelope_isCappedToOccurredAt() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("APPROVED", "2026-12-31T00:00:00Z")));
+
+        // THEN
+        assertEquals(OCCURRED_AT, outcome.orElseThrow().completedAt());
+    }
+
+    @Test
+    @DisplayName("A completedAt equal to the envelope is kept as sent")
+    void parse_completedAtEqualToEnvelope_isKept() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("APPROVED", OCCURRED_AT.toString())));
+
+        // THEN
+        assertEquals(OCCURRED_AT, outcome.orElseThrow().completedAt());
+    }
+
+    @Test
     @DisplayName("Without a student the event cannot be attributed and is skipped")
     void parse_missingStudent_returnsEmpty() {
         // WHEN

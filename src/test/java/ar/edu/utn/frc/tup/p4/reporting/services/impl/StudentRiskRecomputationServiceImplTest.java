@@ -30,6 +30,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -226,6 +227,59 @@ class StudentRiskRecomputationServiceImplTest {
         assertEquals(RiskLevel.RED, result.getRiskLevel());
         assertEquals(RiskLevel.RED, result.getPreviousRiskLevel());
         verify(domainEventOutbox, never()).append(any(OutboxEventRequestDto.class));
+    }
+
+    @Test
+    @DisplayName("recomputeStudentRisk - Given a summary the projector just created (default GREEN), its first RED is not a transition")
+    void recomputeStudentRisk_firstEvaluationOfProjectedSummary_doesNotEmitOutboxEvent() {
+        // GIVEN: the projector saved the counters before the first evaluation
+        StudentActivitySummary projected = new StudentActivitySummary(
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), 3, 0, 3, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.of(projected));
+        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
+                .thenReturn(RiskEvaluationResult.builder()
+                        .riskLevel(RiskLevel.RED)
+                        .riskFactors(List.of("INACTIVITY_GT_10_DAYS"))
+                        .build());
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        StudentActivitySummaryDto result = service.recomputeStudentRisk(COURSE_ID, STUDENT_ID, FIXED_NOW, true);
+
+        // THEN
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertNull(result.getPreviousRiskLevel());
+        verify(domainEventOutbox, never()).append(any(OutboxEventRequestDto.class));
+    }
+
+    @Test
+    @DisplayName("recomputeStudentRisk - Given the same summary without the first-evaluation flag, GREEN -> RED still alerts")
+    void recomputeStudentRisk_storedSummaryWithoutFlag_emitsOutboxEvent() {
+        // GIVEN
+        StudentActivitySummary stored = new StudentActivitySummary(
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), 3, 0, 3, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.of(stored));
+        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
+                .thenReturn(RiskEvaluationResult.builder()
+                        .riskLevel(RiskLevel.RED)
+                        .riskFactors(List.of("INACTIVITY_GT_10_DAYS"))
+                        .build());
+        when(academicRiskClassifier.calculateInactivity(any(), eq(FIXED_NOW))).thenReturn(Duration.ofDays(20));
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        service.recomputeStudentRisk(COURSE_ID, STUDENT_ID, FIXED_NOW, false);
+
+        // THEN
+        verify(domainEventOutbox).append(any(OutboxEventRequestDto.class));
     }
 
     @Test
