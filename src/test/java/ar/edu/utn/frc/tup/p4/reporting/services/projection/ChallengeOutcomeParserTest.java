@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ChallengeOutcomeParserTest {
 
     private static final OffsetDateTime OCCURRED_AT = OffsetDateTime.of(2026, 10, 1, 12, 0, 0, 0, ZoneOffset.UTC);
+    private static final OffsetDateTime RECEIVED_AT = OCCURRED_AT.plusSeconds(2);
 
     private ChallengeOutcomeParser parser;
 
@@ -29,6 +30,7 @@ class ChallengeOutcomeParserTest {
         event.setEventId("evt-1");
         event.setEventType(eventType);
         event.setOccurredAt(OCCURRED_AT);
+        event.setReceivedAt(RECEIVED_AT);
         event.setPayload(payload);
         return event;
     }
@@ -132,19 +134,49 @@ class ChallengeOutcomeParserTest {
     }
 
     @Test
-    @DisplayName("A completedAt after the envelope is capped to it, so a skewed clock never freezes the activity")
-    void parse_completedAtAfterEnvelope_isCappedToOccurredAt() {
+    @DisplayName("A completedAt after the receipt is capped to it, so a skewed clock never freezes the activity")
+    void parse_completedAtAfterReceipt_isCappedToReceivedAt() {
         // WHEN
         Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
                 contractPayload("APPROVED", "2026-12-31T00:00:00Z")));
 
         // THEN
-        assertEquals(OCCURRED_AT, outcome.orElseThrow().completedAt());
+        assertEquals(RECEIVED_AT, outcome.orElseThrow().completedAt());
     }
 
     @Test
-    @DisplayName("A completedAt equal to the envelope is kept as sent")
-    void parse_completedAtEqualToEnvelope_isKept() {
+    @DisplayName("A producer clock running ahead moves the envelope too: only the receipt bounds the activity")
+    void parse_envelopeAndCompletedAtAhead_isCappedToReceivedAt() {
+        // GIVEN: T03's clock is three hours ahead, in the envelope and in the result
+        IngestedEvent ahead = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("APPROVED", RECEIVED_AT.plusHours(3).toString()));
+        ahead.setOccurredAt(RECEIVED_AT.plusHours(3));
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(ahead);
+
+        // THEN
+        assertEquals(RECEIVED_AT, outcome.orElseThrow().completedAt());
+    }
+
+    @Test
+    @DisplayName("A legacy event dated by an envelope ahead of the receipt is capped too")
+    void parse_legacyEnvelopeAhead_isCappedToReceivedAt() {
+        // GIVEN
+        IngestedEvent ahead = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"studentId\":\"u-2\",\"courseId\":\"c-2\",\"resultado\":\"APROBADO\"}");
+        ahead.setOccurredAt(RECEIVED_AT.plusHours(3));
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(ahead);
+
+        // THEN
+        assertEquals(RECEIVED_AT, outcome.orElseThrow().completedAt());
+    }
+
+    @Test
+    @DisplayName("A completedAt before the receipt is kept as sent")
+    void parse_completedAtBeforeReceipt_isKept() {
         // WHEN
         Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
                 contractPayload("APPROVED", OCCURRED_AT.toString())));

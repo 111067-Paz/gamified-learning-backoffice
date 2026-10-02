@@ -221,6 +221,29 @@ class ReadModelProjectionJobTest {
     }
 
     @Test
+    @DisplayName("With a long backlog, isolation ends once a full batch passed one at a time, not when the queue drains")
+    void run_transientFailureWithBacklog_returnsToFullBatchesAfterOneBatchOfEvents() {
+        // GIVEN: three transient failures, then a backlog that never drains in this test
+        properties.setBatchSize(2);
+        ProjectionBatchResult oneEvent = new ProjectionBatchResult(1, Map.of(), true);
+        ProjectionBatchResult fullBatch = new ProjectionBatchResult(2, Map.of(), true);
+        when(readModelProjector.projectChallengeBatch(any(), eq(2)))
+                .thenThrow(DB_DOWN, DB_DOWN, DB_DOWN)
+                .thenReturn(fullBatch);
+        when(readModelProjector.projectChallengeBatch(any(), eq(1))).thenReturn(oneEvent);
+
+        // WHEN: three failing runs, then one run of three batches
+        for (int run = 0; run < 4; run++) {
+            job.run();
+        }
+
+        // THEN: two isolated events cover the failed batch, the third batch is full again
+        verify(readModelProjector, times(2)).projectChallengeBatch(any(), eq(1));
+        verify(readModelProjector, times(4)).projectChallengeBatch(any(), eq(2));
+        verify(readModelProjector, never()).skipNextEvent(any(), any());
+    }
+
+    @Test
     @DisplayName("A student whose risk keeps failing is retried and then dropped, without blocking the others")
     void run_riskKeepsFailing_retriesThenDrops() {
         // GIVEN

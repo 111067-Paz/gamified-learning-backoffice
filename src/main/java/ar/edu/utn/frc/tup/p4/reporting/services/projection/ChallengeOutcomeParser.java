@@ -84,7 +84,7 @@ public class ChallengeOutcomeParser {
             status = text(payload, "resultado");
         }
         OffsetDateTime completedAt =
-                notAfterEnvelope(instantOr(text(result, "completedAt"), event.getOccurredAt()), event);
+                notAfterReceipt(instantOr(text(result, "completedAt"), event.getOccurredAt()), event);
         return Optional.of(new ChallengeOutcome(courseId, studentId, verdictOf(event, status), completedAt));
     }
 
@@ -127,22 +127,25 @@ public class ChallengeOutcomeParser {
         return text.isEmpty() ? null : text;
     }
 
+    // completedAt and the envelope occurredAt both come from the producer's
+    // clock, so a clock running ahead moves both. receivedAt is stamped by the
+    // Backoffice on ingestion: it is the only instant this service trusts.
     /**
-     * Caps the producer's instant at the envelope one: a future completedAt
-     * would freeze lastActivityAt and hide the student's inactivity.
+     * Caps the activity instant at the receipt: a future one would freeze
+     * lastActivityAt and hide the student's inactivity.
      *
      * @param completedAt the instant sent by the producer, may be null
-     * @param event the stored event, for its occurredAt and id
-     * @return completedAt, or the envelope occurredAt when it is later
+     * @param event the stored event, for its receivedAt and id
+     * @return completedAt, or the receivedAt when it is later
      */
-    static OffsetDateTime notAfterEnvelope(OffsetDateTime completedAt, IngestedEvent event) {
-        OffsetDateTime occurredAt = event.getOccurredAt();
-        if (completedAt == null || occurredAt == null || !completedAt.isAfter(occurredAt)) {
+    static OffsetDateTime notAfterReceipt(OffsetDateTime completedAt, IngestedEvent event) {
+        OffsetDateTime receivedAt = event.getReceivedAt();
+        if (completedAt == null || receivedAt == null || !completedAt.isAfter(receivedAt)) {
             return completedAt;
         }
-        log.warn("completedAt {} is after the envelope in eventId={}, capped to {}",
-                completedAt, event.getEventId(), occurredAt);
-        return occurredAt;
+        log.warn("Activity instant {} is after the receipt of eventId={}, capped to {}",
+                completedAt, event.getEventId(), receivedAt);
+        return receivedAt;
     }
 
     /**

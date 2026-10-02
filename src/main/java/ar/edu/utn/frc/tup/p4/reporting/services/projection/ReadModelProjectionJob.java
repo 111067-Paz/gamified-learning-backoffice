@@ -124,12 +124,11 @@ public class ReadModelProjectionJob {
      */
     private boolean drain(ProjectionRetryState retry, IntFunction<ProjectionBatchResult> projection,
             OffsetDateTime now) {
-        int batchSize = retry.isIsolating() ? ISOLATED_BATCH_SIZE : properties.getBatchSize();
         int projectedEvents = 0;
         for (int batch = 0; batch < properties.getMaxBatchesPerRun(); batch++) {
             ProjectionBatchResult result;
             try {
-                result = projection.apply(batchSize);
+                result = projection.apply(retry.isIsolating() ? ISOLATED_BATCH_SIZE : properties.getBatchSize());
             } catch (RuntimeException failure) {
                 handleFailure(retry, now, failure);
                 return false;
@@ -138,6 +137,7 @@ public class ReadModelProjectionJob {
             projectedEvents += result.projectedEvents();
             result.changedStudents().forEach(
                     (student, firstEvaluation) -> pendingRisk.merge(student, firstEvaluation, Boolean::logicalOr));
+            endIsolationPastFailedBatch(retry, result);
             if (!result.hasMore()) {
                 logProjected(retry, projectedEvents);
                 if (retry.isIsolating()) {
@@ -150,6 +150,25 @@ public class ReadModelProjectionJob {
         }
         logProjected(retry, projectedEvents);
         return false;
+    }
+
+    // The failing event, if any, was inside the batch that failed: at most
+    // batchSize events after the checkpoint. Once that many pass one at a
+    // time it is behind us, so a transient failure (e.g. the database down
+    // for a while) does not leave the catch-up at one event per transaction.
+    /**
+     * Back to full batches once the failed batch passed one at a time.
+     *
+     * @param retry failures in a row of this projection
+     * @param result the batch just projected
+     */
+    private void endIsolationPastFailedBatch(ProjectionRetryState retry, ProjectionBatchResult result) {
+        if (retry.isIsolating()
+                && retry.recordIsolatedEvents(result.projectedEvents()) >= properties.getBatchSize()) {
+            log.info("Projection {} passed {} events one at a time without failing, back to full batches",
+                    retry.getProjector(), retry.getIsolatedEvents());
+            retry.reset();
+        }
     }
 
     /**

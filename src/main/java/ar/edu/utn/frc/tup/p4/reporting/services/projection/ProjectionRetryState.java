@@ -21,6 +21,9 @@ final class ProjectionRetryState {
     /** True while the projection reads one event per transaction. */
     private boolean isolating;
 
+    /** Events projected one at a time since the isolation started. */
+    private int isolatedEvents;
+
     /** Records a batch that committed. */
     void recordSuccess() {
         failures = 0;
@@ -36,15 +39,28 @@ final class ProjectionRetryState {
         return failures;
     }
 
+    /**
+     * Records events projected one at a time.
+     *
+     * @param events events the isolated batch projected
+     * @return the events projected since the isolation started
+     */
+    int recordIsolatedEvents(int events) {
+        isolatedEvents += events;
+        return isolatedEvents;
+    }
+
     /** Starts reading one event per transaction. */
     void startIsolating() {
         isolating = true;
         failures = 0;
+        isolatedEvents = 0;
     }
 
     /** Back to full batches with no failures. */
     void reset() {
         isolating = false;
         failures = 0;
+        isolatedEvents = 0;
     }
 }
