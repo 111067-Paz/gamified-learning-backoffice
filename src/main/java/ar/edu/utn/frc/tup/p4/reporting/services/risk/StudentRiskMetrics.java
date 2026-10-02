@@ -9,7 +9,7 @@ import lombok.Setter;
 import java.time.OffsetDateTime;
 
 /**
- * Value object encapsulating student activity metrics needed for risk evaluation.
+ * Value object of student activity metrics for risk evaluation.
  */
 @Getter
 @Setter
@@ -33,6 +33,6 @@ public class StudentRiskMetrics {
     /** Timestamp of the last recorded student activity or submission. */
     private OffsetDateTime lastActivityAt;
 
-    /** Timestamp when the student enrolled in the course (used as activity baseline if no events exist). */
+    /** Timestamp when the student enrolled in the course. */
     private OffsetDateTime enrolledAt;
 }

@@ -10,7 +10,7 @@ import lombok.Setter;
 import java.time.OffsetDateTime;
 
 /**
- * Data Transfer Object representing aggregated activity metrics and risk level for a student.
+ * DTO for student activity metrics and academic risk level.
  */
 @Getter
 @Setter

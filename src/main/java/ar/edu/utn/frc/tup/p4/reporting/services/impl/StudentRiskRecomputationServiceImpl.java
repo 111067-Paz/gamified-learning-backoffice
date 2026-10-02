@@ -30,8 +30,8 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Implementation of {@link StudentRiskRecomputationService} orchestrating metric retrieval,
- * domain classification, state persistence and transactional outbox event publishing on RED transition.
+ * Service orchestrating student academic risk recomputation
+ * and outbox event publishing on RED transition.
  */
 @Slf4j
 @Service
@@ -46,6 +46,9 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
 
     /** Risk level label matching CONTRATOS_JSON.md §2.3. */
     public static final String RISK_LEVEL_CRITICO_ROJO = "CRITICO_ROJO";
+
+    /** Scale factor for rounding rates to two decimal places. */
+    private static final double RATE_ROUNDING_SCALE = 100.0;
 
     /** Repository for student activity summaries. */
     private final StudentActivitySummaryRepository studentActivitySummaryRepository;
@@ -118,7 +121,7 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
         log.debug("Recomputed risk for student {} in course {}: level={}, factors={}",
                 trimmedStudentId, trimmedCourseId, saved.getRiskLevel(), saved.getRiskFactors());
 
-        // 7. Emit outbox event ONLY on genuine transition to RED (previousLevel != null && previousLevel != RED)
+        // 7. Emit outbox event ONLY on genuine transition to RED
         boolean isTransitionToRed = previousLevel != null
                 && previousLevel != RiskLevel.RED
                 && saved.getRiskLevel() == RiskLevel.RED;
@@ -154,7 +157,11 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
     }
 
     /**
-     * Publishes a {@code STUDENT_AT_HIGH_RISK} domain event to the Transactional Outbox.
+     * Publishes a high risk event to the Transactional Outbox.
+     *
+     * @param summary student activity summary entity
+     * @param metrics evaluated student metrics
+     * @param now evaluation timestamp
      */
     private void publishStudentAtHighRiskEvent(StudentActivitySummary summary,
                                                StudentRiskMetrics metrics,
@@ -171,7 +178,7 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
                 .studentId(summary.getStudentId())
                 .riskLevel(RISK_LEVEL_CRITICO_ROJO)
                 .inactivityDays(inactivityDays)
-                .failedAttemptsRate(Math.round(failedAttemptsRate * 100.0) / 100.0)
+                .failedAttemptsRate(Math.round(failedAttemptsRate * RATE_ROUNDING_SCALE) / RATE_ROUNDING_SCALE)
                 .riskFactors(summary.getRiskFactors())
                 .suggestedAction("Intervencion docente recomendada")
                 .occurredAt(summary.getRiskComputedAt())
@@ -193,6 +200,11 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
 
     /**
      * Creates an initial default activity summary for an enrolled student.
+     *
+     * @param courseId course identifier
+     * @param studentId student identifier
+     * @param now reference timestamp
+     * @return initialized student activity summary
      */
     private StudentActivitySummary createInitialSummary(String courseId, String studentId, OffsetDateTime now) {
         StudentActivitySummary summary = new StudentActivitySummary();
@@ -207,3 +219,4 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
         return summary;
     }
 }
+

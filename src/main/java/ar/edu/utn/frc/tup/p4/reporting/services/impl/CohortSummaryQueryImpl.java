@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Implementation of {@link CohortSummaryQuery} port providing read operations over cohort read models.
+ * Implementation of {@link CohortSummaryQuery} port for cohort read models.
  */
 @Slf4j
 @Service
