@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ProjectionCheckpoint;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,10 @@ class IngestedEventProjectionQueryTest {
         return events.stream().map(IngestedEvent::getEventId).toList();
     }
 
+    private static ProjectionCheckpoint after(OffsetDateTime receivedAt, UUID rowId) {
+        return new ProjectionCheckpoint("cohort-read-model", receivedAt, rowId, null);
+    }
+
     @Test
     @DisplayName("Only the projected types come back, oldest first")
     void findProjectableAfter_mixedTypes_returnsProjectedTypesOldestFirst() {
@@ -58,7 +63,7 @@ class IngestedEventProjectionQueryTest {
         save("e-1", "CHALLENGE_COMPLETED", BASE.plusMinutes(1));
 
         // WHEN
-        List<IngestedEvent> events = repository.findProjectableAfter(TYPES, START, NIL, BASE.plusHours(1),
+        List<IngestedEvent> events = repository.findProjectableAfter(TYPES, after(START, NIL), BASE.plusHours(1),
                 PageRequest.of(0, 10));
 
         // THEN
@@ -73,8 +78,8 @@ class IngestedEventProjectionQueryTest {
         save("e-2", "CHALLENGE_COMPLETED", BASE.plusMinutes(2));
 
         // WHEN
-        List<IngestedEvent> events = repository.findProjectableAfter(TYPES, projected.getReceivedAt(),
-                projected.getId(), BASE.plusHours(1), PageRequest.of(0, 10));
+        List<IngestedEvent> events = repository.findProjectableAfter(TYPES, after(projected.getReceivedAt(), projected.getId()),
+                BASE.plusHours(1), PageRequest.of(0, 10));
 
         // THEN
         assertEquals(List.of("e-2"), ids(events));
@@ -88,12 +93,12 @@ class IngestedEventProjectionQueryTest {
         save("e-b", "CHALLENGE_COMPLETED", BASE);
 
         // WHEN: two pages of one event, the second one after the first
-        List<IngestedEvent> first = repository.findProjectableAfter(TYPES, START, NIL, BASE.plusHours(1),
+        List<IngestedEvent> first = repository.findProjectableAfter(TYPES, after(START, NIL), BASE.plusHours(1),
                 PageRequest.of(0, 1));
-        List<IngestedEvent> second = repository.findProjectableAfter(TYPES, first.get(0).getReceivedAt(),
-                first.get(0).getId(), BASE.plusHours(1), PageRequest.of(0, 1));
-        List<IngestedEvent> third = repository.findProjectableAfter(TYPES, second.get(0).getReceivedAt(),
-                second.get(0).getId(), BASE.plusHours(1), PageRequest.of(0, 1));
+        List<IngestedEvent> second = repository.findProjectableAfter(TYPES,
+                after(first.get(0).getReceivedAt(), first.get(0).getId()), BASE.plusHours(1), PageRequest.of(0, 1));
+        List<IngestedEvent> third = repository.findProjectableAfter(TYPES,
+                after(second.get(0).getReceivedAt(), second.get(0).getId()), BASE.plusHours(1), PageRequest.of(0, 1));
 
         // THEN: the database orders the ids, so only check both were read once
         assertEquals(Set.of("e-a", "e-b"), Set.of(first.get(0).getEventId(), second.get(0).getEventId()));
@@ -108,7 +113,7 @@ class IngestedEventProjectionQueryTest {
         save("e-late", "CHALLENGE_COMPLETED", BASE.plusMinutes(10));
 
         // WHEN
-        List<IngestedEvent> events = repository.findProjectableAfter(TYPES, START, NIL, BASE.plusMinutes(5),
+        List<IngestedEvent> events = repository.findProjectableAfter(TYPES, after(START, NIL), BASE.plusMinutes(5),
                 PageRequest.of(0, 10));
 
         // THEN

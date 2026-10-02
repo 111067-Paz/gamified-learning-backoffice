@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.entities.StudentActivitySummary;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -57,4 +58,12 @@ public interface StudentActivitySummaryRepository extends JpaRepository<StudentA
      * @return total count of summaries
      */
     long countByCourseId(String courseId);
+
+    /**
+     * Courses with at least one activity summary.
+     *
+     * @return the distinct course identifiers
+     */
+    @Query("select distinct e.courseId from StudentActivitySummary e")
+    List<String> findDistinctCourseIds();
 }

@@ -39,6 +39,12 @@ public class ReadModelProjectionProperties {
     /** Default window left for the next run, in ms. */
     private static final long DEFAULT_SAFETY_LAG_MS = 5_000L;
 
+    /** Default failures in a row before isolating, then skipping, an event. */
+    private static final int DEFAULT_MAX_CONSECUTIVE_FAILURES = 3;
+
+    /** Default pause between periodic risk refreshes, in ms (one hour). */
+    private static final long DEFAULT_RISK_REFRESH_MS = 3_600_000L;
+
     /** Whether the scheduled projection runs. */
     private boolean enabled = true;
 
@@ -62,6 +68,20 @@ public class ReadModelProjectionProperties {
     /** Events received in this last window wait for the next run, in ms. */
     @Min(0)
     private long safetyLagMs = DEFAULT_SAFETY_LAG_MS;
+
+    /**
+     * Failed runs in a row before projecting one event at a time; that many
+     * failures of a single event skip it, so one bad event never stalls.
+     */
+    @Positive
+    private int maxConsecutiveFailures = DEFAULT_MAX_CONSECUTIVE_FAILURES;
+
+    /**
+     * Pause between periodic risk refreshes of every course, in ms: without
+     * new events only this moves an inactive student to YELLOW or RED.
+     */
+    @Positive
+    private long riskRefreshMs = DEFAULT_RISK_REFRESH_MS;
 
     /**
      * Whether T02 ROSTER_UPDATED feeds the roster. While false (contract C3
