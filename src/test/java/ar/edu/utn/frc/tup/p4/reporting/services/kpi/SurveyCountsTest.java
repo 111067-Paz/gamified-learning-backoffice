@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.kpi;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -18,8 +19,11 @@ class SurveyCountsTest {
         // GIVEN
         SurveyCounts survey = new SurveyCounts(1, 2, 3, 4, 5, 0, true);
 
-        // WHEN / THEN
-        assertEquals(15, survey.responses());
+        // WHEN
+        int responses = survey.responses();
+
+        // THEN
+        assertEquals(15, responses);
     }
 
     @Test
@@ -28,22 +32,34 @@ class SurveyCountsTest {
         // GIVEN
         SurveyCounts survey = new SurveyCounts(0, 0, 0, 2, 3, 40, true);
 
-        // WHEN / THEN
-        assertEquals(5, survey.responses());
+        // WHEN
+        int responses = survey.responses();
+
+        // THEN
+        assertEquals(5, responses);
     }
 
     @Test
     @DisplayName("A count cannot be negative")
     void constructor_negativeStarCount_isRejected() {
-        // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> new SurveyCounts(-1, 0, 0, 0, 0, 0, true));
-        assertThrows(IllegalArgumentException.class, () -> new SurveyCounts(0, 0, 0, 0, -1, 0, true));
+        // GIVEN: a negative count in the first and in the last star
+        // WHEN
+        Executable negativeOneStar = () -> new SurveyCounts(-1, 0, 0, 0, 0, 0, true);
+        Executable negativeFiveStars = () -> new SurveyCounts(0, 0, 0, 0, -1, 0, true);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, negativeOneStar);
+        assertThrows(IllegalArgumentException.class, negativeFiveStars);
     }
 
     @Test
     @DisplayName("The abstentions cannot be negative")
     void constructor_negativeAbstentions_isRejected() {
-        // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> new SurveyCounts(0, 0, 0, 0, 0, -1, true));
+        // GIVEN: a negative number of abstentions
+        // WHEN
+        Executable negativeAbstentions = () -> new SurveyCounts(0, 0, 0, 0, 0, -1, true);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, negativeAbstentions);
     }
 }

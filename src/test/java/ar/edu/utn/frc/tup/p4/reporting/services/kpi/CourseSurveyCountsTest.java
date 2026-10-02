@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.kpi;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -17,14 +18,21 @@ class CourseSurveyCountsTest {
         // GIVEN
         SurveyCounts survey = new SurveyCounts(0, 0, 0, 1, 1, 0, true);
 
-        // WHEN / THEN
-        assertThrows(NullPointerException.class, () -> new CourseSurveyCounts(null, survey));
+        // WHEN
+        Executable constructing = () -> new CourseSurveyCounts(null, survey);
+
+        // THEN
+        assertThrows(NullPointerException.class, constructing);
     }
 
     @Test
     @DisplayName("The survey counts are required")
     void constructor_nullCounts_isRejected() {
-        // WHEN / THEN
-        assertThrows(NullPointerException.class, () -> new CourseSurveyCounts("C-1", null));
+        // GIVEN: a course without counts
+        // WHEN
+        Executable constructing = () -> new CourseSurveyCounts("C-1", null);
+
+        // THEN
+        assertThrows(NullPointerException.class, constructing);
     }
 }

@@ -15,8 +15,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SurveySummaryTest {
 
     @Test
-    @DisplayName("The summary maps every count and the closed flag to the KPI input")
-    void toCounts_filledSummary_mapsEveryCountAndTheClosedFlag() {
+    @DisplayName("The summary maps every count and the survey closed flag to the KPI input")
+    void toCounts_filledSummary_mapsEveryCountAndTheSurveyClosedFlag() {
         // GIVEN
         SurveySummary summary = new SurveySummary("C-1", SurveyDimension.COURSE, 1, 2, 3, 4, 5, 6, true);
 
@@ -40,7 +40,7 @@ class SurveySummaryTest {
         // THEN
         assertEquals(0, counts.responses());
         assertEquals(0, counts.abstentions());
-        assertFalse(counts.courseClosed());
+        assertFalse(counts.surveyClosed());
     }
 
     @Test
@@ -49,7 +49,10 @@ class SurveySummaryTest {
         // GIVEN
         SurveySummary summary = new SurveySummary("C-2", SurveyDimension.CONTENT, 0, 0, 0, 0, 0, 0, true);
 
-        // WHEN / THEN
-        assertTrue(summary.toCounts().courseClosed());
+        // WHEN
+        SurveyCounts counts = summary.toCounts();
+
+        // THEN
+        assertTrue(counts.surveyClosed());
     }
 }

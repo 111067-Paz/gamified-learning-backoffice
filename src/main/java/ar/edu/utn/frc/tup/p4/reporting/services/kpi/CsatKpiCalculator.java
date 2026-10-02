@@ -5,8 +5,9 @@ import java.math.RoundingMode;
 import java.util.List;
 
 /**
- * Computes the CSAT KPIs of HU13 applying the anonymity rules.
- * Pure: no Spring, no I/O.
+ * Computes the CSAT KPIs of HU13 applying the anonymity rules, which are the
+ * same for every role: values need the PAR-18 minimum sample and a closed
+ * survey (RF-ENC-13). Pure: no Spring, no I/O.
  */
 public final class CsatKpiCalculator {
 
@@ -29,28 +30,16 @@ public final class CsatKpiCalculator {
     private CsatKpiCalculator() {
     }
 
-    /**
-     * Computes the KPIs of one course for an ADMIN, who sees every course.
-     * @param counts survey aggregate, or null when T02 sent none
-     * @return the KPIs, with the progress even before the first answer
-     */
-    public static CsatKpiResult forAdmin(SurveyCounts counts) {
-        if (counts == null) {
-            return hidden(KpiStatus.NO_DATA, 0);
-        }
-        return available(counts);
-    }
-
     // Throws IllegalArgumentException when the minimum is not positive. The
     // closing is checked after the sample, so a small open survey is not
     // promised for later when closing it would not show anything.
     /**
-     * Computes the KPIs of one course for a PROFESSOR.
+     * Computes the KPIs of one course.
      * @param counts survey aggregate, or null when T02 sent none
      * @param minResponses minimum answers to show values (PAR-18)
      * @return the KPIs, or why they are hidden
      */
-    public static CsatKpiResult forProfessor(SurveyCounts counts, int minResponses) {
+    public static CsatKpiResult calculate(SurveyCounts counts, int minResponses) {
         requirePositiveMinimum(minResponses);
         if (counts == null) {
             return hidden(KpiStatus.NO_DATA, 0);
@@ -59,10 +48,10 @@ public final class CsatKpiCalculator {
         if (responses < minResponses) {
             return hidden(KpiStatus.INSUFFICIENT_SAMPLE, responses);
         }
-        if (!counts.courseClosed()) {
+        if (!counts.surveyClosed()) {
             return hidden(KpiStatus.AVAILABLE_AFTER_COURSE_CLOSE, responses);
         }
-        return available(counts);
+        return available(counts, responses);
     }
 
     /**
@@ -77,24 +66,19 @@ public final class CsatKpiCalculator {
     }
 
     /**
-     * Builds the KPIs of a sample that can be shown. Without answers there is
-     * nothing to divide, so both percentages stay null.
+     * Builds the KPIs of a sample that can be shown.
      *
      * @param counts survey aggregate
+     * @param responses emitted answers, at least the minimum so never zero
      * @return the visible KPIs
      */
-    private static CsatKpiResult available(SurveyCounts counts) {
-        int responses = counts.responses();
+    private static CsatKpiResult available(SurveyCounts counts, int responses) {
         List<Integer> distribution = List.of(counts.oneStar(), counts.twoStars(), counts.threeStars(),
                 counts.fourStars(), counts.fiveStars());
-        BigDecimal satisfaction = null;
-        BigDecimal detractors = null;
-        if (responses > 0) {
-            satisfaction = percent(counts.fourStars() + counts.fiveStars(), responses);
-            detractors = percent(counts.oneStar() + counts.twoStars(), responses);
-        }
         return new CsatKpiResult(KpiStatus.AVAILABLE, responses, counts.abstentions(), distribution,
-                satisfaction, detractors, SATISFACTION_TARGET, DETRACTORS_TARGET);
+                percent(counts.fourStars() + counts.fiveStars(), responses),
+                percent(counts.oneStar() + counts.twoStars(), responses),
+                SATISFACTION_TARGET, DETRACTORS_TARGET);
     }
 
     /**

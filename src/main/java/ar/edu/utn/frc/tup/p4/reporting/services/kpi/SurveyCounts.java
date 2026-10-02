@@ -13,11 +13,11 @@ package ar.edu.utn.frc.tup.p4.reporting.services.kpi;
  * @param fourStars answers with 4 stars
  * @param fiveStars answers with 5 stars
  * @param abstentions students who chose not to answer
- * @param courseClosed whether the course already closed
+ * @param surveyClosed whether the survey ended and no more answers come
  */
 @SuppressWarnings("PMD.CommentSize")
 public record SurveyCounts(int oneStar, int twoStars, int threeStars, int fourStars, int fiveStars,
-                           int abstentions, boolean courseClosed) {
+                           int abstentions, boolean surveyClosed) {
 
     /**
      * Validates that no count is negative.
