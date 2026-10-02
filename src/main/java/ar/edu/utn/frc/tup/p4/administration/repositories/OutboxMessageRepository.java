@@ -28,15 +28,21 @@ public interface OutboxMessageRepository extends JpaRepository<OutboxMessage, UU
     List<OutboxMessage> findByStatusOrderByCreatedAtAsc(OutboxStatus status, Pageable pageable);
 
     /**
-     * Finds rows ready to be published (backoff elapsed).
+     * Finds rows ready to be published (backoff elapsed). Skips a row while an
+     * older row of the same key is in backoff, so each key leaves in order.
      * @param status the publication state.
      * @param now the current instant for the backoff window.
      * @param pageable the maximum batch size.
-     * @return matching rows ordered by creation instant.
+     * @return matching rows ordered by creation instant, then by id.
      */
     @Query("SELECT m FROM OutboxMessage m "
             + "WHERE m.status = :status AND (m.nextAttemptAt IS NULL OR m.nextAttemptAt <= :now) "
-            + "ORDER BY m.createdAt ASC")
+            + "AND NOT EXISTS (SELECT 1 FROM OutboxMessage older "
+            + "WHERE older.paramKey = m.paramKey AND older.status = :status "
+            + "AND older.nextAttemptAt > :now "
+            + "AND (older.createdAt < m.createdAt "
+            + "OR (older.createdAt = m.createdAt AND older.id < m.id))) "
+            + "ORDER BY m.createdAt ASC, m.id ASC")
     List<OutboxMessage> findReadyToPublish(
             @Param("status") OutboxStatus status,
             @Param("now") OffsetDateTime now,
