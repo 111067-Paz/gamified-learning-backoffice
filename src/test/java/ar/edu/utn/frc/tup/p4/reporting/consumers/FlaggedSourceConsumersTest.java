@@ -2,14 +2,13 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.mockito.Mockito;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import org.junit.jupiter.api.Tag;
 
 /**
  * Checks that the Sprint 2 sources (S7 7.5) only exist when their flag is on,
@@ -19,13 +18,17 @@ import org.junit.jupiter.api.Tag;
 class FlaggedSourceConsumersTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
-            .withBean(RawEnvelopeIngestor.class, () -> Mockito.mock(RawEnvelopeIngestor.class))
+            .withBean(RawEnvelopeIngestor.class, () -> mock(RawEnvelopeIngestor.class))
             .withUserConfiguration(EconomyTransactionConsumer.class, RoadmapEventConsumer.class);
 
     @Test
-@DisplayName("Without flags no T08 or T10 listener is created")
+    @DisplayName("Without flags no T08 or T10 listener is created")
     void context_flagsOff_createsNoListener() {
+        // GIVEN: no source flag is set
+
+        // WHEN
         contextRunner.run(context -> {
+            // THEN
             assertThat(context).doesNotHaveBean(EconomyTransactionConsumer.class);
             assertThat(context).doesNotHaveBean(RoadmapEventConsumer.class);
         });
@@ -34,7 +37,12 @@ class FlaggedSourceConsumersTest {
     @Test
     @DisplayName("With the T08 flag only the accounting.events listener is created")
     void context_t08FlagOn_createsOnlyEconomyListener() {
-        contextRunner.withPropertyValues("ingestion.sources.t08.enabled=true").run(context -> {
+        // GIVEN
+        String flag = "ingestion.sources.t08.enabled=true";
+
+        // WHEN
+        contextRunner.withPropertyValues(flag).run(context -> {
+            // THEN
             assertThat(context).hasSingleBean(EconomyTransactionConsumer.class);
             assertThat(context).doesNotHaveBean(RoadmapEventConsumer.class);
         });
@@ -43,7 +51,12 @@ class FlaggedSourceConsumersTest {
     @Test
     @DisplayName("With the T10 flag only the Roadmap listener is created")
     void context_t10FlagOn_createsOnlyRoadmapListener() {
-        contextRunner.withPropertyValues("ingestion.sources.t10.enabled=true").run(context -> {
+        // GIVEN
+        String flag = "ingestion.sources.t10.enabled=true";
+
+        // WHEN
+        contextRunner.withPropertyValues(flag).run(context -> {
+            // THEN
             assertThat(context).hasSingleBean(RoadmapEventConsumer.class);
             assertThat(context).doesNotHaveBean(EconomyTransactionConsumer.class);
         });
