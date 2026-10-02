@@ -33,6 +33,9 @@ public class CohortSummaryQueryImpl implements CohortSummaryQuery {
     /** ModelMapper bean for entity to DTO transformations. */
     private final ModelMapper modelMapper;
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public List<StudentActivitySummaryDto> getCohortSummary(String courseId) {
         if (courseId == null || courseId.isBlank()) {
@@ -43,6 +46,9 @@ public class CohortSummaryQueryImpl implements CohortSummaryQuery {
                 .toList();
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public Optional<StudentActivitySummaryDto> getStudentSummary(String courseId, String studentId) {
         if (courseId == null || courseId.isBlank() || studentId == null || studentId.isBlank()) {
@@ -52,6 +58,9 @@ public class CohortSummaryQueryImpl implements CohortSummaryQuery {
                 .map(entity -> modelMapper.map(entity, StudentActivitySummaryDto.class));
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public List<StudentActivitySummaryDto> getCohortSummaryByRiskLevel(String courseId, RiskLevel riskLevel) {
         if (courseId == null || courseId.isBlank()) {
@@ -65,6 +74,9 @@ public class CohortSummaryQueryImpl implements CohortSummaryQuery {
                 .toList();
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public List<CohortRosterDto> getCohortRoster(String courseId) {
         if (courseId == null || courseId.isBlank()) {
@@ -75,6 +87,9 @@ public class CohortSummaryQueryImpl implements CohortSummaryQuery {
                 .toList();
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public boolean isStudentEnrolled(String courseId, String studentId) {
         if (courseId == null || courseId.isBlank() || studentId == null || studentId.isBlank()) {
