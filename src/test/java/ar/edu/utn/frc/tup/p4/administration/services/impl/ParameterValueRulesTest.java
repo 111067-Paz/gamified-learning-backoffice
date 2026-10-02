@@ -182,20 +182,21 @@ class ParameterValueRulesTest {
     }
 
     @Test
-    @DisplayName("PAR-12 lives accepts initialLives <= maxLives (Skill Hub)")
+    @DisplayName("PAR-12 lives accepts initialLives <= maxLives, including zero (Skill Hub)")
     void validate_par12_acceptsValidLives() {
         // WHEN / THEN
         assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 3, "maxLives", 3)));
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 0, "maxLives", 5)));
     }
 
     @Test
-    @DisplayName("PAR-12 lives rejects invalid values (zero, initial > max, non-integer)")
+    @DisplayName("PAR-12 lives rejects invalid values (negative, initial > max, non-integer)")
     void validate_par12_rejectsInvalidLives() {
         // GIVEN
-        String expected = "Value for PAR-12 must satisfy 1 <= initialLives <= maxLives (integers)";
+        String expected = "Value for PAR-12 must satisfy 0 <= initialLives <= maxLives (integers)";
 
         // WHEN / THEN
-        assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 0, "maxLives", 3)));
+        assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", -1, "maxLives", 3)));
         assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 4, "maxLives", 3)));
         assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 2.5, "maxLives", 3)));
         assertRejected("Value for PAR-12 is missing field 'maxLives'",

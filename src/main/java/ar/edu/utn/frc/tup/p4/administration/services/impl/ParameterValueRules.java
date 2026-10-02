@@ -181,7 +181,7 @@ public final class ParameterValueRules {
     /**
      * Requires the lives capacity of PAR-12 (Skill Hub
      * {@code backoffice-t08-banco-contract}): integer {@code initialLives} and
-     * {@code maxLives} satisfying {@code 1 <= initialLives <= maxLives}.
+     * {@code maxLives} satisfying {@code 0 <= initialLives <= maxLives}.
      *
      * @param key parameter key
      * @param value new value
@@ -190,10 +190,10 @@ public final class ParameterValueRules {
         Map<String, Number> fields = requireObjectOfNumbers(key, value);
         double initial = requireField(key, fields, "initialLives");
         double max = requireField(key, fields, "maxLives");
-        if (initial < 1 || max < 1 || initial > max
+        if (initial < 0 || max < 0 || initial > max
                 || initial != Math.floor(initial) || max != Math.floor(max)) {
             throw new InvalidParameterValueException(
-                    VALUE_FOR + key + " must satisfy 1 <= initialLives <= maxLives (integers)");
+                    VALUE_FOR + key + " must satisfy 0 <= initialLives <= maxLives (integers)");
         }
     }
 
