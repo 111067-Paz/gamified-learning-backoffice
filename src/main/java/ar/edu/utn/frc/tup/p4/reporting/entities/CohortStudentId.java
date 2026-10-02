@@ -9,7 +9,7 @@ import lombok.Setter;
 import java.io.Serializable;
 
 /**
- * Composite identifier representing a student enrolled in a specific course/cohort.
+ * Composite identifier for a student in a course cohort.
  */
 @Getter
 @Setter

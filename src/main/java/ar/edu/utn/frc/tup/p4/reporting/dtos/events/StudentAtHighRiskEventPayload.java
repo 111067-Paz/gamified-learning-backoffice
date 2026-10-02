@@ -9,9 +9,9 @@ import lombok.Setter;
 import java.time.OffsetDateTime;
 
 /**
- * Payload of the {@code STUDENT_AT_HIGH_RISK} integration event sent to {@code notifications.events}
- * when a student transitions into the RED academic risk classification (CONTRATOS_JSON.md §2.3).
- * Strictly free of PII (contains only identifiers, analytical metrics and suggested action).
+ * Payload of the STUDENT_AT_HIGH_RISK integration event.
+ * Sent when a student transitions into the RED risk level.
+ * Free of PII (identifiers, metrics and suggested action).
  */
 @Getter
 @Setter

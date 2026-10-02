@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.risk;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -9,11 +10,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Pure domain classification engine that evaluates academic risk levels according
- * to canonical precedence rules, exact inactivity duration criteria and attempt volume criteria.
+ * Pure domain academic risk classification engine.
+ * Evaluates risk levels with canonical precedence rules.
  */
 @Component
-public class AcademicRiskClassifier {
+@NoArgsConstructor
+public final class AcademicRiskClassifier {
 
     /** Factor descriptor for inactivity exceeding 10 days. */
     public static final String FACTOR_INACTIVITY_RED = "INACTIVITY_GT_10_DAYS";
@@ -27,27 +29,56 @@ public class AcademicRiskClassifier {
     /** Factor descriptor for failure rate between 40% and 60%. */
     public static final String FACTOR_FAILURE_RATE_YELLOW = "FAILURE_RATE_40_TO_60";
 
-    /** Factor descriptor for approval rate greater than or equal to 70%. */
+    /** Factor descriptor for approval rate >= 70%. */
     public static final String FACTOR_APPROVAL_RATE_GREEN = "APPROVAL_RATE_GE_70";
 
-    /** Factor descriptor when attempt count is below the evaluation minimum. */
+    /** Factor descriptor for insufficient sample. */
     public static final String FACTOR_INSUFFICIENT_SAMPLE = "INSUFFICIENT_SAMPLE";
 
-    /** Factor descriptor when lives exhausted flag condition is met (T08 Bank domain). */
+    /** Factor descriptor when lives exhausted condition is met. */
     public static final String FACTOR_LIVES_EXHAUSTED = "LIVES_EXHAUSTED";
 
-    /** Factor descriptor for unclassified intermediate performance gaps (Rule R-1). */
+    /** Factor descriptor for moderate performance gaps (Rule R-1). */
     public static final String FACTOR_MODERATE_GAP = "MODERATE_PERFORMANCE_GAP";
 
+    /** Multiplier constant to compute percentage rates. */
+    private static final double PERCENTAGE_MULTIPLIER = 100.0;
+
     /**
-     * Evaluates student metrics against risk properties and returns the risk level with explaining factors.
+     * Evaluates student metrics and returns the risk classification.
      *
      * @param metrics student activity metrics
      * @param properties threshold configuration
      * @param now reference evaluation instant
-     * @return evaluation result with assigned risk level and factor descriptors
+     * @return evaluation result with risk level and factors
      */
     public RiskEvaluationResult classify(StudentRiskMetrics metrics, RiskProperties properties, OffsetDateTime now) {
+        validateInputs(metrics, properties, now);
+
+        Duration inactivity = calculateInactivity(metrics, now);
+        int attempts = metrics.getAttempts() != null ? metrics.getAttempts() : 0;
+        int passed = metrics.getPassed() != null ? metrics.getPassed() : 0;
+        int failed = metrics.getFailed() != null ? metrics.getFailed() : 0;
+        int livesExhausted = metrics.getLivesExhausted() != null ? metrics.getLivesExhausted() : 0;
+
+        boolean hasMinAttempts = attempts >= properties.getMinAttempts();
+        double failureRate = hasMinAttempts && attempts > 0 ? (failed * PERCENTAGE_MULTIPLIER) / attempts : 0.0;
+        double approvalRate = hasMinAttempts && attempts > 0 ? (passed * PERCENTAGE_MULTIPLIER) / attempts : 0.0;
+
+        RiskEvaluationResult redResult = checkRedRisk(inactivity, hasMinAttempts, failureRate, livesExhausted, properties);
+        if (redResult != null) {
+            return redResult;
+        }
+
+        RiskEvaluationResult yellowResult = checkYellowRisk(inactivity, hasMinAttempts, failureRate, properties);
+        if (yellowResult != null) {
+            return yellowResult;
+        }
+
+        return evaluateGreenAndIntermediateRisk(hasMinAttempts, approvalRate, properties);
+    }
+
+    private void validateInputs(StudentRiskMetrics metrics, RiskProperties properties, OffsetDateTime now) {
         if (metrics == null) {
             throw new IllegalArgumentException("Metrics must not be null");
         }
@@ -57,27 +88,14 @@ public class AcademicRiskClassifier {
         if (now == null) {
             throw new IllegalArgumentException("Reference instant 'now' must not be null");
         }
+    }
 
-        Duration inactivity = calculateInactivity(metrics, now);
-        Duration redInactivityThreshold = Duration.ofDays(properties.getRedInactivityDays());
-        Duration yellowInactivityThreshold = Duration.ofDays(properties.getYellowInactivityDays());
+    private RiskEvaluationResult checkRedRisk(Duration inactivity, boolean hasMinAttempts,
+                                              double failureRate, int livesExhausted,
+                                              RiskProperties properties) {
+        Duration redInactivity = Duration.ofDays(properties.getRedInactivityDays());
+        boolean isRedInactivity = inactivity.compareTo(redInactivity) > 0;
 
-        boolean isRedInactivity = inactivity.compareTo(redInactivityThreshold) > 0;
-        boolean isYellowInactivity = inactivity.compareTo(yellowInactivityThreshold) >= 0
-                && inactivity.compareTo(redInactivityThreshold) <= 0;
-
-        int attempts = metrics.getAttempts() != null ? metrics.getAttempts() : 0;
-        int passed = metrics.getPassed() != null ? metrics.getPassed() : 0;
-        int failed = metrics.getFailed() != null ? metrics.getFailed() : 0;
-        int livesExhausted = metrics.getLivesExhausted() != null ? metrics.getLivesExhausted() : 0;
-
-        boolean hasMinAttempts = attempts >= properties.getMinAttempts();
-        double failureRate = hasMinAttempts && attempts > 0 ? (failed * 100.0) / attempts : 0.0;
-        double approvalRate = hasMinAttempts && attempts > 0 ? (passed * 100.0) / attempts : 0.0;
-
-        // -------------------------------------------------------------------------
-        // ORDER 1: Evaluate RED conditions
-        // -------------------------------------------------------------------------
         List<String> redFactors = new ArrayList<>();
         if (isRedInactivity) {
             redFactors.add(FACTOR_INACTIVITY_RED);
@@ -95,15 +113,22 @@ public class AcademicRiskClassifier {
                     .riskFactors(redFactors)
                     .build();
         }
+        return null;
+    }
 
-        // -------------------------------------------------------------------------
-        // ORDER 2: Evaluate YELLOW conditions
-        // -------------------------------------------------------------------------
+    private RiskEvaluationResult checkYellowRisk(Duration inactivity, boolean hasMinAttempts,
+                                                 double failureRate, RiskProperties properties) {
+        Duration yellowInactivity = Duration.ofDays(properties.getYellowInactivityDays());
+        Duration redInactivity = Duration.ofDays(properties.getRedInactivityDays());
+        boolean isYellowInactivity = inactivity.compareTo(yellowInactivity) >= 0
+                && inactivity.compareTo(redInactivity) <= 0;
+
         List<String> yellowFactors = new ArrayList<>();
         if (isYellowInactivity) {
             yellowFactors.add(FACTOR_INACTIVITY_YELLOW);
         }
-        if (hasMinAttempts && failureRate >= properties.getYellowFailureRate() && failureRate <= properties.getRedFailureRate()) {
+        if (hasMinAttempts && failureRate >= properties.getYellowFailureRate()
+                && failureRate <= properties.getRedFailureRate()) {
             yellowFactors.add(FACTOR_FAILURE_RATE_YELLOW);
         }
 
@@ -116,10 +141,12 @@ public class AcademicRiskClassifier {
                     .riskFactors(yellowFactors)
                     .build();
         }
+        return null;
+    }
 
-        // -------------------------------------------------------------------------
-        // ORDER 3: Evaluate GREEN conditions
-        // -------------------------------------------------------------------------
+    private RiskEvaluationResult evaluateGreenAndIntermediateRisk(boolean hasMinAttempts,
+                                                                 double approvalRate,
+                                                                 RiskProperties properties) {
         if (hasMinAttempts && approvalRate >= properties.getGreenApprovalRate()) {
             return RiskEvaluationResult.builder()
                     .riskLevel(RiskLevel.GREEN)
@@ -128,16 +155,12 @@ public class AcademicRiskClassifier {
         }
 
         if (!hasMinAttempts) {
-            // Rule R-2: below min attempts with normal activity (< 5 days inactivity) defaults to GREEN
             return RiskEvaluationResult.builder()
                     .riskLevel(RiskLevel.GREEN)
                     .riskFactors(List.of(FACTOR_INSUFFICIENT_SAMPLE))
                     .build();
         }
 
-        // -------------------------------------------------------------------------
-        // ORDER 4: Rule R-1 fallback for intermediate gaps (e.g. 60-70% approval)
-        // -------------------------------------------------------------------------
         return RiskEvaluationResult.builder()
                 .riskLevel(RiskLevel.YELLOW)
                 .riskFactors(List.of(FACTOR_MODERATE_GAP))
@@ -145,11 +168,11 @@ public class AcademicRiskClassifier {
     }
 
     /**
-     * Calculates the exact elapsed duration of inactivity relative to the reference instant.
+     * Calculates duration of inactivity relative to reference instant.
      *
      * @param metrics student metrics
      * @param now current instant
-     * @return duration of inactivity (minimum zero)
+     * @return duration of inactivity
      */
     public Duration calculateInactivity(StudentRiskMetrics metrics, OffsetDateTime now) {
         OffsetDateTime baseline = metrics.getLastActivityAt();

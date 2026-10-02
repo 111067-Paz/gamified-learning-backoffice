@@ -15,7 +15,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
 /**
- * Represents a student enrollment record in a course roster synchronized from T02.
+ * Student enrollment in a course roster from T02.
  */
 @Entity
 @Table(name = "cohort_roster", schema = "reporting")
