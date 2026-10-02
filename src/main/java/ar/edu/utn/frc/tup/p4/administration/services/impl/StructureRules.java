@@ -23,7 +23,7 @@ final class StructureRules {
         switch (key) {
             case "PAR-09" -> validateLevelCurve(key, value);
             case "PAR-01", "PAR-02", "PAR-03", "PAR-07" -> validateMapStructure(key, value);
-            default -> throw new InvalidParameterValueException("Unsupported structured parameter: " + key);
+            default -> throw new IllegalStateException("Unsupported structured parameter: " + key);
         }
     }
 

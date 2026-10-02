@@ -34,7 +34,7 @@ final class ScalarRules {
             case "PAR-22" -> validateIntegerRange(key, value, 1, MAX_AI_CHALLENGES);
             case "PAR-23" -> validateIntegerRange(key, value, 1, MAX_FRESHNESS_MINUTES);
             case "PAR-15" -> validateNonBlankString(key, value);
-            default -> throw new InvalidParameterValueException("Unsupported scalar parameter: " + key);
+            default -> throw new IllegalStateException("Unsupported scalar parameter: " + key);
         }
     }
 
