@@ -136,7 +136,9 @@ paths:
       summary: Run a dynamic report
       description: |
         Roles: `ADMIN`, `PROFESSOR`. Send either `templateId` or `config`, never both.
-        An unknown metric or dimension answers 400.
+        An unknown metric or dimension, a negative page, a size outside 1 to 100, a config without
+        metrics, a period that ends before it starts, or sending both or neither of `templateId` and `config`
+        answers 400. The period is optional; its maximum length is still to be agreed with the engine owner.
       requestBody:
         required: true
         content:
@@ -229,10 +231,12 @@ components:
         - LATE_SUBMISSIONS
     ReportConfig:
       type: object
+      required: [metrics]
       properties:
         courseId: { type: string, nullable: true }
         metrics:
           type: array
+          minItems: 1
           items: { $ref: '#/components/schemas/ReportMetric' }
         groupBy:
           type: array
@@ -252,11 +256,15 @@ components:
         favorite: { type: boolean }
     ReportRunRequest:
       type: object
+      description: Exactly one of `templateId` or `config` must be sent.
+      oneOf:
+        - required: [templateId]
+        - required: [config]
       properties:
-        templateId: { type: integer, format: int64, nullable: true }
+        templateId: { type: integer, format: int64 }
         config: { $ref: '#/components/schemas/ReportConfig' }
-        page: { type: integer }
-        size: { type: integer }
+        page: { type: integer, minimum: 0, default: 0, description: Zero-based page. }
+        size: { type: integer, minimum: 1, maximum: 100, default: 50, description: Rows per page. }
     ReportRow:
       type: object
       properties:

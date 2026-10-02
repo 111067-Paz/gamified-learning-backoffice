@@ -1,6 +1,10 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.NotEmpty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -25,6 +29,7 @@ public class ReportConfigDto {
     private String courseId;
 
     /** Metrics to compute; they are also the columns of the result. */
+    @NotEmpty
     @Builder.Default
     private List<ReportMetric> metrics = List.of();
 
@@ -41,4 +46,17 @@ public class ReportConfigDto {
 
     /** End of the period, inclusive. */
     private LocalDate to;
+
+    /**
+     * Tells whether the period, when both dates are given, does not end
+     * before it starts. The period is optional.
+     *
+     * @return false only when {@code to} is before {@code from}
+     */
+    @JsonIgnore
+    @Schema(hidden = true)
+    @AssertTrue(message = "The period must not end before it starts")
+    public boolean isPeriodOrdered() {
+        return from == null || to == null || !to.isBefore(from);
+    }
 }
