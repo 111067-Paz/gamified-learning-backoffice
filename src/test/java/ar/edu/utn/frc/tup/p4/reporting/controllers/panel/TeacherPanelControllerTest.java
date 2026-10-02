@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
+import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
@@ -11,9 +12,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -41,6 +45,7 @@ class TeacherPanelControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders
                 .standaloneSetup(new TeacherPanelController(teacherPanelService))
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 
@@ -76,5 +81,41 @@ class TeacherPanelControllerTest {
                 .andExpect(jsonPath("$.courseApprovalRate").value(80.00));
 
         verify(teacherPanelService).getTeacherPanel(COURSE_ID);
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/courses/{courseId}/teacher with blank courseId returns 400")
+    void getTeacherPanel_blankCourseId_returns400() throws Exception {
+        mockMvc.perform(get("/api/backoffice/reports/courses/{courseId}/teacher", "   ")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"));
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/courses/{courseId}/teacher when course not found returns 404")
+    void getTeacherPanel_courseNotFound_returns404() throws Exception {
+        when(teacherPanelService.getTeacherPanel(COURSE_ID))
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found: " + COURSE_ID));
+
+        mockMvc.perform(get("/api/backoffice/reports/courses/{courseId}/teacher", COURSE_ID)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.error").value("Not Found"));
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/courses/{courseId}/teacher when access denied returns 403")
+    void getTeacherPanel_accessDenied_returns403() throws Exception {
+        when(teacherPanelService.getTeacherPanel(COURSE_ID))
+                .thenThrow(new AccessDeniedException("Teacher scope resolver is not configured; access denied"));
+
+        mockMvc.perform(get("/api/backoffice/reports/courses/{courseId}/teacher", COURSE_ID)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.error").value("Forbidden"));
     }
 }

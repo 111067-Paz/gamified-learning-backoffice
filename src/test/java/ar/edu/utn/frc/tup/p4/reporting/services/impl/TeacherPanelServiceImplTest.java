@@ -1,16 +1,25 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -23,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
 class TeacherPanelServiceImplTest {
 
@@ -41,9 +51,17 @@ class TeacherPanelServiceImplTest {
         teacherPanelService = new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.of(reportScopeResolver));
     }
 
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Test
     @DisplayName("getTeacherPanel calculates risk distribution and approval rate correctly")
     void getTeacherPanel_success() {
+        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
+        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
+
         StudentActivitySummaryDto student1 = StudentActivitySummaryDto.builder()
                 .studentId("std-1")
                 .courseId(COURSE_ID)
@@ -92,6 +110,9 @@ class TeacherPanelServiceImplTest {
     @Test
     @DisplayName("getTeacherPanel returns null approval rate when course has zero attempts")
     void getTeacherPanel_zeroAttempts_nullApprovalRate() {
+        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
+        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
+
         StudentActivitySummaryDto student1 = StudentActivitySummaryDto.builder()
                 .studentId("std-1")
                 .courseId(COURSE_ID)
@@ -116,8 +137,9 @@ class TeacherPanelServiceImplTest {
     @Test
     @DisplayName("getTeacherPanel handles empty cohort gracefully")
     void getTeacherPanel_emptyCohort() {
-        when(cohortSummaryQuery.getCohortSummary(COURSE_ID))
-                .thenReturn(List.of());
+        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
+        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of());
 
         TeacherPanelResponseDto response = teacherPanelService.getTeacherPanel(COURSE_ID);
 
@@ -130,13 +152,60 @@ class TeacherPanelServiceImplTest {
     }
 
     @Test
-    @DisplayName("getTeacherPanel without ReportScopeResolver bean works normally")
-    void getTeacherPanel_noResolver() {
-        TeacherPanelServiceImpl serviceWithoutResolver = new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty());
+    @DisplayName("getTeacherPanel throws 404 NOT_FOUND when cohort roster is empty")
+    void getTeacherPanel_courseNotFound_throwsNotFound() {
+        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of());
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> teacherPanelService.getTeacherPanel(COURSE_ID));
+        assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("getTeacherPanel without resolver throws 403 AccessDenied for non-admin user")
+    void getTeacherPanel_noResolver_nonAdmin_throwsAccessDenied() {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("prof-1", null,
+                        List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR"))));
+
+        TeacherPanelServiceImpl serviceWithoutResolver =
+                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty());
+
+        assertThrows(AccessDeniedException.class,
+                () -> serviceWithoutResolver.getTeacherPanel(COURSE_ID));
+    }
+
+    @Test
+    @DisplayName("getTeacherPanel without resolver allows access for ROLE_ADMIN")
+    void getTeacherPanel_noResolver_admin_allowed() {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("admin-1", null,
+                        List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+
+        TeacherPanelServiceImpl serviceWithoutResolver =
+                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty());
+
+        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
+        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of());
 
         TeacherPanelResponseDto response = serviceWithoutResolver.getTeacherPanel(COURSE_ID);
         assertNotNull(response);
+        assertEquals(COURSE_ID, response.getCourseId());
+    }
+
+    @Test
+    @DisplayName("getTeacherPanel handles null summary list defensively without NPE")
+    void getTeacherPanel_nullCohortSummary_handlesDefensively() {
+        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
+        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(null);
+
+        TeacherPanelResponseDto response = teacherPanelService.getTeacherPanel(COURSE_ID);
+
+        assertNotNull(response);
+        assertEquals(0, response.getStudents().size());
+        assertNull(response.getCourseApprovalRate());
     }
 
     @Test

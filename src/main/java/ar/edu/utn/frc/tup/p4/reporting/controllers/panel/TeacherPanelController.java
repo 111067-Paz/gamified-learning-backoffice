@@ -21,7 +21,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Controller for the teacher panel of a course (HU12).
- * Exposes endpoints for teachers and administrators to monitor student progress and risk.
+ * Exposes endpoints for teachers and administrators to monitor student
+ * progress and risk.
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports", "/api/reports"})
@@ -56,6 +57,10 @@ public class TeacherPanelController {
                     description = "Forbidden - teacher not assigned to course or insufficient role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
+                    responseCode = "404",
+                    description = "Not Found - course does not exist",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
@@ -65,6 +70,9 @@ public class TeacherPanelController {
     public ResponseEntity<TeacherPanelResponseDto> getTeacherPanel(
             @Parameter(description = "Course identifier", required = true)
             @PathVariable("courseId") final String courseId) {
+        if (courseId == null || courseId.isBlank()) {
+            throw new IllegalArgumentException("Course ID must not be null or blank");
+        }
         return ResponseEntity.ok(teacherPanelService.getTeacherPanel(courseId));
     }
 }

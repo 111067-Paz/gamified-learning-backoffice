@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
@@ -8,8 +9,13 @@ import ar.edu.utn.frc.tup.p4.reporting.services.TeacherPanelService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -54,22 +60,63 @@ public class TeacherPanelServiceImpl implements TeacherPanelService {
         }
         final String cleanCourseId = courseId.trim();
 
-        reportScopeResolver.ifPresent(resolver -> resolver.resolve(cleanCourseId));
+        validateAccess(cleanCourseId);
+        validateCourseExists(cleanCourseId);
 
-        final List<StudentActivitySummaryDto> students = cohortSummaryQuery.getCohortSummary(cleanCourseId);
+        final List<StudentActivitySummaryDto> rawStudents = cohortSummaryQuery.getCohortSummary(cleanCourseId);
+        final List<StudentActivitySummaryDto> safeStudents = rawStudents != null ? rawStudents : List.of();
 
+        final Map<RiskLevel, Long> riskDistribution = calculateRiskDistribution(safeStudents);
+        final BigDecimal approvalRate = calculateApprovalRate(safeStudents);
+
+        log.debug("Built teacher panel for course {}: {} students, rate: {}",
+                cleanCourseId, safeStudents.size(), approvalRate);
+
+        return TeacherPanelResponseDto.builder()
+                .courseId(cleanCourseId)
+                .students(safeStudents)
+                .riskDistribution(riskDistribution)
+                .courseApprovalRate(approvalRate)
+                .build();
+    }
+
+    private void validateAccess(final String courseId) {
+        if (reportScopeResolver.isEmpty()) {
+            final Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            final boolean isAdmin = auth != null && auth.getAuthorities() != null && auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()) || "ADMIN".equals(a.getAuthority()));
+            if (!isAdmin) {
+                throw new AccessDeniedException("Teacher scope resolver is not configured; access denied");
+            }
+        } else {
+            reportScopeResolver.get().resolve(courseId);
+        }
+    }
+
+    private void validateCourseExists(final String courseId) {
+        final List<CohortRosterDto> roster = cohortSummaryQuery.getCohortRoster(courseId);
+        if (roster == null || roster.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found: " + courseId);
+        }
+    }
+
+    private Map<RiskLevel, Long> calculateRiskDistribution(final List<StudentActivitySummaryDto> students) {
         final Map<RiskLevel, Long> riskDistribution = new EnumMap<>(RiskLevel.class);
         for (RiskLevel level : RiskLevel.values()) {
             riskDistribution.put(level, 0L);
         }
-
-        long totalAttempts = 0L;
-        long totalPassed = 0L;
-
         for (StudentActivitySummaryDto student : students) {
             if (student.getRiskLevel() != null) {
                 riskDistribution.put(student.getRiskLevel(), riskDistribution.get(student.getRiskLevel()) + 1L);
             }
+        }
+        return riskDistribution;
+    }
+
+    private BigDecimal calculateApprovalRate(final List<StudentActivitySummaryDto> students) {
+        long totalAttempts = 0L;
+        long totalPassed = 0L;
+        for (StudentActivitySummaryDto student : students) {
             if (student.getAttempts() != null) {
                 totalAttempts += student.getAttempts();
             }
@@ -77,22 +124,11 @@ public class TeacherPanelServiceImpl implements TeacherPanelService {
                 totalPassed += student.getPassed();
             }
         }
-
-        BigDecimal approvalRate = null;
         if (totalAttempts > 0) {
-            approvalRate = BigDecimal.valueOf(totalPassed)
+            return BigDecimal.valueOf(totalPassed)
                     .multiply(HUNDRED)
                     .divide(BigDecimal.valueOf(totalAttempts), SCALE, RoundingMode.HALF_UP);
         }
-
-        log.debug("Built teacher panel for course {}: {} students, rate: {}",
-                cleanCourseId, students.size(), approvalRate);
-
-        return TeacherPanelResponseDto.builder()
-                .courseId(cleanCourseId)
-                .students(students)
-                .riskDistribution(riskDistribution)
-                .courseApprovalRate(approvalRate)
-                .build();
+        return null;
     }
 }
