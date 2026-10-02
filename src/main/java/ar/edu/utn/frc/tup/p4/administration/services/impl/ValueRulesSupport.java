@@ -16,6 +16,9 @@ final class ValueRulesSupport {
     /** Common prefix of the level curve error messages. */
     static final String LEVEL_CURVE = "Level curve (";
 
+    /** Upper bound of a percentage. */
+    static final int MAX_PERCENTAGE = 100;
+
     /** Constants and static helpers only: it must not be instantiated. */
     private ValueRulesSupport() {
     }

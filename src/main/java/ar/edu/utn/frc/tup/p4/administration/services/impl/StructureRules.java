@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Structure rules of the global parameters (US-01 CA4). */
-public final class StructureRules {
+final class StructureRules {
 
     /** Constants and static rules only: it must not be instantiated. */
     private StructureRules() {
@@ -19,10 +19,11 @@ public final class StructureRules {
      * @param value new value
      * @throws InvalidParameterValueException if the value breaks the rule
      */
-    public static void validate(String key, Object value) {
+    static void validate(String key, Object value) {
         switch (key) {
             case "PAR-09" -> validateLevelCurve(key, value);
-            default -> validateMapStructure(key, value);
+            case "PAR-01", "PAR-02", "PAR-03", "PAR-07" -> validateMapStructure(key, value);
+            default -> throw new InvalidParameterValueException("Unsupported structured parameter: " + key);
         }
     }
 

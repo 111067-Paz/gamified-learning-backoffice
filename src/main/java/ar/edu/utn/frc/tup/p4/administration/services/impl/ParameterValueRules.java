@@ -29,7 +29,12 @@ public final class ParameterValueRules {
             case "PAR-01", "PAR-02", "PAR-03", "PAR-07", "PAR-09" -> StructureRules.validate(key, value);
             case "PAR-14" -> Par14ToleranceRules.validate(key, value);
             case "PAR-12" -> LivesRules.validate(key, value);
-            default -> ScalarRules.validate(key, value);
+            case "PAR-04", "PAR-05", "PAR-06", "PAR-08", "PAR-10", "PAR-11", "PAR-13", "PAR-15",
+                    "PAR-16", "PAR-17", "PAR-18", "PAR-19", "PAR-20", "PAR-22", "PAR-23", "PAR-24" ->
+                    ScalarRules.validate(key, value);
+            default -> {
+                // No rule: any non-null value is accepted.
+            }
         }
     }
 }
