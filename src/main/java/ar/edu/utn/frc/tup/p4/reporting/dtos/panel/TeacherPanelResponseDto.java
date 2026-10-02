@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.panel;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -36,4 +37,7 @@ public class TeacherPanelResponseDto {
 
     /** Approval rate of this course only, or null when not computable. */
     private BigDecimal courseApprovalRate;
+
+    /** Freshness of the data behind this report (HU10), computed at read time. */
+    private DataFreshnessDto freshness;
 }

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -40,4 +41,7 @@ public class ReportRunResponseDto {
 
     /** Total rows of the whole result. */
     private long totalElements;
+
+    /** Freshness of the data behind this report (HU10), computed at read time. */
+    private DataFreshnessDto freshness;
 }

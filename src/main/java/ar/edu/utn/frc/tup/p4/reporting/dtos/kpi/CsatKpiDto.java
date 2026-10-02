@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.kpi;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -44,4 +45,7 @@ public class CsatKpiDto {
 
     /** True when scores are only visible after the course closes. */
     private boolean availableAfterCourseClose;
+
+    /** Freshness of the data behind this report (HU10), computed at read time. */
+    private DataFreshnessDto freshness;
 }

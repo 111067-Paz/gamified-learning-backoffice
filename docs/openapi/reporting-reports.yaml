@@ -8,7 +8,7 @@ info:
     operations** (descriptions, examples, error cases) in the PR that implements it.
 
     **STATUS: SKELETON.** Shapes mirror the DTOs of `reporting/dtos/{dynamic,panel,kpi}`. The
-    `freshness` field (`DataFreshnessDto`) is added to every report response once HU10 (PR #64) is merged.
+    Every report response carries a `freshness` field (`DataFreshness`, HU10) computed at read time.
 
     General rules:
     - Routes are served under `/api/backoffice` (Gateway prefix). Roles come from the Gateway v3
@@ -183,6 +183,26 @@ components:
         status: { type: integer }
         error: { type: string }
         message: { type: string }
+    FreshnessStatus:
+      type: string
+      enum: [FRESH, STALE, NO_EVENTS]
+    SourceFreshness:
+      type: object
+      properties:
+        sourceTeam: { type: string, example: T03 }
+        status: { $ref: '#/components/schemas/FreshnessStatus' }
+        lastEventAt: { type: string, format: date-time, nullable: true }
+        minutesSinceLastEvent: { type: integer, format: int64, nullable: true }
+    DataFreshness:
+      type: object
+      description: Freshness of the data behind a report, computed at read time against PAR-23.
+      properties:
+        asOf: { type: string, format: date-time, nullable: true }
+        stale: { type: boolean }
+        thresholdMinutes: { type: integer }
+        sources:
+          type: array
+          items: { $ref: '#/components/schemas/SourceFreshness' }
     RiskLevel:
       type: string
       enum: [GREEN, YELLOW, RED]
@@ -264,6 +284,7 @@ components:
         page: { type: integer }
         size: { type: integer }
         totalElements: { type: integer, format: int64 }
+        freshness: { $ref: '#/components/schemas/DataFreshness' }
     StudentActivitySummary:
       type: object
       properties:
@@ -289,6 +310,7 @@ components:
           type: object
           additionalProperties: { type: integer, format: int64 }
         courseApprovalRate: { type: number, nullable: true }
+        freshness: { $ref: '#/components/schemas/DataFreshness' }
     CsatKpi:
       type: object
       properties:
@@ -302,3 +324,4 @@ components:
         detractorPct: { type: number, nullable: true }
         insufficientSample: { type: boolean }
         availableAfterCourseClose: { type: boolean }
+        freshness: { $ref: '#/components/schemas/DataFreshness' }
