@@ -68,6 +68,9 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
     /** ModelMapper bean for entity to DTO transformations. */
     private final ModelMapper modelMapper;
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     @Transactional
     public StudentActivitySummaryDto recomputeStudentRisk(String courseId, String studentId, OffsetDateTime now) {
@@ -133,6 +136,9 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
         return modelMapper.map(saved, StudentActivitySummaryDto.class);
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     @Transactional
     public List<StudentActivitySummaryDto> recomputeCourseRisk(String courseId, OffsetDateTime now) {
