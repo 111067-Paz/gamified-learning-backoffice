@@ -1,0 +1,51 @@
+package ar.edu.utn.frc.tup.p4.reporting.dtos.kpi;
+
+import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.math.BigDecimal;
+import java.util.Map;
+
+/**
+ * CSAT KPIs of a course (HU13). Built from aggregated survey counts only:
+ * it never carries who answered or when.
+ */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class CsatKpiDto {
+
+    /** Course the KPIs belong to. */
+    private String courseId;
+
+    /** Answers per star, from 1 to 5. */
+    @Builder.Default
+    private Map<Integer, Long> distribution = Map.of();
+
+    /** Answers received, not counting abstentions. */
+    private long responses;
+
+    /** Explicit abstentions, reported apart (RF-ENC-10). */
+    private long abstentions;
+
+    /** Share of 4-5 star answers, or null when it is not shown. */
+    private BigDecimal satisfiedPct;
+
+    /** Share of 1-2 star answers, or null when it is not shown. */
+    private BigDecimal detractorPct;
+
+    /** True when answers are below the PAR-18 threshold. */
+    private boolean insufficientSample;
+
+    /** True when scores are only visible after the course closes. */
+    private boolean availableAfterCourseClose;
+
+    /** Freshness of the data behind this report (HU10), computed at read time. */
+    private DataFreshnessDto freshness;
+}

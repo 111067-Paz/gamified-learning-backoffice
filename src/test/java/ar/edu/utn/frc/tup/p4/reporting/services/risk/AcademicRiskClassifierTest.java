@@ -89,6 +89,26 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
+    @DisplayName("Inactivity boundary: exactly 4 days inactive -> GREEN (below yellow threshold of 5 days)")
+    void evaluate_inactivityBoundaryFourDays_returnsGreen() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(5)
+                .passed(4)
+                .failed(1)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(4))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_APPROVAL_RATE_GREEN));
+    }
+
+    @Test
     @DisplayName("Case 3 - Failure rate limit RED: 100 attempts, 61 failed (61% > 60%) -> RED with FAILURE_RATE_GT_60")
     void evaluate_failureRateLimitRed_returnsRed() {
         // GIVEN
@@ -106,6 +126,26 @@ class AcademicRiskClassifierTest {
         // THEN
         assertEquals(RiskLevel.RED, result.getRiskLevel());
         assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_FAILURE_RATE_RED));
+    }
+
+    @Test
+    @DisplayName("Failure rate boundary: 100 attempts, 60 failed (60% <= 60%) -> YELLOW (upper boundary of 40-60%)")
+    void evaluate_failureRateBoundarySixtyPercent_returnsYellow() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(100)
+                .passed(40)
+                .failed(60)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_FAILURE_RATE_YELLOW));
     }
 
     @Test
@@ -129,6 +169,26 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
+    @DisplayName("Failure rate boundary: 100 attempts, 39 failed (39% < 40%, 61% passed < 70%) -> YELLOW with MODERATE_PERFORMANCE_GAP")
+    void evaluate_failureRateBoundaryThirtyNinePercent_returnsYellow() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(100)
+                .passed(61)
+                .failed(39)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_MODERATE_GAP));
+    }
+
+    @Test
     @DisplayName("Case 5 - Approval rate limit GREEN: 100 attempts, 70 passed (70% >= 70%) -> GREEN with APPROVAL_RATE_GE_70")
     void evaluate_approvalRateLimitGreen_returnsGreen() {
         // GIVEN
@@ -146,6 +206,26 @@ class AcademicRiskClassifierTest {
         // THEN
         assertEquals(RiskLevel.GREEN, result.getRiskLevel());
         assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_APPROVAL_RATE_GREEN));
+    }
+
+    @Test
+    @DisplayName("Approval rate boundary: 100 attempts, 69 passed (69% < 70%, 31% failed < 40%) -> YELLOW with MODERATE_PERFORMANCE_GAP")
+    void evaluate_approvalRateBoundarySixtyNinePercent_returnsYellow() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(100)
+                .passed(69)
+                .failed(31)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_MODERATE_GAP));
     }
 
     @Test
@@ -176,6 +256,26 @@ class AcademicRiskClassifierTest {
                 .attempts(2)
                 .passed(0)
                 .failed(2)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INSUFFICIENT_SAMPLE));
+    }
+
+    @Test
+    @DisplayName("Rule R-2 boundary: 1 attempt (failed) -> GREEN with INSUFFICIENT_SAMPLE (no rates evaluated)")
+    void evaluate_oneAttemptFailed_returnsGreenInsufficientSample() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(1)
+                .passed(0)
+                .failed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();

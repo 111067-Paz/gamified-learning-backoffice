@@ -13,7 +13,7 @@ public final class LivesRules {
 
     /**
      * Requires integer {@code initialLives} and {@code maxLives} satisfying
-     * {@code 1 <= initialLives <= maxLives}.
+     * {@code 0 <= initialLives <= maxLives}.
      *
      * @param key parameter key
      * @param value new value
@@ -23,10 +23,10 @@ public final class LivesRules {
         Map<String, Number> fields = ValueRulesSupport.requireObjectOfNumbers(key, value);
         double initial = ValueRulesSupport.requireField(key, fields, "initialLives");
         double max = ValueRulesSupport.requireField(key, fields, "maxLives");
-        if (initial < 1 || max < 1 || initial > max
+        if (initial < 0 || max < 0 || initial > max
                 || initial != Math.floor(initial) || max != Math.floor(max)) {
             throw new InvalidParameterValueException(
-                    ValueRulesSupport.VALUE_FOR + key + " must satisfy 1 <= initialLives <= maxLives (integers)");
+                    ValueRulesSupport.VALUE_FOR + key + " must satisfy 0 <= initialLives <= maxLives (integers)");
         }
     }
 }
