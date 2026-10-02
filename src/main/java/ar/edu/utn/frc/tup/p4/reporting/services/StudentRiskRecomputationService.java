@@ -21,6 +21,17 @@ public interface StudentRiskRecomputationService {
     StudentActivitySummaryDto recomputeStudentRisk(String courseId, String studentId, OffsetDateTime now);
 
     /**
+     * Same as above; firstEvaluation marks a summary the caller just created.
+     * @param courseId course identifier
+     * @param studentId student identifier
+     * @param now reference evaluation instant (null defaults to UTC now)
+     * @param firstEvaluation true if never evaluated (no transition emitted)
+     * @return updated student activity summary DTO
+     */
+    StudentActivitySummaryDto recomputeStudentRisk(String courseId, String studentId, OffsetDateTime now,
+            boolean firstEvaluation);
+
+    /**
      * Recomputes academic risk levels for all students in a given course/cohort.
      *
      * @param courseId course identifier
