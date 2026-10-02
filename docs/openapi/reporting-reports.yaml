@@ -1,0 +1,304 @@
+openapi: 3.0.3
+info:
+  title: Backoffice - Reports (Sprint 2 skeleton)
+  version: 0.1.0
+  description: |
+    Skeleton of the Sprint 2 report endpoints of the Backoffice (Tema 12), published with S2-00.
+    It fixes paths, roles and request/response shapes. **Each endpoint owner completes their own
+    operations** (descriptions, examples, error cases) in the PR that implements it.
+
+    **STATUS: SKELETON.** Shapes mirror the DTOs of `reporting/dtos/{dynamic,panel,kpi}`. The
+    `freshness` field (`DataFreshnessDto`) is added to every report response once HU10 (PR #64) is merged.
+
+    General rules:
+    - Routes are served under `/api/backoffice` (Gateway prefix). Roles come from the Gateway v3
+      headers: `ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`, `MS`.
+    - A PROFESSOR only reads the courses they teach (403 otherwise). `ALL` scope is reserved to ADMIN.
+    - There is no teacher dimension and no ranking between teachers or courses (D-06).
+    - Errors use the `ErrorApi` DTO: `{timestamp, status, error, message}`.
+  x-contract-status: skeleton
+servers:
+  - url: http://localhost:8080
+    description: Local
+tags:
+  - name: Teacher panel
+    description: HU12 - panel of one course.
+  - name: KPIs
+    description: HU13 - CSAT KPIs.
+  - name: Dynamic reports
+    description: US-15 - metrics catalog, templates and runs.
+paths:
+  /api/backoffice/reports/courses/{courseId}/teacher:
+    get:
+      tags: [Teacher panel]
+      operationId: getTeacherPanel
+      summary: Teacher panel of a course
+      description: 'Roles: `ADMIN`, `PROFESSOR` (own course only).'
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+      responses:
+        '200':
+          description: Panel of the course.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeacherPanelResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/backoffice/reports/courses/{courseId}/kpis:
+    get:
+      tags: [KPIs]
+      operationId: getCourseKpis
+      summary: CSAT KPIs of a course
+      description: 'Roles: `ADMIN`, `PROFESSOR` (own course only, after the course closes and with PAR-18 answers).'
+      parameters:
+        - $ref: '#/components/parameters/CourseId'
+      responses:
+        '200':
+          description: KPIs of the course.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsatKpi'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/backoffice/reports/platform:
+    get:
+      tags: [KPIs]
+      operationId: getPlatformKpis
+      summary: Platform KPIs, consolidated
+      description: 'Role: `ADMIN` only. The breakdown by course is never ranked.'
+      responses:
+        '200':
+          description: Consolidated KPIs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CsatKpi'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/backoffice/reports/metrics:
+    get:
+      tags: [Dynamic reports]
+      operationId: listReportMetrics
+      summary: Metrics catalog
+      description: 'Roles: `ADMIN`, `PROFESSOR`.'
+      responses:
+        '200':
+          description: Allowed metrics.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReportMetric'
+  /api/backoffice/reports/templates:
+    get:
+      tags: [Dynamic reports]
+      operationId: listReportTemplates
+      summary: Templates of the caller
+      description: 'Roles: `ADMIN`, `PROFESSOR`. Only the caller''s own templates.'
+      responses:
+        '200':
+          description: Templates owned by the caller.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReportTemplate'
+    post:
+      tags: [Dynamic reports]
+      operationId: createReportTemplate
+      summary: Save a template
+      description: 'Roles: `ADMIN`, `PROFESSOR`.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportTemplate'
+      responses:
+        '201':
+          description: Template saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportTemplate'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /api/backoffice/reports/run:
+    post:
+      tags: [Dynamic reports]
+      operationId: runReport
+      summary: Run a dynamic report
+      description: |
+        Roles: `ADMIN`, `PROFESSOR`. Send either `templateId` or `config`, never both.
+        An unknown metric or dimension answers 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportRunRequest'
+      responses:
+        '200':
+          description: One page of the result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRunResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  parameters:
+    CourseId:
+      name: courseId
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: Invalid request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApi'
+    Forbidden:
+      description: The caller may not read that scope.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApi'
+  schemas:
+    ErrorApi:
+      type: object
+      properties:
+        timestamp: { type: string, format: date-time }
+        status: { type: integer }
+        error: { type: string }
+        message: { type: string }
+    RiskLevel:
+      type: string
+      enum: [GREEN, YELLOW, RED]
+    ReportDimension:
+      type: string
+      enum: [WEEK, CHALLENGE, RISK_LEVEL, COURSE]
+    ReportMetric:
+      type: string
+      enum:
+        - ACTIVE_STUDENTS
+        - WEEKLY_ACTIVITY
+        - APPROVAL_RATE
+        - FAILURE_RATE
+        - AVG_RESOLUTION_TIME
+        - AI_TUTOR_USAGE
+        - XP_EARNED
+        - RISK_DISTRIBUTION
+        - CSAT_SATISFIED_PCT
+        - CSAT_DETRACTOR_PCT
+        - SURVEY_RESPONSES
+        - SURVEY_ABSTENTIONS
+        - PROMOTION_RATE
+        - DROPOUT_RATE
+        - LATE_SUBMISSIONS
+    ReportConfig:
+      type: object
+      properties:
+        courseId: { type: string, nullable: true }
+        metrics:
+          type: array
+          items: { $ref: '#/components/schemas/ReportMetric' }
+        groupBy:
+          type: array
+          items: { $ref: '#/components/schemas/ReportDimension' }
+        riskLevels:
+          type: array
+          items: { $ref: '#/components/schemas/RiskLevel' }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+    ReportTemplate:
+      type: object
+      properties:
+        id: { type: integer, format: int64, nullable: true }
+        name: { type: string }
+        courseId: { type: string, nullable: true }
+        config: { $ref: '#/components/schemas/ReportConfig' }
+        favorite: { type: boolean }
+    ReportRunRequest:
+      type: object
+      properties:
+        templateId: { type: integer, format: int64, nullable: true }
+        config: { $ref: '#/components/schemas/ReportConfig' }
+        page: { type: integer }
+        size: { type: integer }
+    ReportRow:
+      type: object
+      properties:
+        dimensions:
+          type: object
+          additionalProperties: { type: string }
+        values:
+          type: object
+          additionalProperties: { type: number }
+    ReportRunResponse:
+      type: object
+      properties:
+        metrics:
+          type: array
+          items: { $ref: '#/components/schemas/ReportMetric' }
+        groupBy:
+          type: array
+          items: { $ref: '#/components/schemas/ReportDimension' }
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/ReportRow' }
+        unavailableMetrics:
+          type: array
+          items: { $ref: '#/components/schemas/ReportMetric' }
+        page: { type: integer }
+        size: { type: integer }
+        totalElements: { type: integer, format: int64 }
+    StudentActivitySummary:
+      type: object
+      properties:
+        courseId: { type: string }
+        studentId: { type: string }
+        lastActivityAt: { type: string, format: date-time }
+        attempts: { type: integer }
+        passed: { type: integer }
+        failed: { type: integer }
+        livesExhausted: { type: integer }
+        riskLevel: { $ref: '#/components/schemas/RiskLevel' }
+        riskFactors: { type: string }
+        riskComputedAt: { type: string, format: date-time }
+        previousRiskLevel: { $ref: '#/components/schemas/RiskLevel' }
+    TeacherPanelResponse:
+      type: object
+      properties:
+        courseId: { type: string }
+        students:
+          type: array
+          items: { $ref: '#/components/schemas/StudentActivitySummary' }
+        riskDistribution:
+          type: object
+          additionalProperties: { type: integer, format: int64 }
+        courseApprovalRate: { type: number, nullable: true }
+    CsatKpi:
+      type: object
+      properties:
+        courseId: { type: string }
+        distribution:
+          type: object
+          additionalProperties: { type: integer, format: int64 }
+        responses: { type: integer, format: int64 }
+        abstentions: { type: integer, format: int64 }
+        satisfiedPct: { type: number, nullable: true }
+        detractorPct: { type: number, nullable: true }
+        insufficientSample: { type: boolean }
+        availableAfterCourseClose: { type: boolean }
