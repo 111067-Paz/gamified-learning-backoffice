@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterReposito
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.TestPropertySource;
@@ -19,9 +18,11 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.InstanceOfAssertFactories.NUMBER;
 
 /**
  * Integration tests of US-01 (global parameters) against a real PostgreSQL (Testcontainers).
@@ -58,14 +59,24 @@ class GlobalParameterServiceIntegrationTest {
     /**
      * Use case port under test.
      */
-    @Autowired
-    private GlobalParameterService parameterService;
+    private final GlobalParameterService parameterService;
 
     /**
      * Repository used to verify the persisted state after a change.
      */
-    @Autowired
-    private GlobalParameterRepository globalParameterRepository;
+    private final GlobalParameterRepository globalParameterRepository;
+
+    /**
+     * Constructor injection follows the strict injection standard of the project.
+     *
+     * @param parameterService          use case port under test
+     * @param globalParameterRepository repository used to verify the persisted state
+     */
+    GlobalParameterServiceIntegrationTest(GlobalParameterService parameterService,
+                                         GlobalParameterRepository globalParameterRepository) {
+        this.parameterService = parameterService;
+        this.globalParameterRepository = globalParameterRepository;
+    }
 
     /**
      * Builds a valid update request.
@@ -76,7 +87,7 @@ class GlobalParameterServiceIntegrationTest {
     private UpdateParameterRequestDto request(int value) {
         return UpdateParameterRequestDto.builder()
                 .value(value)
-                .reason("Ajuste acordado en reunion de catedra")
+                .reason("Adjustment agreed upon in faculty meeting")
                 .build();
     }
 
@@ -113,8 +124,8 @@ class GlobalParameterServiceIntegrationTest {
         assertThat(result.getValue()).isInstanceOf(Map.class);
         Map<?, ?> value = (Map<?, ?>) result.getValue();
         assertThat(value).containsKeys("average", "dimension");
-        assertThat(((Number) value.get("average")).intValue()).isEqualTo(5);
-        assertThat(((Number) value.get("dimension")).intValue()).isEqualTo(10);
+        assertThat(value).extractingByKey("average", NUMBER).isEqualTo(5);
+        assertThat(value).extractingByKey("dimension", NUMBER).isEqualTo(10);
     }
 
     /**
@@ -132,8 +143,8 @@ class GlobalParameterServiceIntegrationTest {
         assertThat(result.getValue()).isInstanceOf(Map.class);
         Map<?, ?> value = (Map<?, ?>) result.getValue();
         assertThat(value).containsKeys("initialLives", "maxLives");
-        assertThat(((Number) value.get("initialLives")).intValue()).isEqualTo(3);
-        assertThat(((Number) value.get("maxLives")).intValue()).isEqualTo(3);
+        assertThat(value).extractingByKey("initialLives", NUMBER).isEqualTo(3);
+        assertThat(value).extractingByKey("maxLives", NUMBER).isEqualTo(3);
     }
 
     /**
@@ -159,19 +170,21 @@ class GlobalParameterServiceIntegrationTest {
     @Test
     @DisplayName("update PAR-13 increments the version and persists the new value")
     void update_validRequest_incrementsVersionAndPersists() {
-        // GIVEN an ADMIN updating PAR-13 with a valid request
+        // GIVEN a seeded parameter and its current version
+        String idempotencyKey = "idem-us-01-inc-" + UUID.randomUUID();
+        ParameterResponseDto before = parameterService.findByKey("PAR-13");
 
-        // WHEN
-        ParameterResponseDto result = parameterService.update("PAR-13", request(5), "idem-us-01-t8",
+        // WHEN an ADMIN updates PAR-13 with a valid request
+        ParameterResponseDto result = parameterService.update("PAR-13", request(5), idempotencyKey,
                 "usr-admin-8831");
 
-        // THEN
+        // THEN the version is incremented and the change is persisted
         assertThat(result.getKey()).isEqualTo("PAR-13");
         assertThat(result.getValue()).isEqualTo(5);
-        assertThat(result.getVersion()).isEqualTo(2);
+        assertThat(result.getVersion()).isEqualTo(before.getVersion() + 1);
 
         GlobalParameter persisted = globalParameterRepository.findByParamKey("PAR-13").orElseThrow();
-        assertThat(persisted.getVersion()).isEqualTo(2);
+        assertThat(persisted.getVersion()).isEqualTo(result.getVersion());
         assertThat(persisted.getUpdatedBy()).isEqualTo("usr-admin-8831");
         assertThat(persisted.getUpdatedAt()).isNotNull();
     }
@@ -182,16 +195,19 @@ class GlobalParameterServiceIntegrationTest {
     @Test
     @DisplayName("update with the same Idempotency-Key does not create another version")
     void update_sameIdempotencyKey_returnsCachedResultWithoutNewVersion() {
-        // GIVEN the same idempotency key used in update_validRequest_incrementsVersionAndPersists
-
-        // WHEN
-        ParameterResponseDto result = parameterService.update("PAR-13", request(5), "idem-us-01-t8",
+        // GIVEN an update already performed with an Idempotency-Key
+        String idempotencyKey = "idem-us-01-cache-" + UUID.randomUUID();
+        ParameterResponseDto initial = parameterService.update("PAR-13", request(5), idempotencyKey,
                 "usr-admin-8831");
 
-        // THEN
-        assertThat(result.getKey()).isEqualTo("PAR-13");
-        assertThat(result.getValue()).isEqualTo(5);
-        assertThat(result.getVersion()).isEqualTo(2);
+        // WHEN the same key is replayed
+        ParameterResponseDto cached = parameterService.update("PAR-13", request(5), idempotencyKey,
+                "usr-admin-8831");
+
+        // THEN the cached result is returned without a new version
+        assertThat(cached.getKey()).isEqualTo("PAR-13");
+        assertThat(cached.getValue()).isEqualTo(5);
+        assertThat(cached.getVersion()).isEqualTo(initial.getVersion());
     }
 
     /**
@@ -202,10 +218,14 @@ class GlobalParameterServiceIntegrationTest {
     void update_outOfRangeValue_throwsInvalidParameterValueException() {
         // GIVEN an invalid value for a positive-integer parameter
 
-        // WHEN / THEN
-        assertThatThrownBy(() -> parameterService.update("PAR-13", request(0), "idem-us-01-t8-invalid",
-                "usr-admin-8831"))
-                .isInstanceOf(InvalidParameterValueException.class);
+        // WHEN an update with the invalid value is attempted
+        Throwable thrown = catchThrowable(() -> parameterService.update("PAR-13", request(0),
+                "idem-us-01-invalid-" + UUID.randomUUID(), "usr-admin-8831"));
+
+        // THEN the domain validation rejects the value
+        assertThat(thrown)
+                .isInstanceOf(InvalidParameterValueException.class)
+                .hasMessageContaining("must be an integer greater than 0");
     }
 
     /**
@@ -216,8 +236,12 @@ class GlobalParameterServiceIntegrationTest {
     void findByKey_unknownKey_throwsParameterNotFoundException() {
         // GIVEN a key that does not exist in the registry
 
-        // WHEN / THEN
-        assertThatThrownBy(() -> parameterService.findByKey("PAR-99"))
-                .isInstanceOf(ParameterNotFoundException.class);
+        // WHEN the registry is queried for it
+        Throwable thrown = catchThrowable(() -> parameterService.findByKey("PAR-99"));
+
+        // THEN a ParameterNotFoundException is raised
+        assertThat(thrown)
+                .isInstanceOf(ParameterNotFoundException.class)
+                .hasMessageContaining("Parameter not found with key: PAR-99");
     }
 }
