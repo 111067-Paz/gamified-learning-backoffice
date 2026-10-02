@@ -14,8 +14,8 @@
 -- is not tied to one, so it is out of this table until T02 defines it.
 --
 -- survey_closed means "the survey ended and no more answers will come". It is
--- what lets a PROFESSOR see the results; the course closing alone is not
--- enough because the survey is triggered when the course closes.
+-- what lets the results be shown (RF-ENC-13); the course closing alone is
+-- not enough because the survey is triggered when the course closes.
 --
 -- Row Level Security by course is added once V20 (reporting RLS) defines the
 -- mechanism it relies on, so this table is not exposed to PROFESSOR reads yet.
@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS reporting.survey_summary (
 
     CONSTRAINT pk_survey_summary PRIMARY KEY (course_id, dimension),
     CONSTRAINT ck_survey_summary_course_not_blank CHECK (btrim(course_id) <> ''),
+    -- ALL is the marker of the platform scope in the RLS of V20: no course
+    -- may be called that, or a professor asking for "ALL" would read every course.
+    CONSTRAINT ck_survey_summary_course_not_scope_marker CHECK (course_id <> 'ALL'),
     CONSTRAINT ck_survey_summary_dimension CHECK (dimension IN ('COURSE', 'CONTENT')),
     CONSTRAINT ck_survey_summary_one_star CHECK (one_star >= 0),
     CONSTRAINT ck_survey_summary_two_stars CHECK (two_stars >= 0),

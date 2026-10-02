@@ -51,66 +51,113 @@ class SurveySummaryMigrationScriptTest {
 
     @Test
     @DisplayName("V22 creates reporting.survey_summary")
-    void script_createsTheSurveySummaryTable() {
+    void script_v22_createsTheSurveySummaryTable() {
+        // GIVEN: the normalized V22 script
+        Pattern createTable = Pattern.compile("create table (if not exists )?reporting\\.survey_summary");
+
+        // WHEN
+        boolean createsTable = createTable.matcher(sql).find();
+
         // THEN
-        assertTrue(Pattern.compile("create table (if not exists )?reporting\\.survey_summary").matcher(sql).find(),
-                "V22 must create reporting.survey_summary");
+        assertTrue(createsTable, "V22 must create reporting.survey_summary");
     }
 
     @Test
     @DisplayName("V22 declares the course, the dimension, the five star counts, the abstentions and the closed flag")
-    void script_declaresEveryColumn() {
-        // WHEN / THEN
+    void script_v22_declaresEveryColumn() {
+        // GIVEN
         List<String> columns = List.of("course_id", "dimension", "one_star", "two_stars", "three_stars",
                 "four_stars", "five_stars", "abstentions", "survey_closed");
-        for (String column : columns) {
-            assertTrue(sql.contains(" " + column + " "), "Missing column " + column);
-        }
+
+        // WHEN
+        List<String> missing = columns.stream()
+                .filter(column -> !sql.contains(" " + column + " "))
+                .toList();
+
+        // THEN
+        assertTrue(missing.isEmpty(), "Missing columns " + missing);
     }
 
     @Test
     @DisplayName("V22 stores no date or time of any kind, so two readings cannot rebuild when an answer arrived")
-    void script_declaresNoTemporalColumn() {
-        // THEN
+    void script_v22_declaresNoTemporalColumn() {
+        // GIVEN
         List<String> temporalTypes = List.of("timestamp", "timestamptz", "date", "time", "interval", "now()");
-        for (String type : temporalTypes) {
-            assertTrue(!Pattern.compile("(^|[^a-z_])" + Pattern.quote(type) + "([^a-z_]|$)").matcher(sql).find(),
-                    "V22 must not use " + type);
-        }
+
+        // WHEN
+        List<String> used = temporalTypes.stream()
+                .filter(type -> Pattern.compile("(^|[^a-z_])" + Pattern.quote(type) + "([^a-z_]|$)")
+                        .matcher(sql).find())
+                .toList();
+
+        // THEN
+        assertTrue(used.isEmpty(), "V22 must not use " + used);
     }
 
     @Test
     @DisplayName("V22 stores no author, student or teacher")
-    void script_declaresNoIdentifyingColumn() {
-        // THEN
+    void script_v22_declaresNoIdentifyingColumn() {
+        // GIVEN
         List<String> identifying = List.of("author", "student", "respondent", "user", "teacher", "professor");
-        for (String word : identifying) {
-            assertTrue(!sql.contains(word), "V22 must not mention " + word);
-        }
+
+        // WHEN
+        List<String> mentioned = identifying.stream()
+                .filter(sql::contains)
+                .toList();
+
+        // THEN
+        assertTrue(mentioned.isEmpty(), "V22 must not mention " + mentioned);
     }
 
     @Test
     @DisplayName("The key is the course and the dimension")
-    void script_keyIsCourseAndDimension() {
+    void script_v22_keysByCourseAndDimension() {
+        // GIVEN: the normalized V22 script
+        String expectedKey = "primary key (course_id, dimension)";
+
+        // WHEN
+        boolean declaresKey = sql.contains(expectedKey);
+
         // THEN
-        assertTrue(sql.contains("primary key (course_id, dimension)"),
-                "V22 must key the table by (course_id, dimension)");
+        assertTrue(declaresKey, "V22 must key the table by (course_id, dimension)");
     }
 
     @Test
     @DisplayName("Every count rejects a negative value")
-    void script_rejectsNegativeCounts() {
+    void script_v22_rejectsNegativeCounts() {
+        // GIVEN: the columns that hold a count
+        // WHEN
+        List<String> unchecked = COUNT_COLUMNS.stream()
+                .filter(column -> !sql.contains("check (" + column + " >= 0)"))
+                .toList();
+
         // THEN
-        for (String column : COUNT_COLUMNS) {
-            assertTrue(sql.contains("check (" + column + " >= 0)"), "Missing non-negative check on " + column);
-        }
+        assertTrue(unchecked.isEmpty(), "Missing non-negative check on " + unchecked);
     }
 
     @Test
     @DisplayName("The dimension is course or content")
-    void script_limitsTheDimension() {
+    void script_v22_limitsTheDimension() {
+        // GIVEN: the normalized V22 script
+        String expectedCheck = "dimension in ('course', 'content')";
+
+        // WHEN
+        boolean limitsDimension = sql.contains(expectedCheck);
+
         // THEN
-        assertTrue(sql.contains("dimension in ('course', 'content')"),
-                "V22 must restrict the dimension to COURSE and CONTENT");
+        assertTrue(limitsDimension, "V22 must restrict the dimension to COURSE and CONTENT");
+    }
+
+    @Test
+    @DisplayName("No course may be called ALL, the marker of the platform scope used by the RLS of V20")
+    void script_v22_rejectsThePlatformScopeMarker() {
+        // GIVEN: the normalized V22 script
+        String expectedCheck = "check (course_id <> 'all')";
+
+        // WHEN
+        boolean rejectsMarker = sql.contains(expectedCheck);
+
+        // THEN
+        assertTrue(rejectsMarker, "V22 must reject the course id 'ALL'");
     }
 }

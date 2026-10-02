@@ -92,14 +92,20 @@ class SurveySummaryMigrationIntegrationTest {
         String sql = "SELECT one_star + two_stars + three_stars + four_stars + five_stars + abstentions, "
                 + "survey_closed FROM reporting.survey_summary WHERE course_id = 'C-DEFAULT'";
 
-        // WHEN / THEN
+        // WHEN
+        int total;
+        boolean closed;
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
             assertTrue(resultSet.next());
-            assertEquals(0, resultSet.getInt(1));
-            assertFalse(resultSet.getBoolean(2));
+            total = resultSet.getInt(1);
+            closed = resultSet.getBoolean(2);
         }
+
+        // THEN
+        assertEquals(0, total);
+        assertFalse(closed);
     }
 
     @Test
@@ -121,6 +127,19 @@ class SurveySummaryMigrationIntegrationTest {
     void insert_unknownDimension_isRejected() {
         // GIVEN
         String sql = "INSERT INTO reporting.survey_summary (course_id, dimension) VALUES ('C-DIM', 'TEACHER')";
+
+        // WHEN
+        SQLException error = assertThrows(SQLException.class, () -> execute(sql));
+
+        // THEN
+        assertEquals(CHECK_VIOLATION, error.getSQLState());
+    }
+
+    @Test
+    @DisplayName("A course called ALL is rejected: ALL is the marker of the platform scope in the RLS of V20")
+    void insert_platformScopeMarkerAsCourse_isRejected() {
+        // GIVEN
+        String sql = "INSERT INTO reporting.survey_summary (course_id, dimension) VALUES ('ALL', 'COURSE')";
 
         // WHEN
         SQLException error = assertThrows(SQLException.class, () -> execute(sql));
