@@ -149,6 +149,7 @@ class OutboxKeyOrderIntegrationTest {
     @Test
     @DisplayName("When v1 fails to publish, v2 of the same key is skipped while other keys publish")
     void publishPendingMessages_v1FailsInBatch_skipsV2OfSameKeyAndPublishesOtherKey() {
+        // GIVEN
         String keyA = uniqueKey();
         String keyB = uniqueKey();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
@@ -185,17 +186,18 @@ class OutboxKeyOrderIntegrationTest {
         assertEquals(OutboxStatus.PUBLISHED, storedOther.getStatus(), "other key must be PUBLISHED");
 
         // THEN: in Kafka broker
-        List<ConsumerRecord<String, String>> keyARecords = consumeByKey(TOPIC, keyA, 1);
+        List<ConsumerRecord<String, String>> keyARecords = consumeByKey(TOPIC, keyA, 1, Duration.ofSeconds(1));
         assertTrue(keyARecords.isEmpty(), "v2 must NEVER be published to Kafka before v1");
 
         List<ConsumerRecord<String, String>> keyBRecords = consumeByKey(TOPIC, keyB, 1);
         assertEquals(1, keyBRecords.size(), "Key B record must be received on Kafka");
-        assertEquals(keyB, keyBRecords.get(0).key());
+        assertEquals(keyB, keyBRecords.get(0).key(), "Key B record key must match");
     }
 
     @Test
     @DisplayName("When older row is in backoff, newer row of same key is not queried while other keys publish")
     void publishPendingMessages_olderRowInBackoff_blocksNewerRowFromReadyQuery() {
+        // GIVEN
         String keyA = uniqueKey();
         String keyB = uniqueKey();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
@@ -222,36 +224,43 @@ class OutboxKeyOrderIntegrationTest {
 
         // THEN: v2 was NOT touched
         OutboxMessage storedV2 = outboxMessageRepository.findById(v2.getId()).orElseThrow();
-        assertEquals(OutboxStatus.PENDING, storedV2.getStatus());
-        assertEquals(0, storedV2.getRetryCount());
+        assertEquals(OutboxStatus.PENDING, storedV2.getStatus(), "v2 must remain PENDING while v1 is in backoff");
+        assertEquals(0, storedV2.getRetryCount(), "v2 retry count must remain 0");
 
         // Other key is published
         OutboxMessage storedOther = outboxMessageRepository.findById(otherKey.getId()).orElseThrow();
-        assertEquals(OutboxStatus.PUBLISHED, storedOther.getStatus());
+        assertEquals(OutboxStatus.PUBLISHED, storedOther.getStatus(), "other key must be PUBLISHED independently");
 
         // In Kafka: v2 never arrived
-        List<ConsumerRecord<String, String>> keyARecords = consumeByKey(TOPIC, keyA, 1);
+        List<ConsumerRecord<String, String>> keyARecords = consumeByKey(TOPIC, keyA, 1, Duration.ofSeconds(1));
         assertTrue(keyARecords.isEmpty(), "v2 must not have been published while v1 is in backoff");
     }
 
     @Test
     @DisplayName("When both v1 and v2 succeed, they are published in strict chronological order with same partition")
     void publishPendingMessages_bothValidRows_publishesStrictlyInOrder() {
+        // GIVEN
         String keyA = uniqueKey();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
 
         OutboxMessage v1 = outboxRow(keyA, envelope("evt-ord-v1", keyA, 1), OutboxStatus.PENDING, now.minusSeconds(10));
         v1.setTopic(TOPIC);
-        outboxMessageRepository.save(v1);
+        v1 = outboxMessageRepository.save(v1);
 
         OutboxMessage v2 = outboxRow(keyA, envelope("evt-ord-v2", keyA, 2), OutboxStatus.PENDING, now.minusSeconds(5));
         v2.setTopic(TOPIC);
-        outboxMessageRepository.save(v2);
+        v2 = outboxMessageRepository.save(v2);
 
         // WHEN
         outboxPublisherService.publishPendingMessages();
 
         // THEN: both in database are PUBLISHED
+        OutboxMessage storedV1 = outboxMessageRepository.findById(v1.getId()).orElseThrow();
+        assertEquals(OutboxStatus.PUBLISHED, storedV1.getStatus(), "v1 must be marked as PUBLISHED");
+
+        OutboxMessage storedV2 = outboxMessageRepository.findById(v2.getId()).orElseThrow();
+        assertEquals(OutboxStatus.PUBLISHED, storedV2.getStatus(), "v2 must be marked as PUBLISHED");
+
         List<ConsumerRecord<String, String>> records = consumeByKey(TOPIC, keyA, 2);
         assertEquals(2, records.size(), "Both records must arrive at Kafka");
         assertEquals(records.get(0).partition(), records.get(1).partition(), "Must share the same partition");
@@ -263,6 +272,7 @@ class OutboxKeyOrderIntegrationTest {
     @Test
     @DisplayName("When older row is moved to DEAD_LETTER, newer row of same key is unblocked")
     void publishPendingMessages_olderRowDeadLettered_unblocksNewerRow() {
+        // GIVEN
         String keyA = uniqueKey();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
 
@@ -270,7 +280,7 @@ class OutboxKeyOrderIntegrationTest {
         OutboxMessage v1 = outboxRow(keyA, envelope("evt-dl-v1", keyA, 1), OutboxStatus.DEAD_LETTER, now.minusSeconds(10));
         v1.setTopic(TOPIC);
         v1.setRetryCount(MAX_RETRIES);
-        outboxMessageRepository.save(v1);
+        v1 = outboxMessageRepository.save(v1);
 
         // v2 is PENDING
         OutboxMessage v2 = outboxRow(keyA, envelope("evt-dl-v2", keyA, 2), OutboxStatus.PENDING, now.minusSeconds(5));
@@ -286,7 +296,7 @@ class OutboxKeyOrderIntegrationTest {
 
         List<ConsumerRecord<String, String>> records = consumeByKey(TOPIC, keyA, 1);
         assertEquals(1, records.size(), "v2 must be received on Kafka");
-        assertTrue(records.get(0).value().contains("evt-dl-v2"));
+        assertTrue(records.get(0).value().contains("evt-dl-v2"), "unblocked record payload must correspond to v2");
     }
 
     private String uniqueKey() {
@@ -315,13 +325,36 @@ class OutboxKeyOrderIntegrationTest {
         return row;
     }
 
+    /**
+     * Consumes records from Kafka matching a specific key until the expected count is reached
+     * or the default poll timeout expires.
+     *
+     * @param topic the topic to consume from
+     * @param key the expected partition key
+     * @param expected the number of records to wait for
+     * @return the list of collected records
+     */
     private List<ConsumerRecord<String, String>> consumeByKey(String topic, String key, int expected) {
+        return consumeByKey(topic, key, expected, Duration.ofMillis(POLL_TIMEOUT_MS));
+    }
+
+    /**
+     * Consumes records from Kafka matching a specific key until the expected count is reached
+     * or the specified timeout expires.
+     *
+     * @param topic the topic to consume from
+     * @param key the expected partition key
+     * @param expected the number of records to wait for
+     * @param timeout the maximum duration to wait for messages
+     * @return the list of collected records
+     */
+    private List<ConsumerRecord<String, String>> consumeByKey(String topic, String key, int expected, Duration timeout) {
         List<ConsumerRecord<String, String>> collected = new ArrayList<>();
         try (KafkaConsumer<String, String> consumer = newConsumer()) {
             consumer.subscribe(List.of(topic));
-            long deadline = System.currentTimeMillis() + POLL_TIMEOUT_MS;
+            long deadline = System.currentTimeMillis() + timeout.toMillis();
             while (System.currentTimeMillis() < deadline && collected.size() < expected) {
-                ConsumerRecords<String, String> polled = consumer.poll(Duration.ofMillis(500));
+                ConsumerRecords<String, String> polled = consumer.poll(Duration.ofMillis(200));
                 for (ConsumerRecord<String, String> record : polled) {
                     if (key.equals(record.key())) {
                         collected.add(record);
