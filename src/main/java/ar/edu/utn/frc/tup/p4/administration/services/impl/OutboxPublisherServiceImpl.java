@@ -19,7 +19,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -54,7 +56,8 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
 
     /**
      * Publishes the pending batch, from the oldest row to the newest one.
-     * Only rows whose backoff window has elapsed are picked.
+     * Only rows whose backoff window has elapsed are picked. A row that stays
+     * pending holds back the newer rows of its key until the next cycle.
      */
     @Override
     @Scheduled(
@@ -64,8 +67,14 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
         Pageable batch = PageRequest.of(0, outboxPublisherProperties.getBatchSize());
         List<OutboxMessage> pendingMessages = outboxMessageRepository.findReadyToPublish(
                 OutboxStatus.PENDING, OffsetDateTime.now(ZoneOffset.UTC), batch);
+        Set<String> blockedKeys = new HashSet<>();
         for (OutboxMessage pendingMessage : pendingMessages) {
-            publishOne(pendingMessage);
+            if (blockedKeys.contains(pendingMessage.getParamKey())) {
+                continue;
+            }
+            if (!publishOne(pendingMessage)) {
+                blockedKeys.add(pendingMessage.getParamKey());
+            }
         }
     }
 
@@ -73,8 +82,9 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
      * Publishes one row using its paramKey as Message Key (CA4).
      *
      * @param message the pending row to publish.
+     * @return true when the row left PENDING (published or dead-lettered)
      */
-    private void publishOne(OutboxMessage message) {
+    private boolean publishOne(OutboxMessage message) {
         try {
             kafkaTemplate
                     .send(toProducerRecord(resolveTopic(message), message))
@@ -91,6 +101,7 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
                     message.getId(), message.getParamKey(), publishFailure);
             handleFailedPublish(message);
         }
+        return message.getStatus() != OutboxStatus.PENDING;
     }
 
     /**

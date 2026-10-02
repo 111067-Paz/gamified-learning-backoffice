@@ -160,6 +160,60 @@ class ParameterValueRulesTest {
     }
 
     @Test
+    @DisplayName("PAR-14 tolerance accepts valid average and dimension (Skill Hub)")
+    void validate_par14_acceptsValidAverageDimension() {
+        // WHEN / THEN
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-14", Map.of("average", 5, "dimension", 10)));
+    }
+
+    @Test
+    @DisplayName("PAR-14 rejects the old promedio key, missing or non-numeric fields, and average > dimension")
+    void validate_par14_rejectsInvalidTolerance() {
+        // GIVEN
+        String expected = "Value for PAR-14 must satisfy 0 < average <= dimension <= 100";
+
+        // WHEN / THEN
+        assertRejected("Value for PAR-14 is missing field 'average'",
+                () -> ParameterValueRules.validate("PAR-14", Map.of("dimension", 10)));
+        assertRejected("Value fields for PAR-14 must be numeric",
+                () -> ParameterValueRules.validate("PAR-14", Map.of("average", "5", "dimension", 10)));
+        assertRejected(expected, () -> ParameterValueRules.validate("PAR-14", Map.of("average", 5, "dimension", 3)));
+        assertRejected(expected, () -> ParameterValueRules.validate("PAR-14", Map.of("average", 0, "dimension", 10)));
+    }
+
+    @Test
+    @DisplayName("PAR-12 lives accepts initialLives <= maxLives, including zero (Skill Hub)")
+    void validate_par12_acceptsValidLives() {
+        // WHEN / THEN
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 3, "maxLives", 3)));
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 0, "maxLives", 5)));
+    }
+
+    @Test
+    @DisplayName("PAR-12 lives rejects invalid values (negative, initial > max, non-integer)")
+    void validate_par12_rejectsInvalidLives() {
+        // GIVEN
+        String expected = "Value for PAR-12 must satisfy 0 <= initialLives <= maxLives (integers)";
+
+        // WHEN / THEN
+        assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", -1, "maxLives", 3)));
+        assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 4, "maxLives", 3)));
+        assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 2.5, "maxLives", 3)));
+        assertRejected("Value for PAR-12 is missing field 'maxLives'",
+                () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 3)));
+    }
+
+    @Test
+    @DisplayName("PAR-06 and PAR-24 accept a positive integer")
+    void validate_par06_par24_acceptPositiveInteger() {
+        // WHEN / THEN
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-06", 300));
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-24", 30));
+        assertRejected("Value for PAR-06 must be an integer greater than 0",
+                () -> ParameterValueRules.validate("PAR-06", 0));
+    }
+
+    @Test
     @DisplayName("A numeric rule rejects a numeric string")
     void validate_numericStringOnNumericRule_isRejected() {
         // WHEN / THEN
