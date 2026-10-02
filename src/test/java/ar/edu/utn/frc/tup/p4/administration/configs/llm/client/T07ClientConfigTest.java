@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.administration.configs.llm.client;
 import ar.edu.utn.frc.tup.p4.administration.configs.llm.model.LlmAdminClientConfig;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmAdminClient;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.impl.DefaultLlmAdminClient;
+import ar.edu.utn.frc.tup.p4.common.integration.ManagedRestClientBuilders;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.configs.ServiceTokenConfig;
 import ar.edu.utn.frc.tup.p4.configs.T01ClientConfig;
@@ -27,7 +28,7 @@ public class T07ClientConfigTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withBean(ObjectMapper.class, ObjectMapper::new)
-            .withUserConfiguration(T01ClientConfig.class, ServiceTokenConfig.class,
+            .withUserConfiguration(ManagedRestClientBuilders.class, T01ClientConfig.class, ServiceTokenConfig.class,
                     T07ClientConfig.class, LlmAdminClientConfig.class);
 
     @Test

@@ -66,7 +66,6 @@ public class T07ErrorTranslator {
 
     /**
      * Builds the exception for an error answer; for use in onStatus.
-     *
      * @param response the T07 error answer
      * @param factory creates the client's exception type
      * @param <E> exception type of the client

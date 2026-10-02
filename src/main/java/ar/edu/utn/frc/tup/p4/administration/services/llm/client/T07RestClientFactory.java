@@ -26,7 +26,6 @@ public final class T07RestClientFactory {
 
     /**
      * Creates the client from a Spring-managed builder.
-     *
      * @param builder builder that already propagates traceparent
      * @param gatewayBaseUrl base URL of the platform Gateway
      * @param properties settings of the T07 client

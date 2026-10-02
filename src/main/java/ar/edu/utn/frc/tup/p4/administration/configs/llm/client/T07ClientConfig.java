@@ -1,12 +1,10 @@
 package ar.edu.utn.frc.tup.p4.administration.configs.llm.client;
 
 import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07RestClientFactory;
+import ar.edu.utn.frc.tup.p4.common.integration.ManagedRestClientBuilders;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
-import ar.edu.utn.frc.tup.p4.configs.ServiceClientProperties;
 import ar.edu.utn.frc.tup.p4.configs.T01ClientProperties;
-import io.micrometer.observation.ObservationRegistry;
 import lombok.NoArgsConstructor;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -28,27 +26,20 @@ public class T07ClientConfig {
 
     /**
      * Declares the RestClient; fails the startup without a service client.
-     *
-     * @param builders Spring-managed RestClient builder, when available
-     * @param observations registry that propagates traceparent
+     * @param builders source of RestClient builders that propagate traceparent
      * @param gateway base URL of the Gateway
      * @param t07 settings of the T07 client
-     * @param serviceClient credentials of the Backoffice service client
-     * @param tokenProvider source of the service token
+     * @param tokenProvider source of the Backoffice service token
      * @return the client to the T07 admin endpoints
      */
-    @SuppressWarnings("PMD.CommentSize")
     @Bean(T07_REST_CLIENT)
     @ConditionalOnProperty(name = "app.integration.t07.enabled", havingValue = "true")
-    public RestClient t07RestClient(ObjectProvider<RestClient.Builder> builders,
-            ObjectProvider<ObservationRegistry> observations, T01ClientProperties gateway,
-            T07ClientProperties t07, ServiceClientProperties serviceClient, ServiceTokenProvider tokenProvider) {
-        if (!serviceClient.isProvisioned()) {
+    public RestClient t07RestClient(ManagedRestClientBuilders builders, T01ClientProperties gateway,
+            T07ClientProperties t07, ServiceTokenProvider tokenProvider) {
+        if (!tokenProvider.isProvisioned()) {
             throw new IllegalStateException("app.integration.service-client.client-id and client-secret "
                     + "must be set when app.integration.t07.enabled=true");
         }
-        RestClient.Builder builder = builders.getIfAvailable(RestClient::builder);
-        observations.ifAvailable(builder::observationRegistry);
-        return T07RestClientFactory.create(builder, gateway.getBaseUrl(), t07, tokenProvider);
+        return T07RestClientFactory.create(builders.create(), gateway.getBaseUrl(), t07, tokenProvider);
     }
 }

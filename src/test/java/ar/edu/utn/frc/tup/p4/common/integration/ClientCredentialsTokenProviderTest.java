@@ -29,7 +29,9 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unit tests of the client_credentials token provider against a WireMock Gateway (04-T1).
@@ -256,6 +258,21 @@ public class ClientCredentialsTokenProviderTest {
         // THEN
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, failure.getStatusCode());
         gateway.verify(0, postRequestedFor(urlEqualTo(TOKEN_PATH)));
+    }
+
+    @Test
+    @DisplayName("isProvisioned is true only with both the client id and the secret")
+    void isProvisioned_idAndSecret_dependsOnBoth() {
+        // GIVEN
+        boolean withBoth = provider.isProvisioned();
+        properties.setClientId(" ");
+
+        // WHEN
+        boolean withoutId = provider.isProvisioned();
+
+        // THEN
+        assertTrue(withBoth);
+        assertFalse(withoutId);
     }
 
     /** Clock the tests move forward to expire cached tokens. */

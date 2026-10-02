@@ -1,11 +1,10 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
 import ar.edu.utn.frc.tup.p4.common.integration.ClientCredentialsTokenProvider;
+import ar.edu.utn.frc.tup.p4.common.integration.ManagedRestClientBuilders;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.micrometer.observation.ObservationRegistry;
 import lombok.NoArgsConstructor;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,25 +26,19 @@ public class ServiceTokenConfig {
 
     /**
      * Declares the cached client_credentials token provider.
-     *
-     * @param builders Spring-managed RestClient builder, when available
-     * @param observations registry that propagates traceparent
+     * @param builders source of RestClient builders that propagate traceparent
      * @param gateway base URL and timeouts of the Gateway
      * @param serviceClient client id, secret and token endpoint
      * @param objectMapper mapper of the token bodies
      * @return the provider shared by every outbound client
      */
-    @SuppressWarnings("PMD.CommentSize")
     @Bean
-    public ServiceTokenProvider serviceTokenProvider(ObjectProvider<RestClient.Builder> builders,
-            ObjectProvider<ObservationRegistry> observations, T01ClientProperties gateway,
-            ServiceClientProperties serviceClient, ObjectMapper objectMapper) {
+    public ServiceTokenProvider serviceTokenProvider(ManagedRestClientBuilders builders,
+            T01ClientProperties gateway, ServiceClientProperties serviceClient, ObjectMapper objectMapper) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofMillis(gateway.getConnectTimeoutMs()));
         requestFactory.setReadTimeout(Duration.ofMillis(gateway.getReadTimeoutMs()));
-        RestClient.Builder builder = builders.getIfAvailable(RestClient::builder);
-        observations.ifAvailable(builder::observationRegistry);
-        RestClient gatewayClient = builder
+        RestClient gatewayClient = builders.create()
                 .baseUrl(gateway.getBaseUrl())
                 .requestFactory(requestFactory)
                 .build();

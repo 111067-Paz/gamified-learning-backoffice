@@ -77,6 +77,14 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
     }
 
     /**
+     * {@inheritDoc}
+     */
+    @Override
+    public boolean isProvisioned() {
+        return properties.isProvisioned();
+    }
+
+    /**
      * Asks the identity service for a new token.
      *
      * @param audience service the token is issued for
@@ -85,7 +93,7 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
      * @return the token and the instant to renew it
      */
     private CachedToken requestToken(String audience, String scope, Instant now) {
-        if (!properties.isProvisioned()) {
+        if (!isProvisioned()) {
             throw new ServiceTokenException(HttpStatus.SERVICE_UNAVAILABLE,
                     "The Backoffice service client is not provisioned; no token for " + audience, null);
         }

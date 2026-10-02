@@ -22,4 +22,11 @@ public interface ServiceTokenProvider {
      * @param scope operation the token allows
      */
     void invalidate(String audience, String scope);
+
+    /**
+     * Tells whether the client id and the secret were provisioned.
+     *
+     * @return true when a token can be requested
+     */
+    boolean isProvisioned();
 }
