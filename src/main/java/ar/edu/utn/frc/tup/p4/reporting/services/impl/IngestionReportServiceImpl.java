@@ -97,7 +97,8 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
      *
      * @return the threshold in minutes
      */
-    int freshnessThresholdMinutes() {
+    @Override
+    public int freshnessThresholdMinutes() {
         ParameterResponseDto parameter;
         try {
             parameter = globalParameterService.findByKey(FRESHNESS_PARAMETER_KEY);
