@@ -66,6 +66,20 @@ class ReferenceConfigConsumerTest {
     }
 
     @Test
+    @DisplayName("Without a Kafka key, the parameter is identified by payload.paramKey")
+    void onConfigurationChanged_nullKafkaKey_usesPayloadParamKey() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(eq("evt-1"), eq("xp_base_dificultad"), eq(2)))
+                .thenReturn(true);
+
+        // WHEN
+        referenceConfigConsumer.onConfigurationChanged(record(null, VALID_ENVELOPE));
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess("evt-1", "xp_base_dificultad", 2);
+    }
+
+    @Test
     @DisplayName("A malformed envelope is forwarded to the DLT and never reaches the registry")
     void onConfigurationChanged_malformedEnvelope_forwardsToDltAndNeverReachesTheRegistry() {
         // GIVEN

@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Query port for retrieving cohort student rosters and academic risk activity summaries.
+ * Query port for cohort student rosters and academic risk summaries.
  */
 public interface CohortSummaryQuery {
 

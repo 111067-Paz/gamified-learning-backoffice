@@ -6,7 +6,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * Application service for calculating and updating academic risk levels of students in cohorts.
+ * Service for calculating and updating student academic risk levels.
  */
 public interface StudentRiskRecomputationService {
 
