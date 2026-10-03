@@ -15,6 +15,12 @@ import org.springframework.util.StringUtils;
 // with the transaction, so a pooled connection never keeps another caller's
 // scope. The role switch makes the V20 policies apply even when the
 // application connects as a superuser, which would otherwise bypass them.
+// Requirement: the application user must be granted the role (V20 grants it
+// to the user that runs the migrations); otherwise every report fails with
+// "permission denied to set role". Without it, run with an empty
+// reporting.access.rls-role: FORCE still covers a non-superuser owner.
+// Checked with pg_has_role(current_user, 'backoffice_rls', 'MEMBER');
+// details in DEVELOPMENT.md, "Seguridad por fila de los reportes".
 /**
  * Applies a report scope to the PostgreSQL transaction (#311, V20).
  */
