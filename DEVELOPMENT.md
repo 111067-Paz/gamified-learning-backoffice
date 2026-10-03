@@ -193,6 +193,24 @@ docker compose -f .compose/docker-compose.yml up -d --build
 
 ---
 
+## 🔒 Seguridad por fila de los reportes (RLS, V20)
+
+Las tablas de `reporting` con `course_id` (`cohort_roster`, `student_activity_summary` y las que se agreguen) tienen Row Level Security con `FORCE`: cada transacción de un reporte solo ve el curso que le asigna `ReportScopeResolver` (o todos, para ADMIN). Sin ese contexto no se ve ninguna fila.
+
+**Requisito del usuario de PostgreSQL de la aplicación.** Un superusuario (por ejemplo `postgres`, el del compose) **ignora RLS aunque haya `FORCE`**. Por eso las lecturas de reportes cambian, dentro de su transacción, al rol `backoffice_rls` (sin `BYPASSRLS`, solo `SELECT` sobre `reporting`) con `set_config('role', 'backoffice_rls', true)`. Para eso el usuario de la aplicación tiene que **tener ese rol concedido**:
+
+| Usuario con el que conecta la app | Qué hace V20 | Qué hay que configurar |
+|---|---|---|
+| Superusuario, o con `CREATEROLE` (caso del compose) | Crea `backoffice_rls` y lo concede al usuario que migra (`GRANT backoffice_rls TO current_user`) | Nada |
+| Dueño de las tablas **sin** `CREATEROLE` | No puede crear el rol: deja un `WARNING` en el log de Flyway y sigue | Opción A: que un administrador de la base ejecute `CREATE ROLE backoffice_rls NOLOGIN NOSUPERUSER NOBYPASSRLS;` y `GRANT backoffice_rls TO <usuario_app>;` (más los `GRANT SELECT` de V20). Opción B: correr con `REPORTING_RLS_ROLE=` (vacío): no se cambia de rol y `FORCE` aplica igual al dueño |
+| Usuario que migra distinto del que usa la app | Concede el rol solo al que migra | `GRANT backoffice_rls TO <usuario_app>;` |
+
+Si el rol está configurado pero el usuario no lo tiene concedido, cada reporte falla con `permission denied to set role "backoffice_rls"`. Para verificarlo: `SELECT pg_has_role(current_user, 'backoffice_rls', 'MEMBER');` conectado con el usuario de la app.
+
+Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida; en los tests con H2 está apagada), `reporting.access.rls-role` (`REPORTING_RLS_ROLE`, por defecto `backoffice_rls`) y `reporting.access.t02-membership-enabled` (`REPORTING_T02_MEMBERSHIP_ENABLED`, apagada hasta que cierre el contrato C3 con T02).
+
+---
+
 ## 🌿 Flujo de ramas (GitFlow obligatorio)
 
 ```
