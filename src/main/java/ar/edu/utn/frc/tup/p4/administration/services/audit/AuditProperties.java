@@ -26,7 +26,7 @@ public class AuditProperties {
     /** Topic shared with T01 when app.audit.topic is missing or blank. */
     public static final String DEFAULT_TOPIC = "identity.audit.events";
 
-    /** Blank, or a Kafka topic name: A-Z, a-z, 0-9, dot, underscore and dash, up to 249. */
+    /** Blank, or a Kafka topic name ([A-Za-z0-9._-], up to 249). */
     static final String TOPIC_FORMAT = "\\s*|\\s*[A-Za-z0-9._-]{1,249}\\s*";
 
     /** Kafka topic of the administrative audit events. */
