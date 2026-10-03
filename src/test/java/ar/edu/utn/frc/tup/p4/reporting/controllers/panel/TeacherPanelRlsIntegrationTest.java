@@ -25,6 +25,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -78,10 +79,10 @@ class TeacherPanelRlsIntegrationTest {
 
     /** Real PostgreSQL instance, same image as the project compose. */
     @Container
-    private static final PostgreSQLContainer POSTGRES =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
+    private static final PostgreSQLContainer<?> POSTGRES =
+            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
 
-    /** T02 membership: false (fail-closed) unless a test says otherwise. */
+    /** Courses service membership: false (fail-closed) unless a test says otherwise. */
     @MockitoBean
     private TeacherMembershipPort teacherMembershipPort;
 
@@ -136,9 +137,11 @@ class TeacherPanelRlsIntegrationTest {
         // GIVEN
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
 
-        // WHEN / THEN
-        mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.courseId").value(COURSE_A))
                 .andExpect(jsonPath("$.students.length()").value(2))
                 .andExpect(jsonPath("$.students[*].studentId", containsInAnyOrder("a-green", "a-red")));
@@ -150,9 +153,11 @@ class TeacherPanelRlsIntegrationTest {
         // GIVEN
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
 
-        // WHEN / THEN: 50% is course A alone; mixing in course B would give 66.67%
-        mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A));
+
+        // THEN: 50% is course A alone; mixing in course B would give 66.67%
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.courseApprovalRate").value(50.0))
                 .andExpect(jsonPath("$.riskDistribution.GREEN").value(1))
                 .andExpect(jsonPath("$.riskDistribution.YELLOW").value(0))
@@ -165,9 +170,11 @@ class TeacherPanelRlsIntegrationTest {
         // GIVEN: member of A only; the mock answers false for B
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
 
-        // WHEN / THEN
-        mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_B))
-                .andExpect(status().isForbidden())
+        // WHEN
+        ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_B));
+
+        // THEN
+        result.andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(content().string(not(containsString("b-green"))));
     }
@@ -177,9 +184,11 @@ class TeacherPanelRlsIntegrationTest {
     void getTeacherPanel_professorWithoutMembership_returns403() throws Exception {
         // GIVEN: no membership stubbed, the port answers false
 
-        // WHEN / THEN
-        mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A))
-                .andExpect(status().isForbidden())
+        // WHEN
+        ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A));
+
+        // THEN
+        result.andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
     }
 
@@ -206,9 +215,11 @@ class TeacherPanelRlsIntegrationTest {
     void getTeacherPanel_admin_readsAnyCourseWithOnlyItsRows() throws Exception {
         // GIVEN: ADMIN needs no membership
 
-        // WHEN / THEN
-        mockMvc.perform(panelAs(ADMIN, "ADMIN", COURSE_B))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(panelAs(ADMIN, "ADMIN", COURSE_B));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.students.length()").value(1))
                 .andExpect(jsonPath("$.students[0].studentId").value("b-green"))
                 .andExpect(jsonPath("$.courseApprovalRate").value(100.0));
@@ -219,9 +230,11 @@ class TeacherPanelRlsIntegrationTest {
     void getTeacherPanel_adminUnknownCourse_returns404() throws Exception {
         // GIVEN: no rows for the course
 
-        // WHEN / THEN
-        mockMvc.perform(panelAs(ADMIN, "ADMIN", UNKNOWN_COURSE))
-                .andExpect(status().isNotFound());
+        // WHEN
+        ResultActions result = mockMvc.perform(panelAs(ADMIN, "ADMIN", UNKNOWN_COURSE));
+
+        // THEN
+        result.andExpect(status().isNotFound());
     }
 
     @Test

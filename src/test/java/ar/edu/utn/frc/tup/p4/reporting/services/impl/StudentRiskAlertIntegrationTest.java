@@ -5,10 +5,12 @@ import ar.edu.utn.frc.tup.p4.reporting.services.StudentRiskRecomputationService;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -54,8 +56,8 @@ class StudentRiskAlertIntegrationTest {
 
     /** Real PostgreSQL instance, same image as the project compose. */
     @Container
-    private static final PostgreSQLContainer POSTGRES =
-            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
+    private static final PostgreSQLContainer<?> POSTGRES =
+            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
 
     /** The real outbox, watched so one test can make it fail. */
     @MockitoSpyBean
@@ -86,6 +88,12 @@ class StudentRiskAlertIntegrationTest {
                 + "VALUES (?, ?, ?)", COURSE, STUDENT, Timestamp.from(NOW.minusDays(30).toInstant()));
     }
 
+    @AfterEach
+    void resetOutboxSpy() {
+        DomainEventOutbox outboxSpy = AopTestUtils.getUltimateTargetObject(domainEventOutbox);
+        Mockito.reset(outboxSpy);
+    }
+
     @Test
     @DisplayName("Moving from GREEN to RED writes one alert for notifications.events, keyed by course")
     void recomputeStudentRisk_greenToRed_appendsOneHighRiskEvent() throws Exception {
@@ -109,7 +117,7 @@ class StudentRiskAlertIntegrationTest {
         assertEquals(COURSE, payload.path("courseId").asText());
         assertEquals(STUDENT, payload.path("studentId").asText());
         assertEquals("CRITICO_ROJO", payload.path("riskLevel").asText());
-        // #312: IDs without PII. The final field list is still pending with T11,
+        // #312: IDs without PII. The final field list is coordinated with notifications-service,
         // so this checks that no personal data travels, not the exact field set.
         for (String personalField : PERSONAL_FIELDS) {
             assertFalse(payload.has(personalField), "The alert must not carry " + personalField);

@@ -22,7 +22,7 @@ public final class ReportingPostgresTestProperties {
      * @param registry the registry of dynamic test properties
      * @param postgres the running PostgreSQL container
      */
-    public static void register(DynamicPropertyRegistry registry, PostgreSQLContainer postgres) {
+    public static void register(DynamicPropertyRegistry registry, PostgreSQLContainer<?> postgres) {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
