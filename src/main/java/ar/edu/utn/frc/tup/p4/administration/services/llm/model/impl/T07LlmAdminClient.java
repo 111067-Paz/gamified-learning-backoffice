@@ -5,11 +5,11 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.DeployModelRequestDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmFunction;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelStatus;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07DeployModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07EvaluatorModelDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.model.LlmModelException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07ErrorTranslator;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmAdminClient;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -20,12 +20,14 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -38,7 +40,6 @@ import java.util.function.Supplier;
 @Slf4j
 @Component
 @ConditionalOnProperty(name = "app.integration.t07.enabled", havingValue = "true")
-@RequiredArgsConstructor
 public class T07LlmAdminClient implements LlmAdminClient {
 
     /** Deployed evaluator models of T07. */
@@ -53,12 +54,26 @@ public class T07LlmAdminClient implements LlmAdminClient {
     /** Deploys a model using a provider credential. */
     static final String DEPLOY_PATH = "/provider-credentials/{credentialId}/deployments";
 
+    /** Message of a T07 answer that could not be mapped. */
+    static final String UNREADABLE_MESSAGE = "The LLM service (T07) answered an unreadable evaluator model";
+
     /** RestClient to the T07 admin endpoints, behind the Gateway. */
-    @Qualifier(T07ClientConfig.T07_REST_CLIENT)
     private final RestClient t07RestClient;
 
     /** Turns T07 problem+json answers into domain exceptions. */
     private final T07ErrorTranslator errorTranslator;
+
+    /**
+     * Creates the real client; the qualifier names the T07 bean of #82.
+     *
+     * @param restClient client to the T07 admin endpoints
+     * @param translator maps upstream errors to domain exceptions
+     */
+    public T07LlmAdminClient(@Qualifier(T07ClientConfig.T07_REST_CLIENT) RestClient restClient,
+                             T07ErrorTranslator translator) {
+        this.t07RestClient = restClient;
+        this.errorTranslator = translator;
+    }
 
     /**
      * {@inheritDoc}
@@ -70,7 +85,10 @@ public class T07LlmAdminClient implements LlmAdminClient {
                 .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
                 .body(new ParameterizedTypeReference<>() {
                 }));
-        return models.stream().map(this::toDto).toList();
+        if (models == null) {
+            return List.of();
+        }
+        return models.stream().map(this::toDto).filter(Objects::nonNull).toList();
     }
 
     /**
@@ -83,7 +101,10 @@ public class T07LlmAdminClient implements LlmAdminClient {
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
                     .body(T07EvaluatorModelDto.class));
-            return Optional.of(toDto(active));
+            if (active == null) {
+                return Optional.empty();
+            }
+            return Optional.of(requireReadable(active));
         } catch (LlmModelException noActive) {
             if (noActive.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
                 return Optional.empty();
@@ -102,7 +123,7 @@ public class T07LlmAdminClient implements LlmAdminClient {
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
                 .body(T07EvaluatorModelDto.class));
-        return toDto(activated);
+        return requireReadable(activated);
     }
 
     /**
@@ -124,18 +145,26 @@ public class T07LlmAdminClient implements LlmAdminClient {
      */
     @Override
     public LlmModelDto deployModel(DeployModelRequestDto request) {
+        T07DeployModelRequestDto payload = T07DeployModelRequestDto.builder()
+                .model(request.getModelName())
+                .version(request.getModelVersion())
+                .function(request.getFunction().name())
+                .temperature(request.getTemperature())
+                .maxTokens(request.getMaxTokens())
+                .build();
         T07EvaluatorModelDto deployed = execute(() -> t07RestClient.post()
                 .uri(DEPLOY_PATH, request.getCredentialId())
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(request)
+                .body(payload)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
                 .body(T07EvaluatorModelDto.class));
-        return toDto(deployed);
+        return requireReadable(deployed);
     }
 
     /**
-     * Runs a call mapping any transport failure to a 503 domain exception.
+     * Runs a call distinguishing a T07 that did not answer from one that
+     * answered something the client could not read.
      *
      * @param call the T07 call
      * @param <T> return type of the call
@@ -144,8 +173,10 @@ public class T07LlmAdminClient implements LlmAdminClient {
     private <T> T execute(Supplier<T> call) {
         try {
             return call.get();
-        } catch (RestClientException failure) {
-            throw errorTranslator.fromIoFailure(failure, LlmModelException::new);
+        } catch (ResourceAccessException unreachable) {
+            throw errorTranslator.fromIoFailure(unreachable, LlmModelException::new);
+        } catch (RestClientException unreadable) {
+            throw new LlmModelException(HttpStatus.BAD_GATEWAY, UNREADABLE_MESSAGE, unreadable);
         }
     }
 
@@ -162,21 +193,82 @@ public class T07LlmAdminClient implements LlmAdminClient {
     }
 
     /**
-     * Maps a T07 evaluator model to the frozen facade DTO.
+     * Maps a T07 evaluator model, rejecting one the client cannot represent.
      *
      * @param t07 the model as T07 answers
-     * @return the DTO of the ADMIN screen
+     * @return the mapped DTO
+     */
+    private LlmModelDto requireReadable(T07EvaluatorModelDto t07) {
+        LlmModelDto mapped = toDto(t07);
+        if (mapped == null) {
+            throw new LlmModelException(HttpStatus.BAD_GATEWAY, UNREADABLE_MESSAGE);
+        }
+        return mapped;
+    }
+
+    /**
+     * Maps a T07 evaluator model, or null when its lifecycle is unknown.
+     *
+     * @param t07 the model as T07 answers
+     * @return the DTO, or null to skip an unrecognized model
      */
     private LlmModelDto toDto(T07EvaluatorModelDto t07) {
+        LlmFunction function = parseFunction(t07.getFunction());
+        LlmModelStatus status = parseStatus(t07.getStatus());
+        if (function == null || status == null) {
+            return null;
+        }
         return LlmModelDto.builder()
                 .id(t07.getDeploymentId())
                 .provider(t07.getProvider())
                 .modelName(t07.getModel())
                 .modelVersion(t07.getVersion())
-                .function(LlmFunction.valueOf(t07.getFunction().toUpperCase(Locale.ROOT)))
-                .status(LlmModelStatus.valueOf(t07.getStatus().toUpperCase(Locale.ROOT)))
+                .function(function)
+                .status(status)
                 .temperature(t07.getTemperature())
                 .maxTokens(t07.getMaxTokens())
                 .build();
+    }
+
+    /**
+     * Parses a function wire value, or null when it is unknown.
+     *
+     * @param value the value sent by T07
+     * @return the function, or null to skip the model
+     */
+    private LlmFunction parseFunction(String value) {
+        return parseEnum("function", value, LlmFunction.class);
+    }
+
+    /**
+     * Parses a status wire value, or null when it is unknown.
+     *
+     * @param value the value sent by T07
+     * @return the status, or null to skip the model
+     */
+    private LlmModelStatus parseStatus(String value) {
+        return parseEnum("status", value, LlmModelStatus.class);
+    }
+
+    // Parses a wire enum value; a null or unknown value logs a warning and
+    // returns null so the model is skipped, never breaking the whole catalog.
+    /**
+     * @param field the field being parsed, for the log
+     * @param value the value sent by T07
+     * @param type enum type of the field
+     * @param <E> enum type
+     * @return the enum value, or null when null or unknown
+     */
+    private <E extends Enum<E>> E parseEnum(String field, String value, Class<E> type) {
+        if (value == null) {
+            log.warn("T07 answered an evaluator model without {}; skipped", field);
+            return null;
+        }
+        try {
+            return Enum.valueOf(type, value.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException unknown) {
+            log.warn("T07 answered an evaluator model with unknown {} '{}'; skipped", field, value);
+            return null;
+        }
     }
 }

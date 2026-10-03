@@ -26,15 +26,19 @@ import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.noContent;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.function.Executable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -163,15 +167,22 @@ class T07LlmAdminClientTest {
         gateway.stubFor(delete(urlEqualTo(ADMIN + "/evaluator-models/" + MODEL_ID))
                 .willReturn(noContent()));
 
-        // WHEN / THEN
-        client.deleteModel(MODEL_ID);
+        // WHEN the deletion is requested
+        Executable call = () -> client.deleteModel(MODEL_ID);
+
+        // THEN it succeeds
+        assertDoesNotThrow(call);
     }
 
     @Test
-    @DisplayName("Deploying a model posts to the credential deployments endpoint and maps the answer")
+    @DisplayName("Deploying a model posts the T07 deploy payload to the credential deployments endpoint")
     void deployModel_t07Accepts_returnsTheDeployedModel() {
-        // GIVEN T07 accepts the deployment
+        // GIVEN T07 accepts the deployment with the T07 wire payload
         gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/deployments"))
+                .withRequestBody(matchingJsonPath("$.model", equalTo("gpt-4o-mini")))
+                .withRequestBody(matchingJsonPath("$.version", equalTo("2024-07-18")))
+                .withRequestBody(matchingJsonPath("$.function", equalTo("EVALUATOR")))
+                .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.2")))
                 .willReturn(okJson(MODEL_JSON)));
         DeployModelRequestDto request = DeployModelRequestDto.builder()
                 .credentialId(CREDENTIAL_ID)
@@ -182,12 +193,52 @@ class T07LlmAdminClientTest {
                 .maxTokens(800)
                 .build();
 
-        // WHEN
+        // WHEN the deployment is requested
         LlmModelDto deployed = client.deployModel(request);
 
-        // THEN
+        // THEN the deployed model is returned
         assertEquals(MODEL_ID, deployed.getId());
         assertEquals("openai", deployed.getProvider());
+    }
+
+    @Test
+    @DisplayName("A model with an unknown status is skipped, not fatal")
+    void listEvaluatorModels_unknownStatus_skipsTheModel() {
+        // GIVEN one of the two models carries a status T07 has not in our enum
+        String unknownStatus = MODEL_JSON.replace("\"ACTIVE\"", "\"ARCHIVED\"");
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/evaluator-models"))
+                .willReturn(okJson("[" + MODEL_JSON + "," + unknownStatus + "]")));
+
+        // WHEN the catalog is listed
+        List<LlmModelDto> models = client.listEvaluatorModels();
+
+        // THEN only the readable model is listed
+        assertEquals(1, models.size());
+        assertEquals(MODEL_ID, models.get(0).getId());
+    }
+
+    @Test
+    @DisplayName("A 409 of T07 maps to a CONFLICT LlmModelException (RFC 7807)")
+    void activateModel_t07Conflict_throwsConflict() {
+        // GIVEN T07 rejects the activation with a 409 problem+json
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/evaluator-models/" + MODEL_ID + "/activate"))
+                .willReturn(aResponse()
+                        .withStatus(409)
+                        .withHeader("Content-Type", "application/problem+json")
+                        .withBody("""
+                                {
+                                  "type": "about:blank",
+                                  "title": "Conflict",
+                                  "detail": "A model is already ACTIVE for this function"
+                                }
+                                """)));
+
+        // WHEN the activation is attempted
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.activateModel(MODEL_ID));
+
+        // THEN the conflict reaches the ADMIN
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
     }
 
     @Test
