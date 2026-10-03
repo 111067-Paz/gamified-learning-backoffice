@@ -6,13 +6,16 @@ import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -49,12 +52,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * HU12 integration suite on a real PostgreSQL (#314): the request goes through
- * the Gateway filter, the panel, the real ReportScopeResolver and the real
- * tenant context, and the read model is filtered by the V20 policies.
- * TeacherPanelAccessIntegrationTest covers the same access rules on H2 with a
- * mocked read model, and ReportingRlsIntegrationTest the policies alone over
- * JDBC; this suite proves both work together through Hibernate.
+ * HU12 integration suite on a real PostgreSQL (#314). The HTTP tests check the
+ * access rules end to end (Gateway filter, panel, real ReportScopeResolver and
+ * tenant context, real read model); they pass even without RLS, because the
+ * query already filters by course. The V20 policies themselves are proven by
+ * resolve_professorScopedToCourse_databaseHidesOtherCourses, which asks for
+ * another course inside a course scope through Hibernate.
+ * See also TeacherPanelAccessIntegrationTest (H2, mocked read model) and
+ * ReportingRlsIntegrationTest (the policies alone over JDBC).
  */
 @SpringBootTest
 @Testcontainers(disabledWithoutDocker = true)
@@ -179,13 +184,21 @@ class TeacherPanelRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("A professor asking for a course that does not exist gets 403, not 404")
-    void getTeacherPanel_professorUnknownCourse_returns403WithoutRevealingExistence() throws Exception {
-        // GIVEN: the course has no rows and the professor is not a member
+    @DisplayName("A course that does not exist answers like a foreign one: same 403, same message")
+    void getTeacherPanel_professorUnknownCourse_answersLikeAForeignCourse() throws Exception {
+        // GIVEN: member of A only; B exists without membership, Z does not exist
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
 
-        // WHEN / THEN
-        mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", UNKNOWN_COURSE))
-                .andExpect(status().isForbidden());
+        // WHEN
+        MockHttpServletResponse unknown = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", UNKNOWN_COURSE))
+                .andReturn().getResponse();
+        MockHttpServletResponse foreign = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_B))
+                .andReturn().getResponse();
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN.value(), unknown.getStatus());
+        assertEquals(foreign.getStatus(), unknown.getStatus());
+        assertEquals(messageOf(foreign), messageOf(unknown));
     }
 
     @Test
@@ -270,6 +283,10 @@ class TeacherPanelRlsIntegrationTest {
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
                 .header("X-User-Roles", roles);
+    }
+
+    private static String messageOf(MockHttpServletResponse response) throws Exception {
+        return JsonPath.read(response.getContentAsString(), "$.message");
     }
 
     private static void authenticateAs(String userId, String role) {

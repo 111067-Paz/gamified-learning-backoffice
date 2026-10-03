@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.reporting.services.StudentRiskRecomputationService;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -21,12 +23,12 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.sql.Timestamp;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 
@@ -47,6 +49,8 @@ class StudentRiskAlertIntegrationTest {
     private static final String STUDENT = "s-1";
     private static final String EVENT_TYPE = "STUDENT_AT_HIGH_RISK";
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-10-03T12:00:00Z");
+    private static final List<String> PERSONAL_FIELDS =
+            List.of("email", "name", "fullName", "firstName", "lastName", "username");
 
     /** Real PostgreSQL instance, same image as the project compose. */
     @Container
@@ -59,11 +63,13 @@ class StudentRiskAlertIntegrationTest {
 
     private final StudentRiskRecomputationService recomputationService;
     private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
 
     StudentRiskAlertIntegrationTest(StudentRiskRecomputationService recomputationService,
-                                    JdbcTemplate jdbcTemplate) {
+                                    JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
         this.recomputationService = recomputationService;
         this.jdbcTemplate = jdbcTemplate;
+        this.objectMapper = objectMapper;
     }
 
     @DynamicPropertySource
@@ -82,7 +88,7 @@ class StudentRiskAlertIntegrationTest {
 
     @Test
     @DisplayName("Moving from GREEN to RED writes one alert for notifications.events, keyed by course")
-    void recomputeStudentRisk_greenToRed_appendsOneHighRiskEvent() {
+    void recomputeStudentRisk_greenToRed_appendsOneHighRiskEvent() throws Exception {
         // GIVEN: evaluated GREEN, now failing 4 of 5 attempts (80% > 60%)
         insertEvaluatedSummary("GREEN", 1, 4);
 
@@ -97,10 +103,17 @@ class StudentRiskAlertIntegrationTest {
         assertEquals(COURSE, event.get("param_key"));
         assertEquals(COURSE + ":" + STUDENT, event.get("aggregate_id"));
         assertEquals("PENDING", event.get("status"));
-        String payload = (String) event.get("payload");
-        assertTrue(payload.contains("\"studentId\":\"" + STUDENT + "\""));
-        assertTrue(payload.contains("\"riskLevel\":\"CRITICO_ROJO\""));
-        assertFalse(payload.contains("email"));
+        JsonNode envelope = objectMapper.readTree((String) event.get("payload"));
+        assertEquals(EVENT_TYPE, envelope.path("eventType").asText());
+        JsonNode payload = envelope.path("payload");
+        assertEquals(COURSE, payload.path("courseId").asText());
+        assertEquals(STUDENT, payload.path("studentId").asText());
+        assertEquals("CRITICO_ROJO", payload.path("riskLevel").asText());
+        // #312: IDs without PII. The final field list is still pending with T11,
+        // so this checks that no personal data travels, not the exact field set.
+        for (String personalField : PERSONAL_FIELDS) {
+            assertFalse(payload.has(personalField), "The alert must not carry " + personalField);
+        }
     }
 
     @Test
