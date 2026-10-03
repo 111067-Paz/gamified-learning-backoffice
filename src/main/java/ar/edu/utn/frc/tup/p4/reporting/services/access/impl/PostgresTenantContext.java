@@ -1,0 +1,66 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.access.impl;
+
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportAccessProperties;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.StringUtils;
+
+// set_config(..., true) is the function form of SET LOCAL: both values end
+// with the transaction, so a pooled connection never keeps another caller's
+// scope. The role switch makes the V20 policies apply even when the
+// application connects as a superuser, which would otherwise bypass them.
+/**
+ * Applies a report scope to the PostgreSQL transaction (#311, V20).
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class PostgresTenantContext implements TenantContext {
+
+    /** Sets the course of the scope for this transaction only. */
+    static final String COURSE_SQL = "select set_config('app.current_course', ?1, true)";
+
+    /** Sets the course and switches to the RLS role, for this transaction only. */
+    static final String COURSE_AND_ROLE_SQL =
+            "select set_config('app.current_course', ?1, true), set_config('role', ?2, true)";
+
+    /** Persistence context bound to the current transaction. */
+    private final EntityManager entityManager;
+
+    /** Whether the context is applied and with which role. */
+    private final ReportAccessProperties properties;
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void apply(ReportScope scope) {
+        if (!properties.isRlsEnabled()) {
+            return;
+        }
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("The report scope needs an active transaction to apply");
+        }
+        if (!scope.isAllCourses() && ALL_COURSES.equalsIgnoreCase(scope.getCourseId())) {
+            throw new IllegalArgumentException("A course cannot be named like the platform scope marker");
+        }
+        String course = scope.isAllCourses() ? ALL_COURSES : scope.getCourseId();
+        String role = properties.getRlsRole();
+        Query query;
+        if (StringUtils.hasText(role)) {
+            query = entityManager.createNativeQuery(COURSE_AND_ROLE_SQL)
+                    .setParameter(1, course)
+                    .setParameter(2, role.trim());
+        } else {
+            query = entityManager.createNativeQuery(COURSE_SQL).setParameter(1, course);
+        }
+        query.getSingleResult();
+        log.debug("Report scope applied to the transaction: {}", course);
+    }
+}
