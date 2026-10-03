@@ -7,14 +7,13 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueExce
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.TestPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.List;
 import java.util.Map;
@@ -22,7 +21,6 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.assertj.core.api.InstanceOfAssertFactories.NUMBER;
 
 /**
  * Integration tests of US-01 (global parameters) against a real PostgreSQL (Testcontainers).
@@ -36,7 +34,6 @@ import static org.assertj.core.api.InstanceOfAssertFactories.NUMBER;
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
-@Tag("integration")
 @TestPropertySource(properties = {
         "spring.jpa.hibernate.ddl-auto=none",
         "spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect",
@@ -51,7 +48,7 @@ class GlobalParameterServiceIntegrationTest {
      */
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16")
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16")
             .withDatabaseName("backoffice_db")
             .withUsername("backoffice")
             .withPassword("backoffice");
@@ -122,10 +119,10 @@ class GlobalParameterServiceIntegrationTest {
 
         // THEN
         assertThat(result.getValue()).isInstanceOf(Map.class);
-        Map<?, ?> value = (Map<?, ?>) result.getValue();
+        Map<String, Object> value = (Map<String, Object>) result.getValue();
         assertThat(value).containsKeys("average", "dimension");
-        assertThat(value).extractingByKey("average", NUMBER).isEqualTo(5);
-        assertThat(value).extractingByKey("dimension", NUMBER).isEqualTo(10);
+        assertThat(((Number) value.get("average")).intValue()).isEqualTo(5);
+        assertThat(((Number) value.get("dimension")).intValue()).isEqualTo(10);
     }
 
     /**
@@ -141,10 +138,10 @@ class GlobalParameterServiceIntegrationTest {
 
         // THEN
         assertThat(result.getValue()).isInstanceOf(Map.class);
-        Map<?, ?> value = (Map<?, ?>) result.getValue();
+        Map<String, Object> value = (Map<String, Object>) result.getValue();
         assertThat(value).containsKeys("initialLives", "maxLives");
-        assertThat(value).extractingByKey("initialLives", NUMBER).isEqualTo(3);
-        assertThat(value).extractingByKey("maxLives", NUMBER).isEqualTo(3);
+        assertThat(((Number) value.get("initialLives")).intValue()).isEqualTo(3);
+        assertThat(((Number) value.get("maxLives")).intValue()).isEqualTo(3);
     }
 
     /**
