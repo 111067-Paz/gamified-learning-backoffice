@@ -56,29 +56,23 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     /** Destination topic name for notifications. */
     private final String notificationsTopic;
 
-    /**
-     * Constructor injecting all mandatory collaborators.
-     *
-     * @param exportJobRepository export job repository
-     * @param csvStreamGenerator csv generator
-     * @param datasetFormatter dataset formatter
-     * @param domainEventOutbox outbox writer
-     * @param transactionManager platform transaction manager
-     * @param notificationsTopic destination topic for notifications
-     */
-    public AsyncReportExportProcessorImpl(
-            final ExportJobRepository exportJobRepository,
-            final CsvStreamGenerator csvStreamGenerator,
-            final ReportDatasetFormatter datasetFormatter,
-            final DomainEventOutbox domainEventOutbox,
-            final PlatformTransactionManager transactionManager,
-            @Value("${app.notifications.topic:" + DEFAULT_NOTIFICATIONS_TOPIC + "}") final String notificationsTopic) {
-        this.exportJobRepository = exportJobRepository;
-        this.csvStreamGenerator = csvStreamGenerator;
-        this.datasetFormatter = datasetFormatter;
-        this.domainEventOutbox = domainEventOutbox;
-        this.transactionManager = transactionManager;
-        this.notificationsTopic = notificationsTopic;
+    // Constructor injecting the collaborators: the export job repository, the
+    // CSV generator, the dataset formatter, the outbox, the transaction manager
+    // and the notifications topic. Package-private: Spring injects it, and a
+    // Javadoc with six @param tags cannot fit PMD CommentSize's six lines.
+    AsyncReportExportProcessorImpl(
+            final ExportJobRepository repository,
+            final CsvStreamGenerator generator,
+            final ReportDatasetFormatter formatter,
+            final DomainEventOutbox outbox,
+            final PlatformTransactionManager txManager,
+            @Value("${app.notifications.topic:" + DEFAULT_NOTIFICATIONS_TOPIC + "}") final String topic) {
+        this.exportJobRepository = repository;
+        this.csvStreamGenerator = generator;
+        this.datasetFormatter = formatter;
+        this.domainEventOutbox = outbox;
+        this.transactionManager = txManager;
+        this.notificationsTopic = topic;
     }
 
     /**

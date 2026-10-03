@@ -72,7 +72,7 @@ public interface ExportJobRepository extends JpaRepository<ExportJob, UUID> {
     int purgeExpiredJobContent(@Param("id") UUID id);
 
     /**
-     * Bulk purges all expired job content and marks them as EXPIRED without loading entities.
+     * Purges the content of every expired job and marks it EXPIRED, in bulk.
      *
      * @param status the status of jobs to purge
      * @param cutoff the expiration cutoff instant
