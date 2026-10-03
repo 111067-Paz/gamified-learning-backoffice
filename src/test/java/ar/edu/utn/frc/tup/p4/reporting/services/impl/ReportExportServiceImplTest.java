@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.function.Executable;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
@@ -133,8 +134,24 @@ class ReportExportServiceImplTest {
                 .build();
 
         // WHEN
-        org.junit.jupiter.api.function.Executable action =
-                () -> reportExportService.requestExport(request);
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("requestExport for TEACHER_PANEL without courseId fails fast with 400 Bad Request")
+    void requestExport_teacherPanelWithoutCourse_throwsBadRequest() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.TEACHER_PANEL)
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
 
         // THEN
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
@@ -147,9 +164,13 @@ class ReportExportServiceImplTest {
         // GIVEN
         setAuth(USER_ADMIN, "ROLE_ADMIN");
 
-        // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> reportExportService.requestExport(null));
-        assertThrows(IllegalArgumentException.class, () -> reportExportService.requestExport(new ExportRequestDto()));
+        // WHEN
+        Executable nullRequestAction = () -> reportExportService.requestExport(null);
+        Executable emptyRequestAction = () -> reportExportService.requestExport(new ExportRequestDto());
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, nullRequestAction);
+        assertThrows(IllegalArgumentException.class, emptyRequestAction);
     }
 
     @Test
@@ -180,8 +201,7 @@ class ReportExportServiceImplTest {
         when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.of(projection));
 
         // WHEN
-        org.junit.jupiter.api.function.Executable action =
-                () -> reportExportService.getExportJob(jobId);
+        Executable action = () -> reportExportService.getExportJob(jobId);
 
         // THEN
         assertThrows(AccessDeniedException.class, action);
@@ -196,8 +216,7 @@ class ReportExportServiceImplTest {
         when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.empty());
 
         // WHEN
-        org.junit.jupiter.api.function.Executable action =
-                () -> reportExportService.getExportJob(jobId);
+        Executable action = () -> reportExportService.getExportJob(jobId);
 
         // THEN
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
@@ -206,7 +225,7 @@ class ReportExportServiceImplTest {
 
     @Test
     @DisplayName("downloadExport returns file content when completed and not expired")
-    void downloadExport_success() {
+    void downloadExport_completedNotExpired_returnsFileContent() {
         // GIVEN
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         UUID jobId = UUID.randomUUID();
@@ -239,8 +258,7 @@ class ReportExportServiceImplTest {
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
 
         // WHEN
-        org.junit.jupiter.api.function.Executable action =
-                () -> reportExportService.downloadExport(jobId);
+        Executable action = () -> reportExportService.downloadExport(jobId);
 
         // THEN
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
@@ -259,8 +277,7 @@ class ReportExportServiceImplTest {
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
 
         // WHEN
-        org.junit.jupiter.api.function.Executable action =
-                () -> reportExportService.downloadExport(jobId);
+        Executable action = () -> reportExportService.downloadExport(jobId);
 
         // THEN
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);

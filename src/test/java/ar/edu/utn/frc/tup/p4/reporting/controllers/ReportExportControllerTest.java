@@ -21,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -83,11 +84,13 @@ class ReportExportControllerTest {
 
         when(reportExportService.requestExport(any(ExportRequestDto.class))).thenReturn(responseDto);
 
-        // WHEN & THEN
-        mockMvc.perform(post(BASE_URL)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isAccepted())
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+        // THEN
+        result.andExpect(status().isAccepted())
                 .andExpect(header().string(HttpHeaders.LOCATION, "/api/backoffice/reports/exports/" + jobId))
                 .andExpect(jsonPath("$.jobId").value(jobId.toString()))
                 .andExpect(jsonPath("$.status").value("PENDING"))
@@ -103,11 +106,13 @@ class ReportExportControllerTest {
         // GIVEN
         ExportRequestDto invalidRequest = ExportRequestDto.builder().build();
 
-        // WHEN & THEN
-        mockMvc.perform(post(BASE_URL)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(invalidRequest)))
-                .andExpect(status().isBadRequest());
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(invalidRequest)));
+
+        // THEN
+        result.andExpect(status().isBadRequest());
     }
 
     @Test
@@ -123,9 +128,11 @@ class ReportExportControllerTest {
 
         when(reportExportService.getExportJob(jobId)).thenReturn(responseDto);
 
-        // WHEN & THEN
-        mockMvc.perform(get(BASE_URL + "/{id}", jobId))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/{id}", jobId));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.jobId").value(jobId.toString()))
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.exportType").value("TEACHER_PANEL"));
@@ -141,9 +148,11 @@ class ReportExportControllerTest {
         when(reportExportService.getExportJob(jobId))
                 .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found"));
 
-        // WHEN & THEN
-        mockMvc.perform(get(BASE_URL + "/{id}", jobId))
-                .andExpect(status().isNotFound());
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/{id}", jobId));
+
+        // THEN
+        result.andExpect(status().isNotFound());
     }
 
     @Test
@@ -160,9 +169,11 @@ class ReportExportControllerTest {
 
         when(reportExportService.downloadExport(jobId)).thenReturn(downloadDto);
 
-        // WHEN & THEN
-        mockMvc.perform(get(BASE_URL + "/{id}/download", jobId))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/{id}/download", jobId));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"test.csv\""))
                 .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "text/csv; charset=UTF-8"))
                 .andExpect(content().bytes(csvBytes));
@@ -178,9 +189,11 @@ class ReportExportControllerTest {
         when(reportExportService.downloadExport(jobId))
                 .thenThrow(new ResponseStatusException(HttpStatus.GONE, "Expired"));
 
-        // WHEN & THEN
-        mockMvc.perform(get(BASE_URL + "/{id}/download", jobId))
-                .andExpect(status().isGone());
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/{id}/download", jobId));
+
+        // THEN
+        result.andExpect(status().isGone());
     }
 
     @Test
@@ -191,8 +204,10 @@ class ReportExportControllerTest {
         when(reportExportService.downloadExport(jobId))
                 .thenThrow(new AccessDeniedException("Access denied"));
 
-        // WHEN & THEN
-        mockMvc.perform(get(BASE_URL + "/{id}/download", jobId))
-                .andExpect(status().isForbidden());
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/{id}/download", jobId));
+
+        // THEN
+        result.andExpect(status().isForbidden());
     }
 }

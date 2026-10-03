@@ -70,4 +70,16 @@ public interface ExportJobRepository extends JpaRepository<ExportJob, UUID> {
     @Modifying
     @Query("UPDATE ExportJob j SET j.status = 'EXPIRED', j.fileContent = null WHERE j.id = :id")
     int purgeExpiredJobContent(@Param("id") UUID id);
+
+    /**
+     * Bulk purges all expired job content and marks them as EXPIRED without loading entities.
+     *
+     * @param status the status of jobs to purge
+     * @param cutoff the expiration cutoff instant
+     * @return number of modified rows
+     */
+    @Modifying
+    @Query("UPDATE ExportJob j SET j.status = 'EXPIRED', j.fileContent = null "
+            + "WHERE j.status = :status AND j.expiresAt < :cutoff")
+    int purgeAllExpiredJobs(@Param("status") ExportStatus status, @Param("cutoff") OffsetDateTime cutoff);
 }

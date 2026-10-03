@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -123,8 +124,11 @@ class ReportExportControllerSecurityTest {
                 .exportType(ExportType.DYNAMIC_METRICS)
                 .build();
 
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.requestExport(request));
+        // WHEN
+        Executable action = () -> controller.requestExport(request);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
         verifyNoInteractions(reportExportService);
     }
 
@@ -137,8 +141,11 @@ class ReportExportControllerSecurityTest {
                 .exportType(ExportType.DYNAMIC_METRICS)
                 .build();
 
-        // WHEN / THEN
-        assertThrows(Exception.class, () -> controller.requestExport(request));
+        // WHEN
+        Executable action = () -> controller.requestExport(request);
+
+        // THEN
+        assertThrows(Exception.class, action);
         verifyNoInteractions(reportExportService);
     }
 

@@ -4,10 +4,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -96,7 +98,7 @@ class CsvStreamGeneratorTest {
         List<String> headers = List.of("id", "value");
         List<List<String>> rows = List.of(
                 List.of("1", ""),
-                java.util.Arrays.asList("2", null)
+                Arrays.asList("2", null)
         );
         ByteArrayOutputStream out = new ByteArrayOutputStream();
 
@@ -118,8 +120,7 @@ class CsvStreamGeneratorTest {
         List<List<String>> rows = List.of();
 
         // WHEN
-        org.junit.jupiter.api.function.Executable action =
-                () -> csvStreamGenerator.writeCsv(headers, rows, null);
+        Executable action = () -> csvStreamGenerator.writeCsv(headers, rows, null);
 
         // THEN
         assertThrows(IllegalArgumentException.class, action);

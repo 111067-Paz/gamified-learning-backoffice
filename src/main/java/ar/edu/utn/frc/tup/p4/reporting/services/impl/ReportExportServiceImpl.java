@@ -22,6 +22,8 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -36,7 +38,7 @@ import java.util.UUID;
 @Service
 @Slf4j
 @RequiredArgsConstructor
-public final class ReportExportServiceImpl implements ReportExportService {
+public class ReportExportServiceImpl implements ReportExportService {
 
     /** CSV Content-Type with UTF-8 character encoding. */
     private static final String CSV_CONTENT_TYPE = "text/csv; charset=UTF-8";
@@ -72,8 +74,10 @@ public final class ReportExportServiceImpl implements ReportExportService {
         final String requesterRole = isAdmin ? "ADMIN" : "PROFESSOR";
         final String courseId = StringUtils.hasText(request.getCourseId()) ? request.getCourseId().trim() : null;
 
-        if (request.getExportType() == ExportType.COHORT_SUMMARY && (courseId == null || courseId.isBlank())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Course ID is mandatory for COHORT_SUMMARY");
+        if ((request.getExportType() == ExportType.COHORT_SUMMARY || request.getExportType() == ExportType.TEACHER_PANEL)
+                && (courseId == null || courseId.isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Course ID is mandatory for cohort and panel reports");
         }
 
         validateScope(isAdmin, courseId);
@@ -81,7 +85,16 @@ public final class ReportExportServiceImpl implements ReportExportService {
         final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId);
         final ExportJob savedJob = exportJobRepository.save(job);
 
-        asyncProcessor.processExportAsync(savedJob.getId());
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    asyncProcessor.processExportAsync(savedJob.getId());
+                }
+            });
+        } else {
+            asyncProcessor.processExportAsync(savedJob.getId());
+        }
 
         return modelMapper.map(savedJob, ExportJobResponseDto.class);
     }

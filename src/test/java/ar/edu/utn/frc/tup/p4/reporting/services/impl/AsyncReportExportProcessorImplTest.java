@@ -16,6 +16,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
@@ -56,11 +60,32 @@ class AsyncReportExportProcessorImplTest {
 
     @BeforeEach
     void setUp() {
+        PlatformTransactionManager transactionManager = new AbstractPlatformTransactionManager() {
+            @Override
+            protected Object doGetTransaction() {
+                return new Object();
+            }
+
+            @Override
+            protected void doBegin(Object transaction, TransactionDefinition definition) {
+            }
+
+            @Override
+            protected void doCommit(DefaultTransactionStatus status) {
+            }
+
+            @Override
+            protected void doRollback(DefaultTransactionStatus status) {
+            }
+        };
+
         asyncProcessor = new AsyncReportExportProcessorImpl(
                 exportJobRepository,
                 csvStreamGenerator,
                 datasetFormatter,
-                domainEventOutbox
+                domainEventOutbox,
+                transactionManager,
+                "notifications.events"
         );
     }
 

@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,9 +11,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
-import java.util.List;
-import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -36,22 +32,16 @@ class ExportJobCleanupSchedulerTest {
     }
 
     @Test
-    @DisplayName("purgeExpiredJobs purges binary content and marks expired for completed jobs past expiration")
-    void purgeExpiredJobs_findsExpired_purgesContent() {
+    @DisplayName("purgeExpiredJobs executes bulk update purging expired binary content")
+    void purgeExpiredJobs_findsExpired_purgesContentBulk() {
         // GIVEN
-        UUID jobId = UUID.randomUUID();
-        ExportJob job = new ExportJob();
-        job.setId(jobId);
-        job.setStatus(ExportStatus.COMPLETED);
-        job.setExpiresAt(OffsetDateTime.now(ZoneOffset.UTC).minusHours(1));
-
-        when(exportJobRepository.findByStatusAndExpiresAtBefore(eq(ExportStatus.COMPLETED), any(OffsetDateTime.class)))
-                .thenReturn(List.of(job));
+        when(exportJobRepository.purgeAllExpiredJobs(eq(ExportStatus.COMPLETED), any(OffsetDateTime.class)))
+                .thenReturn(3);
 
         // WHEN
         scheduler.purgeExpiredJobs();
 
         // THEN
-        verify(exportJobRepository).purgeExpiredJobContent(jobId);
+        verify(exportJobRepository).purgeAllExpiredJobs(eq(ExportStatus.COMPLETED), any(OffsetDateTime.class));
     }
 }

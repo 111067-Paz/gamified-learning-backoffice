@@ -8,12 +8,13 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.time.OffsetDateTime;
@@ -29,7 +30,6 @@ import java.util.UUID;
  */
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class AsyncReportExportProcessorImpl implements AsyncReportExportProcessor {
 
     /** Default Kafka topic for outbox notifications. */
@@ -50,28 +50,64 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     /** Transactional outbox writer for platform domain events. */
     private final DomainEventOutbox domainEventOutbox;
 
+    /** Platform transaction manager for demarcating short transactions. */
+    private final PlatformTransactionManager transactionManager;
+
     /** Destination topic name for notifications. */
-    @Value("${app.notifications.topic:" + DEFAULT_NOTIFICATIONS_TOPIC + "}")
-    private String notificationsTopic = DEFAULT_NOTIFICATIONS_TOPIC;
+    private final String notificationsTopic;
+
+    /**
+     * Constructor injecting all mandatory collaborators.
+     *
+     * @param exportJobRepository export job repository
+     * @param csvStreamGenerator csv generator
+     * @param datasetFormatter dataset formatter
+     * @param domainEventOutbox outbox writer
+     * @param transactionManager platform transaction manager
+     * @param notificationsTopic destination topic for notifications
+     */
+    public AsyncReportExportProcessorImpl(
+            final ExportJobRepository exportJobRepository,
+            final CsvStreamGenerator csvStreamGenerator,
+            final ReportDatasetFormatter datasetFormatter,
+            final DomainEventOutbox domainEventOutbox,
+            final PlatformTransactionManager transactionManager,
+            @Value("${app.notifications.topic:" + DEFAULT_NOTIFICATIONS_TOPIC + "}") final String notificationsTopic) {
+        this.exportJobRepository = exportJobRepository;
+        this.csvStreamGenerator = csvStreamGenerator;
+        this.datasetFormatter = datasetFormatter;
+        this.domainEventOutbox = domainEventOutbox;
+        this.transactionManager = transactionManager;
+        this.notificationsTopic = notificationsTopic;
+    }
 
     /**
      * {@inheritDoc}
      */
     @Override
     @Async("exportTaskExecutor")
-    @Transactional
     public void processExportAsync(final UUID jobId) {
-        final Optional<ExportJob> optionalJob = exportJobRepository.findById(jobId);
-        if (optionalJob.isEmpty()) {
+        final TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        // 1. Mark as PROCESSING in a short, isolated transaction
+        final ExportJob job = tx.execute(status -> {
+            final Optional<ExportJob> optionalJob = exportJobRepository.findById(jobId);
+            if (optionalJob.isEmpty()) {
+                return null;
+            }
+            final ExportJob currentJob = optionalJob.get();
+            currentJob.setStatus(ExportStatus.PROCESSING);
+            return exportJobRepository.save(currentJob);
+        });
+
+        if (job == null) {
             log.warn("Export job {} not found for background execution", jobId);
             return;
         }
 
-        final ExportJob job = optionalJob.get();
-        job.setStatus(ExportStatus.PROCESSING);
-        exportJobRepository.save(job);
-
         try {
+            // 2. CPU and I/O intensive CSV formatting completely outside database transactions
             final String timestamp = OffsetDateTime.now(ZoneOffset.UTC).format(FILE_TS_FORMATTER);
             final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
             final List<List<String>> rows = datasetFormatter.getRows(job.getExportType(), job.getCourseId(), timestamp);
@@ -81,19 +117,30 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
             final String typeName = job.getExportType().name().toLowerCase(Locale.ROOT);
             final String fileName = "export_" + typeName + "_" + coursePrefix + timestamp + ".csv";
 
-            job.setFileContent(csvBytes);
-            job.setFileName(fileName);
-            job.setStatus(ExportStatus.COMPLETED);
-            job.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
-            exportJobRepository.save(job);
+            // 3. Atomically persist completed status, binary content, and domain outbox event
+            tx.executeWithoutResult(status -> {
+                final ExportJob completedJob = exportJobRepository.findById(jobId).orElse(job);
+                completedJob.setFileContent(csvBytes);
+                completedJob.setFileName(fileName);
+                completedJob.setStatus(ExportStatus.COMPLETED);
+                completedJob.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
+                exportJobRepository.save(completedJob);
 
-            publishExportReadyEvent(job);
+                publishExportReadyEvent(completedJob);
+            });
         } catch (Exception ex) {
             log.error("Failed to execute background export job {}", jobId, ex);
-            job.setStatus(ExportStatus.FAILED);
-            job.setErrorMessage(ex.getMessage());
-            job.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
-            exportJobRepository.save(job);
+            try {
+                tx.executeWithoutResult(status -> {
+                    final ExportJob failedJob = exportJobRepository.findById(jobId).orElse(job);
+                    failedJob.setStatus(ExportStatus.FAILED);
+                    failedJob.setErrorMessage(ex.getMessage());
+                    failedJob.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
+                    exportJobRepository.save(failedJob);
+                });
+            } catch (Exception persistenceEx) {
+                log.error("Failed to persist FAILED status for export job {}", jobId, persistenceEx);
+            }
         }
     }
 
