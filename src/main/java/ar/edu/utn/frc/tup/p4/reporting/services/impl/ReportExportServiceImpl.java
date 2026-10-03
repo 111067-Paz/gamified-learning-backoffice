@@ -119,7 +119,9 @@ public class ReportExportServiceImpl implements ReportExportService {
      * {@inheritDoc}
      */
     @Override
-    @Transactional
+    // The 410 of an expired link must not roll back the purge of its content:
+    // otherwise the students' data stays stored after the 24 h (privacy).
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public ExportDownloadDto downloadExport(final UUID jobId) {
         final ExportJob job = exportJobRepository.findById(jobId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
