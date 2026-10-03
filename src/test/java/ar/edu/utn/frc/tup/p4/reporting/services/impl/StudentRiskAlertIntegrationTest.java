@@ -56,8 +56,8 @@ class StudentRiskAlertIntegrationTest {
 
     /** Real PostgreSQL instance, same image as the project compose. */
     @Container
-    private static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
 
     /** The real outbox, watched so one test can make it fail. */
     @MockitoSpyBean

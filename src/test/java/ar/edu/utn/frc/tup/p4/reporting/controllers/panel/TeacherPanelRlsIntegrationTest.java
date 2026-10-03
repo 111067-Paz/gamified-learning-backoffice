@@ -79,8 +79,8 @@ class TeacherPanelRlsIntegrationTest {
 
     /** Real PostgreSQL instance, same image as the project compose. */
     @Container
-    private static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
 
     /** Courses service membership: false (fail-closed) unless a test says otherwise. */
     @MockitoBean
