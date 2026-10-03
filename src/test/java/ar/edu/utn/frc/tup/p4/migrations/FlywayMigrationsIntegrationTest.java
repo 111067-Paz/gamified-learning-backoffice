@@ -4,6 +4,7 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -29,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * with Flyway disabled, so this is the only test that proves the SQL scripts are valid.
  * It uses the Flyway API directly (no Spring context), so it does not depend on Kafka.
  */
+@Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("Integration tests for the Flyway migrations on PostgreSQL")
 class FlywayMigrationsIntegrationTest {
@@ -56,13 +58,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V26")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV26() {
-        // GIVEN / WHEN: migrated in @BeforeAll
+    @DisplayName("Every migration applies on an empty database, up to V27")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV27() {
+        // GIVEN: the empty database was migrated in @BeforeAll
+
+        // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("26", migrateResult.targetSchemaVersion);
+        assertEquals("27", migrateResult.targetSchemaVersion);
     }
 
     @Test
