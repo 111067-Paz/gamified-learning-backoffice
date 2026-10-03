@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.TestPropertySource;
@@ -16,11 +17,12 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.InstanceOfAssertFactories.INTEGER;
+import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
 
 /**
  * Integration tests of US-01 (global parameters) against a real PostgreSQL (Testcontainers).
@@ -64,11 +66,13 @@ class GlobalParameterServiceIntegrationTest {
     private final GlobalParameterRepository globalParameterRepository;
 
     /**
-     * Constructor injection follows the strict injection standard of the project.
+     * Constructor injection follows the strict injection standard of the
+     * project; JUnit needs the {@code @Autowired} for the SpringExtension.
      *
      * @param parameterService          use case port under test
      * @param globalParameterRepository repository used to verify the persisted state
      */
+    @Autowired
     GlobalParameterServiceIntegrationTest(GlobalParameterService parameterService,
                                          GlobalParameterRepository globalParameterRepository) {
         this.parameterService = parameterService;
@@ -111,18 +115,20 @@ class GlobalParameterServiceIntegrationTest {
      */
     @Test
     @DisplayName("PAR-14 is seeded with the average/dimension shape of Skill Hub")
-    void findByKey_par14_usesAverageShape() {
+    void findByKey_toleranceParameter_returnsAverageShape() {
         // GIVEN the migrated seed
 
         // WHEN
         ParameterResponseDto result = parameterService.findByKey("PAR-14");
 
         // THEN
-        assertThat(result.getValue()).isInstanceOf(Map.class);
-        Map<String, Object> value = (Map<String, Object>) result.getValue();
-        assertThat(value).containsKeys("average", "dimension");
-        assertThat(((Number) value.get("average")).intValue()).isEqualTo(5);
-        assertThat(((Number) value.get("dimension")).intValue()).isEqualTo(10);
+        assertThat(result.getValue())
+                .asInstanceOf(MAP)
+                .containsKeys("average", "dimension")
+                .extractingByKey("average", INTEGER).isEqualTo(5);
+        assertThat(result.getValue())
+                .asInstanceOf(MAP)
+                .extractingByKey("dimension", INTEGER).isEqualTo(10);
     }
 
     /**
@@ -130,18 +136,20 @@ class GlobalParameterServiceIntegrationTest {
      */
     @Test
     @DisplayName("PAR-12 is seeded with the initialLives/maxLives shape of Skill Hub")
-    void findByKey_par12_usesLivesShape() {
+    void findByKey_livesParameter_returnsInitialAndMaxLivesShape() {
         // GIVEN the migrated seed
 
         // WHEN
         ParameterResponseDto result = parameterService.findByKey("PAR-12");
 
         // THEN
-        assertThat(result.getValue()).isInstanceOf(Map.class);
-        Map<String, Object> value = (Map<String, Object>) result.getValue();
-        assertThat(value).containsKeys("initialLives", "maxLives");
-        assertThat(((Number) value.get("initialLives")).intValue()).isEqualTo(3);
-        assertThat(((Number) value.get("maxLives")).intValue()).isEqualTo(3);
+        assertThat(result.getValue())
+                .asInstanceOf(MAP)
+                .containsKeys("initialLives", "maxLives")
+                .extractingByKey("initialLives", INTEGER).isEqualTo(3);
+        assertThat(result.getValue())
+                .asInstanceOf(MAP)
+                .extractingByKey("maxLives", INTEGER).isEqualTo(3);
     }
 
     /**
