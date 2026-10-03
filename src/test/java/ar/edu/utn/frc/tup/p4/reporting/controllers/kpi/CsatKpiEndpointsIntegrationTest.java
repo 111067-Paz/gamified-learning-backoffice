@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -10,12 +13,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -23,11 +32,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * The CSAT KPI endpoints end to end, with the real filter, security, scope
- * resolver, service, query and repository (H2); nothing behind the controller
- * is mocked. It proves what no unit test can: that a PROFESSOR is denied while
- * T02 is not integrated, that the platform is reserved to the ADMIN, and that
- * hidden values never reach the response body. PAR-18 is not seeded on H2, so
- * the default minimum of 5 applies.
+ * resolver, service, query and repository (H2). Only the T02 membership is a
+ * mock, as in the teacher panel test: it answers false (fail-closed) unless a
+ * test says otherwise. It proves what no unit test can: that a PROFESSOR only
+ * reads a course they teach, that the scope reaches the transaction, that the
+ * platform is reserved to the ADMIN, and that hidden values never reach the
+ * response body. H2 has no RLS: the policy itself is covered by
+ * SurveySummaryRlsIntegrationTest on PostgreSQL. PAR-18 is not seeded on H2,
+ * so the default minimum of 5 applies.
  */
 @Tag("integration")
 @SpringBootTest
@@ -37,11 +49,21 @@ class CsatKpiEndpointsIntegrationTest {
 
     private static final String PLATFORM_URL = "/api/backoffice/reports/platform";
 
+    private static final String PROFESSOR_ID = "usr-professor";
+
     @Autowired
     private WebApplicationContext webApplicationContext;
 
     @Autowired
     private SurveySummaryRepository surveySummaryRepository;
+
+    /** T02 membership: a mock answers false (fail-closed) unless a test says otherwise. */
+    @MockitoBean
+    private TeacherMembershipPort teacherMembershipPort;
+
+    /** The real tenant context, watched to prove the scope reaches the transaction. */
+    @MockitoSpyBean
+    private TenantContext tenantContext;
 
     private MockMvc mockMvc;
 
@@ -129,15 +151,86 @@ class CsatKpiEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("A PROFESSOR is denied while T02 membership is not integrated: the scope is fail-closed")
-    void getCourseKpis_professor_isForbiddenWhileMembershipIsOff() throws Exception {
-        // GIVEN: a closed survey that would be fully visible
+    @DisplayName("An ADMIN reads a course and its course scope is applied to the transaction")
+    void getCourseKpis_admin_appliesTheCourseScopeToTheTransaction() throws Exception {
+        // GIVEN
+        givenSurvey("C-1", 5, 5, 0, true);
+
+        // WHEN
+        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"))
+                .andExpect(status().isOk());
+
+        // THEN
+        verify(tenantContext).apply(ReportScope.ofCourse("C-1"));
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR of the course reads its KPIs, and the scope of that course only is applied")
+    void getCourseKpis_professorMember_returns200AndAppliesTheCourseScope() throws Exception {
+        // GIVEN: a closed survey with enough answers, and T02 confirms the membership
+        givenSurvey("C-1", 5, 5, 3, true);
+        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
+
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.courseId").value("C-1"))
+                .andExpect(jsonPath("$.responses").value(10))
+                .andExpect(jsonPath("$.satisfiedPct").value(100.0));
+        verify(tenantContext).apply(ReportScope.ofCourse("C-1"));
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR of the course still gets no values while the survey is open")
+    void getCourseKpis_professorMemberOpenSurvey_hidesTheValues() throws Exception {
+        // GIVEN
+        givenSurvey("C-1", 5, 5, 3, false);
+        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
+
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.availableAfterCourseClose").value(true))
+                .andExpect(jsonPath("$.abstentions").value(nullValue()))
+                .andExpect(jsonPath("$.satisfiedPct").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR who does not teach the course gets 403 and no scope is applied")
+    void getCourseKpis_professorNotMember_returns403WithoutApplyingAScope() throws Exception {
+        // GIVEN: a closed survey that would be fully visible; T02 answers false (fail-closed)
         givenSurvey("C-1", 5, 5, 0, true);
 
         // WHEN / THEN
         mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
+        verify(tenantContext, never()).apply(any());
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR of one course cannot read another course")
+    void getCourseKpis_professorOfAnotherCourse_returns403() throws Exception {
+        // GIVEN: the professor teaches C-1, not C-2
+        givenSurvey("C-2", 5, 5, 0, true);
+        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
+
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(COURSE_URL, "C-2"), "PROFESSOR"))
+                .andExpect(status().isForbidden());
+        verify(tenantContext, never()).apply(any());
+    }
+
+    @Test
+    @DisplayName("A STUDENT never reaches the KPIs")
+    void getCourseKpis_student_returns403() throws Exception {
+        // GIVEN
+        givenSurvey("C-1", 5, 5, 0, true);
+
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "STUDENT"))
+                .andExpect(status().isForbidden());
+        verify(tenantContext, never()).apply(any());
     }
 
     @Test
@@ -146,6 +239,19 @@ class CsatKpiEndpointsIntegrationTest {
         // WHEN / THEN
         mockMvc.perform(asRole(get(COURSE_URL, "ALL"), "ADMIN"))
                 .andExpect(status().isForbidden());
+        verify(tenantContext, never()).apply(any());
+    }
+
+    @Test
+    @DisplayName("A course called ALL is denied even to a PROFESSOR who claims to teach it")
+    void getCourseKpis_courseNamedAll_isForbiddenEvenForAProfessor() throws Exception {
+        // GIVEN: T02 would confirm the membership
+        when(teacherMembershipPort.isMember("ALL", PROFESSOR_ID)).thenReturn(true);
+
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(COURSE_URL, "ALL"), "PROFESSOR"))
+                .andExpect(status().isForbidden());
+        verify(tenantContext, never()).apply(any());
     }
 
     @Test
@@ -185,14 +291,30 @@ class CsatKpiEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("A PROFESSOR cannot read the platform view")
-    void getPlatformKpis_professor_isForbidden() throws Exception {
+    @DisplayName("The platform view applies the platform scope to the transaction")
+    void getPlatformKpis_admin_appliesThePlatformScopeToTheTransaction() throws Exception {
         // GIVEN
         givenSurvey("C-1", 5, 5, 0, true);
+
+        // WHEN
+        mockMvc.perform(asRole(get(PLATFORM_URL), "ADMIN"))
+                .andExpect(status().isOk());
+
+        // THEN
+        verify(tenantContext).apply(ReportScope.all());
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR cannot read the platform view, even if they teach a course")
+    void getPlatformKpis_professor_isForbiddenAndAppliesNoScope() throws Exception {
+        // GIVEN
+        givenSurvey("C-1", 5, 5, 0, true);
+        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
 
         // WHEN / THEN
         mockMvc.perform(asRole(get(PLATFORM_URL), "PROFESSOR"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
+        verify(tenantContext, never()).apply(any());
     }
 }
