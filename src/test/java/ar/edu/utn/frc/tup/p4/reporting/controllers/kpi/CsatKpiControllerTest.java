@@ -13,6 +13,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.math.BigDecimal;
@@ -73,9 +74,11 @@ class CsatKpiControllerTest {
         // GIVEN
         when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(visibleKpi(COURSE_ID));
 
-        // WHEN / THEN
-        mockMvc.perform(get(COURSE_URL, COURSE_ID).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk())
+        // WHEN
+        final ResultActions result = mockMvc.perform(get(COURSE_URL, COURSE_ID).accept(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.courseId").value(COURSE_ID))
                 .andExpect(jsonPath("$.responses").value(10))
@@ -92,16 +95,18 @@ class CsatKpiControllerTest {
     @DisplayName("Hidden values travel as null, and abstentions never as zero")
     void getCourseKpis_hiddenValues_serializesThemAsNullAndNotZero() throws Exception {
         // GIVEN
-        CsatKpiDto hidden = CsatKpiDto.builder()
+        final CsatKpiDto hidden = CsatKpiDto.builder()
                 .courseId(COURSE_ID)
                 .responses(3L)
                 .insufficientSample(true)
                 .build();
         when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(hidden);
 
-        // WHEN / THEN
-        mockMvc.perform(get(COURSE_URL, COURSE_ID).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk())
+        // WHEN
+        final ResultActions result = mockMvc.perform(get(COURSE_URL, COURSE_ID).accept(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.responses").value(3))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
                 .andExpect(jsonPath("$.satisfiedPct").value(nullValue()))
@@ -113,9 +118,14 @@ class CsatKpiControllerTest {
     @Test
     @DisplayName("GET /courses/{courseId}/kpis with a blank course id answers 400 and never calls the service")
     void getCourseKpis_blankCourseId_returns400() throws Exception {
-        // WHEN / THEN
-        mockMvc.perform(get(COURSE_URL, "   ").accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isBadRequest())
+        // GIVEN: a blank course identifier
+        final String blankCourseId = "   ";
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(get(COURSE_URL, blankCourseId).accept(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
         verifyNoInteractions(csatKpiService);
     }
@@ -126,9 +136,11 @@ class CsatKpiControllerTest {
         // GIVEN
         when(csatKpiService.getCourseKpis(COURSE_ID)).thenThrow(new AccessDeniedException("denied"));
 
-        // WHEN / THEN
-        mockMvc.perform(get(COURSE_URL, COURSE_ID).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden())
+        // WHEN
+        final ResultActions result = mockMvc.perform(get(COURSE_URL, COURSE_ID).accept(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.error").value("Forbidden"));
     }
@@ -139,9 +151,11 @@ class CsatKpiControllerTest {
         // GIVEN
         when(csatKpiService.getPlatformKpis()).thenReturn(List.of(visibleKpi("ALL"), visibleKpi(COURSE_ID)));
 
-        // WHEN / THEN
-        mockMvc.perform(get(PLATFORM_URL).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isOk())
+        // WHEN
+        final ResultActions result = mockMvc.perform(get(PLATFORM_URL).accept(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].courseId").value("ALL"))
@@ -155,9 +169,11 @@ class CsatKpiControllerTest {
         // GIVEN
         when(csatKpiService.getPlatformKpis()).thenThrow(new AccessDeniedException("denied"));
 
-        // WHEN / THEN
-        mockMvc.perform(get(PLATFORM_URL).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden())
+        // WHEN
+        final ResultActions result = mockMvc.perform(get(PLATFORM_URL).accept(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
     }
 }

@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -92,9 +93,11 @@ class CsatKpiEndpointsIntegrationTest {
         // GIVEN: 10 answers, all satisfied, and 3 abstentions
         givenSurvey("C-1", 5, 5, 3, true);
 
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"))
-                .andExpect(status().isOk())
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.courseId").value("C-1"))
                 .andExpect(jsonPath("$.responses").value(10))
                 .andExpect(jsonPath("$.abstentions").value(3))
@@ -111,9 +114,11 @@ class CsatKpiEndpointsIntegrationTest {
         // GIVEN: enough answers, but the survey has not closed
         givenSurvey("C-1", 5, 5, 3, false);
 
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"))
-                .andExpect(status().isOk())
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.responses").value(10))
                 .andExpect(jsonPath("$.availableAfterCourseClose").value(true))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
@@ -128,9 +133,11 @@ class CsatKpiEndpointsIntegrationTest {
         // GIVEN: 3 answers and the survey closed
         givenSurvey("C-1", 1, 2, 4, true);
 
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"))
-                .andExpect(status().isOk())
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.responses").value(3))
                 .andExpect(jsonPath("$.insufficientSample").value(true))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
@@ -140,9 +147,14 @@ class CsatKpiEndpointsIntegrationTest {
     @Test
     @DisplayName("A course without a survey summary answers zero responses and nothing else")
     void getCourseKpis_adminCourseWithoutSummary_returnsZeroResponses() throws Exception {
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(COURSE_URL, "C-9"), "ADMIN"))
-                .andExpect(status().isOk())
+        // GIVEN: a course without summary
+        final String courseWithoutSummary = "C-9";
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, courseWithoutSummary), "ADMIN"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.courseId").value("C-9"))
                 .andExpect(jsonPath("$.responses").value(0))
                 .andExpect(jsonPath("$.insufficientSample").value(false))
@@ -157,10 +169,10 @@ class CsatKpiEndpointsIntegrationTest {
         givenSurvey("C-1", 5, 5, 0, true);
 
         // WHEN
-        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"))
-                .andExpect(status().isOk());
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"));
 
         // THEN
+        result.andExpect(status().isOk());
         verify(tenantContext).apply(ReportScope.ofCourse("C-1"));
     }
 
@@ -171,9 +183,11 @@ class CsatKpiEndpointsIntegrationTest {
         givenSurvey("C-1", 5, 5, 3, true);
         when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
 
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"))
-                .andExpect(status().isOk())
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.courseId").value("C-1"))
                 .andExpect(jsonPath("$.responses").value(10))
                 .andExpect(jsonPath("$.satisfiedPct").value(100.0));
@@ -187,9 +201,11 @@ class CsatKpiEndpointsIntegrationTest {
         givenSurvey("C-1", 5, 5, 3, false);
         when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
 
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"))
-                .andExpect(status().isOk())
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.availableAfterCourseClose").value(true))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
                 .andExpect(jsonPath("$.satisfiedPct").value(nullValue()));
@@ -201,9 +217,11 @@ class CsatKpiEndpointsIntegrationTest {
         // GIVEN: a closed survey that would be fully visible; T02 answers false (fail-closed)
         givenSurvey("C-1", 5, 5, 0, true);
 
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"))
-                .andExpect(status().isForbidden())
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"));
+
+        // THEN
+        result.andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
         verify(tenantContext, never()).apply(any());
     }
@@ -215,9 +233,11 @@ class CsatKpiEndpointsIntegrationTest {
         givenSurvey("C-2", 5, 5, 0, true);
         when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
 
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(COURSE_URL, "C-2"), "PROFESSOR"))
-                .andExpect(status().isForbidden());
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-2"), "PROFESSOR"));
+
+        // THEN
+        result.andExpect(status().isForbidden());
         verify(tenantContext, never()).apply(any());
     }
 
@@ -227,18 +247,25 @@ class CsatKpiEndpointsIntegrationTest {
         // GIVEN
         givenSurvey("C-1", 5, 5, 0, true);
 
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "STUDENT"))
-                .andExpect(status().isForbidden());
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "STUDENT"));
+
+        // THEN
+        result.andExpect(status().isForbidden());
         verify(tenantContext, never()).apply(any());
     }
 
     @Test
     @DisplayName("A course called ALL is denied even to an ADMIN: ALL is the marker of the platform scope")
     void getCourseKpis_courseNamedAll_isForbiddenEvenForAnAdmin() throws Exception {
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(COURSE_URL, "ALL"), "ADMIN"))
-                .andExpect(status().isForbidden());
+        // GIVEN: an attempt to read the reserved ALL scope marker as a course
+        final String reservedMarker = "ALL";
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, reservedMarker), "ADMIN"));
+
+        // THEN
+        result.andExpect(status().isForbidden());
         verify(tenantContext, never()).apply(any());
     }
 
@@ -248,9 +275,11 @@ class CsatKpiEndpointsIntegrationTest {
         // GIVEN: T02 would confirm the membership
         when(teacherMembershipPort.isMember("ALL", PROFESSOR_ID)).thenReturn(true);
 
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(COURSE_URL, "ALL"), "PROFESSOR"))
-                .andExpect(status().isForbidden());
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "ALL"), "PROFESSOR"));
+
+        // THEN
+        result.andExpect(status().isForbidden());
         verify(tenantContext, never()).apply(any());
     }
 
@@ -262,9 +291,11 @@ class CsatKpiEndpointsIntegrationTest {
         givenSurvey("C-1", 5, 5, 2, true);
         givenSurvey("C-2", 1, 2, 0, true);
 
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(PLATFORM_URL), "ADMIN"))
-                .andExpect(status().isOk())
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(PLATFORM_URL), "ADMIN"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(4))
                 .andExpect(jsonPath("$[0].courseId").value("ALL"))
                 .andExpect(jsonPath("$[0].responses").value(10))
@@ -282,9 +313,13 @@ class CsatKpiEndpointsIntegrationTest {
     @Test
     @DisplayName("Without any survey summary the platform answers only the consolidated, with no data")
     void getPlatformKpis_adminNoSummaries_returnsOnlyAnEmptyConsolidated() throws Exception {
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(PLATFORM_URL), "ADMIN"))
-                .andExpect(status().isOk())
+        // GIVEN: no survey summaries exist in database
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(PLATFORM_URL), "ADMIN"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].courseId").value("ALL"))
                 .andExpect(jsonPath("$[0].responses").value(0));
@@ -297,10 +332,10 @@ class CsatKpiEndpointsIntegrationTest {
         givenSurvey("C-1", 5, 5, 0, true);
 
         // WHEN
-        mockMvc.perform(asRole(get(PLATFORM_URL), "ADMIN"))
-                .andExpect(status().isOk());
+        final ResultActions result = mockMvc.perform(asRole(get(PLATFORM_URL), "ADMIN"));
 
         // THEN
+        result.andExpect(status().isOk());
         verify(tenantContext).apply(ReportScope.all());
     }
 
@@ -311,9 +346,11 @@ class CsatKpiEndpointsIntegrationTest {
         givenSurvey("C-1", 5, 5, 0, true);
         when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
 
-        // WHEN / THEN
-        mockMvc.perform(asRole(get(PLATFORM_URL), "PROFESSOR"))
-                .andExpect(status().isForbidden())
+        // WHEN
+        final ResultActions result = mockMvc.perform(asRole(get(PLATFORM_URL), "PROFESSOR"));
+
+        // THEN
+        result.andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
         verify(tenantContext, never()).apply(any());
     }
