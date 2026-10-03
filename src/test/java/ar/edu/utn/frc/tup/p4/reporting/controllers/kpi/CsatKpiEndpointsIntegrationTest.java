@@ -1,0 +1,198 @@
+package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
+
+import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
+import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * The CSAT KPI endpoints end to end, with the real filter, security, scope
+ * resolver, service, query and repository (H2); nothing behind the controller
+ * is mocked. It proves what no unit test can: that a PROFESSOR is denied while
+ * T02 is not integrated, that the platform is reserved to the ADMIN, and that
+ * hidden values never reach the response body. PAR-18 is not seeded on H2, so
+ * the default minimum of 5 applies.
+ */
+@Tag("integration")
+@SpringBootTest
+class CsatKpiEndpointsIntegrationTest {
+
+    private static final String COURSE_URL = "/api/backoffice/reports/courses/{courseId}/kpis";
+
+    private static final String PLATFORM_URL = "/api/backoffice/reports/platform";
+
+    @Autowired
+    private WebApplicationContext webApplicationContext;
+
+    @Autowired
+    private SurveySummaryRepository surveySummaryRepository;
+
+    private MockMvc mockMvc;
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
+        surveySummaryRepository.deleteAll();
+    }
+
+    private static MockHttpServletRequestBuilder asRole(MockHttpServletRequestBuilder request, String role) {
+        return request
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", "usr-" + role.toLowerCase())
+                .header("X-User-Roles", role)
+                .accept(MediaType.APPLICATION_JSON);
+    }
+
+    private void givenSurvey(String courseId, int fourStars, int fiveStars, int abstentions, boolean closed) {
+        surveySummaryRepository.save(new SurveySummary(courseId, SurveyDimension.COURSE,
+                0, 0, 0, fourStars, fiveStars, abstentions, closed));
+    }
+
+    @Test
+    @DisplayName("An ADMIN sees the values of a closed survey with enough answers")
+    void getCourseKpis_adminClosedSurvey_returnsTheValues() throws Exception {
+        // GIVEN: 10 answers, all satisfied, and 3 abstentions
+        givenSurvey("C-1", 5, 5, 3, true);
+
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.courseId").value("C-1"))
+                .andExpect(jsonPath("$.responses").value(10))
+                .andExpect(jsonPath("$.abstentions").value(3))
+                .andExpect(jsonPath("$.distribution['4']").value(5))
+                .andExpect(jsonPath("$.satisfiedPct").value(100.0))
+                .andExpect(jsonPath("$.insufficientSample").value(false))
+                .andExpect(jsonPath("$.availableAfterCourseClose").value(false))
+                .andExpect(jsonPath("$.freshness.thresholdMinutes").value(15));
+    }
+
+    @Test
+    @DisplayName("An ADMIN does not see the values of a survey that is still open, abstentions included")
+    void getCourseKpis_adminOpenSurvey_hidesTheValuesAndTheAbstentions() throws Exception {
+        // GIVEN: enough answers, but the survey has not closed
+        givenSurvey("C-1", 5, 5, 3, false);
+
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.responses").value(10))
+                .andExpect(jsonPath("$.availableAfterCourseClose").value(true))
+                .andExpect(jsonPath("$.abstentions").value(nullValue()))
+                .andExpect(jsonPath("$.satisfiedPct").value(nullValue()))
+                .andExpect(jsonPath("$.detractorPct").value(nullValue()))
+                .andExpect(jsonPath("$.distribution").isEmpty());
+    }
+
+    @Test
+    @DisplayName("An ADMIN does not see the values of a course below PAR-18, even with a closed survey")
+    void getCourseKpis_adminFewAnswers_hidesTheValues() throws Exception {
+        // GIVEN: 3 answers and the survey closed
+        givenSurvey("C-1", 1, 2, 4, true);
+
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.responses").value(3))
+                .andExpect(jsonPath("$.insufficientSample").value(true))
+                .andExpect(jsonPath("$.abstentions").value(nullValue()))
+                .andExpect(jsonPath("$.satisfiedPct").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("A course without a survey summary answers zero responses and nothing else")
+    void getCourseKpis_adminCourseWithoutSummary_returnsZeroResponses() throws Exception {
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(COURSE_URL, "C-9"), "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.courseId").value("C-9"))
+                .andExpect(jsonPath("$.responses").value(0))
+                .andExpect(jsonPath("$.insufficientSample").value(false))
+                .andExpect(jsonPath("$.availableAfterCourseClose").value(false))
+                .andExpect(jsonPath("$.abstentions").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR is denied while T02 membership is not integrated: the scope is fail-closed")
+    void getCourseKpis_professor_isForbiddenWhileMembershipIsOff() throws Exception {
+        // GIVEN: a closed survey that would be fully visible
+        givenSurvey("C-1", 5, 5, 0, true);
+
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    @DisplayName("A course called ALL is denied even to an ADMIN: ALL is the marker of the platform scope")
+    void getCourseKpis_courseNamedAll_isForbiddenEvenForAnAdmin() throws Exception {
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(COURSE_URL, "ALL"), "ADMIN"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("The platform lists the consolidated first, hides the courses that must be hidden and does not rank")
+    void getPlatformKpis_admin_returnsConsolidatedThenCoursesSortedById() throws Exception {
+        // GIVEN: C-1 visible, C-2 too small, C-3 still open; saved out of order on purpose
+        givenSurvey("C-3", 5, 5, 0, false);
+        givenSurvey("C-1", 5, 5, 2, true);
+        givenSurvey("C-2", 1, 2, 0, true);
+
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(PLATFORM_URL), "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$[0].courseId").value("ALL"))
+                .andExpect(jsonPath("$[0].responses").value(10))
+                .andExpect(jsonPath("$[0].satisfiedPct").value(100.0))
+                .andExpect(jsonPath("$[1].courseId").value("C-1"))
+                .andExpect(jsonPath("$[1].abstentions").value(2))
+                .andExpect(jsonPath("$[2].courseId").value("C-2"))
+                .andExpect(jsonPath("$[2].insufficientSample").value(true))
+                .andExpect(jsonPath("$[2].abstentions").value(nullValue()))
+                .andExpect(jsonPath("$[3].courseId").value("C-3"))
+                .andExpect(jsonPath("$[3].availableAfterCourseClose").value(true))
+                .andExpect(jsonPath("$[3].abstentions").value(nullValue()));
+    }
+
+    @Test
+    @DisplayName("Without any survey summary the platform answers only the consolidated, with no data")
+    void getPlatformKpis_adminNoSummaries_returnsOnlyAnEmptyConsolidated() throws Exception {
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(PLATFORM_URL), "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].courseId").value("ALL"))
+                .andExpect(jsonPath("$[0].responses").value(0));
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR cannot read the platform view")
+    void getPlatformKpis_professor_isForbidden() throws Exception {
+        // GIVEN
+        givenSurvey("C-1", 5, 5, 0, true);
+
+        // WHEN / THEN
+        mockMvc.perform(asRole(get(PLATFORM_URL), "PROFESSOR"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+}
