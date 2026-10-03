@@ -73,7 +73,8 @@ docker compose -f .compose/docker-compose.yml up -d postgres kafka
 **Accesos en modo rápido:**
 - **App:** [http://localhost:8080](http://localhost:8080)
 - **Swagger UI:** [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
-- **Healthcheck / Ping:** [http://localhost:8080/ping](http://localhost:8080/ping) o [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health)
+- **Ping:** [http://localhost:8080/ping](http://localhost:8080/ping)
+- **Healthcheck:** [http://localhost:8081/actuator/health](http://localhost:8081/actuator/health) (Actuator escucha en el puerto de management, `MANAGEMENT_PORT`, por defecto `8081`)
 
 **Cuándo usar:**
 - Desarrollo rápido de lógica de negocio y endpoints, con debugger y hot reload.
