@@ -1,0 +1,60 @@
+package ar.edu.utn.frc.tup.p4.reporting.services;
+
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Service evaluating metric values against configurable alert thresholds (HU14, Task #327).
+ * Maintains internal alert lifecycle (ACTIVE / RESOLVED) without publishing Kafka events (D-08).
+ */
+public interface AlertEvaluatorService {
+
+    /**
+     * Evaluates a current metric value against a specific threshold ID.
+     *
+     * @param thresholdId threshold identifier
+     * @param metricValue observed indicator value
+     * @return resulting alert if triggered or resolved, empty if already within thresholds
+     */
+    Optional<AlertResponseDto> evaluateThreshold(UUID thresholdId, BigDecimal metricValue);
+
+    /**
+     * Evaluates a metric value against all matching thresholds for the given indicator and course.
+     *
+     * @param indicator indicator type
+     * @param courseId course identifier, or null for global
+     * @param metricValue observed indicator value
+     * @return list of alerts triggered or resolved
+     */
+    List<AlertResponseDto> evaluateIndicator(AlertIndicator indicator, String courseId, BigDecimal metricValue);
+
+    /**
+     * Retrieves alerts filtered by status and course identifier.
+     *
+     * @param status optional status filter (ACTIVE, RESOLVED)
+     * @param courseId optional course filter
+     * @return list of matching alerts
+     */
+    List<AlertResponseDto> getAlerts(AlertStatus status, String courseId);
+
+    /**
+     * Manually resolves an active alert.
+     *
+     * @param alertId alert identifier
+     * @return resolved alert response
+     */
+    AlertResponseDto resolveAlert(UUID alertId);
+
+    /**
+     * Runs periodic evaluation of all enabled thresholds against reporting data.
+     *
+     * @return list of processed alerts
+     */
+    List<AlertResponseDto> evaluateAll();
+}
