@@ -1,0 +1,259 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.projection;
+
+import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ChallengeOutcomeParserTest {
+
+    private static final OffsetDateTime OCCURRED_AT = OffsetDateTime.of(2026, 10, 1, 12, 0, 0, 0, ZoneOffset.UTC);
+    private static final OffsetDateTime RECEIVED_AT = OCCURRED_AT.plusSeconds(2);
+
+    private ChallengeOutcomeParser parser;
+
+    @BeforeEach
+    void setUp() {
+        parser = new ChallengeOutcomeParser(new ObjectMapper());
+    }
+
+    private static IngestedEvent event(String eventType, String payload) {
+        IngestedEvent event = new IngestedEvent();
+        event.setEventId("evt-1");
+        event.setEventType(eventType);
+        event.setOccurredAt(OCCURRED_AT);
+        event.setReceivedAt(RECEIVED_AT);
+        event.setPayload(payload);
+        return event;
+    }
+
+    private static String contractPayload(String status, String completedAt) {
+        String statusJson = status == null ? "null" : "\"" + status + "\"";
+        return """
+                {"id_user":"u-1","id_course":"c-1","challenge_id":"ch-1",
+                 "result":{"status":%s,"attempt_number":2,"completedAt":"%s"}}
+                """.formatted(statusJson, completedAt);
+    }
+
+    @Test
+    @DisplayName("Contract format APPROVED: reads id_user, id_course and result.completedAt")
+    void parse_contractFormatApproved_returnsApprovedWithCompletedAt() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("APPROVED", "2026-10-01T11:50:00Z")));
+
+        // THEN
+        assertEquals(Optional.of(new ChallengeOutcome("c-1", "u-1", ChallengeVerdict.APPROVED,
+                OffsetDateTime.of(2026, 10, 1, 11, 50, 0, 0, ZoneOffset.UTC))), outcome);
+    }
+
+    @Test
+    @DisplayName("Contract format DISAPPROVE (as T03 spells it) counts as a failure")
+    void parse_contractFormatDisapprove_returnsDisapproved() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("DISAPPROVE", "2026-10-01T11:50:00Z")));
+
+        // THEN
+        assertEquals(ChallengeVerdict.DISAPPROVED, outcome.orElseThrow().verdict());
+    }
+
+    @Test
+    @DisplayName("CHALLENGE_ABORTED has no verdict, only activity")
+    void parse_abortedWithNullStatus_returnsNoneVerdict() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_ABORTED,
+                contractPayload(null, "2026-10-01T11:50:00Z")));
+
+        // THEN
+        assertEquals(ChallengeVerdict.NONE, outcome.orElseThrow().verdict());
+    }
+
+    @Test
+    @DisplayName("An aborted attempt never counts, even if it carries a status")
+    void parse_abortedWithStatus_stillReturnsNoneVerdict() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_ABORTED,
+                contractPayload("APPROVED", "2026-10-01T11:50:00Z")));
+
+        // THEN
+        assertEquals(ChallengeVerdict.NONE, outcome.orElseThrow().verdict());
+    }
+
+    @Test
+    @DisplayName("Legacy format (resultado, studentId, courseId) is still read, dated by the envelope")
+    void parse_legacyFormatAprobado_returnsApprovedAtOccurredAt() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"studentId\":\"u-2\",\"courseId\":\"c-2\",\"resultado\":\"aprobado\"}"));
+
+        // THEN
+        assertEquals(Optional.of(new ChallengeOutcome("c-2", "u-2", ChallengeVerdict.APPROVED, OCCURRED_AT)),
+                outcome);
+    }
+
+    @Test
+    @DisplayName("Legacy DESAPROBADO counts as a failure")
+    void parse_legacyFormatDesaprobado_returnsDisapproved() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"studentId\":\"u-2\",\"courseId\":\"c-2\",\"resultado\":\"DESAPROBADO\"}"));
+
+        // THEN
+        assertEquals(ChallengeVerdict.DISAPPROVED, outcome.orElseThrow().verdict());
+    }
+
+    @Test
+    @DisplayName("An unknown status is activity only, never a pass or a failure")
+    void parse_unknownStatus_returnsNoneVerdict() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("PENDING", "2026-10-01T11:50:00Z")));
+
+        // THEN
+        assertEquals(ChallengeVerdict.NONE, outcome.orElseThrow().verdict());
+    }
+
+    @Test
+    @DisplayName("An invalid completedAt falls back to the envelope instant")
+    void parse_invalidCompletedAt_fallsBackToOccurredAt() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("APPROVED", "yesterday")));
+
+        // THEN
+        assertEquals(OCCURRED_AT, outcome.orElseThrow().completedAt());
+    }
+
+    @Test
+    @DisplayName("A completedAt after the receipt is capped to it, so a skewed clock never freezes the activity")
+    void parse_completedAtAfterReceipt_isCappedToReceivedAt() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("APPROVED", "2026-12-31T00:00:00Z")));
+
+        // THEN
+        assertEquals(RECEIVED_AT, outcome.orElseThrow().completedAt());
+    }
+
+    @Test
+    @DisplayName("A producer clock running ahead moves the envelope too: only the receipt bounds the activity")
+    void parse_envelopeAndCompletedAtAhead_isCappedToReceivedAt() {
+        // GIVEN: T03's clock is three hours ahead, in the envelope and in the result
+        IngestedEvent ahead = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("APPROVED", RECEIVED_AT.plusHours(3).toString()));
+        ahead.setOccurredAt(RECEIVED_AT.plusHours(3));
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(ahead);
+
+        // THEN
+        assertEquals(RECEIVED_AT, outcome.orElseThrow().completedAt());
+    }
+
+    @Test
+    @DisplayName("A legacy event dated by an envelope ahead of the receipt is capped too")
+    void parse_legacyEnvelopeAhead_isCappedToReceivedAt() {
+        // GIVEN
+        IngestedEvent ahead = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"studentId\":\"u-2\",\"courseId\":\"c-2\",\"resultado\":\"APROBADO\"}");
+        ahead.setOccurredAt(RECEIVED_AT.plusHours(3));
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(ahead);
+
+        // THEN
+        assertEquals(RECEIVED_AT, outcome.orElseThrow().completedAt());
+    }
+
+    @Test
+    @DisplayName("A completedAt before the receipt is kept as sent")
+    void parse_completedAtBeforeReceipt_isKept() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("APPROVED", OCCURRED_AT.toString())));
+
+        // THEN
+        assertEquals(OCCURRED_AT, outcome.orElseThrow().completedAt());
+    }
+
+    @Test
+    @DisplayName("Without a student the event cannot be attributed and is skipped")
+    void parse_missingStudent_returnsEmpty() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_course\":\"c-1\",\"result\":{\"status\":\"APPROVED\"}}"));
+
+        // THEN
+        assertTrue(outcome.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Blank ids count as missing")
+    void parse_blankCourse_returnsEmpty() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"studentId\":\"u-2\",\"courseId\":\"  \",\"resultado\":\"APROBADO\"}"));
+
+        // THEN
+        assertTrue(outcome.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Mid-migration: nested result with the ids still at the root under their legacy names")
+    void parse_nestedResultWithLegacyIds_readsLegacyIds() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                """
+                {"studentId":"u-3","courseId":"c-3",
+                 "result":{"status":"APPROVED","completedAt":"2026-10-01T11:50:00Z"}}
+                """));
+
+        // THEN
+        assertEquals(Optional.of(new ChallengeOutcome("c-3", "u-3", ChallengeVerdict.APPROVED,
+                OffsetDateTime.of(2026, 10, 1, 11, 50, 0, 0, ZoneOffset.UTC))), outcome);
+    }
+
+    @Test
+    @DisplayName("Mid-migration: contract ids with the legacy resultado still at the root")
+    void parse_contractIdsWithLegacyResultado_readsResultado() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_user\":\"u-4\",\"id_course\":\"c-4\",\"resultado\":\"DESAPROBADO\"}"));
+
+        // THEN
+        assertEquals(Optional.of(new ChallengeOutcome("c-4", "u-4", ChallengeVerdict.DISAPPROVED, OCCURRED_AT)),
+                outcome);
+    }
+
+    @Test
+    @DisplayName("When both names are sent, the contract one wins")
+    void parse_bothNamesPresent_prefersContractNames() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                """
+                {"id_user":"u-new","studentId":"u-old","id_course":"c-new","courseId":"c-old",
+                 "resultado":"DESAPROBADO","result":{"status":"APPROVED"}}
+                """));
+
+        // THEN
+        assertEquals(new ChallengeOutcome("c-new", "u-new", ChallengeVerdict.APPROVED, OCCURRED_AT),
+                outcome.orElseThrow());
+    }
+
+    @Test
+    @DisplayName("Unreadable, missing or non-object payloads are skipped without failing")
+    void parse_badPayloads_returnEmpty() {
+        assertTrue(parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED, "{ not json")).isEmpty());
+        assertTrue(parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED, null)).isEmpty());
+        assertTrue(parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED, "\"text\"")).isEmpty());
+    }
+}
