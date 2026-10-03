@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.configs.audit.AuditProperties;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditProperties;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;

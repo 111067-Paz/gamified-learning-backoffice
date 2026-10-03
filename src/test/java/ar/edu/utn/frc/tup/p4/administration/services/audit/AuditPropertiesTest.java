@@ -1,4 +1,4 @@
-package ar.edu.utn.frc.tup.p4.administration.configs.audit;
+package ar.edu.utn.frc.tup.p4.administration.services.audit;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -71,6 +71,49 @@ class AuditPropertiesTest {
 
         // WHEN / THEN
         assertEquals("identity.audit.events", properties.resolvedTopic());
+    }
+
+    @ParameterizedTest(name = "topic \"{0}\" fails the startup")
+    @ValueSource(strings = {"identity audit events", "identity.audit#events", "auditoría"})
+    @DisplayName("A non-blank topic that Kafka would reject fails the startup naming the property")
+    void bind_invalidTopic_failsStartup(String invalid) {
+        // GIVEN
+        ApplicationContextRunner configured = runner.withPropertyValues("app.audit.topic=" + invalid);
+
+        // WHEN
+        configured.run(context -> {
+            // THEN
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).hasStackTraceContaining("app.audit.topic");
+        });
+    }
+
+    @Test
+    @DisplayName("A topic longer than Kafka's 249 characters fails the startup")
+    void bind_topicTooLong_failsStartup() {
+        // GIVEN
+        ApplicationContextRunner configured = runner.withPropertyValues("app.audit.topic=" + "a".repeat(250));
+
+        // WHEN
+        configured.run(context -> {
+            // THEN
+            assertThat(context).hasFailed();
+        });
+    }
+
+    @Test
+    @DisplayName("A topic of exactly 249 characters is accepted")
+    void bind_topicAtMaxLength_isAccepted() {
+        // GIVEN
+        String longest = "a".repeat(249);
+        ApplicationContextRunner configured = runner.withPropertyValues("app.audit.topic=" + longest);
+
+        // WHEN
+        configured.run(context -> {
+            // THEN
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(AuditProperties.class).resolvedTopic()).isEqualTo(longest);
+        });
     }
 
     /** Registers only the audit settings in the test context. */
