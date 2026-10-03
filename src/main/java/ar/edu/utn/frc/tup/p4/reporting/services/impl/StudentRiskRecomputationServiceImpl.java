@@ -74,6 +74,16 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
     @Override
     @Transactional
     public StudentActivitySummaryDto recomputeStudentRisk(String courseId, String studentId, OffsetDateTime now) {
+        return recomputeStudentRisk(courseId, studentId, now, false);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public StudentActivitySummaryDto recomputeStudentRisk(String courseId, String studentId, OffsetDateTime now,
+            boolean firstEvaluation) {
         if (courseId == null || courseId.isBlank()) {
             throw new IllegalArgumentException("Course ID must not be null or blank");
         }
@@ -85,12 +95,14 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
         String trimmedCourseId = courseId.trim();
         String trimmedStudentId = studentId.trim();
 
-        // 1. Retrieve or initialize StudentActivitySummary entity
-        boolean isFirstComputation = !studentActivitySummaryRepository
-                .findByCourseIdAndStudentId(trimmedCourseId, trimmedStudentId).isPresent();
+        // 1. Retrieve or initialize StudentActivitySummary entity.
+        // A summary the caller just created (the read model projector)
+        // exists but was never evaluated: its default GREEN is no level.
+        Optional<StudentActivitySummary> stored = studentActivitySummaryRepository
+                .findByCourseIdAndStudentId(trimmedCourseId, trimmedStudentId);
+        boolean isFirstComputation = firstEvaluation || stored.isEmpty();
 
-        StudentActivitySummary entity = studentActivitySummaryRepository
-                .findByCourseIdAndStudentId(trimmedCourseId, trimmedStudentId)
+        StudentActivitySummary entity = stored
                 .orElseGet(() -> createInitialSummary(trimmedCourseId, trimmedStudentId, evaluationTime));
 
         RiskLevel previousLevel = isFirstComputation ? null : entity.getRiskLevel();

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ProjectionCheckpoint;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -41,28 +42,24 @@ public interface IngestedEventRepository extends JpaRepository<IngestedEvent, UU
     // bound is redundant with the OR, but it is what lets PostgreSQL start the
     // index scan at the checkpoint instead of filtering every older event.
     /**
-     * Events of the given types received after a position, oldest first.
-     *
+     * Events of the given types received after a checkpoint, oldest first.
      * @param eventTypes event types to project
-     * @param afterReceivedAt receivedAt of the last projected event
-     * @param afterId row id of the last projected event
+     * @param after checkpoint: last projected receivedAt and row id
      * @param receivedUntil latest receivedAt to include
      * @param limit page holding the maximum number of events to return
      * @return the events, empty when nothing new arrived
      */
-    @SuppressWarnings("PMD.CommentSize")
     @Query("""
             select e from IngestedEvent e
             where e.eventType in :eventTypes
-              and e.receivedAt >= :afterReceivedAt
-              and (e.receivedAt > :afterReceivedAt
-                   or (e.receivedAt = :afterReceivedAt and e.id > :afterId))
+              and e.receivedAt >= :#{#after.lastReceivedAt}
+              and (e.receivedAt > :#{#after.lastReceivedAt}
+                   or (e.receivedAt = :#{#after.lastReceivedAt} and e.id > :#{#after.lastEventRowId}))
               and e.receivedAt <= :receivedUntil
             order by e.receivedAt asc, e.id asc
             """)
     List<IngestedEvent> findProjectableAfter(@Param("eventTypes") Collection<String> eventTypes,
-            @Param("afterReceivedAt") OffsetDateTime afterReceivedAt,
-            @Param("afterId") UUID afterId,
+            @Param("after") ProjectionCheckpoint after,
             @Param("receivedUntil") OffsetDateTime receivedUntil,
             Pageable limit);
 }

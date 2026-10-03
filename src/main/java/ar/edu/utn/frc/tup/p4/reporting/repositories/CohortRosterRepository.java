@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.repositories;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortRoster;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -47,4 +48,12 @@ public interface CohortRosterRepository extends JpaRepository<CohortRoster, Coho
      * @return total count of enrolled students
      */
     long countByCourseId(String courseId);
+
+    /**
+     * Courses with at least one enrolled student.
+     *
+     * @return the distinct course identifiers
+     */
+    @Query("select distinct e.courseId from CohortRoster e")
+    List<String> findDistinctCourseIds();
 }

@@ -83,7 +83,8 @@ public class ChallengeOutcomeParser {
         if (status == null) {
             status = text(payload, "resultado");
         }
-        OffsetDateTime completedAt = instantOr(text(result, "completedAt"), event.getOccurredAt());
+        OffsetDateTime completedAt =
+                notAfterReceipt(instantOr(text(result, "completedAt"), event.getOccurredAt()), event);
         return Optional.of(new ChallengeOutcome(courseId, studentId, verdictOf(event, status), completedAt));
     }
 
@@ -124,6 +125,27 @@ public class ChallengeOutcomeParser {
         }
         String text = value.asText().trim();
         return text.isEmpty() ? null : text;
+    }
+
+    // completedAt and the envelope occurredAt both come from the producer's
+    // clock, so a clock running ahead moves both. receivedAt is stamped by the
+    // Backoffice on ingestion: it is the only instant this service trusts.
+    /**
+     * Caps the activity instant at the receipt: a future one would freeze
+     * lastActivityAt and hide the student's inactivity.
+     *
+     * @param completedAt the instant sent by the producer, may be null
+     * @param event the stored event, for its receivedAt and id
+     * @return completedAt, or the receivedAt when it is later
+     */
+    static OffsetDateTime notAfterReceipt(OffsetDateTime completedAt, IngestedEvent event) {
+        OffsetDateTime receivedAt = event.getReceivedAt();
+        if (completedAt == null || receivedAt == null || !completedAt.isAfter(receivedAt)) {
+            return completedAt;
+        }
+        log.warn("Activity instant {} is after the receipt of eventId={}, capped to {}",
+                completedAt, event.getEventId(), receivedAt);
+        return receivedAt;
     }
 
     /**
