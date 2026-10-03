@@ -1,0 +1,287 @@
+package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
+
+import ar.edu.utn.frc.tup.p4.reporting.entities.StudentActivitySummary;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentActivitySummaryRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
+import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.WebApplicationContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * HU12 integration suite on a real PostgreSQL (#314): the request goes through
+ * the Gateway filter, the panel, the real ReportScopeResolver and the real
+ * tenant context, and the read model is filtered by the V20 policies.
+ * TeacherPanelAccessIntegrationTest covers the same access rules on H2 with a
+ * mocked read model, and ReportingRlsIntegrationTest the policies alone over
+ * JDBC; this suite proves both work together through Hibernate.
+ */
+@SpringBootTest
+@Testcontainers(disabledWithoutDocker = true)
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
+@Tag("integration")
+@DisplayName("Teacher panel on PostgreSQL with row level security (HU12 #314)")
+class TeacherPanelRlsIntegrationTest {
+
+    private static final String PANEL_PATH = "/api/backoffice/reports/courses/{courseId}/teacher";
+    private static final String COURSE_A = "CURS-A";
+    private static final String COURSE_B = "CURS-B";
+    private static final String UNKNOWN_COURSE = "CURS-Z";
+    private static final String PROFESSOR = "usr-professor-a";
+    private static final String ADMIN = "usr-admin-1";
+    private static final String DENIED_MESSAGE = "The report is not available for this course";
+
+    /** Real PostgreSQL instance, same image as the project compose. */
+    @Container
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
+
+    /** T02 membership: false (fail-closed) unless a test says otherwise. */
+    @MockitoBean
+    private TeacherMembershipPort teacherMembershipPort;
+
+    private final WebApplicationContext webApplicationContext;
+    private final JdbcTemplate jdbcTemplate;
+    private final ReportScopeResolver reportScopeResolver;
+    private final StudentActivitySummaryRepository studentActivitySummaryRepository;
+    private final TransactionTemplate readOnlyTransaction;
+
+    private MockMvc mockMvc;
+
+    TeacherPanelRlsIntegrationTest(WebApplicationContext webApplicationContext, JdbcTemplate jdbcTemplate,
+                                   ReportScopeResolver reportScopeResolver,
+                                   StudentActivitySummaryRepository studentActivitySummaryRepository,
+                                   PlatformTransactionManager transactionManager) {
+        this.webApplicationContext = webApplicationContext;
+        this.jdbcTemplate = jdbcTemplate;
+        this.reportScopeResolver = reportScopeResolver;
+        this.studentActivitySummaryRepository = studentActivitySummaryRepository;
+        this.readOnlyTransaction = new TransactionTemplate(transactionManager);
+        this.readOnlyTransaction.setReadOnly(true);
+    }
+
+    @DynamicPropertySource
+    static void registerPostgres(DynamicPropertyRegistry registry) {
+        ReportingPostgresTestProperties.register(registry, POSTGRES);
+    }
+
+    /**
+     * Loads two courses through the container superuser, which bypasses RLS:
+     * course A approves 10 of 20 attempts (50%), course B 10 of 10 (100%), so a
+     * rate mixing both courses (66.67%) would show in the panel of A.
+     */
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
+        jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
+        jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
+        insertStudent(COURSE_A, "a-green", 8, 2, "GREEN");
+        insertStudent(COURSE_A, "a-red", 2, 8, "RED");
+        insertStudent(COURSE_B, "b-green", 10, 0, "GREEN");
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("A professor of course A reads only the students of course A (A to A, 200)")
+    void getTeacherPanel_professorOfTheCourse_returnsOnlyItsStudents() throws Exception {
+        // GIVEN
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+
+        // WHEN / THEN
+        mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.courseId").value(COURSE_A))
+                .andExpect(jsonPath("$.students.length()").value(2))
+                .andExpect(jsonPath("$.students[*].studentId", containsInAnyOrder("a-green", "a-red")));
+    }
+
+    @Test
+    @DisplayName("The aggregates of course A use only course A: no cross-course comparison (CA4)")
+    void getTeacherPanel_professorOfTheCourse_aggregatesOnlyItsCourse() throws Exception {
+        // GIVEN
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+
+        // WHEN / THEN: 50% is course A alone; mixing in course B would give 66.67%
+        mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.courseApprovalRate").value(50.0))
+                .andExpect(jsonPath("$.riskDistribution.GREEN").value(1))
+                .andExpect(jsonPath("$.riskDistribution.YELLOW").value(0))
+                .andExpect(jsonPath("$.riskDistribution.RED").value(1));
+    }
+
+    @Test
+    @DisplayName("A professor of course A asking for course B gets 403 without its data (A to B)")
+    void getTeacherPanel_professorOfAnotherCourse_returns403WithoutItsData() throws Exception {
+        // GIVEN: member of A only; the mock answers false for B
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+
+        // WHEN / THEN
+        mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_B))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(content().string(not(containsString("b-green"))));
+    }
+
+    @Test
+    @DisplayName("A professor without any membership gets 403 (fail-closed)")
+    void getTeacherPanel_professorWithoutMembership_returns403() throws Exception {
+        // GIVEN: no membership stubbed, the port answers false
+
+        // WHEN / THEN
+        mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    @DisplayName("A professor asking for a course that does not exist gets 403, not 404")
+    void getTeacherPanel_professorUnknownCourse_returns403WithoutRevealingExistence() throws Exception {
+        // GIVEN: the course has no rows and the professor is not a member
+
+        // WHEN / THEN
+        mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", UNKNOWN_COURSE))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("ADMIN reads any course, with only the rows of that course (ADMIN 200)")
+    void getTeacherPanel_admin_readsAnyCourseWithOnlyItsRows() throws Exception {
+        // GIVEN: ADMIN needs no membership
+
+        // WHEN / THEN
+        mockMvc.perform(panelAs(ADMIN, "ADMIN", COURSE_B))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.students.length()").value(1))
+                .andExpect(jsonPath("$.students[0].studentId").value("b-green"))
+                .andExpect(jsonPath("$.courseApprovalRate").value(100.0));
+    }
+
+    @Test
+    @DisplayName("ADMIN asking for a course without rows gets 404")
+    void getTeacherPanel_adminUnknownCourse_returns404() throws Exception {
+        // GIVEN: no rows for the course
+
+        // WHEN / THEN
+        mockMvc.perform(panelAs(ADMIN, "ADMIN", UNKNOWN_COURSE))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Inside a course A scope the database hides course B even if the code asks for it")
+    void resolve_professorScopedToCourse_databaseHidesOtherCourses() {
+        // GIVEN
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        authenticateAs(PROFESSOR, "PROFESSOR");
+
+        // WHEN
+        List<Integer> visible = readOnlyTransaction.execute(status -> {
+            reportScopeResolver.resolve(COURSE_A);
+            return List.of(
+                    studentActivitySummaryRepository.findByCourseId(COURSE_A).size(),
+                    studentActivitySummaryRepository.findByCourseId(COURSE_B).size());
+        });
+
+        // THEN
+        assertEquals(List.of(2, 0), visible);
+    }
+
+    @Test
+    @DisplayName("Only ADMIN gets the platform scope (ALL), which sees every course")
+    void resolve_adminWithoutCourse_seesEveryCourse() {
+        // GIVEN
+        authenticateAs(ADMIN, "ADMIN");
+
+        AtomicReference<ReportScope> scope = new AtomicReference<>();
+
+        // WHEN
+        Integer visibleRows = readOnlyTransaction.execute(status -> {
+            scope.set(reportScopeResolver.resolve(""));
+            List<StudentActivitySummary> rows = studentActivitySummaryRepository.findAll();
+            return rows.size();
+        });
+
+        // THEN
+        assertTrue(scope.get().isAllCourses());
+        assertEquals(3, visibleRows);
+    }
+
+    @Test
+    @DisplayName("A professor never gets the platform scope (ALL), even being a member of a course")
+    void resolve_professorWithoutCourse_isDenied() {
+        // GIVEN
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        authenticateAs(PROFESSOR, "PROFESSOR");
+
+        // WHEN
+        AccessDeniedException denial = assertThrows(AccessDeniedException.class,
+                () -> readOnlyTransaction.execute(status -> reportScopeResolver.resolve("")));
+
+        // THEN
+        assertEquals(DENIED_MESSAGE, denial.getMessage());
+    }
+
+    private static MockHttpServletRequestBuilder panelAs(String userId, String roles, String courseId) {
+        return get(PANEL_PATH, courseId)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", userId)
+                .header("X-User-Roles", roles);
+    }
+
+    private static void authenticateAs(String userId, String role) {
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+    }
+
+    private void insertStudent(String courseId, String studentId, int passed, int failed, String riskLevel) {
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
+                courseId, studentId);
+        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
+                        + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, ?, ?, ?, ?)",
+                courseId, studentId, passed + failed, passed, failed, riskLevel);
+    }
+}
