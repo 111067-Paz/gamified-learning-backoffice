@@ -26,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.net.URI;
 import java.util.UUID;
 
 /**
@@ -44,15 +45,15 @@ public class ReportExportController {
      * Triggers an asynchronous report export job.
      *
      * @param request configuration payload
-     * @return created export job metadata
+     * @return created export job metadata with 202 Accepted
      */
     @Operation(
             summary = "Request report export",
-            description = "Roles: `ADMIN`, `PROFESSOR`. Initiates an async export and emits EXPORT_READY.")
+            description = "Roles: `ADMIN`, `PROFESSOR`. Initiates async export and emits EXPORT_READY.")
     @ApiResponses(value = {
             @ApiResponse(
-                    responseCode = "201",
-                    description = "Export job created successfully",
+                    responseCode = "202",
+                    description = "Export job accepted and queued for processing",
                     content = @Content(schema = @Schema(implementation = ExportJobResponseDto.class))),
             @ApiResponse(
                     responseCode = "400",
@@ -72,7 +73,10 @@ public class ReportExportController {
     public ResponseEntity<ExportJobResponseDto> requestExport(
             @Valid @RequestBody final ExportRequestDto request) {
         final ExportJobResponseDto response = reportExportService.requestExport(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        final URI location = URI.create("/api/backoffice/reports/exports/" + response.getJobId());
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .location(location)
+                .body(response);
     }
 
     /**

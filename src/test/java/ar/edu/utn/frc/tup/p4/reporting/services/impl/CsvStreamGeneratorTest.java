@@ -67,6 +67,29 @@ class CsvStreamGeneratorTest {
     }
 
     @Test
+    @DisplayName("writeCsv neutralizes formulas starting with =, +, -, @, tab, cr per OWASP CWE-1236")
+    void writeCsv_formulaInjection_neutralizedWithSingleQuote() throws IOException {
+        // GIVEN
+        List<String> headers = List.of("studentId", "formulaField");
+        List<List<String>> rows = List.of(
+                List.of("=cmd|'/C calc'!A0", "+SUM(A1:A10)"),
+                List.of("-1+1", "@SUM(B1:B10)"),
+                List.of("\tTAB_MALICIOUS", "Normal text")
+        );
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        // WHEN
+        csvStreamGenerator.writeCsv(headers, rows, out);
+
+        // THEN
+        String expected = "studentId,formulaField\r\n"
+                + "'=cmd|'/C calc'!A0,'+SUM(A1:A10)\r\n"
+                + "'-1+1,'@SUM(B1:B10)\r\n"
+                + "'\tTAB_MALICIOUS,Normal text\r\n";
+        assertEquals(expected, out.toString(StandardCharsets.UTF_8));
+    }
+
+    @Test
     @DisplayName("writeCsv handles null fields and null rows gracefully")
     void writeCsv_nullFields_renderedAsEmpty() throws IOException {
         // GIVEN
@@ -94,8 +117,12 @@ class CsvStreamGeneratorTest {
         List<String> headers = List.of("id");
         List<List<String>> rows = List.of();
 
-        // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> csvStreamGenerator.writeCsv(headers, rows, null));
+        // WHEN
+        org.junit.jupiter.api.function.Executable action =
+                () -> csvStreamGenerator.writeCsv(headers, rows, null);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, action);
     }
 
     @Test

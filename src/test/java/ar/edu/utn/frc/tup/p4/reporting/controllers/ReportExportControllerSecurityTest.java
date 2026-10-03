@@ -33,8 +33,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests that ReportExportController enforces @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR),
- * allowing ADMIN and PROFESSOR while rejecting unauthorized roles or unauthenticated requests.
+ * Security tests verifying @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR) on ReportExportController.
  */
 @Tag("security")
 @Tag("unit")
@@ -79,62 +78,84 @@ class ReportExportControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("ADMIN puede solicitar exportación y descargar")
-    void requestExport_admin_allowed() {
+    @DisplayName("ADMIN role is authorized to request report exports")
+    void requestExport_admin_isAllowed() {
+        // GIVEN
         authenticateAs("ADMIN");
-        ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
-        when(reportExportService.requestExport(any())).thenReturn(ExportJobResponseDto.builder().build());
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.DYNAMIC_METRICS)
+                .build();
+        when(reportExportService.requestExport(any())).thenReturn(ExportJobResponseDto.builder().jobId(UUID.randomUUID()).build());
 
+        // WHEN
         ResponseEntity<ExportJobResponseDto> response = controller.requestExport(request);
 
+        // THEN
         assertNotNull(response);
         verify(reportExportService).requestExport(any());
     }
 
     @Test
-    @DisplayName("PROFESSOR puede solicitar exportación")
-    void requestExport_professor_allowed() {
+    @DisplayName("PROFESSOR role is authorized to request report exports for courses")
+    void requestExport_professor_isAllowed() {
+        // GIVEN
         authenticateAs("PROFESSOR");
-        ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.COHORT_SUMMARY).courseId("CS-101").build();
-        when(reportExportService.requestExport(any())).thenReturn(ExportJobResponseDto.builder().build());
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.COHORT_SUMMARY)
+                .courseId("CS-101")
+                .build();
+        when(reportExportService.requestExport(any())).thenReturn(ExportJobResponseDto.builder().jobId(UUID.randomUUID()).build());
 
+        // WHEN
         ResponseEntity<ExportJobResponseDto> response = controller.requestExport(request);
 
+        // THEN
         assertNotNull(response);
         verify(reportExportService).requestExport(any());
     }
 
     @Test
-    @DisplayName("STUDENT es rechazado con 403 AccessDeniedException")
-    void requestExport_student_denied() {
+    @DisplayName("STUDENT role is rejected with 403 AccessDeniedException")
+    void requestExport_student_isDenied() {
+        // GIVEN
         authenticateAs("STUDENT");
-        ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.DYNAMIC_METRICS)
+                .build();
 
+        // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> controller.requestExport(request));
         verifyNoInteractions(reportExportService);
     }
 
     @Test
-    @DisplayName("Usuario anónimo es rechazado")
-    void requestExport_anonymous_denied() {
+    @DisplayName("Anonymous unauthenticated caller is rejected")
+    void requestExport_anonymous_isDenied() {
+        // GIVEN
         SecurityContextHolder.clearContext();
-        ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.DYNAMIC_METRICS)
+                .build();
 
+        // WHEN / THEN
         assertThrows(Exception.class, () -> controller.requestExport(request));
         verifyNoInteractions(reportExportService);
     }
 
     @Test
-    @DisplayName("PROFESSOR puede descargar exportación")
-    void downloadExport_professor_allowed() {
+    @DisplayName("PROFESSOR role is authorized to download report exports")
+    void downloadExport_professor_isAllowed() {
+        // GIVEN
         authenticateAs("PROFESSOR");
         UUID jobId = UUID.randomUUID();
         when(reportExportService.downloadExport(jobId)).thenReturn(
                 ExportDownloadDto.builder().fileName("test.csv").contentType("text/csv").content(new byte[0]).build()
         );
 
+        // WHEN
         ResponseEntity<byte[]> response = controller.downloadExport(jobId);
 
+        // THEN
         assertNotNull(response);
         verify(reportExportService).downloadExport(jobId);
     }

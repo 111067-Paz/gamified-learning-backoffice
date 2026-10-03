@@ -1,19 +1,15 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
-import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
-import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobSummaryProjection;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
-import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
-import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
-import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,9 +17,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.modelmapper.ModelMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -43,8 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -60,28 +54,22 @@ class ReportExportServiceImplTest {
     private ExportJobRepository exportJobRepository;
 
     @Mock
-    private CsvStreamGenerator csvStreamGenerator;
-
-    @Mock
-    private CohortSummaryQuery cohortSummaryQuery;
-
-    @Mock
-    private DomainEventOutbox domainEventOutbox;
+    private AsyncReportExportProcessor asyncProcessor;
 
     @Mock
     private ReportScopeResolver reportScopeResolver;
 
+    private ModelMapper modelMapper;
     private ReportExportServiceImpl reportExportService;
 
     @BeforeEach
     void setUp() {
-        ReportDatasetFormatter datasetFormatter = new ReportDatasetFormatter(cohortSummaryQuery);
+        modelMapper = new ModelMapper();
         reportExportService = new ReportExportServiceImpl(
                 exportJobRepository,
-                csvStreamGenerator,
-                datasetFormatter,
-                domainEventOutbox,
-                Optional.of(reportScopeResolver)
+                asyncProcessor,
+                Optional.of(reportScopeResolver),
+                modelMapper
         );
     }
 
@@ -91,7 +79,7 @@ class ReportExportServiceImplTest {
     }
 
     @Test
-    @DisplayName("requestExport as ADMIN with platform scope creates job, generates CSV and emits EXPORT_READY outbox event")
+    @DisplayName("requestExport as ADMIN creates pending job and dispatches async execution")
     void requestExport_adminPlatformScope_success() {
         // GIVEN
         setAuth(USER_ADMIN, "ROLE_ADMIN");
@@ -100,8 +88,6 @@ class ReportExportServiceImplTest {
                 .format(ExportFormat.CSV)
                 .build();
 
-        byte[] fakeCsv = "metric,value\r\n".getBytes(StandardCharsets.UTF_8);
-        when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenReturn(fakeCsv);
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         // WHEN
@@ -109,20 +95,13 @@ class ReportExportServiceImplTest {
 
         // THEN
         assertNotNull(response);
-        assertEquals(ExportStatus.COMPLETED, response.getStatus());
+        assertEquals(ExportStatus.PENDING, response.getStatus());
         assertEquals(ExportType.DYNAMIC_METRICS, response.getExportType());
-
-        ArgumentCaptor<OutboxEventRequestDto> outboxCaptor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
-        verify(domainEventOutbox).append(outboxCaptor.capture());
-
-        OutboxEventRequestDto captured = outboxCaptor.getValue();
-        assertEquals("ReportExport", captured.getAggregateType());
-        assertEquals("EXPORT_READY", captured.getEventType());
-        assertEquals("notifications.events", captured.getTopic());
+        verify(asyncProcessor).processExportAsync(any(UUID.class));
     }
 
     @Test
-    @DisplayName("requestExport as PROFESSOR for assigned course queries cohort summaries, generates CSV and sets course partition key")
+    @DisplayName("requestExport as PROFESSOR for assigned course resolves scope and dispatches async job")
     void requestExport_professorCourseScope_success() {
         // GIVEN
         setAuth(USER_PROF, "ROLE_PROFESSOR");
@@ -131,18 +110,6 @@ class ReportExportServiceImplTest {
                 .courseId(COURSE_ID)
                 .build();
 
-        StudentActivitySummaryDto student = StudentActivitySummaryDto.builder()
-                .studentId("std-1")
-                .courseId(COURSE_ID)
-                .attempts(5)
-                .passed(4)
-                .failed(1)
-                .riskLevel(RiskLevel.GREEN)
-                .build();
-
-        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(student));
-        byte[] fakeCsv = "studentId,courseId\r\nstd-1,CS-101\r\n".getBytes(StandardCharsets.UTF_8);
-        when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenReturn(fakeCsv);
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         // WHEN
@@ -150,53 +117,49 @@ class ReportExportServiceImplTest {
 
         // THEN
         assertNotNull(response);
-        assertEquals(ExportStatus.COMPLETED, response.getStatus());
+        assertEquals(ExportStatus.PENDING, response.getStatus());
         assertEquals(COURSE_ID, response.getCourseId());
-
         verify(reportScopeResolver).resolve(COURSE_ID);
-        ArgumentCaptor<OutboxEventRequestDto> outboxCaptor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
-        verify(domainEventOutbox).append(outboxCaptor.capture());
-        assertEquals(COURSE_ID, outboxCaptor.getValue().getPartitionKey());
+        verify(asyncProcessor).processExportAsync(any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("requestExport for COHORT_SUMMARY without courseId fails fast with 400 Bad Request")
+    void requestExport_cohortSummaryWithoutCourse_throwsBadRequest() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.COHORT_SUMMARY)
+                .build();
+
+        // WHEN
+        org.junit.jupiter.api.function.Executable action =
+                () -> reportExportService.requestExport(request);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
     }
 
     @Test
     @DisplayName("requestExport throws IllegalArgumentException when request or exportType is null")
     void requestExport_invalidInputs_throwsIllegalArgumentException() {
+        // GIVEN
         setAuth(USER_ADMIN, "ROLE_ADMIN");
+
+        // WHEN / THEN
         assertThrows(IllegalArgumentException.class, () -> reportExportService.requestExport(null));
         assertThrows(IllegalArgumentException.class, () -> reportExportService.requestExport(new ExportRequestDto()));
     }
 
     @Test
-    @DisplayName("requestExport handles generation error by marking job FAILED and skipping outbox emission")
-    void requestExport_generationFailure_marksFailed() {
-        // GIVEN
-        setAuth(USER_ADMIN, "ROLE_ADMIN");
-        ExportRequestDto request = ExportRequestDto.builder()
-                .exportType(ExportType.DYNAMIC_METRICS)
-                .build();
-
-        when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenThrow(new RuntimeException("CSV error"));
-        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        // WHEN
-        ExportJobResponseDto response = reportExportService.requestExport(request);
-
-        // THEN
-        assertNotNull(response);
-        assertEquals(ExportStatus.FAILED, response.getStatus());
-        assertEquals("CSV error", response.getErrorMessage());
-        verify(domainEventOutbox, never()).append(any());
-    }
-
-    @Test
-    @DisplayName("getExportJob allows access to requester and returns job details")
+    @DisplayName("getExportJob allows access to requester and returns projection details without loading blob")
     void getExportJob_ownerAccess_success() {
         // GIVEN
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         UUID jobId = UUID.randomUUID();
-        ExportJob job = createMockJob(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
-        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        ExportJobSummaryProjection projection = createMockProjection(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
+        when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.of(projection));
 
         // WHEN
         ExportJobResponseDto response = reportExportService.getExportJob(jobId);
@@ -208,26 +171,36 @@ class ReportExportServiceImplTest {
     }
 
     @Test
-    @DisplayName("getExportJob throws AccessDeniedException when another non-admin user accesses the job")
+    @DisplayName("getExportJob throws AccessDeniedException when non-admin user accesses foreign job")
     void getExportJob_foreignUserAccess_throwsAccessDenied() {
         // GIVEN
         setAuth("other-prof", "ROLE_PROFESSOR");
         UUID jobId = UUID.randomUUID();
-        ExportJob job = createMockJob(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
-        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        ExportJobSummaryProjection projection = createMockProjection(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
+        when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.of(projection));
 
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> reportExportService.getExportJob(jobId));
+        // WHEN
+        org.junit.jupiter.api.function.Executable action =
+                () -> reportExportService.getExportJob(jobId);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
     }
 
     @Test
     @DisplayName("getExportJob throws 404 NOT_FOUND when job does not exist")
     void getExportJob_notFound_throwsNotFound() {
+        // GIVEN
         setAuth(USER_ADMIN, "ROLE_ADMIN");
         UUID jobId = UUID.randomUUID();
-        when(exportJobRepository.findById(jobId)).thenReturn(Optional.empty());
+        when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.empty());
 
-        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> reportExportService.getExportJob(jobId));
+        // WHEN
+        org.junit.jupiter.api.function.Executable action =
+                () -> reportExportService.getExportJob(jobId);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
     }
 
@@ -255,8 +228,8 @@ class ReportExportServiceImplTest {
     }
 
     @Test
-    @DisplayName("downloadExport throws 410 GONE when download link has expired")
-    void downloadExport_expired_throwsGone() {
+    @DisplayName("downloadExport throws 410 GONE when download link has expired and purges binary content")
+    void downloadExport_expired_throwsGoneAndPurgesContent() {
         // GIVEN
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         UUID jobId = UUID.randomUUID();
@@ -265,11 +238,14 @@ class ReportExportServiceImplTest {
 
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
 
-        // WHEN / THEN
-        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> reportExportService.downloadExport(jobId));
+        // WHEN
+        org.junit.jupiter.api.function.Executable action =
+                () -> reportExportService.downloadExport(jobId);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.GONE, ex.getStatusCode());
-        assertEquals(ExportStatus.EXPIRED, job.getStatus());
-        verify(exportJobRepository).save(job);
+        verify(exportJobRepository).purgeExpiredJobContent(jobId);
     }
 
     @Test
@@ -282,8 +258,12 @@ class ReportExportServiceImplTest {
 
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
 
-        // WHEN / THEN
-        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> reportExportService.downloadExport(jobId));
+        // WHEN
+        org.junit.jupiter.api.function.Executable action =
+                () -> reportExportService.downloadExport(jobId);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
     }
 
@@ -305,5 +285,23 @@ class ReportExportServiceImplTest {
         job.setExpiresAt(OffsetDateTime.now(ZoneOffset.UTC).plusHours(hoursToExpire));
         job.setDownloadUrl("/api/backoffice/reports/exports/" + jobId + "/download");
         return job;
+    }
+
+    private ExportJobSummaryProjection createMockProjection(UUID jobId, String requesterId, ExportStatus status, int hours) {
+        return new ExportJobSummaryProjection() {
+            @Override public UUID getId() { return jobId; }
+            @Override public String getRequesterId() { return requesterId; }
+            @Override public String getRequesterRole() { return "PROFESSOR"; }
+            @Override public String getCourseId() { return COURSE_ID; }
+            @Override public ExportType getExportType() { return ExportType.COHORT_SUMMARY; }
+            @Override public ExportFormat getFormat() { return ExportFormat.CSV; }
+            @Override public ExportStatus getStatus() { return status; }
+            @Override public String getFileName() { return "test.csv"; }
+            @Override public String getErrorMessage() { return null; }
+            @Override public String getDownloadUrl() { return "/api/backoffice/reports/exports/" + jobId + "/download"; }
+            @Override public OffsetDateTime getExpiresAt() { return OffsetDateTime.now(ZoneOffset.UTC).plusHours(hours); }
+            @Override public OffsetDateTime getCreatedAt() { return OffsetDateTime.now(ZoneOffset.UTC).minusHours(1); }
+            @Override public OffsetDateTime getCompletedAt() { return OffsetDateTime.now(ZoneOffset.UTC); }
+        };
     }
 }

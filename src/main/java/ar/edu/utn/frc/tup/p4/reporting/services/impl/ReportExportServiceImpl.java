@@ -1,21 +1,20 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
-import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
-import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobSummaryProjection;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
-import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.modelmapper.ModelMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -28,28 +27,19 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Implementation of {@link ReportExportService} for exports and notifications.
+ * Service implementation orchestrating asynchronous exports and downloads.
  */
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public final class ReportExportServiceImpl implements ReportExportService {
 
-    /** Default Kafka topic for outbox notifications. */
-    public static final String DEFAULT_NOTIFICATIONS_TOPIC = "notifications.events";
-
     /** CSV Content-Type with UTF-8 character encoding. */
     private static final String CSV_CONTENT_TYPE = "text/csv; charset=UTF-8";
-
-    /** DateTime formatter for file naming timestamps. */
-    private static final DateTimeFormatter FILE_TS_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
     /** Role name for administrator. */
     private static final String ROLE_ADMIN = "ROLE_ADMIN";
@@ -57,21 +47,14 @@ public final class ReportExportServiceImpl implements ReportExportService {
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
 
-    /** Generator for RFC 4180 compliant CSV buffers. */
-    private final CsvStreamGenerator csvStreamGenerator;
-
-    /** Helper formatter for report datasets into tabular rows. */
-    private final ReportDatasetFormatter datasetFormatter;
-
-    /** Transactional outbox writer for platform domain events. */
-    private final DomainEventOutbox domainEventOutbox;
+    /** Background processor for async export execution. */
+    private final AsyncReportExportProcessor asyncProcessor;
 
     /** Optional resolver for row-level security course scope. */
     private final Optional<ReportScopeResolver> reportScopeResolver;
 
-    /** Destination topic name for notifications. */
-    @Value("${app.notifications.topic:" + DEFAULT_NOTIFICATIONS_TOPIC + "}")
-    private String notificationsTopic = DEFAULT_NOTIFICATIONS_TOPIC;
+    /** Injected ModelMapper for DTO conversion. */
+    private final ModelMapper modelMapper;
 
     /**
      * {@inheritDoc}
@@ -89,17 +72,18 @@ public final class ReportExportServiceImpl implements ReportExportService {
         final String requesterRole = isAdmin ? "ADMIN" : "PROFESSOR";
         final String courseId = StringUtils.hasText(request.getCourseId()) ? request.getCourseId().trim() : null;
 
+        if (request.getExportType() == ExportType.COHORT_SUMMARY && (courseId == null || courseId.isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Course ID is mandatory for COHORT_SUMMARY");
+        }
+
         validateScope(isAdmin, courseId);
 
         final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId);
-        executeJob(job);
-
         final ExportJob savedJob = exportJobRepository.save(job);
-        if (savedJob.getStatus() == ExportStatus.COMPLETED) {
-            publishExportReadyEvent(savedJob);
-        }
 
-        return mapToDto(savedJob);
+        asyncProcessor.processExportAsync(savedJob.getId());
+
+        return modelMapper.map(savedJob, ExportJobResponseDto.class);
     }
 
     /**
@@ -108,13 +92,14 @@ public final class ReportExportServiceImpl implements ReportExportService {
     @Override
     @Transactional
     public ExportJobResponseDto getExportJob(final UUID jobId) {
-        final ExportJob job = findJobById(jobId);
+        final ExportJobSummaryProjection summary = exportJobRepository.findSummaryById(jobId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
         final Authentication caller = getAuthenticatedCaller();
 
-        validateJobAccess(job, caller);
-        checkAndApplyExpiration(job);
+        validateProjectionAccess(summary, caller);
+        checkAndApplyProjectionExpiration(summary);
 
-        return mapToDto(job);
+        return mapProjectionToDto(summary);
     }
 
     /**
@@ -123,12 +108,14 @@ public final class ReportExportServiceImpl implements ReportExportService {
     @Override
     @Transactional
     public ExportDownloadDto downloadExport(final UUID jobId) {
-        final ExportJob job = findJobById(jobId);
+        final ExportJob job = exportJobRepository.findById(jobId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
         final Authentication caller = getAuthenticatedCaller();
 
         validateJobAccess(job, caller);
 
-        if (checkAndApplyExpiration(job)) {
+        if (job.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))) {
+            exportJobRepository.purgeExpiredJobContent(job.getId());
             throw new ResponseStatusException(HttpStatus.GONE, "Export download link has expired");
         }
 
@@ -175,63 +162,11 @@ public final class ReportExportServiceImpl implements ReportExportService {
         return job;
     }
 
-    private void executeJob(final ExportJob job) {
-        try {
-            processExport(job);
-        } catch (Exception ex) {
-            log.error("Failed to process export job {}", job.getId(), ex);
-            job.setStatus(ExportStatus.FAILED);
-            job.setErrorMessage(ex.getMessage());
-            job.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
+    private void validateProjectionAccess(final ExportJobSummaryProjection summary, final Authentication caller) {
+        final boolean isAdmin = hasAuthority(caller, ROLE_ADMIN);
+        if (!isAdmin && !summary.getRequesterId().equals(caller.getName())) {
+            throw new AccessDeniedException("Access denied: You can only access your own export jobs");
         }
-    }
-
-    private void processExport(final ExportJob job) {
-        job.setStatus(ExportStatus.PROCESSING);
-        final String timestamp = OffsetDateTime.now(ZoneOffset.UTC).format(FILE_TS_FORMATTER);
-
-        final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
-        final List<List<String>> rows = datasetFormatter.getRows(job.getExportType(), job.getCourseId(), timestamp);
-
-        final byte[] csvBytes = csvStreamGenerator.generateCsvBytes(headers, rows);
-        final String coursePrefix = job.getCourseId() != null ? job.getCourseId() + "_" : "";
-        final String typeName = job.getExportType().name().toLowerCase(Locale.ROOT);
-        final String fileName = "export_" + typeName + "_" + coursePrefix + timestamp + ".csv";
-
-        job.setFileContent(csvBytes);
-        job.setFileName(fileName);
-        job.setStatus(ExportStatus.COMPLETED);
-        job.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
-    }
-
-    private void publishExportReadyEvent(final ExportJob job) {
-        final ExportReadyEventPayload payload = ExportReadyEventPayload.builder()
-                .exportId(job.getId())
-                .requesterId(job.getRequesterId())
-                .courseId(job.getCourseId())
-                .format(job.getFormat().name())
-                .downloadUrl(job.getDownloadUrl())
-                .expiresAt(job.getExpiresAt())
-                .build();
-
-        final String topic = StringUtils.hasText(notificationsTopic) ? notificationsTopic : DEFAULT_NOTIFICATIONS_TOPIC;
-        final String partitionKey = job.getCourseId() != null ? job.getCourseId() : job.getId().toString();
-
-        domainEventOutbox.append(OutboxEventRequestDto.builder()
-                .aggregateType("ReportExport")
-                .aggregateId(job.getId().toString())
-                .partitionKey(partitionKey)
-                .eventType("EXPORT_READY")
-                .payload(payload)
-                .topic(topic)
-                .build());
-
-        log.info("Published EXPORT_READY outbox event for exportId {}", job.getId());
-    }
-
-    private ExportJob findJobById(final UUID jobId) {
-        return exportJobRepository.findById(jobId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
     }
 
     private void validateJobAccess(final ExportJob job, final Authentication caller) {
@@ -241,15 +176,11 @@ public final class ReportExportServiceImpl implements ReportExportService {
         }
     }
 
-    private boolean checkAndApplyExpiration(final ExportJob job) {
-        if (job.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))) {
-            if (job.getStatus() != ExportStatus.EXPIRED) {
-                job.setStatus(ExportStatus.EXPIRED);
-                exportJobRepository.save(job);
-            }
-            return true;
+    private void checkAndApplyProjectionExpiration(final ExportJobSummaryProjection summary) {
+        if (summary.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))
+                && summary.getStatus() != ExportStatus.EXPIRED) {
+            exportJobRepository.updateStatus(summary.getId(), ExportStatus.EXPIRED);
         }
-        return false;
     }
 
     private Authentication getAuthenticatedCaller() {
@@ -269,18 +200,21 @@ public final class ReportExportServiceImpl implements ReportExportService {
                 .anyMatch(a -> authority.equalsIgnoreCase(a) || authority.equalsIgnoreCase("ROLE_" + a));
     }
 
-    private ExportJobResponseDto mapToDto(final ExportJob job) {
+    private ExportJobResponseDto mapProjectionToDto(final ExportJobSummaryProjection summary) {
+        final ExportStatus currentStatus = summary.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))
+                ? ExportStatus.EXPIRED : summary.getStatus();
+
         return ExportJobResponseDto.builder()
-                .jobId(job.getId())
-                .status(job.getStatus())
-                .exportType(job.getExportType())
-                .format(job.getFormat())
-                .courseId(job.getCourseId())
-                .downloadUrl(job.getDownloadUrl())
-                .expiresAt(job.getExpiresAt())
-                .createdAt(job.getCreatedAt())
-                .completedAt(job.getCompletedAt())
-                .errorMessage(job.getErrorMessage())
+                .jobId(summary.getId())
+                .status(currentStatus)
+                .exportType(summary.getExportType())
+                .format(summary.getFormat())
+                .courseId(summary.getCourseId())
+                .downloadUrl(summary.getDownloadUrl())
+                .expiresAt(summary.getExpiresAt())
+                .createdAt(summary.getCreatedAt())
+                .completedAt(summary.getCompletedAt())
+                .errorMessage(summary.getErrorMessage())
                 .build();
     }
 }

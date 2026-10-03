@@ -61,8 +61,8 @@ class ReportExportControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/backoffice/reports/exports creates job and returns 201 CREATED")
-    void requestExport_validPayload_returns201() throws Exception {
+    @DisplayName("POST /api/backoffice/reports/exports creates pending job and returns 202 ACCEPTED with Location header")
+    void requestExport_validPayload_returns202() throws Exception {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportRequestDto request = ExportRequestDto.builder()
@@ -73,7 +73,7 @@ class ReportExportControllerTest {
 
         ExportJobResponseDto responseDto = ExportJobResponseDto.builder()
                 .jobId(jobId)
-                .status(ExportStatus.COMPLETED)
+                .status(ExportStatus.PENDING)
                 .exportType(ExportType.COHORT_SUMMARY)
                 .format(ExportFormat.CSV)
                 .courseId("CS-101")
@@ -87,9 +87,10 @@ class ReportExportControllerTest {
         mockMvc.perform(post(BASE_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isCreated())
+                .andExpect(status().isAccepted())
+                .andExpect(header().string(HttpHeaders.LOCATION, "/api/backoffice/reports/exports/" + jobId))
                 .andExpect(jsonPath("$.jobId").value(jobId.toString()))
-                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.exportType").value("COHORT_SUMMARY"))
                 .andExpect(jsonPath("$.courseId").value("CS-101"));
 
@@ -99,8 +100,10 @@ class ReportExportControllerTest {
     @Test
     @DisplayName("POST /api/backoffice/reports/exports with missing exportType returns 400")
     void requestExport_missingExportType_returns400() throws Exception {
+        // GIVEN
         ExportRequestDto invalidRequest = ExportRequestDto.builder().build();
 
+        // WHEN & THEN
         mockMvc.perform(post(BASE_URL)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalidRequest)))
@@ -110,6 +113,7 @@ class ReportExportControllerTest {
     @Test
     @DisplayName("GET /api/backoffice/reports/exports/{id} returns job metadata with 200 OK")
     void getExportJob_exists_returns200() throws Exception {
+        // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJobResponseDto responseDto = ExportJobResponseDto.builder()
                 .jobId(jobId)
@@ -119,6 +123,7 @@ class ReportExportControllerTest {
 
         when(reportExportService.getExportJob(jobId)).thenReturn(responseDto);
 
+        // WHEN & THEN
         mockMvc.perform(get(BASE_URL + "/{id}", jobId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.jobId").value(jobId.toString()))
@@ -131,10 +136,12 @@ class ReportExportControllerTest {
     @Test
     @DisplayName("GET /api/backoffice/reports/exports/{id} when not found returns 404")
     void getExportJob_notFound_returns404() throws Exception {
+        // GIVEN
         UUID jobId = UUID.randomUUID();
         when(reportExportService.getExportJob(jobId))
                 .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Not found"));
 
+        // WHEN & THEN
         mockMvc.perform(get(BASE_URL + "/{id}", jobId))
                 .andExpect(status().isNotFound());
     }
@@ -142,6 +149,7 @@ class ReportExportControllerTest {
     @Test
     @DisplayName("GET /api/backoffice/reports/exports/{id}/download returns CSV attachment with 200 OK")
     void downloadExport_valid_returnsCsv() throws Exception {
+        // GIVEN
         UUID jobId = UUID.randomUUID();
         byte[] csvBytes = "studentId,courseId\r\nstd-1,CS-101\r\n".getBytes(StandardCharsets.UTF_8);
         ExportDownloadDto downloadDto = ExportDownloadDto.builder()
@@ -152,6 +160,7 @@ class ReportExportControllerTest {
 
         when(reportExportService.downloadExport(jobId)).thenReturn(downloadDto);
 
+        // WHEN & THEN
         mockMvc.perform(get(BASE_URL + "/{id}/download", jobId))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"test.csv\""))
@@ -164,10 +173,12 @@ class ReportExportControllerTest {
     @Test
     @DisplayName("GET /api/backoffice/reports/exports/{id}/download when expired returns 410 GONE")
     void downloadExport_expired_returns410() throws Exception {
+        // GIVEN
         UUID jobId = UUID.randomUUID();
         when(reportExportService.downloadExport(jobId))
                 .thenThrow(new ResponseStatusException(HttpStatus.GONE, "Expired"));
 
+        // WHEN & THEN
         mockMvc.perform(get(BASE_URL + "/{id}/download", jobId))
                 .andExpect(status().isGone());
     }
@@ -175,10 +186,12 @@ class ReportExportControllerTest {
     @Test
     @DisplayName("GET /api/backoffice/reports/exports/{id}/download when access denied returns 403")
     void downloadExport_accessDenied_returns403() throws Exception {
+        // GIVEN
         UUID jobId = UUID.randomUUID();
         when(reportExportService.downloadExport(jobId))
                 .thenThrow(new AccessDeniedException("Access denied"));
 
+        // WHEN & THEN
         mockMvc.perform(get(BASE_URL + "/{id}/download", jobId))
                 .andExpect(status().isForbidden());
     }

@@ -14,7 +14,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * Implementation of {@link CsvStreamGenerator} complying with RFC 4180.
+ * Implementation of {@link CsvStreamGenerator} complying with RFC 4180
+ * and OWASP CSV / Formula Injection (CWE-1236) mitigations.
  */
 @Service
 @NoArgsConstructor
@@ -31,6 +32,9 @@ public final class CsvStreamGeneratorImpl implements CsvStreamGenerator {
 
     /** Double quotes replacement for escaped quotes. */
     private static final String ESCAPED_QUOTE = "\"\"";
+
+    /** Single quote prefix to neutralize formula execution in spreadsheets. */
+    private static final String FORMULA_PREFIX = "'";
 
     /**
      * {@inheritDoc}
@@ -90,14 +94,27 @@ public final class CsvStreamGeneratorImpl implements CsvStreamGenerator {
         if (value == null) {
             return "";
         }
-        final boolean containsQuote = value.indexOf(QUOTE) >= 0;
-        final boolean containsComma = value.indexOf(COMMA) >= 0;
-        final boolean containsNewline = value.indexOf('\n') >= 0 || value.indexOf('\r') >= 0;
+        String sanitized = value;
+        if (isFormulaTrigger(sanitized)) {
+            sanitized = FORMULA_PREFIX + sanitized;
+        }
+
+        final boolean containsQuote = sanitized.indexOf(QUOTE) >= 0;
+        final boolean containsComma = sanitized.indexOf(COMMA) >= 0;
+        final boolean containsNewline = sanitized.indexOf('\n') >= 0 || sanitized.indexOf('\r') >= 0;
 
         if (containsQuote || containsComma || containsNewline) {
-            final String escaped = containsQuote ? value.replace("\"", ESCAPED_QUOTE) : value;
+            final String escaped = containsQuote ? sanitized.replace("\"", ESCAPED_QUOTE) : sanitized;
             return "\"" + escaped + "\"";
         }
-        return value;
+        return sanitized;
+    }
+
+    private boolean isFormulaTrigger(final String value) {
+        if (value.isEmpty()) {
+            return false;
+        }
+        final char first = value.charAt(0);
+        return first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r';
     }
 }
