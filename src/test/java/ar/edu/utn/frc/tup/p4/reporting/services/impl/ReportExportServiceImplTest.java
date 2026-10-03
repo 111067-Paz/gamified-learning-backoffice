@@ -75,13 +75,13 @@ class ReportExportServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        ReportDatasetFormatter datasetFormatter = new ReportDatasetFormatter(cohortSummaryQuery);
         reportExportService = new ReportExportServiceImpl(
                 exportJobRepository,
                 csvStreamGenerator,
-                cohortSummaryQuery,
+                datasetFormatter,
                 domainEventOutbox,
-                Optional.of(reportScopeResolver),
-                "notifications.events"
+                Optional.of(reportScopeResolver)
         );
     }
 

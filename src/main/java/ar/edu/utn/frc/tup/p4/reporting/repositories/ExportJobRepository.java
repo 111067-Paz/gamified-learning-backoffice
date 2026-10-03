@@ -16,7 +16,7 @@ import java.util.UUID;
 public interface ExportJobRepository extends JpaRepository<ExportJob, UUID> {
 
     /**
-     * Finds all export jobs requested by a specific user ordered by creation timestamp descending.
+     * Finds export jobs requested by a specific user.
      *
      * @param requesterId the user identifier
      * @return list of matching export jobs
@@ -24,7 +24,7 @@ public interface ExportJobRepository extends JpaRepository<ExportJob, UUID> {
     List<ExportJob> findByRequesterIdOrderByCreatedAtDesc(String requesterId);
 
     /**
-     * Finds export jobs by status whose expiration timestamp is before the given cutoff.
+     * Finds export jobs by status whose expiration is before cutoff.
      *
      * @param status the status to search for
      * @param cutoff the expiration cutoff instant

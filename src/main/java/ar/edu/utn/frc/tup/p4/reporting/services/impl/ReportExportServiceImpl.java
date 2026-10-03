@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
-import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
@@ -10,12 +9,11 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
-import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
-import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -31,20 +29,20 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Implementation of {@link ReportExportService} handling asynchronous export requests,
- * streaming CSV generation, Transactional Outbox notifications and secured downloads.
+ * Implementation of {@link ReportExportService} for exports and notifications.
  */
 @Service
 @Slf4j
-public class ReportExportServiceImpl implements ReportExportService {
+@RequiredArgsConstructor
+public final class ReportExportServiceImpl implements ReportExportService {
 
-    /** Default destination Kafka topic for outbox notifications. */
+    /** Default Kafka topic for outbox notifications. */
     public static final String DEFAULT_NOTIFICATIONS_TOPIC = "notifications.events";
 
     /** CSV Content-Type with UTF-8 character encoding. */
@@ -56,41 +54,28 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** Role name for administrator. */
     private static final String ROLE_ADMIN = "ROLE_ADMIN";
 
-    /** Role name for professor. */
-    private static final String ROLE_PROFESSOR = "ROLE_PROFESSOR";
-
+    /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
+
+    /** Generator for RFC 4180 compliant CSV buffers. */
     private final CsvStreamGenerator csvStreamGenerator;
-    private final CohortSummaryQuery cohortSummaryQuery;
+
+    /** Helper formatter for report datasets into tabular rows. */
+    private final ReportDatasetFormatter datasetFormatter;
+
+    /** Transactional outbox writer for platform domain events. */
     private final DomainEventOutbox domainEventOutbox;
+
+    /** Optional resolver for row-level security course scope. */
     private final Optional<ReportScopeResolver> reportScopeResolver;
-    private final String notificationsTopic;
+
+    /** Destination topic name for notifications. */
+    @Value("${app.notifications.topic:" + DEFAULT_NOTIFICATIONS_TOPIC + "}")
+    private String notificationsTopic = DEFAULT_NOTIFICATIONS_TOPIC;
 
     /**
-     * Constructs the service with required dependencies and configured topic.
-     *
-     * @param exportJobRepository repository for export jobs
-     * @param csvStreamGenerator generator for CSV formatting
-     * @param cohortSummaryQuery query service for cohort data
-     * @param domainEventOutbox transactional outbox writer
-     * @param reportScopeResolver optional scope resolver for role-based course access
-     * @param configuredTopic notifications topic property value
+     * {@inheritDoc}
      */
-    public ReportExportServiceImpl(final ExportJobRepository exportJobRepository,
-                                   final CsvStreamGenerator csvStreamGenerator,
-                                   final CohortSummaryQuery cohortSummaryQuery,
-                                   final DomainEventOutbox domainEventOutbox,
-                                   final Optional<ReportScopeResolver> reportScopeResolver,
-                                   @Value("${app.notifications.topic:" + DEFAULT_NOTIFICATIONS_TOPIC + "}")
-                                   final String configuredTopic) {
-        this.exportJobRepository = exportJobRepository;
-        this.csvStreamGenerator = csvStreamGenerator;
-        this.cohortSummaryQuery = cohortSummaryQuery;
-        this.domainEventOutbox = domainEventOutbox;
-        this.reportScopeResolver = reportScopeResolver;
-        this.notificationsTopic = StringUtils.hasText(configuredTopic) ? configuredTopic : DEFAULT_NOTIFICATIONS_TOPIC;
-    }
-
     @Override
     @Transactional
     public ExportJobResponseDto requestExport(final ExportRequestDto request) {
@@ -102,45 +87,14 @@ public class ReportExportServiceImpl implements ReportExportService {
         final String requesterId = caller.getName();
         final boolean isAdmin = hasAuthority(caller, ROLE_ADMIN);
         final String requesterRole = isAdmin ? "ADMIN" : "PROFESSOR";
-
         final String courseId = StringUtils.hasText(request.getCourseId()) ? request.getCourseId().trim() : null;
 
-        // Validate scope
-        if (reportScopeResolver.isPresent()) {
-            reportScopeResolver.get().resolve(courseId);
-        } else if (!isAdmin && (courseId == null || courseId.isBlank())) {
-            throw new AccessDeniedException("Course ID is required for non-admin export requests");
-        }
+        validateScope(isAdmin, courseId);
 
-        final ExportFormat format = request.getFormat() != null ? request.getFormat() : ExportFormat.CSV;
-        final UUID jobId = UUID.randomUUID();
-        final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        final OffsetDateTime expiresAt = now.plusHours(ExportJob.EXPIRATION_HOURS);
-        final String downloadUrl = "/api/backoffice/reports/exports/" + jobId + "/download";
-
-        final ExportJob job = new ExportJob();
-        job.setId(jobId);
-        job.setRequesterId(requesterId);
-        job.setRequesterRole(requesterRole);
-        job.setCourseId(courseId);
-        job.setExportType(request.getExportType());
-        job.setFormat(format);
-        job.setStatus(ExportStatus.PENDING);
-        job.setDownloadUrl(downloadUrl);
-        job.setExpiresAt(expiresAt);
-        job.setCreatedAt(now);
-
-        try {
-            processExport(job);
-        } catch (Exception ex) {
-            log.error("Failed to process export job {}", jobId, ex);
-            job.setStatus(ExportStatus.FAILED);
-            job.setErrorMessage(ex.getMessage());
-            job.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
-        }
+        final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId);
+        executeJob(job);
 
         final ExportJob savedJob = exportJobRepository.save(job);
-
         if (savedJob.getStatus() == ExportStatus.COMPLETED) {
             publishExportReadyEvent(savedJob);
         }
@@ -148,6 +102,9 @@ public class ReportExportServiceImpl implements ReportExportService {
         return mapToDto(savedJob);
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     @Transactional
     public ExportJobResponseDto getExportJob(final UUID jobId) {
@@ -160,6 +117,9 @@ public class ReportExportServiceImpl implements ReportExportService {
         return mapToDto(job);
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     @Transactional
     public ExportDownloadDto downloadExport(final UUID jobId) {
@@ -183,39 +143,60 @@ public class ReportExportServiceImpl implements ReportExportService {
                 .build();
     }
 
+    private void validateScope(final boolean isAdmin, final String courseId) {
+        if (reportScopeResolver.isPresent()) {
+            reportScopeResolver.get().resolve(courseId);
+        } else if (!isAdmin && (courseId == null || courseId.isBlank())) {
+            throw new AccessDeniedException("Course ID is required for non-admin export requests");
+        }
+    }
+
+    private ExportJob buildInitialJob(final ExportRequestDto request,
+                                      final String requesterId,
+                                      final String requesterRole,
+                                      final String courseId) {
+        final ExportFormat format = request.getFormat() != null ? request.getFormat() : ExportFormat.CSV;
+        final UUID jobId = UUID.randomUUID();
+        final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        final OffsetDateTime expiresAt = now.plusHours(ExportJob.EXPIRATION_HOURS);
+        final String downloadUrl = "/api/backoffice/reports/exports/" + jobId + "/download";
+
+        final ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setRequesterId(requesterId);
+        job.setRequesterRole(requesterRole);
+        job.setCourseId(courseId);
+        job.setExportType(request.getExportType());
+        job.setFormat(format);
+        job.setStatus(ExportStatus.PENDING);
+        job.setDownloadUrl(downloadUrl);
+        job.setExpiresAt(expiresAt);
+        job.setCreatedAt(now);
+        return job;
+    }
+
+    private void executeJob(final ExportJob job) {
+        try {
+            processExport(job);
+        } catch (Exception ex) {
+            log.error("Failed to process export job {}", job.getId(), ex);
+            job.setStatus(ExportStatus.FAILED);
+            job.setErrorMessage(ex.getMessage());
+            job.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        }
+    }
+
     private void processExport(final ExportJob job) {
         job.setStatus(ExportStatus.PROCESSING);
-        final List<String> headers;
-        final List<List<String>> rows = new ArrayList<>();
         final String timestamp = OffsetDateTime.now(ZoneOffset.UTC).format(FILE_TS_FORMATTER);
 
-        if (job.getExportType() == ExportType.COHORT_SUMMARY || job.getExportType() == ExportType.TEACHER_PANEL) {
-            headers = List.of("studentId", "courseId", "attempts", "passed", "failed", "livesExhausted", "riskLevel", "lastActivityAt");
-            if (job.getCourseId() != null) {
-                final List<StudentActivitySummaryDto> summaries = cohortSummaryQuery.getCohortSummary(job.getCourseId());
-                if (summaries != null) {
-                    for (StudentActivitySummaryDto s : summaries) {
-                        rows.add(List.of(
-                                s.getStudentId() != null ? s.getStudentId() : "",
-                                s.getCourseId() != null ? s.getCourseId() : "",
-                                s.getAttempts() != null ? String.valueOf(s.getAttempts()) : "0",
-                                s.getPassed() != null ? String.valueOf(s.getPassed()) : "0",
-                                s.getFailed() != null ? String.valueOf(s.getFailed()) : "0",
-                                s.getLivesExhausted() != null ? String.valueOf(s.getLivesExhausted()) : "0",
-                                s.getRiskLevel() != null ? s.getRiskLevel().name() : "",
-                                s.getLastActivityAt() != null ? s.getLastActivityAt().toString() : ""
-                        ));
-                    }
-                }
-            }
-        } else {
-            headers = List.of("metric", "courseId", "value", "generatedAt");
-            rows.add(List.of("DYNAMIC_METRICS_SUMMARY", job.getCourseId() != null ? job.getCourseId() : "ALL", "SUCCESS", timestamp));
-        }
+        final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
+        final List<List<String>> rows = datasetFormatter.getRows(job.getExportType(), job.getCourseId(), timestamp);
 
         final byte[] csvBytes = csvStreamGenerator.generateCsvBytes(headers, rows);
         final String coursePrefix = job.getCourseId() != null ? job.getCourseId() + "_" : "";
-        final String fileName = "export_" + job.getExportType().name().toLowerCase() + "_" + coursePrefix + timestamp + ".csv";
+        final String typeName = job.getExportType().name().toLowerCase(Locale.ROOT);
+        final String fileName = "export_" + typeName + "_" + coursePrefix + timestamp + ".csv";
 
         job.setFileContent(csvBytes);
         job.setFileName(fileName);
@@ -233,6 +214,7 @@ public class ReportExportServiceImpl implements ReportExportService {
                 .expiresAt(job.getExpiresAt())
                 .build();
 
+        final String topic = StringUtils.hasText(notificationsTopic) ? notificationsTopic : DEFAULT_NOTIFICATIONS_TOPIC;
         final String partitionKey = job.getCourseId() != null ? job.getCourseId() : job.getId().toString();
 
         domainEventOutbox.append(OutboxEventRequestDto.builder()
@@ -241,7 +223,7 @@ public class ReportExportServiceImpl implements ReportExportService {
                 .partitionKey(partitionKey)
                 .eventType("EXPORT_READY")
                 .payload(payload)
-                .topic(notificationsTopic)
+                .topic(topic)
                 .build());
 
         log.info("Published EXPORT_READY outbox event for exportId {}", job.getId());

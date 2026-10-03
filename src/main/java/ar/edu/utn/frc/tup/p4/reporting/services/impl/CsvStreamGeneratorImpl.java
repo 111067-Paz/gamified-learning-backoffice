@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
+import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedWriter;
@@ -16,7 +17,8 @@ import java.util.List;
  * Implementation of {@link CsvStreamGenerator} complying with RFC 4180.
  */
 @Service
-public class CsvStreamGeneratorImpl implements CsvStreamGenerator {
+@NoArgsConstructor
+public final class CsvStreamGeneratorImpl implements CsvStreamGenerator {
 
     /** Standard CRLF line terminator for RFC 4180 CSV files. */
     private static final String CRLF = "\r\n";
@@ -30,6 +32,9 @@ public class CsvStreamGeneratorImpl implements CsvStreamGenerator {
     /** Double quotes replacement for escaped quotes. */
     private static final String ESCAPED_QUOTE = "\"\"";
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public void writeCsv(final List<String> headers,
                          final List<List<String>> rows,
@@ -55,6 +60,9 @@ public class CsvStreamGeneratorImpl implements CsvStreamGenerator {
         writer.flush();
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public byte[] generateCsvBytes(final List<String> headers, final List<List<String>> rows) {
         final ByteArrayOutputStream baos = new ByteArrayOutputStream();

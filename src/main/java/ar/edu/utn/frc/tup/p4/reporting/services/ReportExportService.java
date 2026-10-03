@@ -7,7 +7,8 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportRequestDto;
 import java.util.UUID;
 
 /**
- * Service orchestrating report export requests, execution, outbox notifications and secure downloads.
+ * Service orchestrating report export requests, execution,
+ * outbox notifications and secure downloads.
  */
 public interface ReportExportService {
 
