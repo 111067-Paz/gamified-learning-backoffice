@@ -106,6 +106,8 @@ class AsyncReportExportProcessorImplTest {
         job.setExpiresAt(OffsetDateTime.now(ZoneOffset.UTC).plusHours(24));
 
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        // A real JPA save returns the entity; null would read as "job not found"
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h1", "h2"));
         when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), anyString()))
                 .thenReturn(List.of(List.of("v1", "v2")));
@@ -139,6 +141,8 @@ class AsyncReportExportProcessorImplTest {
         job.setExportType(ExportType.DYNAMIC_METRICS);
 
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        // A real JPA save returns the entity; null would read as "job not found"
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(any())).thenReturn(List.of("metric"));
         when(datasetFormatter.getRows(any(), any(), any())).thenReturn(List.of(List.of("row")));
         when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenThrow(new RuntimeException("CSV error"));
