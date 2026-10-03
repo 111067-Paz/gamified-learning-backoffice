@@ -50,16 +50,21 @@ paths:
       tags: [KPIs]
       operationId: getCourseKpis
       summary: CSAT KPIs of a course
-      description: 'Roles: `ADMIN`, `PROFESSOR` (own course only, after the course closes and with PAR-18 answers).'
+      description: >-
+        Roles: `ADMIN`, `PROFESSOR` (own course only). For every role the values are shown only with at
+        least PAR-18 answers and once the survey closed (RF-ENC-13). Otherwise only `responses` is
+        returned: `distribution` is empty and the percentages and `abstentions` are null.
       parameters:
         - $ref: '#/components/parameters/CourseId'
       responses:
         '200':
-          description: KPIs of the course.
+          description: KPIs of the course, or why they are hidden.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CsatKpi'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/backoffice/reports/platform:
@@ -67,10 +72,14 @@ paths:
       tags: [KPIs]
       operationId: getPlatformKpis
       summary: Platform KPIs, consolidated
-      description: 'Role: `ADMIN` only. The breakdown by course is never ranked.'
+      description: >-
+        Role: `ADMIN` only. The first entry is the consolidated, with `courseId` `ALL` (no real course
+        can have that id); then one entry per course, sorted by `courseId` and never ranked. Each course
+        follows the same visibility rules as the course view, and the consolidated adds only the courses
+        whose values are shown. Every entry carries the same `freshness`.
       responses:
         '200':
-          description: Consolidated KPIs.
+          description: The consolidated KPIs followed by the breakdown by course.
           content:
             application/json:
               schema:
@@ -327,9 +336,15 @@ components:
           type: object
           additionalProperties: { type: integer, format: int64 }
         responses: { type: integer, format: int64 }
-        abstentions: { type: integer, format: int64 }
+        abstentions:
+          type: integer
+          format: int64
+          nullable: true
+          description: Null while the values are hidden, never zero (RF-ENC-13).
         satisfiedPct: { type: number, nullable: true }
         detractorPct: { type: number, nullable: true }
-        insufficientSample: { type: boolean }
-        availableAfterCourseClose: { type: boolean }
+        insufficientSample: { type: boolean, description: 'Fewer answers than PAR-18.' }
+        availableAfterCourseClose:
+          type: boolean
+          description: Enough answers, but the survey has not closed yet. The name is frozen; it is the survey closing that counts.
         freshness: { $ref: '#/components/schemas/DataFreshness' }
