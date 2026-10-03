@@ -58,10 +58,11 @@ class LlmAdminClientConfigTest {
     }
 
     @Test
-    @DisplayName("the fallback client backs off when a real client is registered")
-    void llmAdminClient_realClientPresent_backsOff() {
-        // GIVEN
+    @DisplayName("the fallback client backs off when the real client is enabled")
+    void llmAdminClient_realClientEnabled_backsOff() {
+        // GIVEN the T07 client is enabled and a real client bean exists
         ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withPropertyValues("app.integration.t07.enabled=true")
                 .withUserConfiguration(RealClientConfig.class, LlmAdminClientConfig.class);
 
         // WHEN / THEN
