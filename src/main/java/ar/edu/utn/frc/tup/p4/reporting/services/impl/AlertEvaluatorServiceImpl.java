@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
-import ar.edu.utn.frc.tup.p4.reporting.services.AlertMetricCalculator;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import lombok.RequiredArgsConstructor;
@@ -41,9 +40,6 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
 
     /** Repository managing internal alerts. */
     private final AlertRepository alertRepository;
-
-    /** Calculator computing metric values for indicators. */
-    private final AlertMetricCalculator alertMetricCalculator;
 
     /** Scope resolver applying RLS policies to authenticated transactions. */
     private final ReportScopeResolver reportScopeResolver;

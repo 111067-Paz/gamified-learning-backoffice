@@ -8,7 +8,6 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
-import ar.edu.utn.frc.tup.p4.reporting.services.AlertMetricCalculator;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,9 +61,6 @@ class AlertEvaluatorServiceImplTest {
     private AlertRepository alertRepository;
 
     @Mock
-    private AlertMetricCalculator alertMetricCalculator;
-
-    @Mock
     private ReportScopeResolver reportScopeResolver;
 
     @Mock
@@ -80,7 +76,6 @@ class AlertEvaluatorServiceImplTest {
         alertEvaluatorService = new AlertEvaluatorServiceImpl(
                 alertThresholdRepository,
                 alertRepository,
-                alertMetricCalculator,
                 reportScopeResolver,
                 modelMapper,
                 new AlertEvaluationEngine(alertRepository),
@@ -149,7 +144,7 @@ class AlertEvaluatorServiceImplTest {
 
     @Test
     @DisplayName("evaluateThreshold: applies admin scope before querying repository")
-    void evaluateThreshold_appliesScopeBeforeRepository() {
+    void evaluateThreshold_courseScope_appliesScopeBeforeRepository() {
         // GIVEN
         final UUID id = UUID.randomUUID();
         final AlertThreshold threshold = buildThreshold(
@@ -358,7 +353,7 @@ class AlertEvaluatorServiceImplTest {
 
     @Test
     @DisplayName("evaluateIndicator: applies course scope before querying repository")
-    void evaluateIndicator_appliesScopeBeforeRepository() {
+    void evaluateIndicator_courseScope_appliesScopeBeforeRepository() {
         // GIVEN
         when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull()).thenReturn(List.of());
 
@@ -373,7 +368,7 @@ class AlertEvaluatorServiceImplTest {
 
     @Test
     @DisplayName("evaluateIndicator: skips thresholds with different indicators")
-    void evaluateIndicator_skipsDifferentIndicator() {
+    void evaluateIndicator_differentIndicator_skipsEvaluation() {
         // GIVEN
         final AlertThreshold t1 = buildThreshold(
                 UUID.randomUUID(), AlertIndicator.HIGH_RISK_STUDENTS_RATE, COURSE_ID,
@@ -393,7 +388,7 @@ class AlertEvaluatorServiceImplTest {
 
     @Test
     @DisplayName("getAlerts: delegates to engine with applied scope and returns DTOs")
-    void getAlerts_appliesScopeAndReturnsDtos() {
+    void getAlerts_validFilter_appliesScopeAndReturnsDtos() {
         // GIVEN
         final Alert a1 = new Alert();
         a1.setId(UUID.randomUUID());
@@ -414,7 +409,7 @@ class AlertEvaluatorServiceImplTest {
 
     @Test
     @DisplayName("getAlerts: empty list returns empty without errors")
-    void getAlerts_empty_returnsEmptyList() {
+    void getAlerts_noMatchingAlerts_returnsEmptyList() {
         // GIVEN
         when(alertRepository.findAllByOrderByTriggeredAtDesc()).thenReturn(List.of());
 
@@ -454,7 +449,7 @@ class AlertEvaluatorServiceImplTest {
 
     @Test
     @DisplayName("resolveAlert: applies admin scope before querying repository")
-    void resolveAlert_appliesScopeBeforeRepository() {
+    void resolveAlert_existingAlert_appliesScopeBeforeRepository() {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
@@ -537,7 +532,7 @@ class AlertEvaluatorServiceImplTest {
 
     @Test
     @DisplayName("scheduledEvaluation: invokes evaluateAll and logs outcome")
-    void scheduledEvaluation_invokesEvaluateAll() {
+    void scheduledEvaluation_onCronTrigger_invokesEvaluateAll() {
         // GIVEN
         when(alertSystemEvaluator.evaluateAll()).thenReturn(List.of());
 

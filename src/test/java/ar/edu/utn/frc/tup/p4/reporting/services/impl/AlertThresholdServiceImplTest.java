@@ -115,7 +115,7 @@ class AlertThresholdServiceImplTest {
 
     @Test
     @DisplayName("createThreshold: applies admin scope before checking repository")
-    void createThreshold_appliesScopeBeforeRepository() {
+    void createThreshold_courseScope_appliesScopeBeforeRepository() {
         // GIVEN
         final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
                 .indicator(AlertIndicator.FAILURE_RATE)
@@ -306,7 +306,7 @@ class AlertThresholdServiceImplTest {
 
     @Test
     @DisplayName("updateThreshold: applies admin scope before querying repository")
-    void updateThreshold_appliesScopeBeforeRepository() {
+    void updateThreshold_courseScope_appliesScopeBeforeRepository() {
         // GIVEN
         final UUID id = UUID.randomUUID();
         final AlertThreshold existing = buildThreshold(
@@ -455,7 +455,7 @@ class AlertThresholdServiceImplTest {
 
     @Test
     @DisplayName("deleteThreshold: soft-deletes and resolves active alerts")
-    void deleteThreshold_existing_softDeletes() {
+    void deleteThreshold_existingThreshold_performsSoftDelete() {
         // GIVEN
         final UUID id = UUID.randomUUID();
         final AlertThreshold existing = buildThreshold(
@@ -485,7 +485,7 @@ class AlertThresholdServiceImplTest {
 
     @Test
     @DisplayName("deleteThreshold: applies admin scope before querying repository")
-    void deleteThreshold_appliesScopeBeforeRepository() {
+    void deleteThreshold_courseScope_appliesScopeBeforeRepository() {
         // GIVEN
         final UUID id = UUID.randomUUID();
         final AlertThreshold existing = buildThreshold(
@@ -519,7 +519,7 @@ class AlertThresholdServiceImplTest {
 
     @Test
     @DisplayName("getThresholdById: existing threshold returns DTO")
-    void getThresholdById_existing_returnsDto() {
+    void getThresholdById_existingThreshold_returnsDto() {
         // GIVEN
         final UUID id = UUID.randomUUID();
         final AlertThreshold existing = buildThreshold(
@@ -539,7 +539,7 @@ class AlertThresholdServiceImplTest {
 
     @Test
     @DisplayName("getThresholdById: applies admin scope before querying repository")
-    void getThresholdById_appliesScopeBeforeRepository() {
+    void getThresholdById_courseScope_appliesScopeBeforeRepository() {
         // GIVEN
         final UUID id = UUID.randomUUID();
         final AlertThreshold existing = buildThreshold(
@@ -586,7 +586,7 @@ class AlertThresholdServiceImplTest {
 
     @Test
     @DisplayName("getThresholds: applies admin scope before querying repository")
-    void getThresholds_appliesScopeBeforeRepository() {
+    void getThresholds_courseScope_appliesScopeBeforeRepository() {
         // GIVEN
         when(alertThresholdRepository.findByDeletedAtIsNull()).thenReturn(List.of());
 

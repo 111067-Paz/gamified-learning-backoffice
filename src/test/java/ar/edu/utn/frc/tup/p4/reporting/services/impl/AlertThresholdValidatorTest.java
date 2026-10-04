@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.math.BigDecimal;
 
@@ -35,10 +36,13 @@ class AlertThresholdValidatorTest {
         // GIVEN
         final AlertThresholdRequestDto request = null;
 
-        // WHEN & THEN
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
         final IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
-                () -> validator.validateRequest(request)
+                call
         );
         assertEquals("Threshold request payload must not be null", ex.getMessage());
     }
@@ -51,10 +55,13 @@ class AlertThresholdValidatorTest {
                 .minValue(BigDecimal.valueOf(10))
                 .build();
 
-        // WHEN & THEN
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
         final IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
-                () -> validator.validateRequest(request)
+                call
         );
         assertEquals("Indicator is mandatory", ex.getMessage());
     }
@@ -67,10 +74,13 @@ class AlertThresholdValidatorTest {
                 .indicator(AlertIndicator.CSAT_SATISFACTION)
                 .build();
 
-        // WHEN & THEN
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
         final IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
-                () -> validator.validateRequest(request)
+                call
         );
         assertEquals("At least one boundary (minValue or maxValue) must be provided", ex.getMessage());
     }
@@ -84,10 +94,13 @@ class AlertThresholdValidatorTest {
                 .minValue(BigDecimal.valueOf(-1))
                 .build();
 
-        // WHEN & THEN
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
         final IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
-                () -> validator.validateRequest(request)
+                call
         );
         assertEquals("Minimum value cannot be negative", ex.getMessage());
     }
@@ -101,10 +114,13 @@ class AlertThresholdValidatorTest {
                 .maxValue(BigDecimal.valueOf(-5))
                 .build();
 
-        // WHEN & THEN
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
         final IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
-                () -> validator.validateRequest(request)
+                call
         );
         assertEquals("Maximum value cannot be negative", ex.getMessage());
     }
@@ -119,10 +135,13 @@ class AlertThresholdValidatorTest {
                 .maxValue(BigDecimal.valueOf(20))
                 .build();
 
-        // WHEN & THEN
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
         final IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
-                () -> validator.validateRequest(request)
+                call
         );
         assertEquals("Minimum value cannot be greater than maximum value", ex.getMessage());
     }
@@ -154,10 +173,13 @@ class AlertThresholdValidatorTest {
                 .indicator(AlertIndicator.DROPOUT_RATE)
                 .build();
 
-        // WHEN & THEN
+        // WHEN
+        final Executable call = () -> validator.validateUpdate(existing, request, null);
+
+        // THEN
         final IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
-                () -> validator.validateUpdate(existing, request, null)
+                call
         );
         assertEquals(
                 "Cannot modify indicator of an existing threshold; create a new threshold instead",
@@ -176,10 +198,13 @@ class AlertThresholdValidatorTest {
                 .courseId("COURSE-B")
                 .build();
 
-        // WHEN & THEN
+        // WHEN
+        final Executable call = () -> validator.validateUpdate(existing, request, "COURSE-B");
+
+        // THEN
         final IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
-                () -> validator.validateUpdate(existing, request, "COURSE-B")
+                call
         );
         assertEquals(
                 "Cannot modify courseId of an existing threshold; create a new threshold instead",
@@ -190,25 +215,43 @@ class AlertThresholdValidatorTest {
     @Test
     @DisplayName("sanitizeCourseId: null or blank returns null")
     void sanitizeCourseId_nullOrBlank_returnsNull() {
-        // GIVEN & WHEN & THEN
-        assertNull(validator.sanitizeCourseId(null));
-        assertNull(validator.sanitizeCourseId(""));
-        assertNull(validator.sanitizeCourseId("   "));
+        // GIVEN
+        final String nullCourse = null;
+        final String emptyCourse = "";
+        final String whitespaceCourse = "   ";
+
+        // WHEN
+        final String res1 = validator.sanitizeCourseId(nullCourse);
+        final String res2 = validator.sanitizeCourseId(emptyCourse);
+        final String res3 = validator.sanitizeCourseId(whitespaceCourse);
+
+        // THEN
+        assertNull(res1);
+        assertNull(res2);
+        assertNull(res3);
     }
 
     @Test
     @DisplayName("sanitizeCourseId: ALL scope marker throws IllegalArgumentException")
     void sanitizeCourseId_allMarker_throwsException() {
-        // GIVEN & WHEN & THEN
+        // GIVEN
+        final String uppercaseAll = "ALL";
+        final String lowercaseAll = "all";
+
+        // WHEN
+        final Executable callUppercase = () -> validator.sanitizeCourseId(uppercaseAll);
+        final Executable callLowercase = () -> validator.sanitizeCourseId(lowercaseAll);
+
+        // THEN
         final IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
-                () -> validator.sanitizeCourseId("ALL")
+                callUppercase
         );
         assertEquals("Course ID cannot be the reserved scope marker 'ALL'", ex.getMessage());
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> validator.sanitizeCourseId("all")
+                callLowercase
         );
     }
 
@@ -218,10 +261,13 @@ class AlertThresholdValidatorTest {
         // GIVEN
         final String longCourseId = "A".repeat(65);
 
-        // WHEN & THEN
+        // WHEN
+        final Executable call = () -> validator.sanitizeCourseId(longCourseId);
+
+        // THEN
         final IllegalArgumentException ex = assertThrows(
                 IllegalArgumentException.class,
-                () -> validator.sanitizeCourseId(longCourseId)
+                call
         );
         assertEquals("Course ID must not exceed 64 characters", ex.getMessage());
     }

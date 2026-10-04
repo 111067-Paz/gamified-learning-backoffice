@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -100,7 +101,7 @@ class AlertControllerSecurityTest {
         authenticateAs("PROFESSOR");
 
         // WHEN
-        final org.junit.jupiter.api.function.Executable action =
+        final Executable action =
                 () -> controller.getAlerts(AlertStatus.ACTIVE, "CS-101");
 
         // THEN
@@ -115,7 +116,7 @@ class AlertControllerSecurityTest {
         authenticateAs("STUDENT");
 
         // WHEN
-        final org.junit.jupiter.api.function.Executable action =
+        final Executable action =
                 () -> controller.getAlerts(AlertStatus.ACTIVE, "CS-101");
 
         // THEN
@@ -145,7 +146,7 @@ class AlertControllerSecurityTest {
         authenticateAs("PROFESSOR");
 
         // WHEN
-        final org.junit.jupiter.api.function.Executable action =
+        final Executable action =
                 () -> controller.evaluateThresholds();
 
         // THEN
@@ -177,7 +178,7 @@ class AlertControllerSecurityTest {
         final UUID alertId = UUID.randomUUID();
 
         // WHEN
-        final org.junit.jupiter.api.function.Executable action =
+        final Executable action =
                 () -> controller.resolveAlert(alertId);
 
         // THEN
@@ -193,7 +194,7 @@ class AlertControllerSecurityTest {
         final UUID alertId = UUID.randomUUID();
 
         // WHEN
-        final org.junit.jupiter.api.function.Executable action =
+        final Executable action =
                 () -> controller.resolveAlert(alertId);
 
         // THEN
@@ -209,7 +210,7 @@ class AlertControllerSecurityTest {
         final UUID alertId = UUID.randomUUID();
 
         // WHEN
-        final org.junit.jupiter.api.function.Executable action =
+        final Executable action =
                 () -> controller.resolveAlert(alertId);
 
         // THEN
