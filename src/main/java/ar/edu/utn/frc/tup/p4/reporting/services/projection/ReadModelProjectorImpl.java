@@ -10,6 +10,8 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProjectionCheckpointRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentActivitySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.StudentRiskRecomputationService;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
@@ -30,6 +32,8 @@ import java.util.TreeSet;
 // evaluating it against the run instant raises false STUDENT_AT_HIGH_RISK
 // alerts while the projection catches up. The job recomputes it once the
 // queue is drained, under the same checkpoint lock.
+// Without a request there is no caller to resolve a scope from: every
+// transaction that touches the V20 tables applies the platform scope itself.
 /**
  * Cohort read model projector (#305). Each batch, its counters, the derived
  * roster and its checkpoint commit together, so an event is counted exactly
@@ -96,12 +100,16 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     /** Settings of this projector. */
     private final ReadModelProjectionProperties properties;
 
+    /** Row level security scope of the transaction (V20). */
+    private final TenantContext tenantContext;
+
     /**
      * {@inheritDoc}
      */
     @Override
     @Transactional
     public ProjectionBatchResult projectChallengeBatch(OffsetDateTime now, int batchSize) {
+        applyPlatformScope();
         ProjectionCheckpoint checkpoint = lockCheckpoint(PROJECTOR_NAME);
         List<IngestedEvent> events = nextEvents(checkpoint, CHALLENGE_EVENT_TYPES, now, batchSize);
         if (events.isEmpty()) {
@@ -131,6 +139,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     @Override
     @Transactional
     public ProjectionBatchResult projectRosterBatch(OffsetDateTime now, int batchSize) {
+        applyPlatformScope();
         ProjectionCheckpoint checkpoint = lockCheckpoint(ROSTER_PROJECTOR_NAME);
         List<IngestedEvent> events = nextEvents(checkpoint, ROSTER_EVENT_TYPES, now, batchSize);
         for (IngestedEvent event : events) {
@@ -148,6 +157,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     @Override
     @Transactional
     public void recomputeStudentRisk(CohortStudentId student, boolean firstEvaluation, OffsetDateTime now) {
+        applyPlatformScope();
         lockCheckpoint(PROJECTOR_NAME);
         studentRiskRecomputationService.recomputeStudentRisk(
                 student.getCourseId(), student.getStudentId(), now, firstEvaluation);
@@ -159,6 +169,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     @Override
     @Transactional
     public void recomputeCourseRisk(String courseId, OffsetDateTime now) {
+        applyPlatformScope();
         lockCheckpoint(PROJECTOR_NAME);
         studentRiskRecomputationService.recomputeCourseRisk(courseId, now);
     }
@@ -169,6 +180,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     @Override
     @Transactional(readOnly = true)
     public List<String> coursesWithReadModel() {
+        applyPlatformScope();
         Set<String> courses = new TreeSet<>(studentActivitySummaryRepository.findDistinctCourseIds());
         courses.addAll(cohortRosterRepository.findDistinctCourseIds());
         return List.copyOf(courses);
@@ -257,6 +269,15 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
             return ROSTER_EVENT_TYPES;
         }
         throw new IllegalArgumentException("Unknown projection: " + projector);
+    }
+
+    // In a read-only transaction this also switches to the read-only RLS role;
+    // a writing one keeps the application user and only sets ALL.
+    /**
+     * Lets the transaction see and write the read model of every course.
+     */
+    private void applyPlatformScope() {
+        tenantContext.apply(ReportScope.all());
     }
 
     /**
