@@ -93,16 +93,22 @@ paths:
       tags: [Dynamic reports]
       operationId: listReportMetrics
       summary: Metrics catalog
-      description: 'Roles: `ADMIN`, `PROFESSOR`.'
+      description: >-
+        Roles: `ADMIN`, `PROFESSOR`. Closed allow-list: free expressions are never accepted. Each entry names
+        the theme that supplies the metric and whether it is `AVAILABLE`, `AWAITING_CONTRACT` (it waits for the
+        contract with that theme, whose state is read on every request) or `NOT_PROVIDED` (the source does not
+        supply it). The entries follow the declaration order of `ReportMetric`.
       responses:
         '200':
-          description: Allowed metrics.
+          description: Every allowed metric with its source and availability.
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/ReportMetric'
+                  $ref: '#/components/schemas/ReportMetricInfo'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/backoffice/reports/templates:
     get:
       tags: [Dynamic reports]
@@ -238,6 +244,19 @@ components:
         - PROMOTION_RATE
         - DROPOUT_RATE
         - LATE_SUBMISSIONS
+    MetricAvailability:
+      type: string
+      enum: [AVAILABLE, AWAITING_CONTRACT, NOT_PROVIDED]
+      description: >-
+        AVAILABLE: usable now. AWAITING_CONTRACT: depends on a contract with another theme that is not agreed
+        yet. NOT_PROVIDED: the source does not supply the data, even with the contract agreed.
+    ReportMetricInfo:
+      type: object
+      properties:
+        metric: { $ref: '#/components/schemas/ReportMetric' }
+        sourceTeam: { type: string, description: 'Theme that supplies the data, e.g. T03. T12 is this Backoffice.' }
+        availability: { $ref: '#/components/schemas/MetricAvailability' }
+        note: { type: string, nullable: true, description: Caveat for the user, or null when there is none. }
     ReportConfig:
       type: object
       required: [metrics]
