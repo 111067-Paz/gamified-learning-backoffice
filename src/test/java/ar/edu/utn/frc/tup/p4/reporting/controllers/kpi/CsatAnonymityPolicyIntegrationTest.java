@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
-import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -11,14 +10,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
-import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -46,9 +43,6 @@ class CsatAnonymityPolicyIntegrationTest {
 
     @Autowired
     private SurveySummaryRepository surveySummaryRepository;
-
-    @MockitoBean
-    private TeacherMembershipPort teacherMembershipPort;
 
     private MockMvc mockMvc;
 
