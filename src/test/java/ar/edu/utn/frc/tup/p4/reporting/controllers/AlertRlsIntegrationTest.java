@@ -165,6 +165,23 @@ class AlertRlsIntegrationTest {
     }
 
     @Test
+    @DisplayName("Empty course scope: fail-closed hides all rows including global")
+    void findAll_emptyCourseScope_failClosedHidesAll() {
+        readOnlyTransaction.executeWithoutResult(status -> {
+            // GIVEN: Set empty course string and RLS role (recycled pool connection simulation)
+            jdbcTemplate.execute("SELECT set_config('app.current_course', '', true)");
+            jdbcTemplate.execute("SELECT set_config('role', '"
+                    + ReportingPostgresTestProperties.RLS_ROLE + "', true)");
+
+            // WHEN
+            final List<AlertThreshold> results = alertThresholdRepository.findAll();
+
+            // THEN
+            assertTrue(results.isEmpty());
+        });
+    }
+
+    @Test
     @DisplayName("HTTP Admin lifecycle: create, get, edit, delete thresholds")
     void http_adminThresholdCrudLifecycle() throws Exception {
         // GIVEN: Create threshold payload
@@ -263,11 +280,13 @@ class AlertRlsIntegrationTest {
                     "enabled": true
                 }
                 """;
-        mockMvc.perform(asAdmin(
+        final MvcResult createThresholdResult = mockMvc.perform(asAdmin(
                 post("/api/backoffice/reports/alert-thresholds")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(thresholdJson)))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andReturn();
+        final String evalThresholdId = JsonPath.read(createThresholdResult.getResponse().getContentAsString(), "$.id");
 
         // WHEN: Trigger evaluation via POST /alerts/evaluate
         mockMvc.perform(asAdmin(post("/api/backoffice/reports/alerts/evaluate")))
@@ -293,8 +312,15 @@ class AlertRlsIntegrationTest {
                 .andExpect(jsonPath("$.id").value(alertId))
                 .andExpect(jsonPath("$.status").value("RESOLVED"));
 
-        // THEN: Invoke direct scheduledEvaluation
+        // THEN: Invoke direct scheduledEvaluation and assert via JDBC that alert re-triggered as ACTIVE
         alertEvaluatorService.scheduledEvaluation();
+
+        final Integer activeAlertsCount = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.alert WHERE threshold_id = ?::uuid AND course_id = ? AND status = 'ACTIVE'",
+                Integer.class,
+                evalThresholdId,
+                COURSE_EVAL);
+        assertEquals(1, activeAlertsCount);
     }
 
     private static MockHttpServletRequestBuilder asAdmin(final MockHttpServletRequestBuilder builder) {

@@ -43,6 +43,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -585,8 +586,52 @@ class AlertEvaluatorServiceImplTest {
         assertNotNull(result);
         assertEquals(2, result.size());
         verify(tenantContext).apply(ReportScope.all());
-        verify(tenantContext, org.mockito.Mockito.times(4)).apply(ReportScope.ofCourse(COURSE_ID));
+        verify(tenantContext, times(4)).apply(ReportScope.ofCourse(COURSE_ID));
         verify(reportScopeResolver, never()).resolve(any());
+    }
+
+    @Test
+    @DisplayName("evaluateAll: failure in one pair continues evaluating other pairs")
+    void evaluateAll_failureInOnePair_continuesEvaluatingOtherPairs() {
+        // GIVEN: Two thresholds, first one throws exception during metric calculation
+        final AlertThreshold failingThreshold = buildThreshold(
+                UUID.randomUUID(), AlertIndicator.HIGH_RISK_STUDENTS_RATE, COURSE_ID,
+                null, BigDecimal.valueOf(20), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        final AlertThreshold succeedingThreshold = buildThreshold(
+                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, "CURS-SUCCESS-2",
+                null, BigDecimal.valueOf(30), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+
+        when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull())
+                .thenReturn(List.of(failingThreshold, succeedingThreshold));
+        when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
+
+        when(alertMetricCalculator.computeMetric(AlertIndicator.HIGH_RISK_STUDENTS_RATE, COURSE_ID, 5))
+                .thenThrow(new RuntimeException("Transient metric error"));
+        when(alertMetricCalculator.computeMetric(AlertIndicator.FAILURE_RATE, "CURS-SUCCESS-2", 5))
+                .thenReturn(BigDecimal.valueOf(35));
+
+        final Alert alert = new Alert();
+        alert.setId(UUID.randomUUID());
+        alert.setThreshold(succeedingThreshold);
+        alert.setStatus(AlertStatus.ACTIVE);
+        alert.setCurrentValue(BigDecimal.valueOf(35));
+
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(any(), eq("CURS-SUCCESS-2"), eq(AlertStatus.ACTIVE)))
+                .thenReturn(Optional.empty());
+        when(alertRepository.save(any(Alert.class))).thenReturn(alert);
+
+        final TransactionStatus txStatus = mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(txStatus);
+
+        // WHEN
+        final List<AlertResponseDto> result = alertEvaluatorService.evaluateAll();
+
+        // THEN: One alert generated from the succeeding pair
+        assertNotNull(result);
+        assertEquals(1, result.size());
+        verify(alertRepository).save(any(Alert.class));
     }
 
     @Test
