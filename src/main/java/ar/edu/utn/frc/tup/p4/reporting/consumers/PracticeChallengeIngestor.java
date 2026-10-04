@@ -30,7 +30,7 @@ public class PracticeChallengeIngestor {
     /** Logical consumer name recorded in the idempotency registry. */
     static final String CONSUMER_NAME = "practice-challenges-consumer";
 
-    /** Producer names of T05: tema-05-... (platform) or THEME-05-... (as the engine spells it). */
+    /** Producer of T05: tema-05-... or, as the engine spells it, THEME-05-... */
     private static final Pattern PRACTICE_PRODUCER = Pattern.compile("^(tema|theme)-05-.+");
 
     /** Shared envelope-only ingestion. */
@@ -42,13 +42,13 @@ public class PracticeChallengeIngestor {
     /**
      * Creates the T05 ingestion.
      *
-     * @param rawEnvelopeIngestor shared envelope-only ingestion
-     * @param enabled value of {@code ingestion.sources.t05.enabled}
+     * @param ingestor shared envelope-only ingestion
+     * @param sourceEnabled value of {@code ingestion.sources.t05.enabled}
      */
-    public PracticeChallengeIngestor(RawEnvelopeIngestor rawEnvelopeIngestor,
-            @Value("${ingestion.sources.t05.enabled:false}") boolean enabled) {
-        this.rawEnvelopeIngestor = rawEnvelopeIngestor;
-        this.enabled = enabled;
+    public PracticeChallengeIngestor(RawEnvelopeIngestor ingestor,
+            @Value("${ingestion.sources.t05.enabled:false}") boolean sourceEnabled) {
+        this.rawEnvelopeIngestor = ingestor;
+        this.enabled = sourceEnabled;
     }
 
     /**

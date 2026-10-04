@@ -52,13 +52,11 @@ public class RawEnvelopeIngestor {
         ingest(record, sourceTeam, consumerName, Set.of());
     }
 
-    // A topic shared by several event types (llm.events) keeps only what the
-    // Backoffice reads. The rest is dropped before its eventId is reserved and
-    // is never stored: ATTEMPT_CLOSED, for one, carries a student transcript.
+    // Same as the method above, keeping only the given event types. A topic
+    // shared by several types (llm.events) keeps only what the Backoffice
+    // reads: the rest is dropped before its eventId is reserved and is never
+    // stored (ATTEMPT_CLOSED, for one, carries a student transcript).
     /**
-     * Same as {@link #ingest(ConsumerRecord, String, String)}, keeping only
-     * the given event types.
-     *
      * @param record the Kafka record (value = envelope)
      * @param sourceTeam team that publishes the topic, e.g. T07
      * @param consumerName logical consumer name for the idempotency registry
