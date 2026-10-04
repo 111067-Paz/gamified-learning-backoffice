@@ -38,7 +38,7 @@ public final class T07RestClientFactory {
         requestFactory.setConnectTimeout(Duration.ofMillis(properties.getConnectTimeoutMs()));
         requestFactory.setReadTimeout(Duration.ofMillis(properties.getReadTimeoutMs()));
         return builder
-                .baseUrl(stripTrailingSlash(gatewayBaseUrl) + properties.getBasePath())
+                .baseUrl(stripTrailingSlash(gatewayBaseUrl) + stripTrailingSlash(properties.getBasePath()))
                 .requestFactory(requestFactory)
                 .requestInterceptor(new RequestIdPropagationInterceptor())
                 .requestInterceptor(new ServiceTokenInterceptor(
@@ -49,12 +49,15 @@ public final class T07RestClientFactory {
     }
 
     /**
-     * Removes a trailing slash so the base path is not doubled.
+     * Removes a trailing slash, so joining the parts never yields "//".
      *
-     * @param url the Gateway base URL
-     * @return the URL without a trailing slash
+     * @param url the Gateway base URL or the base path
+     * @return the value without a trailing slash; empty when null or empty
      */
     private static String stripTrailingSlash(String url) {
+        if (url == null || url.isEmpty()) {
+            return "";
+        }
         return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 }
