@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.function.Executable;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -437,11 +439,11 @@ class ReadModelProjectorReprocessingTest {
         when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
                 .thenThrow(new RuntimeException("Simulated DB connection timeout"));
 
-        // WHEN / THEN: Exception propagates out so Spring rolls back transaction
-        assertThrows(RuntimeException.class,
-                () -> projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE));
+        // WHEN: Batch execution encounters database failure on summary save
+        final Executable action = () -> projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
 
-        // THEN: Checkpoint repository save is never reached; position is not advanced
+        // THEN: Exception propagates out so Spring rolls back transaction
+        assertThrows(RuntimeException.class, action);
         verify(projectionCheckpointRepository, never()).save(any(ProjectionCheckpoint.class));
         assertEquals(new UUID(0L, 0L), challengeCheckpoint.getLastEventRowId());
     }
@@ -493,15 +495,23 @@ class ReadModelProjectorReprocessingTest {
         final IngestedEvent nextEvent = buildEvent(nextEventId,
                 ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(2));
 
+        final AtomicReference<UUID> queriedFromId = new AtomicReference<>();
+        final AtomicReference<OffsetDateTime> queriedFromTimestamp = new AtomicReference<>();
+
         when(projectionCheckpointRepository.lockByProjector(
                 ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
-                eq(challengeCheckpoint),
+                any(ProjectionCheckpoint.class),
                 any(OffsetDateTime.class),
                 eq(PageRequest.of(0, BATCH_SIZE))))
-                .thenReturn(List.of(nextEvent));
+                .thenAnswer(invocation -> {
+                    final ProjectionCheckpoint cp = invocation.getArgument(1);
+                    queriedFromId.set(cp.getLastEventRowId());
+                    queriedFromTimestamp.set(cp.getLastReceivedAt());
+                    return List.of(nextEvent);
+                });
 
         when(challengeOutcomeParser.parse(any())).thenReturn(Optional.empty());
 
@@ -509,7 +519,9 @@ class ReadModelProjectorReprocessingTest {
         final ProjectionBatchResult result =
                 projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
 
-        // THEN: Query received the positioned checkpoint, and position advanced to next event
+        // THEN: Query was executed starting from previous checkpoint position, and position advanced to next event
+        assertEquals(previousEventId, queriedFromId.get());
+        assertEquals(previousTimestamp, queriedFromTimestamp.get());
         assertEquals(1, result.projectedEvents());
         assertEquals(nextEventId, challengeCheckpoint.getLastEventRowId());
         assertEquals(nextEvent.getReceivedAt(), challengeCheckpoint.getLastReceivedAt());
