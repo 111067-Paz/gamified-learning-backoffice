@@ -57,6 +57,9 @@ public class CsatKpiServiceImpl implements CsatKpiService {
     /** Freshness of the data behind each report (HU10). */
     private final DataFreshnessProvider dataFreshnessProvider;
 
+    /** Maps the calculation result to the frozen DTO. */
+    private final CsatKpiMapper csatKpiMapper;
+
     /**
      * {@inheritDoc}
      */
@@ -68,7 +71,7 @@ public class CsatKpiServiceImpl implements CsatKpiService {
         String cleanCourseId = courseId.trim();
         Optional<SurveyCounts> counts = surveySummaryQuery.findCourseCounts(cleanCourseId);
         CsatKpiResult result = CsatKpiCalculator.calculate(counts.orElse(null), minimumSample());
-        return CsatKpiMapper.toDto(cleanCourseId, result, dataFreshnessProvider.freshnessOf(SOURCE_TEAMS));
+        return csatKpiMapper.toDto(cleanCourseId, result, dataFreshnessProvider.freshnessOf(SOURCE_TEAMS));
     }
 
     /**
@@ -80,9 +83,9 @@ public class CsatKpiServiceImpl implements CsatKpiService {
         PlatformCsatResult result = PlatformCsatAggregator.aggregate(counts, minimumSample());
         DataFreshnessDto freshness = dataFreshnessProvider.freshnessOf(SOURCE_TEAMS);
         List<CsatKpiDto> kpis = new ArrayList<>();
-        kpis.add(CsatKpiMapper.toDto(TenantContext.ALL_COURSES, result.consolidated(), freshness));
+        kpis.add(csatKpiMapper.toDto(TenantContext.ALL_COURSES, result.consolidated(), freshness));
         for (CourseCsatKpi course : result.byCourse()) {
-            kpis.add(CsatKpiMapper.toDto(course.courseId(), course.kpi(), freshness));
+            kpis.add(csatKpiMapper.toDto(course.courseId(), course.kpi(), freshness));
         }
         return kpis;
     }

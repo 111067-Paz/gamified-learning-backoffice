@@ -4,9 +4,12 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CsatKpiResult;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.KpiStatus;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -27,6 +30,13 @@ class CsatKpiMapperTest {
 
     private static final String COURSE_ID = "C-1";
 
+    private CsatKpiMapper mapper;
+
+    @BeforeEach
+    void setUp() {
+        mapper = new CsatKpiMapper();
+    }
+
     private static CsatKpiResult result(KpiStatus status, int responses, Integer abstentions,
                                         List<Integer> distribution, String satisfaction, String detractors) {
         return new CsatKpiResult(status, responses, abstentions, distribution,
@@ -40,6 +50,19 @@ class CsatKpiMapperTest {
     }
 
     @Test
+    @DisplayName("The mapper is a Spring component, injectable like GlobalParameterMapper")
+    void annotations_csatKpiMapper_isASpringComponent() {
+        // GIVEN: the mapper class
+        Class<CsatKpiMapper> type = CsatKpiMapper.class;
+
+        // WHEN
+        boolean isComponent = AnnotatedElementUtils.hasAnnotation(type, Component.class);
+
+        // THEN
+        assertTrue(isComponent, "The mapper must be a @Component so the service receives it by injection");
+    }
+
+    @Test
     @DisplayName("An available result maps every value to the DTO")
     void toDto_availableResult_mapsEveryValue() {
         // GIVEN
@@ -47,7 +70,7 @@ class CsatKpiMapperTest {
         DataFreshnessDto freshness = freshness();
 
         // WHEN
-        CsatKpiDto dto = CsatKpiMapper.toDto(COURSE_ID, available, freshness);
+        CsatKpiDto dto = mapper.toDto(COURSE_ID, available, freshness);
 
         // THEN
         assertEquals(COURSE_ID, dto.getCourseId());
@@ -67,7 +90,7 @@ class CsatKpiMapperTest {
         CsatKpiResult available = result(KpiStatus.AVAILABLE, 15, 0, List.of(1, 2, 3, 4, 5), "60.0", "20.0");
 
         // WHEN
-        CsatKpiDto dto = CsatKpiMapper.toDto(COURSE_ID, available, freshness());
+        CsatKpiDto dto = mapper.toDto(COURSE_ID, available, freshness());
 
         // THEN
         assertEquals(List.of(1, 2, 3, 4, 5), List.copyOf(dto.getDistribution().keySet()));
@@ -81,7 +104,7 @@ class CsatKpiMapperTest {
         CsatKpiResult hidden = result(KpiStatus.INSUFFICIENT_SAMPLE, 3, null, List.of(), null, null);
 
         // WHEN
-        CsatKpiDto dto = CsatKpiMapper.toDto(COURSE_ID, hidden, freshness());
+        CsatKpiDto dto = mapper.toDto(COURSE_ID, hidden, freshness());
 
         // THEN
         assertTrue(dto.isInsufficientSample());
@@ -100,7 +123,7 @@ class CsatKpiMapperTest {
         CsatKpiResult hidden = result(KpiStatus.AVAILABLE_AFTER_COURSE_CLOSE, 20, null, List.of(), null, null);
 
         // WHEN
-        CsatKpiDto dto = CsatKpiMapper.toDto(COURSE_ID, hidden, freshness());
+        CsatKpiDto dto = mapper.toDto(COURSE_ID, hidden, freshness());
 
         // THEN
         assertTrue(dto.isAvailableAfterCourseClose());
@@ -117,7 +140,7 @@ class CsatKpiMapperTest {
         CsatKpiResult noData = result(KpiStatus.NO_DATA, 0, null, List.of(), null, null);
 
         // WHEN
-        CsatKpiDto dto = CsatKpiMapper.toDto(COURSE_ID, noData, freshness());
+        CsatKpiDto dto = mapper.toDto(COURSE_ID, noData, freshness());
 
         // THEN
         assertFalse(dto.isInsufficientSample());

@@ -4,20 +4,22 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CsatKpiResult;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.KpiStatus;
+import lombok.NoArgsConstructor;
+import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Turns the CSAT calculation into the DTO frozen in S2-00 (HU13). The DTO
- * carries no status, so it travels as two flags. Pure: no Spring, no I/O.
+ * Mapper component that turns the CSAT calculation into the DTO frozen in
+ * S2-00 (HU13). The DTO carries no status, so it travels as two flags. It is
+ * written by hand because the source is an immutable record and the
+ * distribution changes from a list to a map keyed by star.
  */
-public final class CsatKpiMapper {
-
-    /** Static rules only: it must not be instantiated. */
-    private CsatKpiMapper() {
-    }
+@Component
+@NoArgsConstructor
+public class CsatKpiMapper {
 
     // A hidden value stays null, abstentions included: the DTO field is boxed
     // for that, because even a zero would tell a viewer something.
@@ -28,7 +30,7 @@ public final class CsatKpiMapper {
      * @param freshness freshness of the data behind the report
      * @return the DTO
      */
-    public static CsatKpiDto toDto(String courseId, CsatKpiResult result, DataFreshnessDto freshness) {
+    public CsatKpiDto toDto(String courseId, CsatKpiResult result, DataFreshnessDto freshness) {
         return CsatKpiDto.builder()
                 .courseId(courseId)
                 .distribution(distributionByStar(result.distribution()))

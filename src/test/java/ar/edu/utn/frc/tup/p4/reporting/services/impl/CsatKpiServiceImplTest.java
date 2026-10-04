@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
+import ar.edu.utn.frc.tup.p4.reporting.mappers.CsatKpiMapper;
 import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.SurveySummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CourseSurveyCounts;
@@ -66,7 +67,8 @@ class CsatKpiServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new CsatKpiServiceImpl(surveySummaryQuery, globalParameterService, dataFreshnessProvider);
+        service = new CsatKpiServiceImpl(surveySummaryQuery, globalParameterService, dataFreshnessProvider,
+                new CsatKpiMapper());
     }
 
     private void givenMinimum(Object value) {
