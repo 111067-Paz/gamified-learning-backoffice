@@ -46,11 +46,12 @@ class LlmAdminClientConfigTest {
     @Test
     @DisplayName("the fallback client is registered when no other client exists")
     void llmAdminClient_noOtherClient_registersDefaultClient() {
-        // GIVEN
+        // GIVEN no real client is configured
         ApplicationContextRunner runner = new ApplicationContextRunner()
                 .withUserConfiguration(LlmAdminClientConfig.class);
 
-        // WHEN / THEN
+        // WHEN the context is started
+        // THEN the fallback is the single client
         runner.run(context -> {
             assertThat(context).hasSingleBean(LlmAdminClient.class);
             assertThat(context.getBean(LlmAdminClient.class)).isInstanceOf(DefaultLlmAdminClient.class);
@@ -58,13 +59,15 @@ class LlmAdminClientConfigTest {
     }
 
     @Test
-    @DisplayName("the fallback client backs off when a real client is registered")
-    void llmAdminClient_realClientPresent_backsOff() {
-        // GIVEN
+    @DisplayName("the fallback client backs off when the real client is enabled")
+    void llmAdminClient_realClientEnabled_backsOff() {
+        // GIVEN the T07 client is enabled and a real client bean exists
         ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withPropertyValues("app.integration.t07.enabled=true")
                 .withUserConfiguration(RealClientConfig.class, LlmAdminClientConfig.class);
 
-        // WHEN / THEN
+        // WHEN the context is started
+        // THEN only the real client is present
         runner.run(context -> {
             assertThat(context).hasSingleBean(LlmAdminClient.class);
             assertThat(context).doesNotHaveBean(DefaultLlmAdminClient.class);
