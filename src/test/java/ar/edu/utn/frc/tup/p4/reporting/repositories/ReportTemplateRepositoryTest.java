@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,6 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReportTemplateRepositoryTest {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+    private static final OffsetDateTime LONG_AGO = OffsetDateTime.parse("2020-01-01T00:00:00Z");
 
     @Autowired
     private ReportTemplateRepository repository;
@@ -70,6 +73,41 @@ class ReportTemplateRepositoryTest {
         assertEquals("owner-1", reloaded.getOwnerId());
         assertEquals("C-1", reloaded.getCourseId());
         assertFalse(reloaded.isFavorite());
+    }
+
+    @Test
+    @DisplayName("A new template is stamped with the same instant for its creation and its last change")
+    void saveAndFlush_newTemplate_stampsCreationAndLastChange() {
+        // GIVEN
+        ReportTemplate template = template("owner-1", "Stamped", false);
+
+        // WHEN
+        ReportTemplate saved = repository.saveAndFlush(template);
+
+        // THEN
+        assertNotNull(saved.getCreatedAt());
+        assertEquals(saved.getCreatedAt(), saved.getUpdatedAt());
+    }
+
+    @Test
+    @DisplayName("A change moves the last change forward and never touches the creation")
+    void saveAndFlush_changedTemplate_movesTheLastChangeAndKeepsTheCreation() {
+        // GIVEN: a stored template whose last change is far in the past
+        ReportTemplate saved = repository.saveAndFlush(template("owner-1", "Before", false));
+        entityManager.clear();
+        ReportTemplate stored = repository.findById(saved.getId()).orElseThrow();
+        OffsetDateTime created = stored.getCreatedAt();
+        stored.setUpdatedAt(LONG_AGO);
+        stored.setName("After");
+
+        // WHEN
+        repository.saveAndFlush(stored);
+        entityManager.clear();
+        ReportTemplate reloaded = repository.findById(saved.getId()).orElseThrow();
+
+        // THEN
+        assertTrue(reloaded.getUpdatedAt().isAfter(LONG_AGO));
+        assertEquals(created, reloaded.getCreatedAt());
     }
 
     @Test

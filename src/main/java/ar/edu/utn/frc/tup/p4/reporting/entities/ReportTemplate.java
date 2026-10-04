@@ -6,12 +6,17 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 
 /**
  * Saved template of a dynamic report (US-15). It is private to its owner and
@@ -61,4 +66,31 @@ public class ReportTemplate {
     /** True when the owner marked the template as favorite. */
     @Column(name = "is_favorite", nullable = false)
     private boolean favorite;
+
+    /** Moment the template was created. */
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private OffsetDateTime createdAt;
+
+    /** Moment of the last change. */
+    @Column(name = "updated_at", nullable = false)
+    private OffsetDateTime updatedAt;
+
+    /**
+     * Stamps the creation and the last change with the same instant, so a new
+     * template reads as unchanged.
+     */
+    @PrePersist
+    void stampCreation() {
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        createdAt = now;
+        updatedAt = now;
+    }
+
+    /**
+     * Moves the last change forward on every update.
+     */
+    @PreUpdate
+    void stampChange() {
+        updatedAt = OffsetDateTime.now(ZoneOffset.UTC);
+    }
 }

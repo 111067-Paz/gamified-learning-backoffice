@@ -20,6 +20,7 @@ import java.sql.Statement;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -95,6 +96,26 @@ class ReportTemplateMigrationIntegrationTest {
             assertTrue(resultSet.getLong(1) > 0);
             assertFalse(resultSet.getBoolean(2));
             assertEquals("APPROVAL_RATE", resultSet.getString(3));
+        }
+    }
+
+    @Test
+    @DisplayName("The database stamps the creation and the last change of a template")
+    void insert_template_stampsTheCreationAndTheLastChange() throws SQLException {
+        // GIVEN
+        execute(insert("'owner-stamped'", "'Stamped'", "'C-1'"));
+        String sql = "SELECT created_at, updated_at FROM reporting.report_template "
+                + "WHERE owner_id = 'owner-stamped'";
+
+        // WHEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+
+            // THEN
+            assertTrue(resultSet.next());
+            assertNotNull(resultSet.getTimestamp(1));
+            assertNotNull(resultSet.getTimestamp(2));
         }
     }
 

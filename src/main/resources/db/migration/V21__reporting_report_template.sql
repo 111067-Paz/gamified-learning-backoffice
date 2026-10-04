@@ -17,6 +17,9 @@
 --
 -- course_id is null for a template of the platform (ADMIN only). No course
 -- may be called ALL: it is the marker of the platform scope.
+--
+-- created_at and updated_at tell support when a template was saved and when
+-- it last changed. The application sets updated_at on every change.
 
 CREATE SCHEMA IF NOT EXISTS reporting;
 
@@ -27,6 +30,8 @@ CREATE TABLE IF NOT EXISTS reporting.report_template (
     course_id    VARCHAR(64),
     config       JSONB        NOT NULL,
     is_favorite  BOOLEAN      NOT NULL DEFAULT FALSE,
+    created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    updated_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
 
     CONSTRAINT ck_report_template_owner_not_blank CHECK (btrim(owner_id) <> ''),
     CONSTRAINT ck_report_template_name_not_blank CHECK (btrim(name) <> ''),

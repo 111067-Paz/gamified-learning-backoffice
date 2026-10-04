@@ -98,6 +98,20 @@ class ReportTemplateMigrationScriptTest {
     }
 
     @Test
+    @DisplayName("The database stamps when a template was created and when it last changed")
+    void script_v21_stampsTheCreationAndTheLastChange() {
+        // GIVEN
+        List<String> expectedColumns = List.of("created_at timestamptz not null default now()",
+                "updated_at timestamptz not null default now()");
+
+        // WHEN
+        List<String> missing = expectedColumns.stream().filter(column -> !sql.contains(column)).toList();
+
+        // THEN
+        assertTrue(missing.isEmpty(), "Missing columns " + missing);
+    }
+
+    @Test
     @DisplayName("The owner and the name cannot be blank")
     void script_v21_rejectsBlankOwnerAndName() {
         // GIVEN
