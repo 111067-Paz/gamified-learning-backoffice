@@ -32,9 +32,9 @@ public class T07ClientProperties {
     /** Whether the real client replaces the stubs. */
     private boolean enabled;
 
-    /** Admin prefix of llm-service behind the Gateway (pending C1). */
+    /** llm-service base path behind the Gateway (/admin, /courses). */
     @NotBlank
-    private String adminPath = "/api/llm/admin";
+    private String basePath = "/api/llm";
 
     /** Audience of the service token: the Eureka id of llm-service. */
     @NotBlank
