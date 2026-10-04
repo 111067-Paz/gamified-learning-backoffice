@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.ReportTemplateRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -237,6 +238,20 @@ class ReportTemplateServiceImplTest {
         verifyNoInteractions(courseGuard, reportTemplateRepository);
     }
 
+    @Test
+    @DisplayName("A missing request is rejected as a bad request, not as a NullPointerException")
+    void create_nullRequest_isRejected() {
+        // GIVEN
+        ReportTemplateDto request = null;
+
+        // WHEN
+        Executable creating = () -> service.create(OWNER, request);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, creating);
+        verifyNoInteractions(courseGuard, reportTemplateRepository);
+    }
+
     // --------------------------------------------------------------- list
 
     @Test
@@ -252,6 +267,22 @@ class ReportTemplateServiceImplTest {
         // THEN
         assertEquals(List.of(1L, 2L), templates.stream().map(ReportTemplateDto::getId).toList());
         verifyNoInteractions(courseGuard);
+    }
+
+    @Test
+    @DisplayName("A template with a metric that left the allow-list is left out, not the whole list")
+    void list_templateWithARetiredMetric_isLeftOutAndTheRestIsReturned() {
+        // GIVEN: the second template names a metric the catalog no longer has
+        ReportTemplate retired = stored(2L, OWNER, "C-1");
+        ((ArrayNode) retired.getConfig().get("metrics")).add("RETIRED_METRIC");
+        when(reportTemplateRepository.findByOwnerIdOrderByFavoriteDescNameAscIdAsc(OWNER))
+                .thenReturn(List.of(stored(1L, OWNER, "C-1"), retired, stored(3L, OWNER, null)));
+
+        // WHEN
+        List<ReportTemplateDto> templates = service.list(OWNER);
+
+        // THEN
+        assertEquals(List.of(1L, 3L), templates.stream().map(ReportTemplateDto::getId).toList());
     }
 
     // ------------------------------------------------------------- update
@@ -277,6 +308,23 @@ class ReportTemplateServiceImplTest {
         assertEquals("C-2", updated.getCourseId());
         assertTrue(updated.isFavorite());
         assertEquals(OWNER, existing.getOwnerId());
+    }
+
+    @Test
+    @DisplayName("A missing replacement is rejected as a bad request and keeps the stored template")
+    void update_nullRequest_isRejectedAndSavesNothing() {
+        // GIVEN
+        when(reportTemplateRepository.findByIdAndOwnerId(7L, OWNER))
+                .thenReturn(Optional.of(stored(7L, OWNER, "C-1")));
+        ReportTemplateDto replacement = null;
+
+        // WHEN
+        Executable updating = () -> service.update(OWNER, 7L, replacement);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, updating);
+        verify(reportTemplateRepository, never()).save(any());
+        verifyNoInteractions(courseGuard);
     }
 
     @Test

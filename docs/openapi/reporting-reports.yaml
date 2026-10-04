@@ -116,7 +116,9 @@ paths:
       summary: Templates of the caller
       description: >-
         Roles: `ADMIN`, `PROFESSOR`. Only the caller's own templates, favorites first and then by name.
-        Nobody sees the templates of someone else, the ADMIN included.
+        Nobody sees the templates of someone else, the ADMIN included. A template whose stored definition
+        names a metric that left the catalog is left out of the list. The list already carries the whole
+        `config` of each template, so there is no `GET /templates/{id}`.
       responses:
         '200':
           description: Templates owned by the caller.

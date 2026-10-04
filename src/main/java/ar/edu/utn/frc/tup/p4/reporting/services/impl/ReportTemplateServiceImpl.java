@@ -7,11 +7,13 @@ import ar.edu.utn.frc.tup.p4.reporting.mappers.ReportTemplateMapper;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ReportTemplateRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportTemplateService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Optional;
 
 // Deliberately not @Transactional: the course is authorized in the read-only
 // transaction of the guard, before the write, and each repository call has
@@ -23,6 +25,7 @@ import java.util.List;
  * to their owner, with the course authorized before it is stored.
  */
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class ReportTemplateServiceImpl implements ReportTemplateService {
 
@@ -42,7 +45,8 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     public List<ReportTemplateDto> list(String ownerId) {
         requireOwner(ownerId);
         return reportTemplateRepository.findByOwnerIdOrderByFavoriteDescNameAscIdAsc(ownerId).stream()
-                .map(reportTemplateMapper::toDto)
+                .map(this::readable)
+                .flatMap(Optional::stream)
                 .toList();
     }
 
@@ -91,6 +95,24 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
         return reportTemplateMapper.toDto(reportTemplateRepository.save(existing));
     }
 
+    // A template that cannot be read, e.g. it names a metric that left the
+    // allow-list, must not fail the whole list: it is left out and logged.
+    // The mapper stays strict, so nothing ever runs a stale definition.
+    /**
+     * Maps a template for the list.
+     *
+     * @param template the saved template
+     * @return its DTO, or nothing when its stored definition cannot be read
+     */
+    private Optional<ReportTemplateDto> readable(ReportTemplate template) {
+        try {
+            return Optional.of(reportTemplateMapper.toDto(template));
+        } catch (IllegalStateException e) {
+            log.warn("Template {} is left out of the list: {}", template.getId(), e.getMessage());
+            return Optional.empty();
+        }
+    }
+
     /**
      * Requires an owner: a template is always someone's.
      *
@@ -118,8 +140,8 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     // The course lives in the template and in its configuration; both must
     // name the same one, and the stored copies end up equal. The platform is
     // null, never an empty text. Throws IllegalArgumentException when the
-    // name or the configuration is missing, a course is blank, or the two
-    // courses differ.
+    // request, the name or the configuration is missing, a course is blank,
+    // or the two courses differ.
     /**
      * Cleans the request: trims the name and reconciles the course.
      *
@@ -127,6 +149,9 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
      * @return the template ready to authorize and store
      */
     private static ReportTemplateDto normalize(ReportTemplateDto request) {
+        if (request == null) {
+            throw new IllegalArgumentException("The template is required");
+        }
         if (request.getName() == null || request.getName().isBlank()) {
             throw new IllegalArgumentException("The template name must not be blank");
         }

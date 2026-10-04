@@ -15,6 +15,7 @@ public interface ReportTemplateService {
 
     /**
      * Lists the templates of the caller, favorites first and then by name.
+     * A template whose stored definition cannot be read is left out.
      *
      * @param ownerId the caller
      * @return their templates only

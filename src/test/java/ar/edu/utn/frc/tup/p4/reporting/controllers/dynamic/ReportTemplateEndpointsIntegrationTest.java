@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.ReportTemplateRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -285,6 +287,27 @@ class ReportTemplateEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("A template with a metric that left the catalog does not break the list of the caller")
+    void list_templateWithARetiredMetric_isLeftOutAndTheRestIsListed() throws Exception {
+        // GIVEN: two saved templates, and the first one later names a metric that was retired
+        long retiredId = createAs(PROFESSOR_ONE, "PROFESSOR", "Old", "C-1");
+        createAs(PROFESSOR_ONE, "PROFESSOR", "Current", "C-1");
+        ReportTemplate retired = reportTemplateRepository.findById(retiredId).orElseThrow();
+        ObjectNode definition = retired.getConfig().deepCopy();
+        ((ArrayNode) definition.get("metrics")).add("RETIRED_METRIC");
+        retired.setConfig(definition);
+        reportTemplateRepository.save(retired);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(as(get(TEMPLATES_URL), PROFESSOR_ONE, "PROFESSOR"));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].name").value("Current"));
     }
 
     // ---------------------------------------------- templates of someone else

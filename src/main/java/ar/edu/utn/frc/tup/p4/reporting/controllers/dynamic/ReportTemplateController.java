@@ -58,7 +58,8 @@ public class ReportTemplateController {
     @Operation(
             summary = "Templates of the caller",
             description = "Roles: `ADMIN`, `PROFESSOR`. Only the caller's own templates, favorites first: "
-                    + "nobody sees the templates of someone else, the ADMIN included.")
+                    + "nobody sees the templates of someone else, the ADMIN included. A template whose stored "
+                    + "definition names a metric that left the catalog is left out of the list.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
