@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProjectionCheckpointRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentActivitySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.StudentRiskRecomputationService;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -79,6 +80,9 @@ class ReadModelProjectorReprocessingTest {
     @Mock
     private StudentRiskRecomputationService studentRiskRecomputationService;
 
+    @Mock
+    private TenantContext tenantContext;
+
     private ReadModelProjectionProperties properties;
     private ReadModelProjectorImpl projector;
     private ProjectionCheckpoint challengeCheckpoint;
@@ -98,7 +102,8 @@ class ReadModelProjectorReprocessingTest {
                 challengeOutcomeParser,
                 rosterEnrollmentParser,
                 studentRiskRecomputationService,
-                properties
+                properties,
+                tenantContext
         );
 
         challengeCheckpoint = ProjectionCheckpoint.initial(

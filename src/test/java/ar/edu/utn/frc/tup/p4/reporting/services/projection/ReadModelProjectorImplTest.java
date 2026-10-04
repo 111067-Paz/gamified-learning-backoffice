@@ -458,7 +458,7 @@ class ReadModelProjectorImplTest {
     }
 
     @Test
-    @DisplayName("A roster batch applies the platform scope before writing the roster")
+    @DisplayName("A roster batch applies the platform scope before reading or writing the roster")
     void projectRosterBatch_anyBatch_appliesPlatformScopeFirst() {
         // GIVEN
         givenRosterEvents(enrollment(10));
@@ -470,6 +470,7 @@ class ReadModelProjectorImplTest {
         // THEN
         InOrder order = inOrder(tenantContext, cohortRosterRepository);
         order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(cohortRosterRepository).findById(KEY);
         order.verify(cohortRosterRepository).save(any(CohortRoster.class));
     }
 
