@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07RestClientFac
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -30,10 +31,13 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.noContent;
+import static com.github.tomakehurst.wiremock.client.WireMock.notMatching;
+import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -112,7 +116,7 @@ class T07LlmAdminClientTest {
         assertEquals("2024-07-18", models.get(0).getModelVersion());
         assertEquals(LlmFunction.EVALUATOR, models.get(0).getFunction());
         assertEquals(LlmModelStatus.ACTIVE, models.get(0).getStatus());
-        assertEquals(new BigDecimal("0.2"), models.get(0).getTemperature());
+        assertThat(models.get(0).getTemperature()).isEqualByComparingTo("0.2");
         assertEquals(800, models.get(0).getMaxTokens());
     }
 
@@ -143,6 +147,80 @@ class T07LlmAdminClientTest {
 
         // THEN
         assertTrue(active.isEmpty());
+    }
+
+    @Test
+    @DisplayName("A 204 of T07 for the active model also means there is none")
+    void findActiveModel_noContent_returnsEmpty() {
+        // GIVEN T07 answers 204 without a body
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/evaluator-models/active"))
+                .willReturn(aResponse().withStatus(204)));
+
+        // WHEN
+        Optional<LlmModelDto> active = client.findActiveModel();
+
+        // THEN
+        assertTrue(active.isEmpty());
+    }
+
+    @Test
+    @DisplayName("A list without a body answers an empty catalog, never null")
+    void listEvaluatorModels_noBody_returnsEmptyList() {
+        // GIVEN T07 answers 200 without a body
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/evaluator-models"))
+                .willReturn(ok()));
+
+        // WHEN
+        List<LlmModelDto> models = client.listEvaluatorModels();
+
+        // THEN
+        assertTrue(models.isEmpty());
+    }
+
+    @Test
+    @DisplayName("An unreadable T07 answer maps to a 502, not to unavailable")
+    void listEvaluatorModels_unreadableBody_throws502() {
+        // GIVEN T07 answers 200 with a body that is not JSON
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/evaluator-models"))
+                .willReturn(ok("not-json")));
+
+        // WHEN
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.listEvaluatorModels());
+
+        // THEN the unreadable answer is a 502, not a 503
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("A connection failure of T07 maps to a 503 via ResourceAccessException")
+    void findActiveModel_connectionReset_throws503() {
+        // GIVEN the connection to T07 is reset
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/evaluator-models/active"))
+                .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+        // WHEN
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.findActiveModel());
+
+        // THEN the unreachable T07 answers 503
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("An active model with an unknown status maps to a 502, not an NPE")
+    void activateModel_unknownStatus_throws502() {
+        // GIVEN T07 activates a model whose status is not in our enum
+        String unknownStatus = MODEL_JSON.replace("\"ACTIVE\"", "\"ARCHIVED\"");
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/evaluator-models/" + MODEL_ID + "/activate"))
+                .willReturn(okJson(unknownStatus)));
+
+        // WHEN
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.activateModel(MODEL_ID));
+
+        // THEN the unreadable model is a 502
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
     }
 
     @Test
@@ -183,6 +261,8 @@ class T07LlmAdminClientTest {
                 .withRequestBody(matchingJsonPath("$.version", equalTo("2024-07-18")))
                 .withRequestBody(matchingJsonPath("$.function", equalTo("EVALUATOR")))
                 .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.2")))
+                .withRequestBody(matchingJsonPath("$.maxTokens", equalTo("800")))
+                .withRequestBody(notMatching(".*credentialId.*"))
                 .willReturn(okJson(MODEL_JSON)));
         DeployModelRequestDto request = DeployModelRequestDto.builder()
                 .credentialId(CREDENTIAL_ID)

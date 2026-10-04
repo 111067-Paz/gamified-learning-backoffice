@@ -88,7 +88,7 @@ public class T07LlmAdminClient implements LlmAdminClient {
         if (models == null) {
             return List.of();
         }
-        return models.stream().map(this::toDto).filter(Objects::nonNull).toList();
+        return models.stream().filter(Objects::nonNull).map(this::toDto).filter(Objects::nonNull).toList();
     }
 
     /**
@@ -106,6 +106,8 @@ public class T07LlmAdminClient implements LlmAdminClient {
             }
             return Optional.of(requireReadable(active));
         } catch (LlmModelException noActive) {
+            // A Gateway route-not-found also answers 404; distinguishing it from
+            // "no active model" needs the problem type of T07 once C1 lands.
             if (noActive.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
                 return Optional.empty();
             }
@@ -176,6 +178,7 @@ public class T07LlmAdminClient implements LlmAdminClient {
         } catch (ResourceAccessException unreachable) {
             throw errorTranslator.fromIoFailure(unreachable, LlmModelException::new);
         } catch (RestClientException unreadable) {
+            log.error("T07 answer does not respect the contract: {}", unreadable.getMessage());
             throw new LlmModelException(HttpStatus.BAD_GATEWAY, UNREADABLE_MESSAGE, unreadable);
         }
     }
