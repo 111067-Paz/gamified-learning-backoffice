@@ -228,6 +228,41 @@ Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida;
 
 ---
 
+## 🚨 Alertas Internas Configurables (HU14, V23)
+
+El sistema de alertas internas permite a los administradores supervisar métricas e indicadores de las cohortes y disparar advertencias automáticas ante desvíos fuera de rango (según lineamientos de D-08, sin publicación a Kafka).
+
+### 🗄️ Modelo de Datos y Aislamiento RLS
+- **`reporting.alert_threshold`**: Umbrales configurables con límites `min_value` y `max_value`. Soporta umbrales globales (`course_id IS NULL`) y específicos por cohorte (`course_id IS NOT NULL`). Cuenta con restricción única sobre `(indicator, COALESCE(course_id, '')) WHERE deleted_at IS NULL`.
+- **`reporting.alert`**: Instancias de alertas activas (`ACTIVE`) y resueltas (`RESOLVED`). Tiene restricción única parcial sobre alertas activas `(threshold_id, COALESCE(course_id, '')) WHERE status = 'ACTIVE'`, evitando duplicación y carreras.
+- **Fail-closed en PostgreSQL RLS**: La política RLS en `reporting.alert` y `reporting.alert_threshold` fuerza `app.current_course = 'ALL' OR course_id = app.current_course`. Un tenant vacío o no inicializado no puede acceder a filas globales ni de otros cursos. Las transacciones de escritura conservan las credenciales de la aplicación para registrar altas y modificaciones sin cambiar a rol de solo lectura.
+
+### 📊 Indicadores Soportados (`AlertIndicator`)
+1. `FAILURE_RATE`: Porcentaje de reprobación sobre desafíos evaluados en la cohorte.
+2. `INACTIVITY_DAYS`: Máximo de días sin actividad del alumno más inactivo de la cohorte.
+3. `HIGH_RISK_STUDENTS_RATE`: Porcentaje de estudiantes clasificados en riesgo alto dentro de la cohorte.
+4. `DROPOUT_RATE`: Porcentaje de alumnos sin intentos ("nunca empezó") dentro de la cohorte.
+5. `CSAT_SATISFACTION`: Porcentaje de satisfacción de encuestas CSAT para la cohorte.
+6. `CSAT_DETRACTORS`: Porcentaje de detractores de encuestas CSAT para la cohorte.
+
+### ⏱️ Evaluación Periódica Automática
+- Se ejecuta mediante `@Scheduled` gobernado por la propiedad `app.reports.alert-evaluator-cron` (`ALERT_EVALUATOR_CRON`, por defecto `0 */15 * * * *`, cada 15 minutos).
+- Evalúa los read models (`student_activity_summary`, `cohort_roster`, etc.) en transacciones independientes (`PROPAGATION_REQUIRES_NEW`), actualizando alertas existentes o creando nuevas si se exceden los límites, y resolviendo automáticamente alertas activas cuando los valores regresan al rango tolerable.
+
+### 🌐 Endpoints REST (Exclusivos ADMIN)
+| Método | Endpoint | Descripción |
+|---|---|---|
+| `POST` | `/api/reports/alert-thresholds` | Crea un nuevo umbral configurable |
+| `GET` | `/api/reports/alert-thresholds` | Lista umbrales configurados (filtro opcional `courseId`, excluye bajas lógicas) |
+| `GET` | `/api/reports/alert-thresholds/{id}` | Obtiene detalle de un umbral específico |
+| `PUT` | `/api/reports/alert-thresholds/{id}` | Modifica límites o estado (habilitado/deshabilitado) de un umbral |
+| `DELETE` | `/api/reports/alert-thresholds/{id}` | Baja lógica: asigna `deleted_at` y resuelve alertas activas asociadas |
+| `GET` | `/api/reports/alerts` | Consulta historial de alertas (filtros `status`, `courseId`) |
+| `POST` | `/api/reports/alerts/{id}/resolve` | Resuelve manualmente una alerta activa |
+| `POST` | `/api/reports/alerts/evaluate` | Dispara evaluación síncrona manual de todos los umbrales |
+
+---
+
 ## 📊 Proyector del read model y frescura de los reportes (#305, HU10)
 
 El proyector (`ReadModelProjectionJob`) lee `reporting.ingested_event` y actualiza el read model de V19 (`student_activity_summary` y `cohort_roster`). Cada proyección guarda en `reporting.projection_checkpoint` (V26) hasta qué evento avanzó:

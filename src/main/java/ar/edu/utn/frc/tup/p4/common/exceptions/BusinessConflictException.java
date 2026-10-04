@@ -18,4 +18,14 @@ public class BusinessConflictException extends BackofficeException {
     public BusinessConflictException(String message) {
         super(HttpStatus.CONFLICT, message);
     }
+
+    /**
+     * Creates the exception with a clear message and root cause.
+     * @param message description of the problem
+     * @param cause original failure
+     */
+    public BusinessConflictException(String message, Throwable cause) {
+        super(HttpStatus.CONFLICT, message, cause);
+    }
 }
+
