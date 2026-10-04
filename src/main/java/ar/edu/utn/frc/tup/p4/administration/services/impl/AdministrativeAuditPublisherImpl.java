@@ -1,12 +1,12 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditProperties;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,9 +31,6 @@ import java.util.regex.Pattern;
 @Service
 public class AdministrativeAuditPublisherImpl implements AdministrativeAuditPublisher {
 
-    /** Topic shared with T01 when app.audit.topic is missing or blank. */
-    public static final String DEFAULT_AUDIT_TOPIC = "identity.audit.events";
-
     /** Written instead of the value of a sensitive key. */
     public static final String MASK = "****";
 
@@ -57,16 +54,14 @@ public class AdministrativeAuditPublisherImpl implements AdministrativeAuditPubl
     private final String auditTopic;
 
     /**
-     * Receives the outbox and the configured audit topic.
+     * Receives the outbox and the typed audit settings.
      *
      * @param outbox shared transactional outbox
-     * @param configuredTopic value of app.audit.topic
+     * @param auditProperties settings of app.audit, with the topic
      */
-    public AdministrativeAuditPublisherImpl(DomainEventOutbox outbox,
-            @Value("${app.audit.topic:" + DEFAULT_AUDIT_TOPIC + "}") String configuredTopic) {
+    public AdministrativeAuditPublisherImpl(DomainEventOutbox outbox, AuditProperties auditProperties) {
         this.domainEventOutbox = outbox;
-        // A blank topic would make the outbox fall back to administration.events.
-        this.auditTopic = StringUtils.hasText(configuredTopic) ? configuredTopic : DEFAULT_AUDIT_TOPIC;
+        this.auditTopic = auditProperties.resolvedTopic();
     }
 
     /**

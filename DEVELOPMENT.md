@@ -38,58 +38,68 @@ Los siguientes parámetros fueron descartados de nuestro dominio y **NO deben ex
 
 ## 🔄 Escenarios de desarrollo
 
+**H2 ya no se usa en ningún perfil de ejecución** — solo lo usa Maven automáticamente durante `mvn test` / `mvn verify` (vía `src/test/resources/application.properties`), con Flyway deshabilitado ahí a propósito. El perfil `dev` de la aplicación (`application-dev.properties`) se conecta a **PostgreSQL real**, igual que `prod`; la diferencia entre ambos es solo Eureka y algunos timeouts, no el motor de base de datos.
+
 Usamos dos escenarios principales de desarrollo:
-- 💻 **Desarrollo rápido** (H2 en memoria, sin Docker)
-- 🐳 **Entorno completo con Docker** (App + PostgreSQL multi-esquema + Apache Kafka)
+- 💻 **Desarrollo rápido** (Postgres + Kafka en Docker, app desde el IDE o `mvnw`)
+- 🐳 **Entorno completo con Docker** (App + PostgreSQL multi-esquema + Apache Kafka, todo containerizado)
 
 ---
 
-### 1️⃣ Desarrollo rápido con H2 (sin Docker)
+### 1️⃣ Desarrollo rápido (Postgres/Kafka en Docker, app en el IDE)
+
+Este es el flujo del día a día: infraestructura liviana en Docker, la app corre nativa para tener hot reload (`spring-boot-devtools`) y debugger.
 
 ```bash
+# 1. Levantar solo la infraestructura que necesites (Postgres siempre, Kafka si vas a tocar el Outbox/consumers)
+docker compose -f .compose/docker-compose.yml up -d postgres
+# o, si además necesitás Kafka:
+docker compose -f .compose/docker-compose.yml up -d postgres kafka
+
+# 2. Correr la app con el perfil dev, desde el IDE (Run/Debug) o por Maven:
 # Windows
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
-
 # Linux / macOS
 ./mvnw spring-boot:run "-Dspring-boot.run.profiles=dev"
 ```
 
 **Qué pasa:**
-- Arranca el microservicio localmente en tu máquina (Java 21 + Spring Boot 4.0.0).
-- Utiliza la base de datos **H2 en memoria**.
-- Las tablas se crean al inicio y se limpian al detener la aplicación (`ddl-auto=create-drop`).
-- Eureka Discovery Client permanece inactivo en perfil `dev` para evitar ruido de conexión.
+- Arranca el microservicio localmente en tu máquina (Java 21 + Spring Boot 4.0.0), **sin** construir ninguna imagen Docker.
+- Se conecta a **PostgreSQL real** en `localhost:5432` (contenedor `backoffice-postgres`) — no hay H2 en este flujo.
+- Flyway migra el esquema automáticamente al arrancar (`ddl-auto=validate`: Hibernate valida contra lo que Flyway ya creó, no genera tablas él mismo).
+- Eureka Discovery Client queda deshabilitado por defecto en `dev` (`EUREKA_ENABLED=false`) para evitar ruido de conexión.
+- Si vas a ejercitar el Transactional Outbox o los consumers, necesitás también el contenedor `kafka` (broker accesible desde el host en `localhost:9094`).
 
 **Accesos en modo rápido:**
 - **App:** [http://localhost:8080](http://localhost:8080)
 - **Swagger UI:** [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
-- **Healthcheck / Ping:** [http://localhost:8080/ping](http://localhost:8080/ping) o [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health)
-- **Consola H2:** [http://localhost:8080/h2-console](http://localhost:8080/h2-console)
-  - JDBC URL: `jdbc:h2:mem:testdb`
-  - Usuario: `sa`
-  - Contraseña: *(vacío)*
+- **Ping:** [http://localhost:8080/ping](http://localhost:8080/ping)
+- **Healthcheck:** [http://localhost:8081/actuator/health](http://localhost:8081/actuator/health) (Actuator escucha en el puerto de management, `MANAGEMENT_PORT`, por defecto `8081`)
 
 **Cuándo usar:**
-- Desarrollo rápido de lógica de negocio y endpoints.
-- Pruebas unitarias de controladores, mappers y servicios.
-- Iteración ligera sin requerir infraestructura externa.
+- Desarrollo rápido de lógica de negocio y endpoints, con debugger y hot reload.
+- Validación real de migraciones Flyway y persistencia (sin eso, `mvn test` con H2 no las ejercita — Flyway está deshabilitado en tests).
+- Iteración día a día sin pagar el costo de rebuildear una imagen Docker en cada cambio.
 
 ---
 
-### 2️⃣ Entorno completo con Docker (App + PostgreSQL + Kafka)
-
-> ⚠️ *Infraestructura a implementar en la tarea **I0b** (`.compose/docker-compose.yml`).*
+### 2️⃣ Entorno completo con Docker (App + PostgreSQL + Kafka, todo containerizado)
 
 ```bash
+# El Dockerfile NO compila el proyecto (no es multi-stage): copia un jar ya existente.
+# Sin este paso, el build de la imagen falla con "lstat /target: no such file or directory".
+mvn clean package -DskipTests
+
 docker compose -f .compose/docker-compose.yml up -d --build
 ```
 
 **Qué pasa:**
 - Levanta el contenedor de **PostgreSQL 16** con los esquemas lógicos `administration` y `reporting` inicializados.
 - Levanta el broker de **Apache Kafka 7.6.0** (modo KRaft) para eventos asíncronos y Transactional Outbox.
-- Compila y levanta el microservicio **backoffice-service** como contenedor separado.
+- Construye la imagen de **backoffice-service** copiando el jar de `target/` (por eso el `mvn package` previo es obligatorio) y la levanta como contenedor separado.
 - Todos los componentes se comunican por la red interna `backoffice-network`.
-- La app arranca con el perfil `prod` conectándose a Postgres y Kafka.
+- La app arranca con el perfil `${SPRING_PROFILES_ACTIVE:-prod}` conectándose a Postgres y Kafka.
+- `docker compose up` (sin `--build`) **no** vuelve a compilar/reconstruir la imagen si ya existe, aunque hayas cambiado código: para que un cambio se refleje siempre hay que repetir `mvn clean package -DskipTests` + `up --build`.
 
 > [!NOTE]
 > **Credenciales de desarrollo:** Se mantienen contraseñas y valores por defecto (`postgres/postgres`) de forma temporal para facilitar el desarrollo local e integración del equipo. Se reemplazarán por variables de entorno seguras una vez definidos los secretos de producción.
@@ -179,6 +189,7 @@ docker compose -f .compose/docker-compose.yml down
 
 ```bash
 docker compose -f .compose/docker-compose.yml down -v
+mvn clean package -DskipTests
 docker compose -f .compose/docker-compose.yml up -d --build
 ```
 
@@ -188,8 +199,10 @@ docker compose -f .compose/docker-compose.yml up -d --build
 
 | Perfil | Base de datos | Mensajería | Uso |
 |---|---|---|---|
-| `dev` | H2 en memoria (`ddl-auto=create-drop`) | Mocks / Local | Desarrollo rápido sin dependencias |
-| `prod` | PostgreSQL (`administration` / `reporting`) | Apache Kafka real | Entorno Docker y despliegue real |
+| `dev` | PostgreSQL real (`ddl-auto=validate`, Flyway migra) | Kafka en Docker (`localhost:9094` desde el host) | Día a día: app desde el IDE/`mvnw`, infra en Docker |
+| `prod` | PostgreSQL (`administration` / `reporting`) | Apache Kafka real | Entorno Docker completo (`docker compose up --build`) y despliegue real |
+
+> H2 en memoria **no es un perfil de la app** — solo lo usa Maven automáticamente durante `mvn test` / `mvn verify`, con Flyway deshabilitado (`src/test/resources/application.properties`). No sirve para validar migraciones ni persistencia real.
 
 ---
 
@@ -261,13 +274,15 @@ Antes de enviar un Pull Request o solicitar revisión:
 git clone <url-repo>
 cd tpi-backoffice
 
-# 2. Opción A – Desarrollo rápido (H2 en memoria, sin Docker)
+# 2. Opción A – Desarrollo rápido (Postgres/Kafka en Docker, app en el IDE)
+docker compose -f .compose/docker-compose.yml up -d postgres kafka
 # Windows
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
 # Linux / macOS
 ./mvnw spring-boot:run "-Dspring-boot.run.profiles=dev"
 
 # 2. Opción B – Todo en Docker (App + PostgreSQL multi-esquema + Kafka KRaft)
+mvn clean package -DskipTests
 docker compose -f .compose/docker-compose.yml up -d --build
 ```
 
@@ -322,4 +337,18 @@ docker compose -f .compose/docker-compose.yml logs postgres
 # 3. Probar conexión manual con psql dentro del contenedor
 docker exec -it backoffice-postgres psql -U postgres -d backoffice_db
 ```
+
+**`docker compose up --build` falla con `lstat /target: no such file or directory`:**
+
+El `Dockerfile` no es multi-stage: no compila el proyecto, solo copia un jar ya existente (`COPY target/*.jar /app.jar`). Corré `mvn clean package -DskipTests` antes de `docker compose up --build` para que `target/*.jar` exista.
+
+**La app arranca contra Postgres real pero falla con `Schema-validation: missing table [administration.<algo>]`:**
+
+Significa que **Flyway nunca corrió** — no es un problema de la migración en sí. Confirmalo entrando al contenedor y chequeando si existe el historial:
+
+```bash
+docker exec backoffice-postgres psql -U postgres -d backoffice_db -c "SELECT version, description, success FROM administration.flyway_schema_history;"
+```
+
+Si la tabla ni existe, revisá que el `pom.xml` tenga la dependencia `org.springframework.boot:spring-boot-flyway` (Spring Boot 4 movió `FlywayAutoConfiguration` a ese módulo separado — solo con `flyway-core` + `flyway-database-postgresql` en el classpath, Flyway queda inactivo sin ningún error visible).
 

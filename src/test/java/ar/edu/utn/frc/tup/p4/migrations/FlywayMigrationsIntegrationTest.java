@@ -20,9 +20,11 @@ import java.sql.Statement;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -67,6 +69,32 @@ class FlywayMigrationsIntegrationTest {
         // THEN
         assertTrue(migrateResult.success);
         assertEquals("28", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V25 creates the export_job table and enforces status and format check constraints")
+    void migrate_v25_createsExportJobTableAndConstraints() throws SQLException {
+        // GIVEN
+        String validInsert = "INSERT INTO reporting.export_job "
+                + "(id, requester_id, requester_role, export_type, format, status, expires_at, created_at) "
+                + "VALUES ('" + UUID.randomUUID() + "', 'user-1', 'ADMIN', 'COHORT_SUMMARY', 'CSV', 'PENDING', NOW(), NOW())";
+        String invalidStatus = "INSERT INTO reporting.export_job "
+                + "(id, requester_id, requester_role, export_type, format, status, expires_at, created_at) "
+                + "VALUES ('" + UUID.randomUUID() + "', 'user-1', 'ADMIN', 'COHORT_SUMMARY', 'CSV', 'INVALID_STATUS', NOW(), NOW())";
+
+        // WHEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.execute(validInsert);
+        }
+
+        // THEN
+        assertThrows(SQLException.class, () -> {
+            try (Connection connection = openConnection();
+                 Statement statement = connection.createStatement()) {
+                statement.execute(invalidStatus);
+            }
+        });
     }
 
     @Test

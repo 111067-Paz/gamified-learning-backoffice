@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditProperties;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
@@ -50,7 +51,13 @@ class AdministrativeAuditPublisherImplTest {
 
     @BeforeEach
     void setUp() {
-        publisher = new AdministrativeAuditPublisherImpl(domainEventOutbox, "identity.audit.events");
+        publisher = new AdministrativeAuditPublisherImpl(domainEventOutbox, auditTopic("identity.audit.events"));
+    }
+
+    private static AuditProperties auditTopic(String topic) {
+        AuditProperties properties = new AuditProperties();
+        properties.setTopic(topic);
+        return properties;
     }
 
     @AfterEach
@@ -116,7 +123,7 @@ class AdministrativeAuditPublisherImplTest {
     void publish_withConfiguredTopic_usesIt() {
         // GIVEN
         AdministrativeAuditPublisherImpl configured =
-                new AdministrativeAuditPublisherImpl(domainEventOutbox, "identity.audit.events.v2");
+                new AdministrativeAuditPublisherImpl(domainEventOutbox, auditTopic("identity.audit.events.v2"));
 
         // WHEN
         configured.publish(validEvent());
@@ -132,13 +139,13 @@ class AdministrativeAuditPublisherImplTest {
     void publish_withBlankConfiguredTopic_usesDefaultTopic(String configuredTopic) {
         // GIVEN
         AdministrativeAuditPublisherImpl configured =
-                new AdministrativeAuditPublisherImpl(domainEventOutbox, configuredTopic);
+                new AdministrativeAuditPublisherImpl(domainEventOutbox, auditTopic(configuredTopic));
 
         // WHEN
         configured.publish(validEvent());
 
         // THEN
-        assertEquals(AdministrativeAuditPublisherImpl.DEFAULT_AUDIT_TOPIC, capturedRequest().getTopic());
+        assertEquals(AuditProperties.DEFAULT_TOPIC, capturedRequest().getTopic());
     }
 
     @Test
