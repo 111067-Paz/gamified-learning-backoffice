@@ -11,6 +11,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import jakarta.persistence.Convert;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -48,6 +49,7 @@ public class GlobalParameterHistory {
 
     /** Value of this version, free JSON. */
     @JdbcTypeCode(SqlTypes.JSON)
+    @Convert(converter = JsonValueConverter.class)
     @Column(name = "`value`", nullable = false)
     private Object value;
 
