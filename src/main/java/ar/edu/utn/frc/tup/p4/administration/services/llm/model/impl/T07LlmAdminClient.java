@@ -42,8 +42,8 @@ import java.util.function.Supplier;
 @ConditionalOnProperty(name = "app.integration.t07.enabled", havingValue = "true")
 public class T07LlmAdminClient implements LlmAdminClient {
 
-    /** Deployed evaluator models of T07. */
-    static final String MODELS_PATH = "/evaluator-models";
+    /** Deployed evaluator models of T07, relative to the /api/llm base path. */
+    static final String MODELS_PATH = "/admin/evaluator-models";
 
     /** Active evaluator model, if any. */
     static final String ACTIVE_PATH = MODELS_PATH + "/active";
@@ -52,7 +52,7 @@ public class T07LlmAdminClient implements LlmAdminClient {
     static final String ACTIVATE_PATH = MODELS_PATH + "/{id}/activate";
 
     /** Deploys a model using a provider credential. */
-    static final String DEPLOY_PATH = "/provider-credentials/{credentialId}/deployments";
+    static final String DEPLOY_PATH = "/admin/provider-credentials/{credentialId}/deployments";
 
     /** Message of a T07 answer that could not be mapped. */
     static final String UNREADABLE_MESSAGE = "The LLM service (T07) answered an unreadable evaluator model";

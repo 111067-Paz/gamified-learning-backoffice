@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.slf4j.MDC;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
@@ -37,16 +38,20 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests of the RestClient to T07 admin endpoints against a WireMock Gateway (04-T1):
- * admin prefix, service token, X-Request-Id, retry of reads only and timeouts.
+ * Tests of the RestClient to T07 against a WireMock Gateway (04-T1): base path
+ * /api/llm, service token, X-Request-Id, retry of reads only and timeouts.
  */
 @Tag("unit")
 public class T07RestClientFactoryTest {
 
     private static final String AUDIENCE = "llm-service";
     private static final String SCOPE = "llm.calibration.manage";
-    private static final String MODELS_URL = "/api/llm/admin/models";
-    private static final String ACTIVATE_URL = "/api/llm/admin/models/m-1/activate";
+    private static final String MODELS_PATH = "/admin/evaluator-models";
+    private static final String MODELS_URL = "/api/llm" + MODELS_PATH;
+    private static final String ACTIVATE_PATH = MODELS_PATH + "/m-1/activate";
+    private static final String ACTIVATE_URL = "/api/llm" + ACTIVATE_PATH;
+    private static final String CALIBRATIONS_PATH = "/courses/CURS-2W2/calibrations";
+    private static final String CALIBRATIONS_URL = "/api/llm" + CALIBRATIONS_PATH;
     private static final String REQUEST_ID_PATTERN = "[A-Za-z0-9._-]{1,64}";
 
     private WireMockServer gateway;
@@ -75,14 +80,14 @@ public class T07RestClientFactoryTest {
     }
 
     @Test
-    @DisplayName("A read goes to the admin prefix with the service token and the incoming X-Request-Id")
-    void get_withIncomingRequestId_sendsTokenAndRequestIdUnderAdminPrefix() {
+    @DisplayName("A read goes under the base path with the service token and the incoming X-Request-Id")
+    void get_withIncomingRequestId_sendsTokenAndRequestIdUnderBasePath() {
         // GIVEN
         gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(okJson("[]")));
         MDC.put(GatewayAuthenticationFilter.MDC_REQUEST_ID, "req-123");
 
         // WHEN
-        String body = newClient().get().uri("/models").retrieve().body(String.class);
+        String body = newClient().get().uri(MODELS_PATH).retrieve().body(String.class);
 
         // THEN
         assertEquals("[]", body);
@@ -92,13 +97,28 @@ public class T07RestClientFactoryTest {
     }
 
     @Test
+    @DisplayName("A course calibration path, outside /admin, also goes under the base path")
+    void get_courseCalibrationPath_sendsUnderBasePath() {
+        // GIVEN
+        gateway.stubFor(get(urlEqualTo(CALIBRATIONS_URL)).willReturn(okJson("[]")));
+
+        // WHEN
+        String body = newClient().get().uri(CALIBRATIONS_PATH).retrieve().body(String.class);
+
+        // THEN
+        assertEquals("[]", body);
+        gateway.verify(getRequestedFor(urlEqualTo(CALIBRATIONS_URL))
+                .withHeader("Authorization", equalTo("Bearer tok-1")));
+    }
+
+    @Test
     @DisplayName("A call without incoming request (job or consumer) gets a well-formed X-Request-Id")
     void get_withoutIncomingRequestId_generatesWellFormedRequestId() {
         // GIVEN
         gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(okJson("[]")));
 
         // WHEN
-        newClient().get().uri("/models").retrieve().toBodilessEntity();
+        newClient().get().uri(MODELS_PATH).retrieve().toBodilessEntity();
 
         // THEN
         gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL))
@@ -116,7 +136,7 @@ public class T07RestClientFactoryTest {
                 .whenScenarioStateIs("recovered").willReturn(okJson("[]")));
 
         // WHEN
-        String body = newClient().get().uri("/models").retrieve().body(String.class);
+        String body = newClient().get().uri(MODELS_PATH).retrieve().body(String.class);
 
         // THEN
         assertEquals("[]", body);
@@ -134,7 +154,7 @@ public class T07RestClientFactoryTest {
                 .whenScenarioStateIs("recovered").willReturn(okJson("[]")));
 
         // WHEN
-        String body = newClient().get().uri("/models").retrieve().body(String.class);
+        String body = newClient().get().uri(MODELS_PATH).retrieve().body(String.class);
 
         // THEN
         assertEquals("[]", body);
@@ -149,9 +169,10 @@ public class T07RestClientFactoryTest {
         RestClient client = newClient();
 
         // WHEN
-        assertThrows(HttpServerErrorException.class, () -> client.get().uri("/models").retrieve().toBodilessEntity());
+        Executable call = () -> client.get().uri(MODELS_PATH).retrieve().toBodilessEntity();
 
         // THEN
+        assertThrows(HttpServerErrorException.class, call);
         gateway.verify(properties.getMaxReadAttempts(), getRequestedFor(urlEqualTo(MODELS_URL)));
     }
 
@@ -163,10 +184,10 @@ public class T07RestClientFactoryTest {
         RestClient client = newClient();
 
         // WHEN
-        assertThrows(HttpServerErrorException.class,
-                () -> client.post().uri("/models/m-1/activate").retrieve().toBodilessEntity());
+        Executable call = () -> client.post().uri(ACTIVATE_PATH).retrieve().toBodilessEntity();
 
         // THEN
+        assertThrows(HttpServerErrorException.class, call);
         gateway.verify(1, postRequestedFor(urlEqualTo(ACTIVATE_URL)));
     }
 
@@ -181,7 +202,7 @@ public class T07RestClientFactoryTest {
                 .willReturn(okJson("[]")));
 
         // WHEN
-        String body = newClient().get().uri("/models").retrieve().body(String.class);
+        String body = newClient().get().uri(MODELS_PATH).retrieve().body(String.class);
 
         // THEN
         assertEquals("[]", body);
@@ -197,10 +218,10 @@ public class T07RestClientFactoryTest {
         RestClient client = newClient();
 
         // WHEN
-        assertThrows(HttpClientErrorException.class,
-                () -> client.get().uri("/models").retrieve().toBodilessEntity());
+        Executable call = () -> client.get().uri(MODELS_PATH).retrieve().toBodilessEntity();
 
         // THEN
+        assertThrows(HttpClientErrorException.class, call);
         verify(tokenProvider, times(1)).invalidate(AUDIENCE, SCOPE);
         gateway.verify(2, getRequestedFor(urlEqualTo(MODELS_URL)));
     }
@@ -213,10 +234,10 @@ public class T07RestClientFactoryTest {
         RestClient client = newClient();
 
         // WHEN
-        assertThrows(HttpClientErrorException.class,
-                () -> client.get().uri("/models").retrieve().toBodilessEntity());
+        Executable call = () -> client.get().uri(MODELS_PATH).retrieve().toBodilessEntity();
 
         // THEN
+        assertThrows(HttpClientErrorException.class, call);
         verify(tokenProvider, never()).invalidate(AUDIENCE, SCOPE);
         gateway.verify(1, getRequestedFor(urlEqualTo(MODELS_URL)));
     }
@@ -230,7 +251,25 @@ public class T07RestClientFactoryTest {
         gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(ok().withFixedDelay(1_000)));
         RestClient client = newClient();
 
-        // WHEN / THEN
-        assertThrows(ResourceAccessException.class, () -> client.get().uri("/models").retrieve().toBodilessEntity());
+        // WHEN
+        Executable call = () -> client.get().uri(MODELS_PATH).retrieve().toBodilessEntity();
+
+        // THEN
+        assertThrows(ResourceAccessException.class, call);
+    }
+
+    @Test
+    @DisplayName("A base path with a trailing slash does not produce a double slash")
+    void get_basePathWithTrailingSlash_sendsWithoutDoubleSlash() {
+        // GIVEN
+        properties.setBasePath("/api/llm/");
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(okJson("[]")));
+
+        // WHEN
+        String body = newClient().get().uri(MODELS_PATH).retrieve().body(String.class);
+
+        // THEN
+        assertEquals("[]", body);
+        gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL)));
     }
 }
