@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdResponseDto;
@@ -13,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,17 +54,16 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     @Override
     @Transactional
     public AlertThresholdResponseDto createThreshold(final AlertThresholdRequestDto request) {
+        applyAdminScope();
         alertThresholdValidator.validateRequest(request);
         final String sanitizedCourseId = alertThresholdValidator.sanitizeCourseId(request.getCourseId());
 
-        if (alertThresholdRepository.findByIndicatorAndCourseId(
+        if (alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
                 request.getIndicator(), sanitizedCourseId).isPresent()) {
-            throw new IllegalArgumentException(
+            throw new BusinessConflictException(
                     "A threshold already exists for indicator " + request.getIndicator()
                             + " and course " + sanitizedCourseId);
         }
-
-        applyScope(sanitizedCourseId);
 
         final AlertThreshold threshold = new AlertThreshold();
         threshold.setIndicator(request.getIndicator());
@@ -71,7 +72,14 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         threshold.setMaxValue(request.getMaxValue());
         threshold.setEnabled(request.getEnabled() == null || request.getEnabled());
 
-        final AlertThreshold saved = alertThresholdRepository.save(threshold);
+        final AlertThreshold saved;
+        try {
+            saved = alertThresholdRepository.save(threshold);
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessConflictException(
+                    "A threshold already exists for indicator " + request.getIndicator()
+                            + " and course " + sanitizedCourseId, ex);
+        }
         log.info("Created alert threshold: id={}, indicator={}, courseId={}",
                 saved.getId(), saved.getIndicator(), saved.getCourseId());
         return modelMapper.map(saved, AlertThresholdResponseDto.class);
@@ -83,15 +91,14 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     @Override
     @Transactional
     public AlertThresholdResponseDto updateThreshold(final UUID id, final AlertThresholdRequestDto request) {
+        applyAdminScope();
         if (id == null) {
             throw new IllegalArgumentException("Threshold ID must not be null");
         }
         alertThresholdValidator.validateRequest(request);
 
-        final AlertThreshold threshold = alertThresholdRepository.findById(id)
+        final AlertThreshold threshold = alertThresholdRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Alert threshold not found with ID: " + id));
-
-        applyScope(threshold.getCourseId());
 
         final String sanitizedCourseId = alertThresholdValidator.sanitizeCourseId(request.getCourseId());
         alertThresholdValidator.validateUpdate(threshold, request, sanitizedCourseId);
@@ -119,15 +126,15 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     @Override
     @Transactional
     public void deleteThreshold(final UUID id) {
+        applyAdminScope();
         if (id == null) {
             throw new IllegalArgumentException("Threshold ID must not be null");
         }
-        final AlertThreshold threshold = alertThresholdRepository.findById(id)
+        final AlertThreshold threshold = alertThresholdRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Alert threshold not found with ID: " + id));
 
-        applyScope(threshold.getCourseId());
-
         threshold.setEnabled(false);
+        threshold.setDeletedAt(OffsetDateTime.now(ZoneOffset.UTC));
         alertThresholdRepository.save(threshold);
         resolveActiveAlerts(threshold.getId(), "Resolved because threshold was deactivated");
         log.info("Deactivated alert threshold (soft delete): id={}", id);
@@ -139,13 +146,12 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     @Override
     @Transactional(readOnly = true)
     public AlertThresholdResponseDto getThresholdById(final UUID id) {
+        applyAdminScope();
         if (id == null) {
             throw new IllegalArgumentException("Threshold ID must not be null");
         }
-        final AlertThreshold threshold = alertThresholdRepository.findById(id)
+        final AlertThreshold threshold = alertThresholdRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Alert threshold not found with ID: " + id));
-
-        applyScope(threshold.getCourseId());
 
         return modelMapper.map(threshold, AlertThresholdResponseDto.class);
     }
@@ -156,14 +162,14 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     @Override
     @Transactional(readOnly = true)
     public List<AlertThresholdResponseDto> getThresholds(final String courseId) {
-        applyScope(courseId);
+        applyAdminScope();
 
         final List<AlertThreshold> entities;
         if (courseId != null && !courseId.isBlank()) {
             final String cleanCourseId = alertThresholdValidator.sanitizeCourseId(courseId);
-            entities = alertThresholdRepository.findByCourseId(cleanCourseId);
+            entities = alertThresholdRepository.findByCourseIdAndDeletedAtIsNull(cleanCourseId);
         } else {
-            entities = alertThresholdRepository.findAll();
+            entities = alertThresholdRepository.findByDeletedAtIsNull();
         }
 
         if (entities == null || entities.isEmpty()) {
@@ -175,9 +181,9 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
                 .collect(Collectors.toList());
     }
 
-    private void applyScope(final String courseId) {
+    private void applyAdminScope() {
         if (reportScopeResolver.isPresent()) {
-            reportScopeResolver.get().resolve(courseId);
+            reportScopeResolver.get().resolve(null);
         }
     }
 

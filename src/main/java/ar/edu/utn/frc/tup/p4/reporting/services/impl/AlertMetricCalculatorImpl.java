@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CsatKpiCalculator;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CsatKpiResult;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.KpiStatus;
+import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -42,9 +43,6 @@ public class AlertMetricCalculatorImpl implements AlertMetricCalculator {
     /** Multiplier constant for percentage computations. */
     private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
 
-    /** Minimum responses required for CSAT calculation. */
-    private static final int CSAT_MIN_RESPONSES = 1;
-
     /** Query service for cohort read models. */
     private final CohortSummaryQuery cohortSummaryQuery;
 
@@ -57,11 +55,22 @@ public class AlertMetricCalculatorImpl implements AlertMetricCalculator {
     /** Repository for cohort roster records. */
     private final CohortRosterRepository cohortRosterRepository;
 
+    /** Provider for PAR-18 minimum CSAT sample size. */
+    private final MinimumSampleProvider minimumSampleProvider;
+
     /**
      * {@inheritDoc}
      */
     @Override
     public BigDecimal computeMetric(final AlertIndicator indicator, final String courseId) {
+        return computeMetric(indicator, courseId, minimumSampleProvider.getMinimumSample());
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public BigDecimal computeMetric(final AlertIndicator indicator, final String courseId, final int minimumSample) {
         if (indicator == null || courseId == null || courseId.isBlank()) {
             return null;
         }
@@ -76,13 +85,14 @@ public class AlertMetricCalculatorImpl implements AlertMetricCalculator {
             case DROPOUT_RATE:
                 return computeDropoutRate(courseId);
             case CSAT_SATISFACTION:
-                return computeCsatMetric(courseId, true);
+                return computeCsatMetric(courseId, true, minimumSample);
             case CSAT_DETRACTORS:
-                return computeCsatMetric(courseId, false);
+                return computeCsatMetric(courseId, false, minimumSample);
             default:
                 return null;
         }
     }
+
 
     /**
      * {@inheritDoc}
@@ -173,19 +183,16 @@ public class AlertMetricCalculatorImpl implements AlertMetricCalculator {
                 .divide(BigDecimal.valueOf(summaries.size()), CALCULATION_SCALE, RoundingMode.HALF_UP);
     }
 
-    private BigDecimal computeCsatMetric(final String courseId, final boolean satisfaction) {
-        Optional<SurveySummary> summaryOpt = surveySummaryRepository
+    private BigDecimal computeCsatMetric(final String courseId, final boolean satisfaction,
+                                         final int minimumSample) {
+        final Optional<SurveySummary> summaryOpt = surveySummaryRepository
                 .findByCourseIdAndDimension(courseId, SurveyDimension.COURSE);
-        if (summaryOpt.isEmpty()) {
-            summaryOpt = surveySummaryRepository
-                    .findByCourseIdAndDimension(courseId, SurveyDimension.CONTENT);
-        }
         if (summaryOpt.isEmpty()) {
             return null;
         }
 
         final CsatKpiResult result = CsatKpiCalculator.calculate(
-                summaryOpt.get().toCounts(), CSAT_MIN_RESPONSES);
+                summaryOpt.get().toCounts(), minimumSample);
         if (result.status() == KpiStatus.AVAILABLE) {
             final BigDecimal metric = satisfaction ? result.satisfactionPercent() : result.detractorsPercent();
             return metric != null ? metric.setScale(CALCULATION_SCALE, RoundingMode.HALF_UP) : null;

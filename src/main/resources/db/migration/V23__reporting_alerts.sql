@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS reporting.alert_threshold (
     enabled     BOOLEAN      NOT NULL DEFAULT true,
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+    deleted_at  TIMESTAMPTZ,
 
     CONSTRAINT ck_alert_threshold_indicator_not_blank CHECK (btrim(indicator) <> ''),
     CONSTRAINT ck_alert_threshold_course_not_scope_marker CHECK (course_id IS NULL OR course_id <> 'ALL'),
@@ -29,8 +30,12 @@ CREATE INDEX IF NOT EXISTS idx_alert_threshold_indicator
 CREATE INDEX IF NOT EXISTS idx_alert_threshold_course_id
     ON reporting.alert_threshold (course_id);
 
+CREATE INDEX IF NOT EXISTS idx_alert_threshold_deleted_at
+    ON reporting.alert_threshold (deleted_at);
+
 CREATE UNIQUE INDEX IF NOT EXISTS ux_alert_threshold_indicator_course
-    ON reporting.alert_threshold (indicator, COALESCE(course_id, ''));
+    ON reporting.alert_threshold (indicator, COALESCE(course_id, ''))
+    WHERE deleted_at IS NULL;
 
 -- Internal alert records triggered or resolved by the periodic evaluator.
 CREATE TABLE IF NOT EXISTS reporting.alert (

@@ -77,6 +77,10 @@ public class AlertThreshold {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
+    /** Soft deletion timestamp in UTC. */
+    @Column(name = "deleted_at")
+    private OffsetDateTime deletedAt;
+
     /**
      * Initializes timestamps and generates ID if not present before persisting.
      */
@@ -100,3 +104,5 @@ public class AlertThreshold {
         updatedAt = OffsetDateTime.now(ZoneOffset.UTC);
     }
 }
+
+

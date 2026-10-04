@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.CohortRosterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentActivitySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -36,6 +38,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Unit tests for AlertMetricCalculatorImpl")
 class AlertMetricCalculatorImplTest {
+
+    private static final String COURSE_ID = "CS-101";
 
     @Mock
     private CohortSummaryQuery cohortSummaryQuery;
@@ -49,6 +53,9 @@ class AlertMetricCalculatorImplTest {
     @Mock
     private CohortRosterRepository cohortRosterRepository;
 
+    @Mock
+    private MinimumSampleProvider minimumSampleProvider;
+
     @InjectMocks
     private AlertMetricCalculatorImpl calculator;
 
@@ -58,7 +65,7 @@ class AlertMetricCalculatorImplTest {
         // GIVEN
 
         // WHEN
-        final BigDecimal r1 = calculator.computeMetric(null, "CS-101");
+        final BigDecimal r1 = calculator.computeMetric(null, COURSE_ID);
         final BigDecimal r2 = calculator.computeMetric(AlertIndicator.FAILURE_RATE, null);
         final BigDecimal r3 = calculator.computeMetric(AlertIndicator.FAILURE_RATE, "  ");
 
@@ -72,15 +79,14 @@ class AlertMetricCalculatorImplTest {
     @DisplayName("computeMetric: HIGH_RISK_STUDENTS_RATE calculates correctly")
     void computeMetric_highRiskRate_calculatesCorrectly() {
         // GIVEN
-        final String courseId = "CS-101";
         final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
                 .studentId("S1").riskLevel(RiskLevel.RED).build();
         final StudentActivitySummaryDto s2 = StudentActivitySummaryDto.builder()
                 .studentId("S2").riskLevel(RiskLevel.GREEN).build();
-        when(cohortSummaryQuery.getCohortSummary(courseId)).thenReturn(List.of(s1, s2));
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1, s2));
 
         // WHEN
-        final BigDecimal rate = calculator.computeMetric(AlertIndicator.HIGH_RISK_STUDENTS_RATE, courseId);
+        final BigDecimal rate = calculator.computeMetric(AlertIndicator.HIGH_RISK_STUDENTS_RATE, COURSE_ID);
 
         // THEN
         assertNotNull(rate);
@@ -91,11 +97,10 @@ class AlertMetricCalculatorImplTest {
     @DisplayName("computeMetric: HIGH_RISK_STUDENTS_RATE with empty summaries returns null")
     void computeMetric_highRiskRateEmpty_returnsNull() {
         // GIVEN
-        final String courseId = "CS-101";
-        when(cohortSummaryQuery.getCohortSummary(courseId)).thenReturn(List.of());
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of());
 
         // WHEN
-        final BigDecimal rate = calculator.computeMetric(AlertIndicator.HIGH_RISK_STUDENTS_RATE, courseId);
+        final BigDecimal rate = calculator.computeMetric(AlertIndicator.HIGH_RISK_STUDENTS_RATE, COURSE_ID);
 
         // THEN
         assertNull(rate);
@@ -105,15 +110,14 @@ class AlertMetricCalculatorImplTest {
     @DisplayName("computeMetric: FAILURE_RATE calculates correctly")
     void computeMetric_failureRate_calculatesCorrectly() {
         // GIVEN
-        final String courseId = "CS-101";
         final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
                 .studentId("S1").attempts(10).failed(3).build();
         final StudentActivitySummaryDto s2 = StudentActivitySummaryDto.builder()
                 .studentId("S2").attempts(10).failed(1).build();
-        when(cohortSummaryQuery.getCohortSummary(courseId)).thenReturn(List.of(s1, s2));
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1, s2));
 
         // WHEN
-        final BigDecimal rate = calculator.computeMetric(AlertIndicator.FAILURE_RATE, courseId);
+        final BigDecimal rate = calculator.computeMetric(AlertIndicator.FAILURE_RATE, COURSE_ID);
 
         // THEN
         assertNotNull(rate);
@@ -121,16 +125,15 @@ class AlertMetricCalculatorImplTest {
     }
 
     @Test
-    @DisplayName("computeMetric: FAILURE_RATE with zero total attempts returns zero")
+    @DisplayName("computeMetric: FAILURE_RATE with zero attempts returns zero")
     void computeMetric_failureRateZeroAttempts_returnsZero() {
         // GIVEN
-        final String courseId = "CS-101";
         final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
                 .studentId("S1").attempts(0).failed(0).build();
-        when(cohortSummaryQuery.getCohortSummary(courseId)).thenReturn(List.of(s1));
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1));
 
         // WHEN
-        final BigDecimal rate = calculator.computeMetric(AlertIndicator.FAILURE_RATE, courseId);
+        final BigDecimal rate = calculator.computeMetric(AlertIndicator.FAILURE_RATE, COURSE_ID);
 
         // THEN
         assertNotNull(rate);
@@ -138,36 +141,34 @@ class AlertMetricCalculatorImplTest {
     }
 
     @Test
-    @DisplayName("computeMetric: INACTIVITY_DAYS calculates max days correctly")
+    @DisplayName("computeMetric: INACTIVITY_DAYS calculates max inactive days")
     void computeMetric_inactivityDays_calculatesCorrectly() {
         // GIVEN
-        final String courseId = "CS-101";
         final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
                 .studentId("S1").lastActivityAt(now.minusDays(5)).build();
         final StudentActivitySummaryDto s2 = StudentActivitySummaryDto.builder()
                 .studentId("S2").lastActivityAt(now.minusDays(12)).build();
-        when(cohortSummaryQuery.getCohortSummary(courseId)).thenReturn(List.of(s1, s2));
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1, s2));
 
         // WHEN
-        final BigDecimal days = calculator.computeMetric(AlertIndicator.INACTIVITY_DAYS, courseId);
+        final BigDecimal days = calculator.computeMetric(AlertIndicator.INACTIVITY_DAYS, COURSE_ID);
 
         // THEN
         assertNotNull(days);
-        assertTrue(days.compareTo(BigDecimal.valueOf(11)) >= 0);
+        assertEquals(new BigDecimal("12.00"), days);
     }
 
     @Test
-    @DisplayName("computeMetric: INACTIVITY_DAYS without activity record returns zero")
+    @DisplayName("computeMetric: INACTIVITY_DAYS with no activity timestamps returns zero")
     void computeMetric_inactivityDaysNoActivity_returnsZero() {
         // GIVEN
-        final String courseId = "CS-101";
         final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
                 .studentId("S1").lastActivityAt(null).build();
-        when(cohortSummaryQuery.getCohortSummary(courseId)).thenReturn(List.of(s1));
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1));
 
         // WHEN
-        final BigDecimal days = calculator.computeMetric(AlertIndicator.INACTIVITY_DAYS, courseId);
+        final BigDecimal days = calculator.computeMetric(AlertIndicator.INACTIVITY_DAYS, COURSE_ID);
 
         // THEN
         assertNotNull(days);
@@ -178,15 +179,14 @@ class AlertMetricCalculatorImplTest {
     @DisplayName("computeMetric: DROPOUT_RATE calculates percentage of students with 0 attempts")
     void computeMetric_dropoutRate_calculatesCorrectly() {
         // GIVEN
-        final String courseId = "CS-101";
         final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
                 .studentId("S1").attempts(0).build();
         final StudentActivitySummaryDto s2 = StudentActivitySummaryDto.builder()
                 .studentId("S2").attempts(5).build();
-        when(cohortSummaryQuery.getCohortSummary(courseId)).thenReturn(List.of(s1, s2));
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1, s2));
 
         // WHEN
-        final BigDecimal rate = calculator.computeMetric(AlertIndicator.DROPOUT_RATE, courseId);
+        final BigDecimal rate = calculator.computeMetric(AlertIndicator.DROPOUT_RATE, COURSE_ID);
 
         // THEN
         assertNotNull(rate);
@@ -194,17 +194,17 @@ class AlertMetricCalculatorImplTest {
     }
 
     @Test
-    @DisplayName("computeMetric: CSAT_SATISFACTION calculates from survey summary")
+    @DisplayName("computeMetric: CSAT_SATISFACTION calculates correctly when sample meets PAR-18")
     void computeMetric_csatSatisfaction_calculatesCorrectly() {
         // GIVEN
-        final String courseId = "CS-101";
+        when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
         final SurveySummary summary = new SurveySummary(
-                courseId, SurveyDimension.COURSE, 0, 0, 0, 8, 12, 0, true);
-        when(surveySummaryRepository.findByCourseIdAndDimension(courseId, SurveyDimension.COURSE))
+                COURSE_ID, SurveyDimension.COURSE, 0, 0, 0, 8, 12, 0, true);
+        when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 
         // WHEN
-        final BigDecimal csat = calculator.computeMetric(AlertIndicator.CSAT_SATISFACTION, courseId);
+        final BigDecimal csat = calculator.computeMetric(AlertIndicator.CSAT_SATISFACTION, COURSE_ID);
 
         // THEN
         assertNotNull(csat);
@@ -212,19 +212,34 @@ class AlertMetricCalculatorImplTest {
     }
 
     @Test
-    @DisplayName("computeMetric: CSAT_DETRACTORS calculates from content dimension fallback")
-    void computeMetric_csatDetractors_calculatesFromFallback() {
+    @DisplayName("computeMetric: CSAT_SATISFACTION returns null when responses below PAR-18 sample")
+    void computeMetric_csatSatisfaction_insufficientSample_returnsNull() {
         // GIVEN
-        final String courseId = "CS-101";
-        when(surveySummaryRepository.findByCourseIdAndDimension(courseId, SurveyDimension.COURSE))
-                .thenReturn(Optional.empty());
+        when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
         final SurveySummary summary = new SurveySummary(
-                courseId, SurveyDimension.CONTENT, 5, 5, 0, 0, 10, 0, true);
-        when(surveySummaryRepository.findByCourseIdAndDimension(courseId, SurveyDimension.CONTENT))
+                COURSE_ID, SurveyDimension.COURSE, 0, 0, 0, 1, 2, 0, true);
+        when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 
         // WHEN
-        final BigDecimal detractors = calculator.computeMetric(AlertIndicator.CSAT_DETRACTORS, courseId);
+        final BigDecimal csat = calculator.computeMetric(AlertIndicator.CSAT_SATISFACTION, COURSE_ID);
+
+        // THEN
+        assertNull(csat);
+    }
+
+    @Test
+    @DisplayName("computeMetric: CSAT_DETRACTORS calculates correctly from COURSE dimension")
+    void computeMetric_csatDetractors_calculatesFromCourseDimension() {
+        // GIVEN
+        when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
+        final SurveySummary summary = new SurveySummary(
+                COURSE_ID, SurveyDimension.COURSE, 5, 5, 0, 0, 10, 0, true);
+        when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
+                .thenReturn(Optional.of(summary));
+
+        // WHEN
+        final BigDecimal detractors = calculator.computeMetric(AlertIndicator.CSAT_DETRACTORS, COURSE_ID);
 
         // THEN
         assertNotNull(detractors);
@@ -232,27 +247,42 @@ class AlertMetricCalculatorImplTest {
     }
 
     @Test
-    @DisplayName("computeMetric: CSAT with no survey summary returns null")
+    @DisplayName("computeMetric: CSAT with no course survey summary returns null without fallback")
     void computeMetric_csatNotFound_returnsNull() {
         // GIVEN
-        final String courseId = "CS-101";
-        when(surveySummaryRepository.findByCourseIdAndDimension(courseId, SurveyDimension.COURSE))
-                .thenReturn(Optional.empty());
-        when(surveySummaryRepository.findByCourseIdAndDimension(courseId, SurveyDimension.CONTENT))
+        when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
+        when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.empty());
 
         // WHEN
-        final BigDecimal csat = calculator.computeMetric(AlertIndicator.CSAT_SATISFACTION, courseId);
+        final BigDecimal csat = calculator.computeMetric(AlertIndicator.CSAT_SATISFACTION, COURSE_ID);
 
         // THEN
         assertNull(csat);
     }
 
     @Test
+    @DisplayName("computeMetric: with explicit minimumSample computes CSAT correctly")
+    void computeMetric_withExplicitMinimumSample_computesCorrectly() {
+        // GIVEN
+        final SurveySummary summary = new SurveySummary(
+                COURSE_ID, SurveyDimension.COURSE, 2, 1, 0, 3, 4, 0, true);
+        when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
+                .thenReturn(Optional.of(summary));
+
+        // WHEN
+        final BigDecimal csat = calculator.computeMetric(AlertIndicator.CSAT_SATISFACTION, COURSE_ID, 10);
+
+        // THEN
+        assertNotNull(csat);
+        assertEquals(new BigDecimal("70.00"), csat);
+    }
+
+    @Test
     @DisplayName("getAvailableCourses: merges distinct courses from activity and roster")
     void getAvailableCourses_mergesCourses() {
         // GIVEN
-        when(studentActivitySummaryRepository.findDistinctCourseIds()).thenReturn(List.of("CS-101", "CS-102"));
+        when(studentActivitySummaryRepository.findDistinctCourseIds()).thenReturn(List.of(COURSE_ID, "CS-102"));
         when(cohortRosterRepository.findDistinctCourseIds()).thenReturn(List.of("CS-102", "CS-103"));
 
         // WHEN
@@ -261,7 +291,7 @@ class AlertMetricCalculatorImplTest {
         // THEN
         assertNotNull(courses);
         assertEquals(3, courses.size());
-        assertTrue(courses.contains("CS-101"));
+        assertTrue(courses.contains(COURSE_ID));
         assertTrue(courses.contains("CS-102"));
         assertTrue(courses.contains("CS-103"));
     }

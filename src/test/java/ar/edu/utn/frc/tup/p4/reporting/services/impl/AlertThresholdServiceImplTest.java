@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdResponseDto;
@@ -16,9 +17,11 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -33,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -43,6 +47,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Unit tests for AlertThresholdServiceImpl")
 class AlertThresholdServiceImplTest {
+
+    private static final String COURSE_ID = "CS-101";
 
     @Mock
     private AlertThresholdRepository alertThresholdRepository;
@@ -75,7 +81,7 @@ class AlertThresholdServiceImplTest {
         // GIVEN
         final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
                 .indicator(AlertIndicator.FAILURE_RATE)
-                .courseId("CS-101")
+                .courseId(COURSE_ID)
                 .minValue(BigDecimal.valueOf(10))
                 .maxValue(BigDecimal.valueOf(30))
                 .enabled(true)
@@ -83,11 +89,12 @@ class AlertThresholdServiceImplTest {
 
         final UUID id = UUID.randomUUID();
         final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        final AlertThreshold savedThreshold = new AlertThreshold(
-                id, AlertIndicator.FAILURE_RATE, "CS-101",
+        final AlertThreshold savedThreshold = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
                 BigDecimal.valueOf(10), BigDecimal.valueOf(30), true, now, now);
 
-        when(alertThresholdRepository.findByIndicatorAndCourseId(AlertIndicator.FAILURE_RATE, "CS-101"))
+        when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
+                AlertIndicator.FAILURE_RATE, COURSE_ID))
                 .thenReturn(Optional.empty());
         when(alertThresholdRepository.save(any(AlertThreshold.class))).thenReturn(savedThreshold);
 
@@ -98,31 +105,86 @@ class AlertThresholdServiceImplTest {
         assertNotNull(response);
         assertEquals(id, response.getId());
         assertEquals(AlertIndicator.FAILURE_RATE, response.getIndicator());
-        assertEquals("CS-101", response.getCourseId());
+        assertEquals(COURSE_ID, response.getCourseId());
         assertEquals(BigDecimal.valueOf(10), response.getMinValue());
         assertEquals(BigDecimal.valueOf(30), response.getMaxValue());
         assertTrue(response.isEnabled());
-        verify(reportScopeResolver).resolve("CS-101");
+        verify(reportScopeResolver).resolve(null);
         verify(alertThresholdRepository).save(any(AlertThreshold.class));
     }
 
     @Test
-    @DisplayName("createThreshold: duplicate indicator and courseId throws IllegalArgumentException")
-    void createThreshold_duplicateIndicatorCourse_throwsException() {
+    @DisplayName("createThreshold: applies admin scope before checking repository")
+    void createThreshold_appliesScopeBeforeRepository() {
         // GIVEN
         final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
                 .indicator(AlertIndicator.FAILURE_RATE)
-                .courseId("CS-101")
+                .courseId(COURSE_ID)
+                .minValue(BigDecimal.valueOf(10))
+                .maxValue(BigDecimal.valueOf(30))
+                .build();
+
+        final AlertThreshold savedThreshold = buildThreshold(
+                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, COURSE_ID,
+                BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+
+        when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
+                AlertIndicator.FAILURE_RATE, COURSE_ID))
+                .thenReturn(Optional.empty());
+        when(alertThresholdRepository.save(any(AlertThreshold.class))).thenReturn(savedThreshold);
+
+        // WHEN
+        alertThresholdService.createThreshold(request);
+
+        // THEN
+        final InOrder inOrder = inOrder(reportScopeResolver, alertThresholdRepository);
+        inOrder.verify(reportScopeResolver).resolve(null);
+        inOrder.verify(alertThresholdRepository).findByIndicatorAndCourseIdAndDeletedAtIsNull(
+                AlertIndicator.FAILURE_RATE, COURSE_ID);
+        inOrder.verify(alertThresholdRepository).save(any(AlertThreshold.class));
+    }
+
+    @Test
+    @DisplayName("createThreshold: duplicate indicator and courseId throws BusinessConflictException")
+    void createThreshold_duplicateIndicatorCourse_throwsConflictException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
                 .minValue(BigDecimal.valueOf(10))
                 .build();
-        when(alertThresholdRepository.findByIndicatorAndCourseId(AlertIndicator.FAILURE_RATE, "CS-101"))
+        when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
+                AlertIndicator.FAILURE_RATE, COURSE_ID))
                 .thenReturn(Optional.of(new AlertThreshold()));
 
         // WHEN
         final Executable action = () -> alertThresholdService.createThreshold(request);
 
         // THEN
-        assertThrows(IllegalArgumentException.class, action);
+        assertThrows(BusinessConflictException.class, action);
+    }
+
+    @Test
+    @DisplayName("createThreshold: data integrity violation throws BusinessConflictException")
+    void createThreshold_dataIntegrityViolation_throwsConflictException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
+                .minValue(BigDecimal.valueOf(10))
+                .build();
+        when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
+                AlertIndicator.FAILURE_RATE, COURSE_ID))
+                .thenReturn(Optional.empty());
+        when(alertThresholdRepository.save(any(AlertThreshold.class)))
+                .thenThrow(new DataIntegrityViolationException("ux_alert_threshold_indicator_course"));
+
+        // WHEN
+        final Executable action = () -> alertThresholdService.createThreshold(request);
+
+        // THEN
+        assertThrows(BusinessConflictException.class, action);
     }
 
     @Test
@@ -215,20 +277,20 @@ class AlertThresholdServiceImplTest {
     void updateThreshold_validPayload_updatesAndReturnsDto() {
         // GIVEN
         final UUID id = UUID.randomUUID();
-        final AlertThreshold existing = new AlertThreshold(
-                id, AlertIndicator.FAILURE_RATE, "CS-101",
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
                 BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
                 OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
 
         final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
                 .indicator(AlertIndicator.FAILURE_RATE)
-                .courseId("CS-101")
+                .courseId(COURSE_ID)
                 .minValue(BigDecimal.valueOf(15))
                 .maxValue(BigDecimal.valueOf(35))
                 .enabled(true)
                 .build();
 
-        when(alertThresholdRepository.findById(id)).thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
         when(alertThresholdRepository.save(existing)).thenReturn(existing);
 
         // WHEN
@@ -238,8 +300,37 @@ class AlertThresholdServiceImplTest {
         assertNotNull(response);
         assertEquals(BigDecimal.valueOf(15), existing.getMinValue());
         assertEquals(BigDecimal.valueOf(35), existing.getMaxValue());
-        verify(reportScopeResolver).resolve("CS-101");
+        verify(reportScopeResolver).resolve(null);
         verify(alertThresholdRepository).save(existing);
+    }
+
+    @Test
+    @DisplayName("updateThreshold: applies admin scope before querying repository")
+    void updateThreshold_appliesScopeBeforeRepository() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
+                BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
+                .minValue(BigDecimal.valueOf(15))
+                .maxValue(BigDecimal.valueOf(35))
+                .build();
+
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.save(existing)).thenReturn(existing);
+
+        // WHEN
+        alertThresholdService.updateThreshold(id, request);
+
+        // THEN
+        final InOrder inOrder = inOrder(reportScopeResolver, alertThresholdRepository);
+        inOrder.verify(reportScopeResolver).resolve(null);
+        inOrder.verify(alertThresholdRepository).findByIdAndDeletedAtIsNull(id);
     }
 
     @Test
@@ -247,18 +338,18 @@ class AlertThresholdServiceImplTest {
     void updateThreshold_changeIndicator_throwsException() {
         // GIVEN
         final UUID id = UUID.randomUUID();
-        final AlertThreshold existing = new AlertThreshold(
-                id, AlertIndicator.FAILURE_RATE, "CS-101",
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
                 BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
                 OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
 
         final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
                 .indicator(AlertIndicator.CSAT_SATISFACTION)
-                .courseId("CS-101")
+                .courseId(COURSE_ID)
                 .minValue(BigDecimal.valueOf(15))
                 .build();
 
-        when(alertThresholdRepository.findById(id)).thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
 
         // WHEN
         final Executable action = () -> alertThresholdService.updateThreshold(id, request);
@@ -272,8 +363,8 @@ class AlertThresholdServiceImplTest {
     void updateThreshold_changeCourseId_throwsException() {
         // GIVEN
         final UUID id = UUID.randomUUID();
-        final AlertThreshold existing = new AlertThreshold(
-                id, AlertIndicator.FAILURE_RATE, "CS-101",
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
                 BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
                 OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
 
@@ -283,7 +374,7 @@ class AlertThresholdServiceImplTest {
                 .minValue(BigDecimal.valueOf(15))
                 .build();
 
-        when(alertThresholdRepository.findById(id)).thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
 
         // WHEN
         final Executable action = () -> alertThresholdService.updateThreshold(id, request);
@@ -297,8 +388,8 @@ class AlertThresholdServiceImplTest {
     void updateThreshold_disabling_resolvesActiveAlerts() {
         // GIVEN
         final UUID id = UUID.randomUUID();
-        final AlertThreshold existing = new AlertThreshold(
-                id, AlertIndicator.FAILURE_RATE, "CS-101",
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
                 BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
                 OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
 
@@ -308,12 +399,12 @@ class AlertThresholdServiceImplTest {
 
         final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
                 .indicator(AlertIndicator.FAILURE_RATE)
-                .courseId("CS-101")
+                .courseId(COURSE_ID)
                 .minValue(BigDecimal.valueOf(15))
                 .enabled(false)
                 .build();
 
-        when(alertThresholdRepository.findById(id)).thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
         when(alertThresholdRepository.save(existing)).thenReturn(existing);
         when(alertRepository.findByThresholdIdAndStatus(id, AlertStatus.ACTIVE))
                 .thenReturn(List.of(activeAlert));
@@ -353,7 +444,7 @@ class AlertThresholdServiceImplTest {
                 .indicator(AlertIndicator.FAILURE_RATE)
                 .minValue(BigDecimal.TEN)
                 .build();
-        when(alertThresholdRepository.findById(id)).thenReturn(Optional.empty());
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.empty());
 
         // WHEN
         final Executable action = () -> alertThresholdService.updateThreshold(id, request);
@@ -367,8 +458,8 @@ class AlertThresholdServiceImplTest {
     void deleteThreshold_existing_softDeletes() {
         // GIVEN
         final UUID id = UUID.randomUUID();
-        final AlertThreshold existing = new AlertThreshold(
-                id, AlertIndicator.FAILURE_RATE, "CS-101",
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
                 BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
                 OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
 
@@ -376,7 +467,7 @@ class AlertThresholdServiceImplTest {
         activeAlert.setId(UUID.randomUUID());
         activeAlert.setStatus(AlertStatus.ACTIVE);
 
-        when(alertThresholdRepository.findById(id)).thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
         when(alertRepository.findByThresholdIdAndStatus(id, AlertStatus.ACTIVE))
                 .thenReturn(List.of(activeAlert));
 
@@ -385,10 +476,33 @@ class AlertThresholdServiceImplTest {
 
         // THEN
         assertFalse(existing.isEnabled());
+        assertNotNull(existing.getDeletedAt());
         assertEquals(AlertStatus.RESOLVED, activeAlert.getStatus());
-        verify(reportScopeResolver).resolve("CS-101");
+        verify(reportScopeResolver).resolve(null);
         verify(alertThresholdRepository).save(existing);
         verify(alertRepository).save(activeAlert);
+    }
+
+    @Test
+    @DisplayName("deleteThreshold: applies admin scope before querying repository")
+    void deleteThreshold_appliesScopeBeforeRepository() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
+                BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
+        when(alertRepository.findByThresholdIdAndStatus(id, AlertStatus.ACTIVE)).thenReturn(List.of());
+
+        // WHEN
+        alertThresholdService.deleteThreshold(id);
+
+        // THEN
+        final InOrder inOrder = inOrder(reportScopeResolver, alertThresholdRepository);
+        inOrder.verify(reportScopeResolver).resolve(null);
+        inOrder.verify(alertThresholdRepository).findByIdAndDeletedAtIsNull(id);
     }
 
     @Test
@@ -408,11 +522,11 @@ class AlertThresholdServiceImplTest {
     void getThresholdById_existing_returnsDto() {
         // GIVEN
         final UUID id = UUID.randomUUID();
-        final AlertThreshold existing = new AlertThreshold(
-                id, AlertIndicator.FAILURE_RATE, "CS-101",
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
                 BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
                 OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
-        when(alertThresholdRepository.findById(id)).thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
 
         // WHEN
         final AlertThresholdResponseDto response = alertThresholdService.getThresholdById(id);
@@ -420,7 +534,27 @@ class AlertThresholdServiceImplTest {
         // THEN
         assertNotNull(response);
         assertEquals(id, response.getId());
-        verify(reportScopeResolver).resolve("CS-101");
+        verify(reportScopeResolver).resolve(null);
+    }
+
+    @Test
+    @DisplayName("getThresholdById: applies admin scope before querying repository")
+    void getThresholdById_appliesScopeBeforeRepository() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
+                BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
+
+        // WHEN
+        alertThresholdService.getThresholdById(id);
+
+        // THEN
+        final InOrder inOrder = inOrder(reportScopeResolver, alertThresholdRepository);
+        inOrder.verify(reportScopeResolver).resolve(null);
+        inOrder.verify(alertThresholdRepository).findByIdAndDeletedAtIsNull(id);
     }
 
     @Test
@@ -436,32 +570,56 @@ class AlertThresholdServiceImplTest {
     }
 
     @Test
-    @DisplayName("getThresholds: courseId provided delegates to findByCourseId")
+    @DisplayName("getThresholds: courseId provided delegates to findByCourseIdAndDeletedAtIsNull")
     void getThresholds_withCourseId_callsFindByCourseId() {
         // GIVEN
-        when(alertThresholdRepository.findByCourseId("CS-101")).thenReturn(List.of());
+        when(alertThresholdRepository.findByCourseIdAndDeletedAtIsNull(COURSE_ID)).thenReturn(List.of());
 
         // WHEN
-        final List<AlertThresholdResponseDto> response = alertThresholdService.getThresholds("CS-101");
+        final List<AlertThresholdResponseDto> response = alertThresholdService.getThresholds(COURSE_ID);
 
         // THEN
         assertNotNull(response);
-        verify(alertThresholdRepository).findByCourseId("CS-101");
-        verify(reportScopeResolver).resolve("CS-101");
+        verify(alertThresholdRepository).findByCourseIdAndDeletedAtIsNull(COURSE_ID);
+        verify(reportScopeResolver).resolve(null);
     }
 
     @Test
-    @DisplayName("getThresholds: courseId null delegates to findAll")
-    void getThresholds_withoutCourseId_callsFindAll() {
+    @DisplayName("getThresholds: applies admin scope before querying repository")
+    void getThresholds_appliesScopeBeforeRepository() {
         // GIVEN
-        when(alertThresholdRepository.findAll()).thenReturn(List.of());
+        when(alertThresholdRepository.findByDeletedAtIsNull()).thenReturn(List.of());
+
+        // WHEN
+        alertThresholdService.getThresholds(null);
+
+        // THEN
+        final InOrder inOrder = inOrder(reportScopeResolver, alertThresholdRepository);
+        inOrder.verify(reportScopeResolver).resolve(null);
+        inOrder.verify(alertThresholdRepository).findByDeletedAtIsNull();
+    }
+
+    @Test
+    @DisplayName("getThresholds: courseId null delegates to findByDeletedAtIsNull")
+    void getThresholds_withoutCourseId_callsFindByDeletedAtIsNull() {
+        // GIVEN
+        when(alertThresholdRepository.findByDeletedAtIsNull()).thenReturn(List.of());
 
         // WHEN
         final List<AlertThresholdResponseDto> response = alertThresholdService.getThresholds(null);
 
         // THEN
         assertNotNull(response);
-        verify(alertThresholdRepository).findAll();
+        verify(alertThresholdRepository).findByDeletedAtIsNull();
         verify(reportScopeResolver).resolve(null);
+    }
+
+    private static AlertThreshold buildThreshold(final UUID id, final AlertIndicator indicator,
+                                                 final String courseId, final BigDecimal minValue,
+                                                 final BigDecimal maxValue, final boolean enabled,
+                                                 final OffsetDateTime createdAt,
+                                                 final OffsetDateTime updatedAt) {
+        return new AlertThreshold(id, indicator, courseId, minValue, maxValue,
+                enabled, createdAt, updatedAt, null);
     }
 }

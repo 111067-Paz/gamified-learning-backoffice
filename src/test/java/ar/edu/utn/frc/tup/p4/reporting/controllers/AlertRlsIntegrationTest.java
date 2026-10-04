@@ -3,22 +3,30 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.AlertEvaluatorServiceImpl;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -32,10 +40,17 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Integration tests on PostgreSQL verifying Row Level Security (RLS) policies
- * on alert_threshold and alert tables (HU14, V23).
+ * and HTTP endpoints for configurable alert thresholds and alerts (HU14, V23).
  */
 @SpringBootTest
 @Testcontainers(disabledWithoutDocker = true)
@@ -46,23 +61,32 @@ class AlertRlsIntegrationTest {
 
     private static final String COURSE_A = "CURS-RLS-A";
     private static final String COURSE_B = "CURS-RLS-B";
+    private static final String COURSE_EVAL = "CURS-EVAL-1";
 
     @Container
     private static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
 
+    private final WebApplicationContext webApplicationContext;
     private final JdbcTemplate jdbcTemplate;
     private final TenantContext tenantContext;
     private final AlertThresholdRepository alertThresholdRepository;
+    private final AlertEvaluatorServiceImpl alertEvaluatorService;
     private final TransactionTemplate readOnlyTransaction;
 
-    AlertRlsIntegrationTest(final JdbcTemplate jdbcTemplate,
+    private MockMvc mockMvc;
+
+    AlertRlsIntegrationTest(final WebApplicationContext webApplicationContext,
+                            final JdbcTemplate jdbcTemplate,
                             final TenantContext tenantContext,
                             final AlertThresholdRepository alertThresholdRepository,
+                            final AlertEvaluatorServiceImpl alertEvaluatorService,
                             final PlatformTransactionManager transactionManager) {
+        this.webApplicationContext = webApplicationContext;
         this.jdbcTemplate = jdbcTemplate;
         this.tenantContext = tenantContext;
         this.alertThresholdRepository = alertThresholdRepository;
+        this.alertEvaluatorService = alertEvaluatorService;
         this.readOnlyTransaction = new TransactionTemplate(transactionManager);
         this.readOnlyTransaction.setReadOnly(true);
     }
@@ -74,8 +98,14 @@ class AlertRlsIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .apply(springSecurity())
+                .build();
+
         jdbcTemplate.update("DELETE FROM reporting.alert");
         jdbcTemplate.update("DELETE FROM reporting.alert_threshold");
+        jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
+        jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
 
         insertThreshold(null, AlertIndicator.FAILURE_RATE, BigDecimal.valueOf(30));
         insertThreshold(COURSE_A, AlertIndicator.FAILURE_RATE, BigDecimal.valueOf(25));
@@ -122,8 +152,9 @@ class AlertRlsIntegrationTest {
     @DisplayName("Unset scope: fail-closed hides all rows")
     void findAll_unsetScope_failClosedHidesAll() {
         readOnlyTransaction.executeWithoutResult(status -> {
-            // GIVEN
-            // No tenantContext.apply is executed
+            // GIVEN: Switch to the RLS role without setting app.current_course
+            jdbcTemplate.execute("SELECT set_config('role', '"
+                    + ReportingPostgresTestProperties.RLS_ROLE + "', true)");
 
             // WHEN
             final List<AlertThreshold> results = alertThresholdRepository.findAll();
@@ -131,6 +162,132 @@ class AlertRlsIntegrationTest {
             // THEN
             assertTrue(results.isEmpty());
         });
+    }
+
+    @Test
+    @DisplayName("HTTP Admin lifecycle: create, get, edit, delete thresholds")
+    void http_adminThresholdCrudLifecycle() throws Exception {
+        // GIVEN: Create threshold payload
+        final String createJson = """
+                {
+                    "indicator": "FAILURE_RATE",
+                    "courseId": "CURS-HTTP-1",
+                    "minValue": 10.00,
+                    "maxValue": 30.00,
+                    "enabled": true
+                }
+                """;
+
+        // WHEN: Create threshold as ADMIN
+        final MvcResult createResult = mockMvc.perform(asAdmin(
+                post("/api/backoffice/reports/alert-thresholds")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createJson)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").exists())
+                .andExpect(jsonPath("$.indicator").value("FAILURE_RATE"))
+                .andExpect(jsonPath("$.courseId").value("CURS-HTTP-1"))
+                .andReturn();
+
+        final String thresholdId = JsonPath.read(createResult.getResponse().getContentAsString(), "$.id");
+
+        // WHEN: View threshold by ID
+        mockMvc.perform(asAdmin(get("/api/backoffice/reports/alert-thresholds/{id}", thresholdId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(thresholdId))
+                .andExpect(jsonPath("$.indicator").value("FAILURE_RATE"))
+                .andExpect(jsonPath("$.minValue").value(10.0))
+                .andExpect(jsonPath("$.maxValue").value(30.0));
+
+        // WHEN: Edit threshold
+        final String updateJson = """
+                {
+                    "indicator": "FAILURE_RATE",
+                    "courseId": "CURS-HTTP-1",
+                    "minValue": 15.00,
+                    "maxValue": 35.00,
+                    "enabled": true
+                }
+                """;
+        mockMvc.perform(asAdmin(
+                put("/api/backoffice/reports/alert-thresholds/{id}", thresholdId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateJson)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.minValue").value(15.0))
+                .andExpect(jsonPath("$.maxValue").value(35.0));
+
+        // WHEN: Delete threshold (soft-delete)
+        mockMvc.perform(asAdmin(delete("/api/backoffice/reports/alert-thresholds/{id}", thresholdId)))
+                .andExpect(status().isNoContent());
+
+        // THEN: Threshold is no longer retrievable
+        mockMvc.perform(asAdmin(get("/api/backoffice/reports/alert-thresholds/{id}", thresholdId)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("HTTP Admin evaluate and resolve: triggers alert and resolves it")
+    void http_adminEvaluateAndResolveAlert() throws Exception {
+        // GIVEN: Read model data with 80% failure rate (8 failed of 10 attempts)
+        jdbcTemplate.update(
+                "INSERT INTO reporting.student_activity_summary (course_id, student_id, attempts, failed, risk_level) "
+                        + "VALUES (?, 's1', 10, 8, 'RED')",
+                COURSE_EVAL);
+        jdbcTemplate.update(
+                "INSERT INTO reporting.cohort_roster (course_id, student_id, enrolled_at) "
+                        + "VALUES (?, 's1', now())",
+                COURSE_EVAL);
+
+        // Threshold for COURSE_EVAL with max_value 20%
+        final String thresholdJson = """
+                {
+                    "indicator": "FAILURE_RATE",
+                    "courseId": "CURS-EVAL-1",
+                    "minValue": 0.00,
+                    "maxValue": 20.00,
+                    "enabled": true
+                }
+                """;
+        mockMvc.perform(asAdmin(
+                post("/api/backoffice/reports/alert-thresholds")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(thresholdJson)))
+                .andExpect(status().isCreated());
+
+        // WHEN: Trigger evaluation via POST /alerts/evaluate
+        mockMvc.perform(asAdmin(post("/api/backoffice/reports/alerts/evaluate")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[?(@.courseId == 'CURS-EVAL-1')]").exists());
+
+        // WHEN: Retrieve active alerts for COURSE_EVAL
+        final MvcResult listResult = mockMvc.perform(asAdmin(
+                get("/api/backoffice/reports/alerts")
+                        .param("courseId", COURSE_EVAL)
+                        .param("status", "ACTIVE")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").exists())
+                .andExpect(jsonPath("$[0].status").value("ACTIVE"))
+                .andReturn();
+
+        final String alertId = JsonPath.read(listResult.getResponse().getContentAsString(), "$[0].id");
+
+        // WHEN: Resolve the alert manually
+        mockMvc.perform(asAdmin(post("/api/backoffice/reports/alerts/{id}/resolve", alertId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(alertId))
+                .andExpect(jsonPath("$.status").value("RESOLVED"));
+
+        // THEN: Invoke direct scheduledEvaluation
+        alertEvaluatorService.scheduledEvaluation();
+    }
+
+    private static MockHttpServletRequestBuilder asAdmin(final MockHttpServletRequestBuilder builder) {
+        return builder
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", "usr-admin-1")
+                .header("X-User-Roles", "ADMIN");
     }
 
     private void insertThreshold(final String courseId, final AlertIndicator indicator, final BigDecimal maxValue) {

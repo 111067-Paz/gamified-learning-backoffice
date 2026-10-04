@@ -20,9 +20,20 @@ public interface AlertMetricCalculator {
     BigDecimal computeMetric(AlertIndicator indicator, String courseId);
 
     /**
+     * Computes the metric for an indicator, course and minimum sample.
+     *
+     * @param indicator indicator type to compute
+     * @param courseId course identifier
+     * @param minimumSample minimum sample size for CSAT anonymity
+     * @return computed metric value, or null if insufficient data
+     */
+    BigDecimal computeMetric(AlertIndicator indicator, String courseId, int minimumSample);
+
+    /**
      * Returns all distinct course identifiers registered in reporting models.
      *
      * @return list of distinct course IDs
      */
     List<String> getAvailableCourses();
+
 }
