@@ -195,10 +195,14 @@ class ReportMetricCatalogTest {
     @DisplayName("Promotion and dropout follow the T10 contract")
     void describeAll_t10Metrics_followTheT10Contract() {
         // GIVEN: T10 is still in progress, then agreed
-        Map<ReportMetric, ReportMetricInfoDto> inProgress = byMetric(Map.of("T10", ContractStatus.IN_PROGRESS));
-        Map<ReportMetric, ReportMetricInfoDto> agreed = byMetric(Map.of("T10", ContractStatus.AGREED));
+        Map<String, ContractStatus> inProgressContracts = Map.of("T10", ContractStatus.IN_PROGRESS);
+        Map<String, ContractStatus> agreedContracts = Map.of("T10", ContractStatus.AGREED);
 
-        // WHEN / THEN
+        // WHEN
+        Map<ReportMetric, ReportMetricInfoDto> inProgress = byMetric(inProgressContracts);
+        Map<ReportMetric, ReportMetricInfoDto> agreed = byMetric(agreedContracts);
+
+        // THEN
         T10_METRICS.forEach(metric -> {
             assertEquals("T10", inProgress.get(metric).getSourceTeam());
             assertEquals(MetricAvailability.AWAITING_CONTRACT, inProgress.get(metric).getAvailability());
@@ -210,10 +214,14 @@ class ReportMetricCatalogTest {
     @DisplayName("Late submissions follow the T05 contract")
     void describeAll_lateSubmissions_followsTheT05Contract() {
         // GIVEN: T05 is pending, then agreed
-        Map<ReportMetric, ReportMetricInfoDto> pending = byMetric(Map.of("T05", ContractStatus.PENDING));
-        Map<ReportMetric, ReportMetricInfoDto> agreed = byMetric(Map.of("T05", ContractStatus.AGREED));
+        Map<String, ContractStatus> pendingContracts = Map.of("T05", ContractStatus.PENDING);
+        Map<String, ContractStatus> agreedContracts = Map.of("T05", ContractStatus.AGREED);
 
-        // WHEN / THEN
+        // WHEN
+        Map<ReportMetric, ReportMetricInfoDto> pending = byMetric(pendingContracts);
+        Map<ReportMetric, ReportMetricInfoDto> agreed = byMetric(agreedContracts);
+
+        // THEN
         assertEquals("T05", pending.get(ReportMetric.LATE_SUBMISSIONS).getSourceTeam());
         assertEquals(MetricAvailability.AWAITING_CONTRACT, pending.get(ReportMetric.LATE_SUBMISSIONS).getAvailability());
         assertEquals(MetricAvailability.AVAILABLE, agreed.get(ReportMetric.LATE_SUBMISSIONS).getAvailability());
