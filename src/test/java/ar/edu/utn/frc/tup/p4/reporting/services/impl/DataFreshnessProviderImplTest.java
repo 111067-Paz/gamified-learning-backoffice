@@ -126,6 +126,39 @@ class DataFreshnessProviderImplTest {
     }
 
     @Test
+    @DisplayName("Mixed fresh and NO_EVENTS sources mark report STALE but preserve fresh asOf")
+    void freshnessOf_mixedFreshAndNoEvents_isStaleAndPreservesFreshAsOf() {
+        // GIVEN: T03 has fresh events, while T05 has no events in stats
+        givenStats(stats("T03", 5L, THRESHOLD));
+
+        // WHEN: Freshness is queried for both T03 and T05
+        DataFreshnessDto freshness = provider.freshnessOf(List.of("T03", "T05"));
+
+        // THEN: Report is STALE because T05 has no events, but asOf is preserved from T03
+        assertTrue(freshness.isStale());
+        assertEquals(NOW.minusMinutes(5), freshness.getAsOf());
+        assertEquals(FreshnessStatus.FRESH, freshness.getSources().get(0).getStatus());
+        assertEquals(FreshnessStatus.NO_EVENTS, freshness.getSources().get(1).getStatus());
+    }
+
+    @Test
+    @DisplayName("All requested sources having NO_EVENTS returns null asOf")
+    void freshnessOf_allSourcesNoEvents_returnsNullAsOf() {
+        // GIVEN: Stats contains T03, but caller queries unknown teams T10 and T11
+        givenStats(stats("T03", 5L, THRESHOLD));
+
+        // WHEN: Freshness is queried for T10 and T11
+        DataFreshnessDto freshness = provider.freshnessOf(List.of("T10", "T11"));
+
+        // THEN: Both are NO_EVENTS, report is STALE, asOf is null
+        assertTrue(freshness.isStale());
+        assertNull(freshness.getAsOf());
+        assertEquals(2, freshness.getSources().size());
+        assertEquals(FreshnessStatus.NO_EVENTS, freshness.getSources().get(0).getStatus());
+        assertEquals(FreshnessStatus.NO_EVENTS, freshness.getSources().get(1).getStatus());
+    }
+
+    @Test
     @DisplayName("The threshold comes from the stats, so it always matches their stale flags")
     void freshnessOf_withStats_takesThresholdFromThemWithoutReadingPar23Again() {
         // GIVEN

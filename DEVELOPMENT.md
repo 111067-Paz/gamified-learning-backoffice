@@ -256,6 +256,38 @@ Cada lote, sus contadores y su checkpoint se confirman en la misma transacción,
 - **`DataFreshnessProvider`**: para los reportes que leen la ingesta directo (por ejemplo, los KPIs de HU13). Mide cada fuente por su último evento ingerido contra PAR-23.
 - **`ReadModelFreshnessProvider`**: para los reportes que leen el read model (panel docente, riesgo). Parte de la frescura de ingesta y además fecha cada fuente proyectada (T03, y T02 con el padrón encendido) por el evento más viejo que todavía no se proyectó. Si el proyector se atrasa más que PAR-23, está apagado o se trabó, el reporte figura desactualizado aunque la fuente siga publicando. Usar **`freshness()`**, sin parámetros: toma las fuentes que alimentan el read model (T03, y T02 solo con `t02-roster-enabled`). Pasar `T02` a mano mientras el padrón está apagado deja el reporte siempre desactualizado, porque T02 no alimenta el read model y figura `NO_EVENTS`.
 
+### 🔁 Reproceso de read models (Replay HU10/HU11)
+
+El proyector opera de forma **estrictamente incremental**: acumula contadores (`attempts += 1`, `passed += 1`) a medida que consume eventos `CHALLENGE_COMPLETED` y actualiza la última actividad con `CHALLENGE_ABORTED` (que no suma intentos), avanzando los checkpoints descriptos arriba (`cohort-read-model` y `cohort-roster`).
+
+El proyector **no** almacena una bitácora granular de IDs de eventos en `reporting.student_activity_summary`. Por lo tanto, si se reinicia un checkpoint sin limpiar previamente el read model, los eventos reprocesados **duplicarán los contadores** (validado en `ReadModelProjectorReprocessingTest`).
+
+#### Procedimiento operativo para replay completo:
+
+1. **Detener el proyector en todas las instancias:** Establecer `reporting.projection.enabled=false` (`REPORTING_PROJECTION_ENABLED=false`) y reiniciar o detener las instancias de la aplicación para asegurar que ningún lote esté en ejecución concurrente.
+2. **Ejecutar la limpieza y reseteo en una sola transacción:**
+   Debido a que `student_activity_summary` y `cohort_roster` tienen RLS forzada (V20), un `DELETE` requiere establecer el contexto de todos los cursos (`app.current_course = 'ALL'`) para visualizar y purgar todas las filas (salvo conexión como superusuario). Se eliminan los resúmenes agregados, el roster derivado (`source = 'T03_DERIVED'`), y se devuelven los checkpoints a su posición inicial:
+
+```sql
+BEGIN;
+-- Habilitar visibilidad de todos los cursos bajo RLS
+SELECT set_config('app.current_course', 'ALL', true);
+
+-- Limpiar resúmenes agregados y padrón derivado
+DELETE FROM reporting.student_activity_summary;
+DELETE FROM reporting.cohort_roster WHERE source = 'T03_DERIVED';
+
+-- Reiniciar checkpoints de las proyecciones a su estado inicial de semilla (V26)
+UPDATE reporting.projection_checkpoint
+   SET last_received_at = TIMESTAMPTZ '1970-01-01 00:00:00+00',
+       last_event_row_id = '00000000-0000-0000-0000-000000000000';
+-- (Alternativamente, `DELETE FROM reporting.projection_checkpoint WHERE projector = 'cohort-read-model';` permite que el proyector arranque desde ProjectionCheckpoint.initial)
+COMMIT;
+```
+
+3. **Reanudar la ejecución:** Reactivar `REPORTING_PROJECTION_ENABLED=true` e iniciar las instancias. El proyector procesará secuencialmente el histórico de eventos desde el principio sin duplicar registros.
+4. **Impacto en alertas de riesgo:** Como el estado de riesgo vive en `student_activity_summary`, durante el reproceso las alertas se recalculan como primera evaluación de los alumnos y no se reemiten duplicados de eventos `STUDENT_AT_HIGH_RISK`.
+
 ---
 
 ## 🌿 Flujo de ramas (GitFlow obligatorio)
