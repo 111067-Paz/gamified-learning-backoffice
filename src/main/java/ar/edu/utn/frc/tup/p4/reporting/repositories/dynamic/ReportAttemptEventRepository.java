@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories.dynamic;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
+import jakarta.persistence.QueryHint;
+import org.hibernate.jpa.HibernateHints;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
@@ -31,6 +34,9 @@ public interface ReportAttemptEventRepository extends Repository<IngestedEvent, 
             where e.sourceTeam in :sourceTeams and e.eventType in :eventTypes
               and e.occurredAt >= :periodStart and e.occurredAt < :periodEnd
             """)
+    // Without a fetch size the PostgreSQL driver loads the whole result in
+    // memory before the stream gives its first row: 500 rows per round trip.
+    @QueryHints(@QueryHint(name = HibernateHints.HINT_FETCH_SIZE, value = "500"))
     Stream<AttemptEventRow> streamAttempts(@Param("sourceTeams") Collection<String> sourceTeams,
             @Param("eventTypes") Collection<String> eventTypes,
             @Param("periodStart") OffsetDateTime periodStart,
