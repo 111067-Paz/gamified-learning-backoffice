@@ -14,8 +14,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
 
+import java.util.Set;
+
 /**
- * Ingests sources without an agreed payload schema (S7 7.5, T08 and T10).
+ * Ingests sources without an agreed payload schema (S7 7.5 and 08-T1: T05,
+ * T07, T08 and T10).
  * Only the envelope is validated; the payload is stored as received.
  */
 @Slf4j
@@ -46,6 +49,23 @@ public class RawEnvelopeIngestor {
      * @param consumerName logical consumer name for the idempotency registry
      */
     public void ingest(ConsumerRecord<String, String> record, String sourceTeam, String consumerName) {
+        ingest(record, sourceTeam, consumerName, Set.of());
+    }
+
+    // A topic shared by several event types (llm.events) keeps only what the
+    // Backoffice reads. The rest is dropped before its eventId is reserved and
+    // is never stored: ATTEMPT_CLOSED, for one, carries a student transcript.
+    /**
+     * Same as {@link #ingest(ConsumerRecord, String, String)}, keeping only
+     * the given event types.
+     *
+     * @param record the Kafka record (value = envelope)
+     * @param sourceTeam team that publishes the topic, e.g. T07
+     * @param consumerName logical consumer name for the idempotency registry
+     * @param acceptedEventTypes event types to store; empty keeps every type
+     */
+    public void ingest(ConsumerRecord<String, String> record, String sourceTeam, String consumerName,
+            Set<String> acceptedEventTypes) {
         EventEnvelope<JsonNode> envelope;
         try {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
@@ -66,6 +86,12 @@ public class RawEnvelopeIngestor {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope sin eventId/eventType");
             ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
+        if (!acceptedEventTypes.isEmpty() && !acceptedEventTypes.contains(eventType)) {
+            log.debug("Ignored {} eventType={} eventId={}: not read by the Backoffice",
+                    record.topic(), eventType, eventId);
             return;
         }
 
