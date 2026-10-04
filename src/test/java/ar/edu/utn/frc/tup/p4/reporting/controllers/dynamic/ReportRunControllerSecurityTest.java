@@ -51,6 +51,9 @@ class ReportRunControllerSecurityTest {
 
     private static final String URL = "/api/backoffice/reports/run";
 
+    /** Gateway prefix of the reporting endpoints, served as an alias. */
+    private static final String ALIAS_URL = "/api/reports/run";
+
     private static final String BODY = "{\"config\": {\"courseId\": \"c-101\", \"metrics\": [\"ACTIVE_STUDENTS\"]},"
             + " \"page\": 0, \"size\": 50}";
 
@@ -151,6 +154,52 @@ class ReportRunControllerSecurityTest {
         result.andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.message").isNotEmpty());
+        verifyNoInteractions(reportRunService);
+    }
+
+    @Test
+    @DisplayName("POST /api/reports/run - the alias of the reporting prefix runs the same report")
+    void run_aliasPath_returns200() throws Exception {
+        // GIVEN
+        when(reportRunService.run(any())).thenReturn(new ReportRunResponseDto());
+        MockHttpServletRequestBuilder request = asUser(post(ALIAS_URL).contentType(MediaType.APPLICATION_JSON)
+                .content(BODY), "PROFESSOR");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isOk());
+        verify(reportRunService).run(any());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"GESTOR", "STUDENT"})
+    @DisplayName("POST /api/reports/run - the alias keeps the role check: 403, service not called")
+    void run_aliasPathOtherRole_returns403(String role) throws Exception {
+        // GIVEN
+        MockHttpServletRequestBuilder request = asUser(post(ALIAS_URL).contentType(MediaType.APPLICATION_JSON)
+                .content(BODY), role);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isForbidden()).andExpect(jsonPath("$.status").value(403));
+        verifyNoInteractions(reportRunService);
+    }
+
+    @Test
+    @DisplayName("POST /api/reports/run - the alias is not public: no Gateway identity answers 401")
+    void run_aliasPathAnonymous_returns401() throws Exception {
+        // GIVEN
+        MockHttpServletRequestBuilder request = post(ALIAS_URL).contentType(MediaType.APPLICATION_JSON).content(BODY);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isUnauthorized()).andExpect(jsonPath("$.status").value(401));
         verifyNoInteractions(reportRunService);
     }
 

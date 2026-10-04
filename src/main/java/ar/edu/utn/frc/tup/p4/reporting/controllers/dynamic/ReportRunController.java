@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  * request and delegates: the scope and the rules live in the service.
  */
 @RestController
-@RequestMapping("${app.api.private-path:/api/backoffice}/reports")
+@RequestMapping({"${app.api.private-path:/api/backoffice}/reports", "/api/reports"})
 @RequiredArgsConstructor
 @Tag(name = "Dynamic reports", description = "US-15 - reports built from the metric allow-list")
 public class ReportRunController {
@@ -45,7 +45,7 @@ public class ReportRunController {
             description = "Roles: `ADMIN`, `PROFESSOR` (own courses only; the platform scope is for ADMIN). "
                     + "Send either `templateId` or `config`, never both. Rows are ordered by their dimensions, "
                     + "never by a metric. Without dates the period is the last 30 days; it may cover up to 180. "
-                    + "Metrics whose source contract is not available yet come back in `unavailableMetrics`.")
+                    + "Metrics that cannot be computed today come back in `unavailableMetrics`, without a column.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
