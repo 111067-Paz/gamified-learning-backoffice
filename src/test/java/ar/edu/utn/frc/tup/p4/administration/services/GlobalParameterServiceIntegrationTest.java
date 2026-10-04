@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,12 +18,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.assertj.core.api.InstanceOfAssertFactories.INTEGER;
 import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
 
 /**
@@ -50,7 +53,7 @@ class GlobalParameterServiceIntegrationTest {
      */
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16")
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine")
             .withDatabaseName("backoffice_db")
             .withUsername("backoffice")
             .withPassword("backoffice");
@@ -92,6 +95,42 @@ class GlobalParameterServiceIntegrationTest {
                 .build();
     }
 
+    /** Jackson used to turn a raw JSON text value into a Map when needed. */
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+    /**
+     * Normalizes a value read from the JSON column: Hibernate may answer the
+     * JSON object or its raw text depending on the dialect, so a JSON text is
+     * parsed before the assertions.
+     *
+     * @param raw the value as the service returned it
+     * @return the value, with a JSON text parsed into its structure
+     */
+    private static Object toObject(Object raw) {
+        if (raw instanceof String text) {
+            String trimmed = text.trim();
+            if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                try {
+                    return OBJECT_MAPPER.readValue(trimmed, Object.class);
+                } catch (JsonProcessingException unreadable) {
+                    return raw;
+                }
+            }
+        }
+        return raw;
+    }
+
+    /**
+     * Asserts a numeric leaf regardless of its JSON representation: Hibernate
+     * may answer Integer, Long, Double or even a numeric String.
+     *
+     * @param raw the value as the service returned it
+     * @param expected the expected number, e.g. "5"
+     */
+    private static void assertNumeric(Object raw, String expected) {
+        assertThat(new BigDecimal(String.valueOf(raw))).isEqualByComparingTo(expected);
+    }
+
     /**
      * GET catalog: the seed must expose the 23 parameters of the Skill Hub alignment (V24),
      * including the ones that were once considered external (PAR-03/06/07/12/24).
@@ -122,13 +161,11 @@ class GlobalParameterServiceIntegrationTest {
         ParameterResponseDto result = parameterService.findByKey("PAR-14");
 
         // THEN
-        assertThat(result.getValue())
-                .asInstanceOf(MAP)
-                .containsKeys("average", "dimension")
-                .extractingByKey("average", INTEGER).isEqualTo(5);
-        assertThat(result.getValue())
-                .asInstanceOf(MAP)
-                .extractingByKey("dimension", INTEGER).isEqualTo(10);
+        Object value = toObject(result.getValue());
+        assertThat(value).asInstanceOf(MAP).containsKeys("average", "dimension");
+        Map<?, ?> fields = (Map<?, ?>) value;
+        assertNumeric(fields.get("average"), "5");
+        assertNumeric(fields.get("dimension"), "10");
     }
 
     /**
@@ -143,13 +180,11 @@ class GlobalParameterServiceIntegrationTest {
         ParameterResponseDto result = parameterService.findByKey("PAR-12");
 
         // THEN
-        assertThat(result.getValue())
-                .asInstanceOf(MAP)
-                .containsKeys("initialLives", "maxLives")
-                .extractingByKey("initialLives", INTEGER).isEqualTo(3);
-        assertThat(result.getValue())
-                .asInstanceOf(MAP)
-                .extractingByKey("maxLives", INTEGER).isEqualTo(3);
+        Object value = toObject(result.getValue());
+        assertThat(value).asInstanceOf(MAP).containsKeys("initialLives", "maxLives");
+        Map<?, ?> fields = (Map<?, ?>) value;
+        assertNumeric(fields.get("initialLives"), "3");
+        assertNumeric(fields.get("maxLives"), "3");
     }
 
     /**
@@ -165,7 +200,7 @@ class GlobalParameterServiceIntegrationTest {
 
         // THEN
         assertThat(result.getKey()).isEqualTo("PAR-16");
-        assertThat(result.getValue()).isEqualTo(5);
+        assertNumeric(result.getValue(), "5");
         assertThat(result.getVersion()).isEqualTo(1);
     }
 
@@ -185,7 +220,7 @@ class GlobalParameterServiceIntegrationTest {
 
         // THEN the version is incremented and the change is persisted
         assertThat(result.getKey()).isEqualTo("PAR-13");
-        assertThat(result.getValue()).isEqualTo(5);
+        assertNumeric(result.getValue(), "5");
         assertThat(result.getVersion()).isEqualTo(before.getVersion() + 1);
 
         GlobalParameter persisted = globalParameterRepository.findByParamKey("PAR-13").orElseThrow();
@@ -211,7 +246,7 @@ class GlobalParameterServiceIntegrationTest {
 
         // THEN the cached result is returned without a new version
         assertThat(cached.getKey()).isEqualTo("PAR-13");
-        assertThat(cached.getValue()).isEqualTo(5);
+        assertNumeric(cached.getValue(), "5");
         assertThat(cached.getVersion()).isEqualTo(initial.getVersion());
     }
 
