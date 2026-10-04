@@ -21,6 +21,10 @@ import org.springframework.util.StringUtils;
 // reporting.access.rls-role: FORCE still covers a non-superuser owner.
 // Checked with pg_has_role(current_user, 'backoffice_rls', 'MEMBER');
 // details in DEVELOPMENT.md, "Seguridad por fila de los reportes".
+// The role only reads, so it is switched only in read-only transactions (the
+// reports). A transaction that also writes (e.g. the HU09 export request,
+// which saves its job) keeps the application user and only sets the course.
+// For those, FORCE still applies the policies to a non-superuser owner.
 /**
  * Applies a report scope to the PostgreSQL transaction (#311, V20).
  */

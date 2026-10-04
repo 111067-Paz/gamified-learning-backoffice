@@ -108,7 +108,7 @@ class PostgresTenantContextTest {
     @Test
     @DisplayName("A transaction that also writes only sets the course: the read-only role would block its writes")
     void apply_writeTransaction_setsOnlyTheCourse() {
-        // GIVEN: e.g. a report or alert write request, which saves data in the same transaction
+        // GIVEN: e.g. the HU09 export request, which saves its job in the same transaction
         TransactionSynchronizationManager.setActualTransactionActive(true);
         TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
         when(entityManager.createNativeQuery(PostgresTenantContext.COURSE_SQL)).thenReturn(query);

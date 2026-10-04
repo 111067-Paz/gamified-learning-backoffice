@@ -18,8 +18,6 @@ import org.modelmapper.ModelMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -43,9 +41,6 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** CSV Content-Type with UTF-8 character encoding. */
     private static final String CSV_CONTENT_TYPE = "text/csv; charset=UTF-8";
 
-    /** Role name for administrator. */
-    private static final String ROLE_ADMIN = "ROLE_ADMIN";
-
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
 
@@ -58,6 +53,9 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** Injected ModelMapper for DTO conversion. */
     private final ModelMapper modelMapper;
 
+    /** Caller checks: authentication, ADMIN role and job ownership. */
+    private final ExportAccessGuard accessGuard;
+
     /**
      * {@inheritDoc}
      */
@@ -68,9 +66,9 @@ public class ReportExportServiceImpl implements ReportExportService {
             throw new IllegalArgumentException("Export request and exportType must not be null");
         }
 
-        final Authentication caller = getAuthenticatedCaller();
+        final Authentication caller = accessGuard.currentCaller();
         final String requesterId = caller.getName();
-        final boolean isAdmin = hasAuthority(caller, ROLE_ADMIN);
+        final boolean isAdmin = accessGuard.isAdmin(caller);
         final String requesterRole = isAdmin ? "ADMIN" : "PROFESSOR";
         final String courseId = StringUtils.hasText(request.getCourseId()) ? request.getCourseId().trim() : null;
 
@@ -107,9 +105,7 @@ public class ReportExportServiceImpl implements ReportExportService {
     public ExportJobResponseDto getExportJob(final UUID jobId) {
         final ExportJobSummaryProjection summary = exportJobRepository.findSummaryById(jobId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
-        final Authentication caller = getAuthenticatedCaller();
-
-        validateProjectionAccess(summary, caller);
+        accessGuard.checkJobAccess(summary.getRequesterId(), accessGuard.currentCaller());
         checkAndApplyProjectionExpiration(summary);
 
         return mapProjectionToDto(summary);
@@ -123,9 +119,7 @@ public class ReportExportServiceImpl implements ReportExportService {
     public ExportDownloadDto downloadExport(final UUID jobId) {
         final ExportJob job = exportJobRepository.findById(jobId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
-        final Authentication caller = getAuthenticatedCaller();
-
-        validateJobAccess(job, caller);
+        accessGuard.checkJobAccess(job.getRequesterId(), accessGuard.currentCaller());
 
         if (job.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))) {
             exportJobRepository.purgeExpiredJobContent(job.getId());
@@ -175,42 +169,11 @@ public class ReportExportServiceImpl implements ReportExportService {
         return job;
     }
 
-    private void validateProjectionAccess(final ExportJobSummaryProjection summary, final Authentication caller) {
-        final boolean isAdmin = hasAuthority(caller, ROLE_ADMIN);
-        if (!isAdmin && !summary.getRequesterId().equals(caller.getName())) {
-            throw new AccessDeniedException("Access denied: You can only access your own export jobs");
-        }
-    }
-
-    private void validateJobAccess(final ExportJob job, final Authentication caller) {
-        final boolean isAdmin = hasAuthority(caller, ROLE_ADMIN);
-        if (!isAdmin && !job.getRequesterId().equals(caller.getName())) {
-            throw new AccessDeniedException("Access denied: You can only access your own export jobs");
-        }
-    }
-
     private void checkAndApplyProjectionExpiration(final ExportJobSummaryProjection summary) {
         if (summary.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))
                 && summary.getStatus() != ExportStatus.EXPIRED) {
             exportJobRepository.updateStatus(summary.getId(), ExportStatus.EXPIRED);
         }
-    }
-
-    private Authentication getAuthenticatedCaller() {
-        final Authentication caller = SecurityContextHolder.getContext().getAuthentication();
-        if (caller == null || !caller.isAuthenticated()) {
-            throw new AccessDeniedException("Caller is not authenticated");
-        }
-        return caller;
-    }
-
-    private boolean hasAuthority(final Authentication caller, final String authority) {
-        if (caller == null || caller.getAuthorities() == null) {
-            return false;
-        }
-        return caller.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .anyMatch(a -> authority.equalsIgnoreCase(a) || authority.equalsIgnoreCase("ROLE_" + a));
     }
 
     private ExportJobResponseDto mapProjectionToDto(final ExportJobSummaryProjection summary) {

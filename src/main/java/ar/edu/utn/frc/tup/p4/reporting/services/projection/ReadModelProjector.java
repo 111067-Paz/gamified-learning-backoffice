@@ -63,4 +63,22 @@ public interface ReadModelProjector {
      * @return the skipped eventId, empty when nothing was waiting
      */
     Optional<String> skipNextEvent(String projector, OffsetDateTime now);
+
+    // Lets a report over the read model tell how far behind it is. Empty when
+    // the theme does not feed the read model or its projection caught up.
+    /**
+     * Oldest event of a source theme still waiting to be projected.
+     *
+     * @param sourceTeam the source theme as stored, e.g. "T03"
+     * @param now instant of the read
+     * @return its receivedAt, empty when nothing is waiting
+     */
+    Optional<OffsetDateTime> oldestUnprojectedEvent(String sourceTeam, OffsetDateTime now);
+
+    /**
+     * Source themes that feed the read model right now.
+     *
+     * @return T03, plus T02 while its roster projection is on
+     */
+    List<String> sourceTeams();
 }
