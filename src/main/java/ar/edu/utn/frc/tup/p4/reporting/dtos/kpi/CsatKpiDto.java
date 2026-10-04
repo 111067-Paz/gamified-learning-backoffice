@@ -31,8 +31,8 @@ public class CsatKpiDto {
     /** Answers received, not counting abstentions. */
     private long responses;
 
-    /** Explicit abstentions, reported apart (RF-ENC-10). */
-    private long abstentions;
+    /** Abstentions (RF-ENC-10); null while hidden, never zero. */
+    private Long abstentions;
 
     /** Share of 4-5 star answers, or null when it is not shown. */
     private BigDecimal satisfiedPct;
@@ -43,7 +43,7 @@ public class CsatKpiDto {
     /** True when answers are below the PAR-18 threshold. */
     private boolean insufficientSample;
 
-    /** True when scores are only visible after the course closes. */
+    /** True when scores are only visible once the survey closes. */
     private boolean availableAfterCourseClose;
 
     /** Freshness of the data behind this report (HU10), computed at read time. */

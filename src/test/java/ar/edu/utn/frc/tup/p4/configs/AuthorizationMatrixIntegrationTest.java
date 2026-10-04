@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.p4.administration.services.IdentityAuditClient;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.IngestionReportController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.contracts.ReadContractController;
+import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiController;
+import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.contracts.ReadContractService;
@@ -110,6 +112,13 @@ class AuthorizationMatrixIntegrationTest {
                 200, 403, 403, 403, 403, 403, 403, 401),
         REPORTS_READ_CONTRACTS(HttpMethod.GET, ReadContractController.class, "/contracts", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
+        // Course KPIs: the controller only opens the door to ADMIN and PROFESSOR;
+        // that a PROFESSOR gets 403 for a course they do not teach is decided
+        // by ReportScopeResolver inside the (mocked) service.
+        REPORTS_COURSE_KPIS(HttpMethod.GET, CsatKpiController.class, "/courses/C-1/kpis", null,
+                200, 403, 200, 403, 403, 403, 403, 401),
+        REPORTS_PLATFORM_KPIS(HttpMethod.GET, CsatKpiController.class, "/platform", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
         LLM_PROVIDERS(HttpMethod.GET, LlmProviderController.class, "/providers", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
         LLM_CREDENTIALS(HttpMethod.GET, LlmProviderController.class, "/provider-credentials", null,
@@ -172,6 +181,9 @@ class AuthorizationMatrixIntegrationTest {
     @MockitoBean
     private ReadContractService readContractService;
 
+    @MockitoBean
+    private CsatKpiService csatKpiService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -226,7 +238,7 @@ class AuthorizationMatrixIntegrationTest {
         if (expected >= 400) {
             result.andExpect(jsonPath("$.status").value(expected));
             verifyNoInteractions(parameterService, identityAuditClient, ingestionStatsQuery,
-                    ingestedEventQuery, llmProviderService, readContractService);
+                    ingestedEventQuery, llmProviderService, readContractService, csatKpiService);
         }
     }
 }

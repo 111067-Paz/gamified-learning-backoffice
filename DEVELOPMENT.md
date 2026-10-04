@@ -208,7 +208,7 @@ docker compose -f .compose/docker-compose.yml up -d --build
 
 ## 🔒 Seguridad por fila de los reportes (RLS, V20)
 
-Las tablas de `reporting` con `course_id` (`cohort_roster`, `student_activity_summary` y las que se agreguen) tienen Row Level Security con `FORCE`: cada transacción de un reporte solo ve el curso que le asigna `ReportScopeResolver` (o todos, para ADMIN). Sin ese contexto no se ve ninguna fila.
+Las tablas de `reporting` con `course_id` (`cohort_roster`, `student_activity_summary`, `survey_summary` —V28— y las que se agreguen) tienen Row Level Security con `FORCE`: cada transacción de un reporte solo ve el curso que le asigna `ReportScopeResolver` (o todos, para ADMIN). Sin ese contexto no se ve ninguna fila.
 
 **Requisito del usuario de PostgreSQL de la aplicación.** Un superusuario (por ejemplo `postgres`, el del compose) **ignora RLS aunque haya `FORCE`**. Por eso las lecturas de reportes cambian, dentro de su transacción, al rol `backoffice_rls` (sin `BYPASSRLS`, solo `SELECT` sobre `reporting`) con `set_config('role', 'backoffice_rls', true)`. Para eso el usuario de la aplicación tiene que **tener ese rol concedido**:
 
