@@ -10,12 +10,15 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProjectionCheckpointRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentActivitySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.StudentRiskRecomputationService;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
@@ -34,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -63,6 +67,9 @@ class ReadModelProjectorImplTest {
     @Mock
     private StudentRiskRecomputationService studentRiskRecomputationService;
 
+    @Mock
+    private TenantContext tenantContext;
+
     private ReadModelProjectionProperties properties;
 
     private ReadModelProjectorImpl projector;
@@ -79,7 +86,7 @@ class ReadModelProjectorImplTest {
         projector = new ReadModelProjectorImpl(ingestedEventRepository, projectionCheckpointRepository,
                 studentActivitySummaryRepository, cohortRosterRepository,
                 new ChallengeOutcomeParser(objectMapper), new RosterEnrollmentParser(objectMapper),
-                studentRiskRecomputationService, properties);
+                studentRiskRecomputationService, properties, tenantContext);
         checkpoint = ProjectionCheckpoint.initial(ReadModelProjectorImpl.PROJECTOR_NAME);
         rosterCheckpoint = ProjectionCheckpoint.initial(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME);
     }
@@ -431,6 +438,102 @@ class ReadModelProjectorImplTest {
 
         // THEN
         assertEquals(List.of("c-1", "c-2", "c-3"), courses);
+    }
+
+    @Test
+    @DisplayName("A challenge batch applies the platform scope before reading the read model")
+    void projectChallengeBatch_anyBatch_appliesPlatformScopeFirst() {
+        // GIVEN
+        givenChallengeEvents(completed("APPROVED", 10));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        InOrder order = inOrder(tenantContext, projectionCheckpointRepository, studentActivitySummaryRepository);
+        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(projectionCheckpointRepository).lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME);
+        order.verify(studentActivitySummaryRepository).findById(KEY);
+    }
+
+    @Test
+    @DisplayName("A roster batch applies the platform scope before writing the roster")
+    void projectRosterBatch_anyBatch_appliesPlatformScopeFirst() {
+        // GIVEN
+        givenRosterEvents(enrollment(10));
+        when(cohortRosterRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        projector.projectRosterBatch(NOW, BATCH);
+
+        // THEN
+        InOrder order = inOrder(tenantContext, cohortRosterRepository);
+        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(cohortRosterRepository).save(any(CohortRoster.class));
+    }
+
+    @Test
+    @DisplayName("A student's risk is recomputed under the platform scope")
+    void recomputeStudentRisk_anyStudent_appliesPlatformScopeFirst() {
+        // GIVEN
+        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.of(checkpoint));
+
+        // WHEN
+        projector.recomputeStudentRisk(KEY, false, NOW);
+
+        // THEN
+        InOrder order = inOrder(tenantContext, studentRiskRecomputationService);
+        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(studentRiskRecomputationService).recomputeStudentRisk("c-1", "u-1", NOW, false);
+    }
+
+    @Test
+    @DisplayName("A course's risk is recomputed under the platform scope")
+    void recomputeCourseRisk_anyCourse_appliesPlatformScopeFirst() {
+        // GIVEN
+        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.of(checkpoint));
+
+        // WHEN
+        projector.recomputeCourseRisk("c-1", NOW);
+
+        // THEN
+        InOrder order = inOrder(tenantContext, studentRiskRecomputationService);
+        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(studentRiskRecomputationService).recomputeCourseRisk("c-1", NOW);
+    }
+
+    @Test
+    @DisplayName("The courses of the read model are listed under the platform scope")
+    void coursesWithReadModel_anyCourse_appliesPlatformScopeFirst() {
+        // GIVEN
+        when(studentActivitySummaryRepository.findDistinctCourseIds()).thenReturn(List.of("c-1"));
+        when(cohortRosterRepository.findDistinctCourseIds()).thenReturn(List.of());
+
+        // WHEN
+        projector.coursesWithReadModel();
+
+        // THEN
+        InOrder order = inOrder(tenantContext, studentActivitySummaryRepository);
+        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(studentActivitySummaryRepository).findDistinctCourseIds();
+    }
+
+    @Test
+    @DisplayName("Reading the oldest waiting event needs no scope: it touches no table with RLS")
+    void oldestUnprojectedEvent_anyTheme_appliesNoScope() {
+        // GIVEN
+        when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.of(checkpoint));
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any())).thenReturn(List.of());
+
+        // WHEN
+        projector.oldestUnprojectedEvent("T03", NOW);
+
+        // THEN
+        verifyNoInteractions(tenantContext);
     }
 
     @Test
