@@ -2,12 +2,15 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
+import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -20,6 +23,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
@@ -30,10 +34,12 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -43,6 +49,7 @@ import static org.mockito.Mockito.when;
 class AsyncReportExportProcessorImplTest {
 
     private static final String COURSE_ID = "CS-101";
+    private static final String TOPIC = "notifications.test";
 
     @Mock
     private ExportJobRepository exportJobRepository;
@@ -55,6 +62,9 @@ class AsyncReportExportProcessorImplTest {
 
     @Mock
     private DomainEventOutbox domainEventOutbox;
+
+    @Mock
+    private TenantContext tenantContext;
 
     private AsyncReportExportProcessorImpl asyncProcessor;
 
@@ -85,8 +95,15 @@ class AsyncReportExportProcessorImplTest {
                 datasetFormatter,
                 domainEventOutbox,
                 transactionManager,
-                "notifications.events"
+                tenantContext,
+                notificationProperties()
         );
+    }
+
+    private static ExportNotificationProperties notificationProperties() {
+        ExportNotificationProperties properties = new ExportNotificationProperties();
+        properties.setTopic(TOPIC);
+        return properties;
     }
 
     @Test
@@ -128,6 +145,7 @@ class AsyncReportExportProcessorImplTest {
         OutboxEventRequestDto event = outboxCaptor.getValue();
         assertEquals("EXPORT_READY", event.getEventType());
         assertEquals(COURSE_ID, event.getPartitionKey());
+        assertEquals(TOPIC, event.getTopic());
     }
 
     @Test
@@ -169,5 +187,52 @@ class AsyncReportExportProcessorImplTest {
         // THEN
         verify(csvStreamGenerator, never()).generateCsvBytes(anyList(), anyList());
         verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("processExportAsync reads a course export under that course's scope, in a read-only transaction")
+    void processExportAsync_courseJob_readsRowsUnderTheCourseScope() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setCourseId(COURSE_ID);
+        job.setExportType(ExportType.COHORT_SUMMARY);
+        job.setFormat(ExportFormat.CSV);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        doAnswer(invocation -> {
+            assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+            return null;
+        }).when(tenantContext).apply(ReportScope.ofCourse(COURSE_ID));
+        when(csvStreamGenerator.generateCsvBytes(any(), any())).thenReturn(new byte[0]);
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        verify(tenantContext).apply(ReportScope.ofCourse(COURSE_ID));
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
+    }
+
+    @Test
+    @DisplayName("processExportAsync reads a platform export without course under the ALL scope")
+    void processExportAsync_jobWithoutCourse_readsRowsUnderAllScope() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setFormat(ExportFormat.CSV);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(csvStreamGenerator.generateCsvBytes(any(), any())).thenReturn(new byte[0]);
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        verify(tenantContext).apply(ReportScope.all());
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
     }
 }

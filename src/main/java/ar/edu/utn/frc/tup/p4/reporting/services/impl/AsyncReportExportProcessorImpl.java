@@ -2,20 +2,22 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
+import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.util.StringUtils;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -30,10 +32,8 @@ import java.util.UUID;
  */
 @Service
 @Slf4j
+@RequiredArgsConstructor
 public class AsyncReportExportProcessorImpl implements AsyncReportExportProcessor {
-
-    /** Default Kafka topic for outbox notifications. */
-    public static final String DEFAULT_NOTIFICATIONS_TOPIC = "notifications.events";
 
     /** DateTime formatter for file naming timestamps. */
     private static final DateTimeFormatter FILE_TS_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
@@ -53,27 +53,11 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     /** Platform transaction manager for demarcating short transactions. */
     private final PlatformTransactionManager transactionManager;
 
-    /** Destination topic name for notifications. */
-    private final String notificationsTopic;
+    /** Row level security scope of the reporting reads (#311, V20). */
+    private final TenantContext tenantContext;
 
-    // Constructor injecting the collaborators: the export job repository, the
-    // CSV generator, the dataset formatter, the outbox, the transaction manager
-    // and the notifications topic. Package-private: Spring injects it, and a
-    // Javadoc with six @param tags cannot fit PMD CommentSize's six lines.
-    AsyncReportExportProcessorImpl(
-            final ExportJobRepository repository,
-            final CsvStreamGenerator generator,
-            final ReportDatasetFormatter formatter,
-            final DomainEventOutbox outbox,
-            final PlatformTransactionManager txManager,
-            @Value("${app.notifications.topic:" + DEFAULT_NOTIFICATIONS_TOPIC + "}") final String topic) {
-        this.exportJobRepository = repository;
-        this.csvStreamGenerator = generator;
-        this.datasetFormatter = formatter;
-        this.domainEventOutbox = outbox;
-        this.transactionManager = txManager;
-        this.notificationsTopic = topic;
-    }
+    /** Destination topic of the EXPORT_READY notifications. */
+    private final ExportNotificationProperties notificationProperties;
 
     /**
      * {@inheritDoc}
@@ -101,10 +85,10 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         }
 
         try {
-            // 2. CPU and I/O intensive CSV formatting completely outside database transactions
+            // 2. Read the rows under the job's scope; build the CSV outside transactions
             final String timestamp = OffsetDateTime.now(ZoneOffset.UTC).format(FILE_TS_FORMATTER);
             final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
-            final List<List<String>> rows = datasetFormatter.getRows(job.getExportType(), job.getCourseId(), timestamp);
+            final List<List<String>> rows = readRows(job, timestamp);
 
             final byte[] csvBytes = csvStreamGenerator.generateCsvBytes(headers, rows);
             final String coursePrefix = job.getCourseId() != null ? job.getCourseId() + "_" : "";
@@ -138,6 +122,21 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         }
     }
 
+    // This thread has no request: the scope comes from the job, authorized
+    // when it was requested. A read-only transaction gets the RLS role too, so
+    // the V20 policies apply even when the application user is a superuser.
+    private List<List<String>> readRows(final ExportJob job, final String timestamp) {
+        final TransactionTemplate readTx = new TransactionTemplate(transactionManager);
+        readTx.setReadOnly(true);
+        final ReportScope scope = job.getCourseId() != null
+                ? ReportScope.ofCourse(job.getCourseId())
+                : ReportScope.all();
+        return readTx.execute(status -> {
+            tenantContext.apply(scope);
+            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), timestamp);
+        });
+    }
+
     private void publishExportReadyEvent(final ExportJob job) {
         final ExportReadyEventPayload payload = ExportReadyEventPayload.builder()
                 .exportId(job.getId())
@@ -148,7 +147,6 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .expiresAt(job.getExpiresAt())
                 .build();
 
-        final String topic = StringUtils.hasText(notificationsTopic) ? notificationsTopic : DEFAULT_NOTIFICATIONS_TOPIC;
         final String partitionKey = job.getCourseId() != null ? job.getCourseId() : job.getId().toString();
 
         domainEventOutbox.append(OutboxEventRequestDto.builder()
@@ -157,7 +155,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .partitionKey(partitionKey)
                 .eventType("EXPORT_READY")
                 .payload(payload)
-                .topic(topic)
+                .topic(notificationProperties.getTopic())
                 .build());
 
         log.info("Published EXPORT_READY outbox event for exportId {}", job.getId());

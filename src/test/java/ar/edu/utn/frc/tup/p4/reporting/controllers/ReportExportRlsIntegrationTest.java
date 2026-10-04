@@ -17,6 +17,7 @@ import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -127,12 +128,19 @@ class ReportExportRlsIntegrationTest {
 
     // The generation runs on another thread: a test that creates a job waits for
     // it to end, otherwise the worker could save the job again after the next
-    // test cleaned the table.
-    private void awaitGenerationEnded(UUID jobId) {
+    // test cleaned the table. A FAILED job fails the test.
+    private void awaitCompleted(UUID jobId) {
         await().atMost(GENERATION_TIMEOUT).until(() -> {
             String current = statusOf(jobId);
             return "COMPLETED".equals(current) || "FAILED".equals(current);
         });
+        assertThat(statusOf(jobId)).isEqualTo("COMPLETED");
+    }
+
+    private String download(UUID jobId, String userId, String roles) throws Exception {
+        return mockMvc.perform(as(get(EXPORTS_PATH + "/{id}/download", jobId), userId, roles))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
     }
 
     private int exportJobs() {
@@ -156,81 +164,104 @@ class ReportExportRlsIntegrationTest {
     @Test
     @DisplayName("Scenario 1: ADMIN gets 202 at once and the CSV of the course is generated in the background")
     void requestExport_adminForCourse_returns202AndGeneratesTheCourseCsv() throws Exception {
+        // GIVEN: one student in each course (setUp) and an ADMIN asking for course A
+        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_A + "\"}";
+
         // WHEN
-        MvcResult accepted = mockMvc.perform(as(exportRequest(
-                        "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_A + "\"}"), ADMIN, "ADMIN"))
-                .andExpect(status().isAccepted())
-                .andExpect(jsonPath("$.status").value("PENDING"))
-                .andReturn();
-        UUID jobId = jobIdOf(accepted);
+        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
 
         // THEN
-        await().atMost(GENERATION_TIMEOUT).until(() -> "COMPLETED".equals(statusOf(jobId)));
-        String csv = mockMvc.perform(as(get(EXPORTS_PATH + "/{id}/download", jobId), ADMIN, "ADMIN"))
-                .andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsString();
-        assertThat(csv).contains("student-a1").doesNotContain("student-b1");
+        response.andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("PENDING"));
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        assertThat(download(jobId, ADMIN, "ADMIN")).contains("student-a1").doesNotContain("student-b1");
     }
 
     @Test
     @DisplayName("Scenario 1: ADMIN exports platform metrics without a course (scope ALL)")
-    void requestExport_adminPlatformMetrics_returns202() throws Exception {
-        // WHEN / THEN
-        MvcResult accepted = mockMvc.perform(as(exportRequest("{\"exportType\":\"DYNAMIC_METRICS\"}"), ADMIN, "ADMIN"))
-                .andExpect(status().isAccepted())
-                .andReturn();
+    void requestExport_adminPlatformMetrics_returns202AndCompletes() throws Exception {
+        // GIVEN: an ADMIN asking for a report that has no course
+        String body = "{\"exportType\":\"DYNAMIC_METRICS\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
+
+        // THEN
+        response.andExpect(status().isAccepted());
         assertThat(exportJobs()).isEqualTo(1);
-        awaitGenerationEnded(jobIdOf(accepted));
+        awaitCompleted(jobIdOf(response.andReturn()));
     }
 
     @Test
-    @DisplayName("Scenario 2: a professor of the course exports it")
-    void requestExport_professorOfTheCourse_returns202() throws Exception {
+    @DisplayName("Scenario 2: a professor of the course exports it and the CSV only has that course")
+    void requestExport_professorOfTheCourse_returns202AndGeneratesOnlyThatCourse() throws Exception {
         // GIVEN
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A)).thenReturn(true);
+        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_A + "\"}";
 
-        // WHEN / THEN
-        MvcResult accepted = mockMvc.perform(as(exportRequest(
-                        "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_A + "\"}"),
-                        PROFESSOR_A, "PROFESSOR"))
-                .andExpect(status().isAccepted())
-                .andReturn();
-        assertThat(exportJobs()).isEqualTo(1);
-        awaitGenerationEnded(jobIdOf(accepted));
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        assertThat(download(jobId, PROFESSOR_A, "PROFESSOR")).contains("student-a1").doesNotContain("student-b1");
     }
 
     @Test
     @DisplayName("Scenario 2: a professor asking for a foreign course gets 403 and nothing is saved")
     void requestExport_professorForeignCourse_returns403AndSavesNothing() throws Exception {
-        // WHEN / THEN
-        mockMvc.perform(as(exportRequest(
-                        "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_B + "\"}"),
-                        PROFESSOR_A, "PROFESSOR"))
-                .andExpect(status().isForbidden());
+        // GIVEN: PROFESSOR_A is not a member of course B (the mock answers false)
+        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_B + "\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
         assertThat(exportJobs()).isZero();
     }
 
     @Test
     @DisplayName("Scenario 2: nobody exports a course named like the ALL marker")
     void requestExport_courseNamedAll_returns403AndSavesNothing() throws Exception {
-        // WHEN / THEN
-        mockMvc.perform(as(exportRequest("{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"ALL\"}"),
-                        PROFESSOR_A, "PROFESSOR"))
-                .andExpect(status().isForbidden());
+        // GIVEN
+        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"ALL\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
         assertThat(exportJobs()).isZero();
     }
 
     @Test
-    @DisplayName("Scenario 2: a professor cannot see nor download another professor's job")
-    void getAndDownload_otherProfessorsJob_return403() throws Exception {
+    @DisplayName("Scenario 2: a professor cannot see another professor's job")
+    void getExportJob_otherProfessorsJob_returns403() throws Exception {
         // GIVEN
         UUID jobOfA = insertCompletedJob(PROFESSOR_A, COURSE_A, OffsetDateTime.now(ZoneOffset.UTC).plusHours(1));
 
-        // WHEN / THEN
-        mockMvc.perform(as(get(EXPORTS_PATH + "/{id}", jobOfA), PROFESSOR_B, "PROFESSOR"))
-                .andExpect(status().isForbidden());
-        mockMvc.perform(as(get(EXPORTS_PATH + "/{id}/download", jobOfA), PROFESSOR_B, "PROFESSOR"))
-                .andExpect(status().isForbidden());
+        // WHEN
+        ResultActions response = mockMvc.perform(as(get(EXPORTS_PATH + "/{id}", jobOfA), PROFESSOR_B, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor cannot download another professor's job")
+    void downloadExport_otherProfessorsJob_returns403() throws Exception {
+        // GIVEN
+        UUID jobOfA = insertCompletedJob(PROFESSOR_A, COURSE_A, OffsetDateTime.now(ZoneOffset.UTC).plusHours(1));
+
+        // WHEN
+        ResultActions response = mockMvc.perform(
+                as(get(EXPORTS_PATH + "/{id}/download", jobOfA), PROFESSOR_B, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
     }
 
     @Test
@@ -240,10 +271,11 @@ class ReportExportRlsIntegrationTest {
         UUID expired = insertCompletedJob(PROFESSOR_A, COURSE_A, OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(1));
 
         // WHEN
-        mockMvc.perform(as(get(EXPORTS_PATH + "/{id}/download", expired), PROFESSOR_A, "PROFESSOR"))
-                .andExpect(status().isGone());
+        ResultActions response = mockMvc.perform(
+                as(get(EXPORTS_PATH + "/{id}/download", expired), PROFESSOR_A, "PROFESSOR"));
 
         // THEN
+        response.andExpect(status().isGone());
         assertThat(statusOf(expired)).isEqualTo("EXPIRED");
         assertThat(jdbcTemplate.queryForObject("SELECT file_content IS NULL FROM reporting.export_job WHERE id = ?",
                 Boolean.class, expired)).isTrue();
@@ -255,8 +287,10 @@ class ReportExportRlsIntegrationTest {
         // GIVEN
         UUID valid = insertCompletedJob(PROFESSOR_A, COURSE_A, OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
 
-        // WHEN / THEN
-        mockMvc.perform(as(get(EXPORTS_PATH + "/{id}/download", valid), PROFESSOR_A, "PROFESSOR"))
-                .andExpect(status().isOk());
+        // WHEN
+        String csv = download(valid, PROFESSOR_A, "PROFESSOR");
+
+        // THEN
+        assertThat(csv).contains("student-a1");
     }
 }

@@ -8,6 +8,8 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -62,12 +64,14 @@ public interface ExportJobRepository extends JpaRepository<ExportJob, UUID> {
     int updateStatus(@Param("id") UUID id, @Param("status") ExportStatus status);
 
     /**
-     * Purges expired job content and marks it as EXPIRED.
+     * Purges expired job content and marks it as EXPIRED. It commits in its
+     * own transaction: the 410 thrown afterwards must not undo the purge.
      *
      * @param id the export job UUID
      * @return number of updated rows
      */
     @Modifying
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Query("UPDATE ExportJob j SET j.status = 'EXPIRED', j.fileContent = null WHERE j.id = :id")
     int purgeExpiredJobContent(@Param("id") UUID id);
 
