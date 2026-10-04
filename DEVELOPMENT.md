@@ -228,10 +228,35 @@ Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida;
 
 ---
 
+## 📊 Proyector del read model y frescura de los reportes (#305, HU10)
+
+El proyector (`ReadModelProjectionJob`) lee `reporting.ingested_event` y actualiza el read model de V19 (`student_activity_summary` y `cohort_roster`). Cada proyección guarda en `reporting.projection_checkpoint` (V26) hasta qué evento avanzó:
+
+| Proyección | Lee | Escribe |
+|---|---|---|
+| `cohort-read-model` | T03 `CHALLENGE_COMPLETED` y `CHALLENGE_ABORTED` | Contadores y última actividad por alumno; si el padrón de T02 está apagado, también deriva `cohort_roster` (`source = T03_DERIVED`) |
+| `cohort-roster` | T02 `ROSTER_UPDATED` (solo con `t02-roster-enabled`) | `cohort_roster` (`source = T02_SYNC`) |
+
+Cada lote, sus contadores y su checkpoint se confirman en la misma transacción, así que un evento se cuenta una sola vez aunque una corrida falle a la mitad. Cuando las dos proyecciones se ponen al día se recalcula el riesgo de los alumnos que cambiaron, y cada `risk-refresh-ms` se recalcula el de todos los cursos (es lo único que pasa a un alumno inactivo a YELLOW o RED).
+
+### Propiedades (`reporting.projection.*`)
+
+| Propiedad | Por defecto | Para qué |
+|---|---|---|
+| `enabled` (`REPORTING_PROJECTION_ENABLED`) | `true` | Apaga el job programado |
+| `fixed-delay-ms` (`REPORTING_PROJECTION_FIXED_DELAY_MS`) | `60000` | Pausa entre corridas. Validada en 5 minutos como máximo, para quedar siempre por debajo de PAR-23 (15 min) |
+| `batch-size` / `max-batches-per-run` | `500` / `20` | Eventos por transacción y lotes por corrida |
+| `safety-lag-ms` | `5000` | Los eventos recibidos en esta última ventana esperan a la próxima corrida (su consumidor puede seguir confirmando) |
+| `max-consecutive-failures` | `3` | Fallos seguidos antes de pasar a un evento por vez; esa misma cantidad de fallos sobre un evento lo saltea y lo deja en el log (`skips ... eventId=...`) |
+| `risk-refresh-ms` (`REPORTING_RISK_REFRESH_MS`) | `3600000` | Recálculo periódico del riesgo de todos los cursos |
+| `t02-roster-enabled` (`REPORTING_PROJECTION_T02_ROSTER_ENABLED`) | `false` | Activa la proyección del padrón de T02 cuando cierre el contrato C3. Como tiene su propio checkpoint, al encenderla proyecta también las matrículas recibidas mientras estuvo apagada |
+
+### Frescura de los reportes
+
 - **`DataFreshnessProvider`**: para los reportes que leen la ingesta directo (por ejemplo, los KPIs de HU13). Mide cada fuente por su último evento ingerido contra PAR-23.
 - **`ReadModelFreshnessProvider`**: para los reportes que leen el read model (panel docente, riesgo). Parte de la frescura de ingesta y además fecha cada fuente proyectada (T03, y T02 con el padrón encendido) por el evento más viejo que todavía no se proyectó. Si el proyector se atrasa más que PAR-23, está apagado o se trabó, el reporte figura desactualizado aunque la fuente siga publicando. Usar **`freshness()`**, sin parámetros: toma las fuentes que alimentan el read model (T03, y T02 solo con `t02-roster-enabled`). Pasar `T02` a mano mientras el padrón está apagado deja el reporte siempre desactualizado, porque T02 no alimenta el read model y figura `NO_EVENTS`.
 
-### 🔄 Reproceso de read models (Replay HU10/HU11)
+### 🔁 Reproceso de read models (Replay HU10/HU11)
 
 El proyector opera de forma **estrictamente incremental**: acumula contadores (`attempts += 1`, `passed += 1`) a medida que consume eventos `CHALLENGE_COMPLETED` y actualiza la última actividad con `CHALLENGE_ABORTED` (que no suma intentos), avanzando los checkpoints descriptos arriba (`cohort-read-model` y `cohort-roster`).
 
