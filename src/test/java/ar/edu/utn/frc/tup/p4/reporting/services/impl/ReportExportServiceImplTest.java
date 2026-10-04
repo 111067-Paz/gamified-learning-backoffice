@@ -70,7 +70,8 @@ class ReportExportServiceImplTest {
                 exportJobRepository,
                 asyncProcessor,
                 Optional.of(reportScopeResolver),
-                modelMapper
+                modelMapper,
+                new ExportAccessGuard()
         );
     }
 

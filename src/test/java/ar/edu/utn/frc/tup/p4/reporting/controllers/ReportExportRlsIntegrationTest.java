@@ -1,0 +1,296 @@
+package ar.edu.utn.frc.tup.p4.reporting.controllers;
+
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
+import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * HU09 export on PostgreSQL with the row level security of V20 active (#300): the
+ * three BDD scenarios of the task. 1) the request is not blocking: 202 and the CSV
+ * is generated in the background; 2) a PROFESSOR only exports and downloads their
+ * own courses and jobs; 3) an expired link answers 410 and the content is purged.
+ */
+@SpringBootTest
+@Testcontainers(disabledWithoutDocker = true)
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
+@Tag("integration")
+@DisplayName("HU09 export on PostgreSQL with row level security (#300)")
+class ReportExportRlsIntegrationTest {
+
+    private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
+    private static final String COURSE_A = "CURS-A";
+    private static final String COURSE_B = "CURS-B";
+    private static final String ADMIN = "usr-admin-1";
+    private static final String PROFESSOR_A = "usr-professor-a";
+    private static final String PROFESSOR_B = "usr-professor-b";
+    private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
+
+    @Container
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
+
+    /** T02 membership: a mock answers false (fail-closed) unless a test says otherwise. */
+    @MockitoBean
+    private TeacherMembershipPort teacherMembershipPort;
+
+    private final WebApplicationContext webApplicationContext;
+    private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    private MockMvc mockMvc;
+
+    ReportExportRlsIntegrationTest(WebApplicationContext webApplicationContext, JdbcTemplate jdbcTemplate) {
+        this.webApplicationContext = webApplicationContext;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @DynamicPropertySource
+    static void registerPostgres(DynamicPropertyRegistry registry) {
+        ReportingPostgresTestProperties.register(registry, POSTGRES);
+    }
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
+        jdbcTemplate.update("DELETE FROM reporting.export_job");
+        jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
+        jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
+        insertStudent(COURSE_A, "student-a1");
+        insertStudent(COURSE_B, "student-b1");
+    }
+
+    private void insertStudent(String courseId, String studentId) {
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
+                courseId, studentId);
+        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
+                + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, 4, 3, 1, 'GREEN')",
+                courseId, studentId);
+    }
+
+    private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String userId,
+            String roles) {
+        return request.header("X-Principal-Type", "user")
+                .header("X-User-Id", userId)
+                .header("X-User-Roles", roles);
+    }
+
+    private static MockHttpServletRequestBuilder exportRequest(String body) {
+        return post(EXPORTS_PATH).contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private UUID jobIdOf(MvcResult result) throws Exception {
+        JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
+        return UUID.fromString(json.get("jobId").asText());
+    }
+
+    private String statusOf(UUID jobId) {
+        return jdbcTemplate.queryForObject("SELECT status FROM reporting.export_job WHERE id = ?",
+                String.class, jobId);
+    }
+
+    // The generation runs on another thread: a test that creates a job waits for
+    // it to end, otherwise the worker could save the job again after the next
+    // test cleaned the table. A FAILED job fails the test.
+    private void awaitCompleted(UUID jobId) {
+        await().atMost(GENERATION_TIMEOUT).until(() -> {
+            String current = statusOf(jobId);
+            return "COMPLETED".equals(current) || "FAILED".equals(current);
+        });
+        assertThat(statusOf(jobId)).isEqualTo("COMPLETED");
+    }
+
+    private String download(UUID jobId, String userId, String roles) throws Exception {
+        return mockMvc.perform(as(get(EXPORTS_PATH + "/{id}/download", jobId), userId, roles))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    private int exportJobs() {
+        Integer count = jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.export_job", Integer.class);
+        return count == null ? 0 : count;
+    }
+
+    private UUID insertCompletedJob(String requesterId, String courseId, OffsetDateTime expiresAt) {
+        UUID id = UUID.randomUUID();
+        OffsetDateTime createdAt = expiresAt.minusHours(24);
+        jdbcTemplate.update("INSERT INTO reporting.export_job (id, requester_id, requester_role, course_id, "
+                + "export_type, format, status, file_content, file_name, download_url, expires_at, created_at, "
+                + "completed_at) VALUES (?, ?, 'PROFESSOR', ?, 'COHORT_SUMMARY', 'CSV', 'COMPLETED', ?, "
+                + "'export.csv', ?, ?, ?, ?)",
+                id, requesterId, courseId, "student_id\nstudent-a1\n".getBytes(StandardCharsets.UTF_8),
+                EXPORTS_PATH + "/" + id + "/download", Timestamp.from(expiresAt.toInstant()),
+                Timestamp.from(createdAt.toInstant()), Timestamp.from(createdAt.toInstant()));
+        return id;
+    }
+
+    @Test
+    @DisplayName("Scenario 1: ADMIN gets 202 at once and the CSV of the course is generated in the background")
+    void requestExport_adminForCourse_returns202AndGeneratesTheCourseCsv() throws Exception {
+        // GIVEN: one student in each course (setUp) and an ADMIN asking for course A
+        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_A + "\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
+
+        // THEN
+        response.andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("PENDING"));
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        assertThat(download(jobId, ADMIN, "ADMIN")).contains("student-a1").doesNotContain("student-b1");
+    }
+
+    @Test
+    @DisplayName("Scenario 1: ADMIN exports platform metrics without a course (scope ALL)")
+    void requestExport_adminPlatformMetrics_returns202AndCompletes() throws Exception {
+        // GIVEN: an ADMIN asking for a report that has no course
+        String body = "{\"exportType\":\"DYNAMIC_METRICS\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
+
+        // THEN
+        response.andExpect(status().isAccepted());
+        assertThat(exportJobs()).isEqualTo(1);
+        awaitCompleted(jobIdOf(response.andReturn()));
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor of the course exports it and the CSV only has that course")
+    void requestExport_professorOfTheCourse_returns202AndGeneratesOnlyThatCourse() throws Exception {
+        // GIVEN
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A)).thenReturn(true);
+        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_A + "\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        assertThat(download(jobId, PROFESSOR_A, "PROFESSOR")).contains("student-a1").doesNotContain("student-b1");
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor asking for a foreign course gets 403 and nothing is saved")
+    void requestExport_professorForeignCourse_returns403AndSavesNothing() throws Exception {
+        // GIVEN: PROFESSOR_A is not a member of course B (the mock answers false)
+        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_B + "\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
+        assertThat(exportJobs()).isZero();
+    }
+
+    @Test
+    @DisplayName("Scenario 2: nobody exports a course named like the ALL marker")
+    void requestExport_courseNamedAll_returns403AndSavesNothing() throws Exception {
+        // GIVEN
+        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"ALL\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
+        assertThat(exportJobs()).isZero();
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor cannot see another professor's job")
+    void getExportJob_otherProfessorsJob_returns403() throws Exception {
+        // GIVEN
+        UUID jobOfA = insertCompletedJob(PROFESSOR_A, COURSE_A, OffsetDateTime.now(ZoneOffset.UTC).plusHours(1));
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(get(EXPORTS_PATH + "/{id}", jobOfA), PROFESSOR_B, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor cannot download another professor's job")
+    void downloadExport_otherProfessorsJob_returns403() throws Exception {
+        // GIVEN
+        UUID jobOfA = insertCompletedJob(PROFESSOR_A, COURSE_A, OffsetDateTime.now(ZoneOffset.UTC).plusHours(1));
+
+        // WHEN
+        ResultActions response = mockMvc.perform(
+                as(get(EXPORTS_PATH + "/{id}/download", jobOfA), PROFESSOR_B, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Scenario 3: an expired link answers 410 and its content is purged")
+    void downloadExport_expiredLink_returns410AndPurgesTheContent() throws Exception {
+        // GIVEN
+        UUID expired = insertCompletedJob(PROFESSOR_A, COURSE_A, OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(1));
+
+        // WHEN
+        ResultActions response = mockMvc.perform(
+                as(get(EXPORTS_PATH + "/{id}/download", expired), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isGone());
+        assertThat(statusOf(expired)).isEqualTo("EXPIRED");
+        assertThat(jdbcTemplate.queryForObject("SELECT file_content IS NULL FROM reporting.export_job WHERE id = ?",
+                Boolean.class, expired)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Scenario 3: a link that has not expired yet still downloads")
+    void downloadExport_linkStillValid_returns200() throws Exception {
+        // GIVEN
+        UUID valid = insertCompletedJob(PROFESSOR_A, COURSE_A, OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(5));
+
+        // WHEN
+        String csv = download(valid, PROFESSOR_A, "PROFESSOR");
+
+        // THEN
+        assertThat(csv).contains("student-a1");
+    }
+}

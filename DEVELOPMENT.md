@@ -220,6 +220,10 @@ Las tablas de `reporting` con `course_id` (`cohort_roster`, `student_activity_su
 
 Si el rol está configurado pero el usuario no lo tiene concedido, cada reporte falla con `permission denied to set role "backoffice_rls"`. Para verificarlo: `SELECT pg_has_role(current_user, 'backoffice_rls', 'MEMBER');` conectado con el usuario de la app.
 
+**El rol se aplica solo en transacciones de solo lectura.** `backoffice_rls` solo tiene `SELECT`. Por eso una transacción que también escribe conserva el usuario de la aplicación y solo fija el curso; por ejemplo, el pedido de exportación de HU09, que guarda el trabajo. De ahí salen dos reglas:
+- **Todo servicio de reportes nuevo declara `@Transactional(readOnly = true)`.** Si no lo hace, igual se fija el curso, pero con un superusuario la RLS no aplica.
+- **Los procesos sin request, como el worker de exportaciones, aplican el alcance ellos mismos.** Lo hacen con `TenantContext.apply(...)` dentro de una transacción de solo lectura, usando el alcance que se autorizó al crear el trabajo.
+
 Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida; en los tests con H2 está apagada), `reporting.access.rls-role` (`REPORTING_RLS_ROLE`, por defecto `backoffice_rls`) y `reporting.access.t02-membership-enabled` (`REPORTING_T02_MEMBERSHIP_ENABLED`, apagada hasta que cierre el contrato C3 con T02).
 
 ---
