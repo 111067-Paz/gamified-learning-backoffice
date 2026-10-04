@@ -11,9 +11,9 @@ import org.springframework.web.client.RestClient;
 import java.time.Duration;
 
 /**
- * Builds the RestClient to llm-service admin endpoints through the Gateway:
- * base URL with the admin prefix, timeouts, X-Request-Id, service token and
- * retry of reads only. The interceptors run in that order.
+ * Builds the RestClient to llm-service through the Gateway: base URL with the
+ * /api/llm base path, timeouts, X-Request-Id, service token and retry of
+ * reads only. The interceptors run in that order.
  */
 public final class T07RestClientFactory {
 
@@ -30,7 +30,7 @@ public final class T07RestClientFactory {
      * @param gatewayBaseUrl base URL of the platform Gateway
      * @param properties settings of the T07 client
      * @param tokenProvider source of the Backoffice service token
-     * @return the client; paths are relative to the admin prefix
+     * @return the client; paths are relative to the base path
      */
     public static RestClient create(RestClient.Builder builder, String gatewayBaseUrl,
             T07ClientProperties properties, ServiceTokenProvider tokenProvider) {
@@ -38,7 +38,7 @@ public final class T07RestClientFactory {
         requestFactory.setConnectTimeout(Duration.ofMillis(properties.getConnectTimeoutMs()));
         requestFactory.setReadTimeout(Duration.ofMillis(properties.getReadTimeoutMs()));
         return builder
-                .baseUrl(stripTrailingSlash(gatewayBaseUrl) + properties.getAdminPath())
+                .baseUrl(stripTrailingSlash(gatewayBaseUrl) + properties.getBasePath())
                 .requestFactory(requestFactory)
                 .requestInterceptor(new RequestIdPropagationInterceptor())
                 .requestInterceptor(new ServiceTokenInterceptor(
@@ -49,7 +49,7 @@ public final class T07RestClientFactory {
     }
 
     /**
-     * Removes a trailing slash so the admin prefix is not doubled.
+     * Removes a trailing slash so the base path is not doubled.
      *
      * @param url the Gateway base URL
      * @return the URL without a trailing slash
