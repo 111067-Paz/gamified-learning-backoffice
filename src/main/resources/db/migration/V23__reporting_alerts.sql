@@ -6,7 +6,7 @@
 
 CREATE SCHEMA IF NOT EXISTS reporting;
 
--- Catálogo de umbrales configurables por indicador y curso (o global si course_id es NULL).
+-- Configurable threshold catalog per indicator and course (or global if course_id is NULL).
 CREATE TABLE IF NOT EXISTS reporting.alert_threshold (
     id          UUID         PRIMARY KEY DEFAULT gen_random_uuid(),
     indicator   VARCHAR(64)  NOT NULL,
@@ -29,10 +29,13 @@ CREATE INDEX IF NOT EXISTS idx_alert_threshold_indicator
 CREATE INDEX IF NOT EXISTS idx_alert_threshold_course_id
     ON reporting.alert_threshold (course_id);
 
--- Registro de alertas internas disparadas o resueltas por el evaluador.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_alert_threshold_indicator_course
+    ON reporting.alert_threshold (indicator, COALESCE(course_id, ''));
+
+-- Internal alert records triggered or resolved by the periodic evaluator.
 CREATE TABLE IF NOT EXISTS reporting.alert (
     id             UUID           PRIMARY KEY DEFAULT gen_random_uuid(),
-    threshold_id   UUID           NOT NULL REFERENCES reporting.alert_threshold (id) ON DELETE CASCADE,
+    threshold_id   UUID           NOT NULL REFERENCES reporting.alert_threshold (id),
     indicator      VARCHAR(64)    NOT NULL,
     course_id      VARCHAR(64),
     current_value  NUMERIC(10, 2) NOT NULL,
@@ -56,23 +59,24 @@ CREATE INDEX IF NOT EXISTS idx_alert_threshold_id
 CREATE INDEX IF NOT EXISTS idx_alert_course_id
     ON reporting.alert (course_id);
 
--- RLS: Aplicar políticas por curso con FORCE (D-12, V20)
+CREATE UNIQUE INDEX IF NOT EXISTS ux_alert_active_per_threshold
+    ON reporting.alert (threshold_id, COALESCE(course_id, ''))
+    WHERE status = 'ACTIVE';
+
+-- RLS: Apply course-level policies with FORCE (D-12, V20)
+-- Fail-closed for global rows: visible only under 'ALL' scope
 ALTER TABLE reporting.alert_threshold ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reporting.alert_threshold FORCE ROW LEVEL SECURITY;
 CREATE POLICY alert_threshold_by_course ON reporting.alert_threshold
     USING (current_setting('app.current_course', true) = 'ALL'
-           OR course_id = current_setting('app.current_course', true)
-           OR (course_id IS NULL AND current_setting('app.current_course', true) IS NOT NULL))
+           OR course_id = current_setting('app.current_course', true))
     WITH CHECK (current_setting('app.current_course', true) = 'ALL'
-                OR course_id = current_setting('app.current_course', true)
-                OR (course_id IS NULL AND current_setting('app.current_course', true) = 'ALL'));
+                OR course_id = current_setting('app.current_course', true));
 
 ALTER TABLE reporting.alert ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reporting.alert FORCE ROW LEVEL SECURITY;
 CREATE POLICY alert_by_course ON reporting.alert
     USING (current_setting('app.current_course', true) = 'ALL'
-           OR course_id = current_setting('app.current_course', true)
-           OR (course_id IS NULL AND current_setting('app.current_course', true) IS NOT NULL))
+           OR course_id = current_setting('app.current_course', true))
     WITH CHECK (current_setting('app.current_course', true) = 'ALL'
-                OR course_id = current_setting('app.current_course', true)
-                OR (course_id IS NULL AND current_setting('app.current_course', true) = 'ALL'));
+                OR course_id = current_setting('app.current_course', true));

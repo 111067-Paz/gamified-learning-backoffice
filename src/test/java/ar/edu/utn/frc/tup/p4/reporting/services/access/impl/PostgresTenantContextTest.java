@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -49,10 +50,12 @@ class PostgresTenantContextTest {
     @AfterEach
     void tearDown() {
         TransactionSynchronizationManager.setActualTransactionActive(false);
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
     }
 
     private void givenTransactionAndQuery() {
         TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
         when(entityManager.createNativeQuery(PostgresTenantContext.COURSE_AND_ROLE_SQL)).thenReturn(query);
         when(query.setParameter(anyInt(), any())).thenReturn(query);
     }
@@ -100,6 +103,24 @@ class PostgresTenantContextTest {
         // THEN
         verify(query).setParameter(1, "CURS-2W2");
         verify(query).getSingleResult();
+    }
+
+    @Test
+    @DisplayName("A transaction that also writes only sets the course: the read-only role would block its writes")
+    void apply_writeTransaction_setsOnlyTheCourse() {
+        // GIVEN: e.g. a report or alert write request, which saves data in the same transaction
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(false);
+        when(entityManager.createNativeQuery(PostgresTenantContext.COURSE_SQL)).thenReturn(query);
+        when(query.setParameter(anyInt(), any())).thenReturn(query);
+
+        // WHEN
+        tenantContext.apply(ReportScope.ofCourse("CURS-2W2"));
+
+        // THEN
+        verify(query).setParameter(1, "CURS-2W2");
+        verify(query).getSingleResult();
+        verify(entityManager, never()).createNativeQuery(PostgresTenantContext.COURSE_AND_ROLE_SQL);
     }
 
     @Test

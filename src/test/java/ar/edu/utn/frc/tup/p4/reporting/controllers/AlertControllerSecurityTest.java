@@ -99,8 +99,12 @@ class AlertControllerSecurityTest {
         // GIVEN
         authenticateAs("PROFESSOR");
 
-        // WHEN & THEN
-        assertThrows(AccessDeniedException.class, () -> controller.getAlerts(AlertStatus.ACTIVE, "CS-101"));
+        // WHEN
+        final org.junit.jupiter.api.function.Executable action =
+                () -> controller.getAlerts(AlertStatus.ACTIVE, "CS-101");
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
         verifyNoInteractions(alertEvaluatorService);
     }
 
@@ -110,8 +114,12 @@ class AlertControllerSecurityTest {
         // GIVEN
         authenticateAs("STUDENT");
 
-        // WHEN & THEN
-        assertThrows(AccessDeniedException.class, () -> controller.getAlerts(AlertStatus.ACTIVE, "CS-101"));
+        // WHEN
+        final org.junit.jupiter.api.function.Executable action =
+                () -> controller.getAlerts(AlertStatus.ACTIVE, "CS-101");
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
         verifyNoInteractions(alertEvaluatorService);
     }
 
@@ -136,8 +144,12 @@ class AlertControllerSecurityTest {
         // GIVEN
         authenticateAs("PROFESSOR");
 
-        // WHEN & THEN
-        assertThrows(AccessDeniedException.class, () -> controller.evaluateThresholds());
+        // WHEN
+        final org.junit.jupiter.api.function.Executable action =
+                () -> controller.evaluateThresholds();
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
         verifyNoInteractions(alertEvaluatorService);
     }
 
@@ -158,14 +170,50 @@ class AlertControllerSecurityTest {
     }
 
     @Test
+    @DisplayName("resolveAlert: PROFESSOR is rejected with AccessDeniedException")
+    void resolveAlert_professor_isDenied() {
+        // GIVEN
+        authenticateAs("PROFESSOR");
+        final UUID alertId = UUID.randomUUID();
+
+        // WHEN
+        final org.junit.jupiter.api.function.Executable action =
+                () -> controller.resolveAlert(alertId);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verifyNoInteractions(alertEvaluatorService);
+    }
+
+    @Test
     @DisplayName("resolveAlert: STUDENT is rejected with AccessDeniedException")
     void resolveAlert_student_isDenied() {
         // GIVEN
         authenticateAs("STUDENT");
         final UUID alertId = UUID.randomUUID();
 
-        // WHEN & THEN
-        assertThrows(AccessDeniedException.class, () -> controller.resolveAlert(alertId));
+        // WHEN
+        final org.junit.jupiter.api.function.Executable action =
+                () -> controller.resolveAlert(alertId);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verifyNoInteractions(alertEvaluatorService);
+    }
+
+    @Test
+    @DisplayName("resolveAlert: anonymous caller is rejected")
+    void resolveAlert_anonymous_isDenied() {
+        // GIVEN
+        SecurityContextHolder.clearContext();
+        final UUID alertId = UUID.randomUUID();
+
+        // WHEN
+        final org.junit.jupiter.api.function.Executable action =
+                () -> controller.resolveAlert(alertId);
+
+        // THEN
+        assertThrows(Exception.class, action);
         verifyNoInteractions(alertEvaluatorService);
     }
 }

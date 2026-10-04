@@ -1,27 +1,29 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
-import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
-import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
-import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.AlertMetricCalculator;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -29,21 +31,14 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Implementation of {@link AlertEvaluatorService} (HU14, Task #327).
- * Evaluates indicator metrics against active thresholds, records internal alerts,
- * and handles transitions between ACTIVE and RESOLVED without producing external Kafka events (D-08).
+ * Service evaluating metric values against configurable alert thresholds
+ * (HU14, Task #327).
+ * Maintains internal alert lifecycle without publishing Kafka events (D-08).
  */
 @Service
 @Slf4j
 @RequiredArgsConstructor
-@SuppressWarnings("checkstyle:DesignForExtension")
 public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
-
-    /** Scale used for ratio and rate computations. */
-    private static final int CALCULATION_SCALE = 2;
-
-    /** Multiplier constant for percentage computations. */
-    private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
 
     /** Repository managing configurable alert thresholds. */
     private final AlertThresholdRepository alertThresholdRepository;
@@ -51,8 +46,23 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     /** Repository managing internal alerts. */
     private final AlertRepository alertRepository;
 
-    /** Query service for cohort read models. */
-    private final CohortSummaryQuery cohortSummaryQuery;
+    /** Calculator computing metric values for indicators. */
+    private final AlertMetricCalculator alertMetricCalculator;
+
+    /** Tenant context for applying RLS scopes. */
+    private final TenantContext tenantContext;
+
+    /** Scope resolver applying RLS policies to authenticated transactions. */
+    private final Optional<ReportScopeResolver> reportScopeResolver;
+
+    /** Transaction manager for isolated threshold evaluations. */
+    private final PlatformTransactionManager transactionManager;
+
+    /** ModelMapper for entity-DTO transformations. */
+    private final ModelMapper modelMapper;
+
+    /** Evaluation engine managing threshold checks and alert persistence. */
+    private final AlertEvaluationEngine alertEvaluationEngine;
 
     /**
      * {@inheritDoc}
@@ -70,12 +80,14 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
         final AlertThreshold threshold = alertThresholdRepository.findById(thresholdId)
                 .orElseThrow(() -> new ResourceNotFoundException("Alert threshold not found with ID: " + thresholdId));
 
+        applyScope(threshold.getCourseId());
+
         if (!threshold.isEnabled()) {
             log.debug("Threshold {} is disabled, skipping evaluation", thresholdId);
             return Optional.empty();
         }
 
-        return evaluateThresholdInternal(threshold, metricValue)
+        return alertEvaluationEngine.evaluate(threshold, threshold.getCourseId(), metricValue)
                 .map(this::mapToResponse);
     }
 
@@ -93,6 +105,8 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
             throw new IllegalArgumentException("Metric value must not be null");
         }
 
+        applyScope(courseId);
+
         final List<AlertThreshold> enabledThresholds = alertThresholdRepository.findByEnabledTrue();
         final List<AlertResponseDto> evaluatedAlerts = new ArrayList<>();
 
@@ -100,11 +114,9 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
             if (threshold.getIndicator() != indicator) {
                 continue;
             }
-            final boolean matchesCourse = threshold.getCourseId() == null
-                    || (courseId != null && threshold.getCourseId().equalsIgnoreCase(courseId.trim()));
-
-            if (matchesCourse) {
-                final Optional<Alert> result = evaluateThresholdInternal(threshold, metricValue);
+            final String targetCourseId = resolveTargetCourseId(threshold, courseId);
+            if (targetCourseId != null) {
+                final Optional<Alert> result = alertEvaluationEngine.evaluate(threshold, targetCourseId, metricValue);
                 result.ifPresent(alert -> evaluatedAlerts.add(mapToResponse(alert)));
             }
         }
@@ -118,22 +130,12 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     @Override
     @Transactional(readOnly = true)
     public List<AlertResponseDto> getAlerts(final AlertStatus status, final String courseId) {
-        final List<Alert> entities;
-        if (status != null) {
-            entities = alertRepository.findByStatus(status);
-        } else {
-            entities = alertRepository.findAllByOrderByTriggeredAtDesc();
-        }
-
+        applyScope(courseId);
+        final List<Alert> entities = alertEvaluationEngine.findAlerts(status, courseId);
         if (entities == null || entities.isEmpty()) {
             return List.of();
         }
-
-        final String cleanCourseId = (courseId != null && !courseId.isBlank()) ? courseId.trim() : null;
-
         return entities.stream()
-                .filter(alert -> cleanCourseId == null
-                        || (alert.getCourseId() != null && alert.getCourseId().equalsIgnoreCase(cleanCourseId)))
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
     }
@@ -151,39 +153,36 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
         final Alert alert = alertRepository.findById(alertId)
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));
 
-        if (alert.getStatus() == AlertStatus.RESOLVED) {
-            return mapToResponse(alert);
-        }
-
-        alert.setStatus(AlertStatus.RESOLVED);
-        alert.setResolvedAt(OffsetDateTime.now(ZoneOffset.UTC));
-        alert.setDetails("Alert resolved manually by administrator");
-
-        final Alert saved = alertRepository.save(alert);
-        log.info("Manually resolved alert id={}", saved.getId());
-        return mapToResponse(saved);
+        applyScope(alert.getCourseId());
+        final Alert resolved = alertEvaluationEngine.resolveManually(alert);
+        return mapToResponse(resolved);
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    @Transactional
     public List<AlertResponseDto> evaluateAll() {
+        applyAllScope();
+
         final List<AlertThreshold> thresholds = alertThresholdRepository.findByEnabledTrue();
         if (thresholds == null || thresholds.isEmpty()) {
             return List.of();
         }
 
         final List<AlertResponseDto> results = new ArrayList<>();
+        final TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
         for (AlertThreshold threshold : thresholds) {
-            if (threshold.getCourseId() == null) {
-                continue;
-            }
-            final BigDecimal metricValue = computeMetricForCourse(threshold.getIndicator(), threshold.getCourseId());
-            if (metricValue != null) {
-                final Optional<Alert> alert = evaluateThresholdInternal(threshold, metricValue);
-                alert.ifPresent(a -> results.add(mapToResponse(a)));
+            try {
+                if (threshold.getCourseId() != null) {
+                    evaluateSingleCourseThreshold(threshold, threshold.getCourseId(), tx, results);
+                } else {
+                    evaluateGlobalThreshold(threshold, tx, results);
+                }
+            } catch (Exception ex) {
+                log.error("Failed to evaluate alert threshold id={}: {}", threshold.getId(), ex.getMessage(), ex);
             }
         }
 
@@ -194,7 +193,6 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
      * Periodic scheduled evaluation of active alert thresholds against read models.
      */
     @Scheduled(cron = "${app.reports.alert-evaluator-cron:0 */15 * * * *}")
-    @Transactional
     public void scheduledEvaluation() {
         log.debug("Starting periodic alert threshold evaluation");
         final List<AlertResponseDto> results = evaluateAll();
@@ -203,108 +201,62 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
         }
     }
 
-    private Optional<Alert> evaluateThresholdInternal(final AlertThreshold threshold, final BigDecimal metricValue) {
-        final boolean belowMin = threshold.getMinValue() != null
-                && metricValue.compareTo(threshold.getMinValue()) < 0;
-        final boolean aboveMax = threshold.getMaxValue() != null
-                && metricValue.compareTo(threshold.getMaxValue()) > 0;
-        final boolean isBreach = belowMin || aboveMax;
+    private void evaluateSingleCourseThreshold(final AlertThreshold threshold,
+                                               final String courseId,
+                                               final TransactionTemplate tx,
+                                               final List<AlertResponseDto> results) {
+        final BigDecimal metricValue = alertMetricCalculator.computeMetric(threshold.getIndicator(), courseId);
+        if (metricValue != null) {
+            tx.execute(status -> {
+                final Optional<Alert> alert = alertEvaluationEngine.evaluate(threshold, courseId, metricValue);
+                alert.ifPresent(a -> results.add(mapToResponse(a)));
+                return null;
+            });
+        }
+    }
 
-        final Optional<Alert> existingActive = alertRepository.findByThresholdIdAndCourseIdAndStatus(
-                threshold.getId(), threshold.getCourseId(), AlertStatus.ACTIVE);
+    private void evaluateGlobalThreshold(final AlertThreshold threshold,
+                                         final TransactionTemplate tx,
+                                         final List<AlertResponseDto> results) {
+        final List<String> courses = alertMetricCalculator.getAvailableCourses();
+        for (String courseId : courses) {
+            evaluateSingleCourseThreshold(threshold, courseId, tx, results);
+        }
+    }
 
-        if (isBreach) {
-            if (existingActive.isPresent()) {
-                final Alert activeAlert = existingActive.get();
-                activeAlert.setCurrentValue(metricValue);
-                activeAlert.setDetails(buildBreachDetails(threshold, metricValue));
-                final Alert saved = alertRepository.save(activeAlert);
-                log.debug("Updated active alert id={} for indicator={}", saved.getId(), threshold.getIndicator());
-                return Optional.of(saved);
-            } else {
-                final Alert newAlert = new Alert();
-                newAlert.setThreshold(threshold);
-                newAlert.setIndicator(threshold.getIndicator());
-                newAlert.setCourseId(threshold.getCourseId());
-                newAlert.setCurrentValue(metricValue);
-                newAlert.setStatus(AlertStatus.ACTIVE);
-                newAlert.setTriggeredAt(OffsetDateTime.now(ZoneOffset.UTC));
-                newAlert.setDetails(buildBreachDetails(threshold, metricValue));
-                final Alert saved = alertRepository.save(newAlert);
-                log.info("Triggered new alert id={} for indicator={} on course={}",
-                        saved.getId(), saved.getIndicator(), saved.getCourseId());
-                return Optional.of(saved);
+    private String resolveTargetCourseId(final AlertThreshold threshold, final String requestedCourseId) {
+        if (threshold.getCourseId() == null) {
+            return requestedCourseId != null ? requestedCourseId.trim() : null;
+        }
+        if (requestedCourseId != null && threshold.getCourseId().equalsIgnoreCase(requestedCourseId.trim())) {
+            return threshold.getCourseId();
+        }
+        return null;
+    }
+
+    private void applyScope(final String courseId) {
+        if (reportScopeResolver.isPresent()) {
+            reportScopeResolver.get().resolve(courseId);
+        }
+    }
+
+    private void applyAllScope() {
+        if (reportScopeResolver.isPresent()) {
+            try {
+                reportScopeResolver.get().resolve(null);
+            } catch (Exception ex) {
+                tenantContext.apply(ReportScope.all());
             }
         } else {
-            if (existingActive.isPresent()) {
-                final Alert activeAlert = existingActive.get();
-                activeAlert.setStatus(AlertStatus.RESOLVED);
-                activeAlert.setResolvedAt(OffsetDateTime.now(ZoneOffset.UTC));
-                activeAlert.setCurrentValue(metricValue);
-                activeAlert.setDetails(String.format("Indicator %s value %s restored to acceptable boundaries (min: %s, max: %s)",
-                        threshold.getIndicator(), metricValue, threshold.getMinValue(), threshold.getMaxValue()));
-                final Alert saved = alertRepository.save(activeAlert);
-                log.info("Resolved alert id={} for indicator={}", saved.getId(), saved.getIndicator());
-                return Optional.of(saved);
-            }
-            return Optional.empty();
+            tenantContext.apply(ReportScope.all());
         }
-    }
-
-    private BigDecimal computeMetricForCourse(final AlertIndicator indicator, final String courseId) {
-        final List<StudentActivitySummaryDto> summaries = cohortSummaryQuery.getCohortSummary(courseId);
-        if (summaries == null || summaries.isEmpty()) {
-            return null;
-        }
-
-        switch (indicator) {
-            case HIGH_RISK_STUDENTS_RATE:
-                final long highRiskCount = summaries.stream()
-                        .filter(s -> s.getRiskLevel() == RiskLevel.RED)
-                        .count();
-                return BigDecimal.valueOf(highRiskCount)
-                        .multiply(ONE_HUNDRED)
-                        .divide(BigDecimal.valueOf(summaries.size()), CALCULATION_SCALE, RoundingMode.HALF_UP);
-
-            case FAILURE_RATE:
-                long totalAttempts = 0;
-                long totalFailed = 0;
-                for (StudentActivitySummaryDto summary : summaries) {
-                    if (summary.getAttempts() != null) {
-                        totalAttempts += summary.getAttempts();
-                    }
-                    if (summary.getFailed() != null) {
-                        totalFailed += summary.getFailed();
-                    }
-                }
-                if (totalAttempts == 0) {
-                    return BigDecimal.ZERO.setScale(CALCULATION_SCALE, RoundingMode.HALF_UP);
-                }
-                return BigDecimal.valueOf(totalFailed)
-                        .multiply(ONE_HUNDRED)
-                        .divide(BigDecimal.valueOf(totalAttempts), CALCULATION_SCALE, RoundingMode.HALF_UP);
-
-            default:
-                return null;
-        }
-    }
-
-    private String buildBreachDetails(final AlertThreshold threshold, final BigDecimal metricValue) {
-        return String.format("Indicator %s breached threshold: current value=%s (boundaries: min=%s, max=%s)",
-                threshold.getIndicator(), metricValue, threshold.getMinValue(), threshold.getMaxValue());
     }
 
     private AlertResponseDto mapToResponse(final Alert entity) {
-        return AlertResponseDto.builder()
-                .id(entity.getId())
-                .thresholdId(entity.getThreshold() != null ? entity.getThreshold().getId() : null)
-                .indicator(entity.getIndicator())
-                .courseId(entity.getCourseId())
-                .currentValue(entity.getCurrentValue())
-                .status(entity.getStatus())
-                .triggeredAt(entity.getTriggeredAt())
-                .resolvedAt(entity.getResolvedAt())
-                .details(entity.getDetails())
-                .build();
+        final AlertResponseDto dto = modelMapper.map(entity, AlertResponseDto.class);
+        if (entity.getThreshold() != null) {
+            dto.setThresholdId(entity.getThreshold().getId());
+        }
+        return dto;
     }
 }

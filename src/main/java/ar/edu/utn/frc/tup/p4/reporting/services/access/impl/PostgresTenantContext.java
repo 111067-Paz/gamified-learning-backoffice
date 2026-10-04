@@ -58,8 +58,9 @@ public class PostgresTenantContext implements TenantContext {
         }
         String course = scope.isAllCourses() ? ALL_COURSES : scope.getCourseId();
         String role = properties.getRlsRole();
+        boolean readOnly = TransactionSynchronizationManager.isCurrentTransactionReadOnly();
         Query query;
-        if (StringUtils.hasText(role)) {
+        if (readOnly && StringUtils.hasText(role)) {
             query = entityManager.createNativeQuery(COURSE_AND_ROLE_SQL)
                     .setParameter(1, course)
                     .setParameter(2, role.trim());
@@ -67,6 +68,6 @@ public class PostgresTenantContext implements TenantContext {
             query = entityManager.createNativeQuery(COURSE_SQL).setParameter(1, course);
         }
         query.getSingleResult();
-        log.debug("Report scope applied to the transaction: {}", course);
+        log.debug("Report scope applied to the transaction: {} (read-only role: {})", course, readOnly);
     }
 }

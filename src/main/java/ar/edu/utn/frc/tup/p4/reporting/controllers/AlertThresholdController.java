@@ -31,14 +31,31 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * REST controller for managing configurable alert thresholds (HU14, Task #326).
+ * Controller managing configurable alert thresholds (HU14, Task #326).
  * Access is strictly restricted to platform administrators (ADMIN).
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports/alert-thresholds", "/api/reports/alert-thresholds"})
 @RequiredArgsConstructor
-@Tag(name = "Alert Thresholds", description = "Configuración CRUD de umbrales de alerta (HU14, solo ADMIN)")
+@Tag(name = "Alert Thresholds", description = "CRUD management of configurable alert thresholds (HU14, ADMIN only)")
 public class AlertThresholdController {
+
+    /** HTTP 200 status code string. */
+    private static final String STATUS_OK = "200";
+    /** HTTP 201 status code string. */
+    private static final String STATUS_CREATED = "201";
+    /** HTTP 204 status code string. */
+    private static final String STATUS_NO_CONTENT = "204";
+    /** HTTP 400 status code string. */
+    private static final String STATUS_BAD_REQUEST = "400";
+    /** HTTP 403 status code string. */
+    private static final String STATUS_FORBIDDEN = "403";
+    /** HTTP 404 status code string. */
+    private static final String STATUS_NOT_FOUND = "404";
+    /** Description for HTTP 403 response. */
+    private static final String DESC_FORBIDDEN = "Forbidden - caller lacks ADMIN role";
+    /** Description for HTTP 404 response. */
+    private static final String DESC_NOT_FOUND = "Not Found - threshold does not exist";
 
     /** Service handling threshold management. */
     private final AlertThresholdService alertThresholdService;
@@ -49,13 +66,14 @@ public class AlertThresholdController {
      * @param request threshold payload
      * @return created threshold response
      */
-    @Operation(summary = "Create alert threshold", description = "Creates a new alert threshold. Role: ADMIN only.")
+    @Operation(summary = "Create alert threshold",
+            description = "Creates a new alert threshold. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "201", description = "Threshold successfully created",
+            @ApiResponse(responseCode = STATUS_CREATED, description = "Threshold successfully created",
                     content = @Content(schema = @Schema(implementation = AlertThresholdResponseDto.class))),
-            @ApiResponse(responseCode = "400", description = "Bad Request - validation failure or invalid range",
+            @ApiResponse(responseCode = STATUS_BAD_REQUEST, description = "Bad Request - invalid range or payload",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = "403", description = "Forbidden - caller lacks ADMIN role",
+            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping
@@ -72,11 +90,13 @@ public class AlertThresholdController {
      * @param courseId optional course filter
      * @return list of thresholds
      */
-    @Operation(summary = "List alert thresholds", description = "Lists thresholds. Role: ADMIN only.")
+    @Operation(summary = "List alert thresholds",
+            description = "Lists thresholds. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Thresholds list",
-                    content = @Content(array = @ArraySchema(schema = @Schema(implementation = AlertThresholdResponseDto.class)))),
-            @ApiResponse(responseCode = "403", description = "Forbidden - caller lacks ADMIN role",
+            @ApiResponse(responseCode = STATUS_OK, description = "Thresholds list",
+                    content = @Content(array = @ArraySchema(
+                            schema = @Schema(implementation = AlertThresholdResponseDto.class)))),
+            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping
@@ -92,13 +112,14 @@ public class AlertThresholdController {
      * @param id threshold identifier
      * @return threshold response
      */
-    @Operation(summary = "Get alert threshold by ID", description = "Retrieves threshold details. Role: ADMIN only.")
+    @Operation(summary = "Get alert threshold by ID",
+            description = "Retrieves threshold details. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Threshold details",
+            @ApiResponse(responseCode = STATUS_OK, description = "Threshold details",
                     content = @Content(schema = @Schema(implementation = AlertThresholdResponseDto.class))),
-            @ApiResponse(responseCode = "404", description = "Not Found - threshold does not exist",
+            @ApiResponse(responseCode = STATUS_NOT_FOUND, description = DESC_NOT_FOUND,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = "403", description = "Forbidden - caller lacks ADMIN role",
+            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/{id}")
@@ -114,15 +135,16 @@ public class AlertThresholdController {
      * @param request updated threshold payload
      * @return updated threshold response
      */
-    @Operation(summary = "Update alert threshold", description = "Updates an alert threshold. Role: ADMIN only.")
+    @Operation(summary = "Update alert threshold",
+            description = "Updates an alert threshold. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Threshold successfully updated",
+            @ApiResponse(responseCode = STATUS_OK, description = "Threshold successfully updated",
                     content = @Content(schema = @Schema(implementation = AlertThresholdResponseDto.class))),
-            @ApiResponse(responseCode = "400", description = "Bad Request - invalid range or payload",
+            @ApiResponse(responseCode = STATUS_BAD_REQUEST, description = "Bad Request - invalid range or payload",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = "404", description = "Not Found - threshold does not exist",
+            @ApiResponse(responseCode = STATUS_NOT_FOUND, description = DESC_NOT_FOUND,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = "403", description = "Forbidden - caller lacks ADMIN role",
+            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PutMapping("/{id}")
@@ -139,12 +161,13 @@ public class AlertThresholdController {
      * @param id threshold identifier
      * @return no content status
      */
-    @Operation(summary = "Delete alert threshold", description = "Deletes an alert threshold. Role: ADMIN only.")
+    @Operation(summary = "Delete alert threshold",
+            description = "Deletes an alert threshold. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "204", description = "Threshold successfully deleted"),
-            @ApiResponse(responseCode = "404", description = "Not Found - threshold does not exist",
+            @ApiResponse(responseCode = STATUS_NO_CONTENT, description = "Threshold successfully deleted"),
+            @ApiResponse(responseCode = STATUS_NOT_FOUND, description = DESC_NOT_FOUND,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = "403", description = "Forbidden - caller lacks ADMIN role",
+            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @DeleteMapping("/{id}")

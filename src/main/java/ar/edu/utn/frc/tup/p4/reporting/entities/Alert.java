@@ -21,7 +21,8 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 
 /**
- * Internal reporting alert triggered or resolved by the periodic evaluator (HU14, Task #327).
+ * Internal reporting alert triggered or resolved by the periodic evaluator
+ * (HU14, Task #327).
  * Strictly internal: does not publish events to Kafka (D-08).
  */
 @Entity

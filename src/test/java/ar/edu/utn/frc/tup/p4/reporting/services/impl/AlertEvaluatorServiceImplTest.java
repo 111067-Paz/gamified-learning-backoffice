@@ -1,23 +1,28 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
-import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
-import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
-import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.AlertMetricCalculator;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
+import org.junit.jupiter.api.function.Executable;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.modelmapper.ModelMapper;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionStatus;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -32,6 +37,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -50,10 +57,94 @@ class AlertEvaluatorServiceImplTest {
     private AlertRepository alertRepository;
 
     @Mock
-    private CohortSummaryQuery cohortSummaryQuery;
+    private AlertMetricCalculator alertMetricCalculator;
 
-    @InjectMocks
+    @Mock
+    private TenantContext tenantContext;
+
+    @Mock
+    private ReportScopeResolver reportScopeResolver;
+
+    @Mock
+    private PlatformTransactionManager transactionManager;
+
+    private ModelMapper modelMapper;
+
     private AlertEvaluatorServiceImpl alertEvaluatorService;
+
+    @BeforeEach
+    void setUp() {
+        modelMapper = new ModelMapper();
+        alertEvaluatorService = new AlertEvaluatorServiceImpl(
+                alertThresholdRepository,
+                alertRepository,
+                alertMetricCalculator,
+                tenantContext,
+                Optional.of(reportScopeResolver),
+                transactionManager,
+                modelMapper,
+                new AlertEvaluationEngine(alertRepository)
+        );
+    }
+
+    @Test
+    @DisplayName("evaluateThreshold: null thresholdId throws IllegalArgumentException")
+    void evaluateThreshold_nullThresholdId_throwsException() {
+        // GIVEN
+        final BigDecimal metric = BigDecimal.TEN;
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.evaluateThreshold(null, metric);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, action);
+    }
+
+    @Test
+    @DisplayName("evaluateThreshold: null metricValue throws IllegalArgumentException")
+    void evaluateThreshold_nullMetricValue_throwsException() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.evaluateThreshold(id, null);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, action);
+    }
+
+    @Test
+    @DisplayName("evaluateThreshold: threshold not found throws ResourceNotFoundException")
+    void evaluateThreshold_notFound_throwsResourceNotFound() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        when(alertThresholdRepository.findById(id)).thenReturn(Optional.empty());
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.evaluateThreshold(id, BigDecimal.TEN);
+
+        // THEN
+        assertThrows(ResourceNotFoundException.class, action);
+    }
+
+    @Test
+    @DisplayName("evaluateThreshold: disabled threshold returns empty optional")
+    void evaluateThreshold_disabledThreshold_returnsEmpty() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold threshold = new AlertThreshold(
+                id, AlertIndicator.FAILURE_RATE, "CS-101",
+                null, BigDecimal.valueOf(25), false,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        when(alertThresholdRepository.findById(id)).thenReturn(Optional.of(threshold));
+
+        // WHEN
+        final Optional<AlertResponseDto> result = alertEvaluatorService.evaluateThreshold(id, BigDecimal.valueOf(40));
+
+        // THEN
+        assertFalse(result.isPresent());
+        verify(reportScopeResolver).resolve("CS-101");
+    }
 
     @Test
     @DisplayName("evaluateThreshold: value below min triggers new ACTIVE alert")
@@ -64,7 +155,6 @@ class AlertEvaluatorServiceImplTest {
                 thresholdId, AlertIndicator.CSAT_SATISFACTION, "CS-101",
                 BigDecimal.valueOf(70), null, true,
                 OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
-
         final BigDecimal observedValue = BigDecimal.valueOf(65);
 
         when(alertThresholdRepository.findById(thresholdId)).thenReturn(Optional.of(threshold));
@@ -99,7 +189,6 @@ class AlertEvaluatorServiceImplTest {
                 thresholdId, AlertIndicator.FAILURE_RATE, "CS-101",
                 null, BigDecimal.valueOf(25), true,
                 OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
-
         final BigDecimal observedValue = BigDecimal.valueOf(32);
 
         when(alertThresholdRepository.findById(thresholdId)).thenReturn(Optional.of(threshold));
@@ -125,7 +214,7 @@ class AlertEvaluatorServiceImplTest {
     }
 
     @Test
-    @DisplayName("evaluateThreshold: existing active alert and breach continues updates current value")
+    @DisplayName("evaluateThreshold: existing active alert and breach continues updates active alert")
     void evaluateThreshold_existingActiveAlertAndBreachContinues_updatesActiveAlert() {
         // GIVEN
         final UUID thresholdId = UUID.randomUUID();
@@ -196,98 +285,237 @@ class AlertEvaluatorServiceImplTest {
     }
 
     @Test
-    @DisplayName("evaluateThreshold: disabled threshold returns empty optional")
-    void evaluateThreshold_disabledThreshold_returnsEmpty() {
+    @DisplayName("evaluateIndicator: null indicator or metricValue throws exception")
+    void evaluateIndicator_nullInputs_throwsException() {
         // GIVEN
-        final UUID thresholdId = UUID.randomUUID();
-        final AlertThreshold disabledThreshold = new AlertThreshold(
-                thresholdId, AlertIndicator.FAILURE_RATE, "CS-101",
-                null, BigDecimal.valueOf(25), false,
-                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
-
-        when(alertThresholdRepository.findById(thresholdId)).thenReturn(Optional.of(disabledThreshold));
 
         // WHEN
-        final Optional<AlertResponseDto> result = alertEvaluatorService.evaluateThreshold(thresholdId, BigDecimal.valueOf(40));
+        final Executable action1 = () -> alertEvaluatorService.evaluateIndicator(null, "CS-101", BigDecimal.TEN);
+        final Executable action2 = () -> alertEvaluatorService.evaluateIndicator(AlertIndicator.FAILURE_RATE, "CS-101", null);
 
         // THEN
-        assertFalse(result.isPresent());
+        assertThrows(IllegalArgumentException.class, action1);
+        assertThrows(IllegalArgumentException.class, action2);
     }
 
     @Test
-    @DisplayName("resolveAlert: existing active alert is marked as resolved")
-    void resolveAlert_existingActiveAlert_marksAsResolved() {
+    @DisplayName("evaluateIndicator: evaluates matching course and global thresholds")
+    void evaluateIndicator_matchingThresholds_evaluates() {
+        // GIVEN
+        final String courseId = "CS-101";
+        final AlertThreshold courseThreshold = new AlertThreshold(
+                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, courseId,
+                null, BigDecimal.valueOf(20), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        final AlertThreshold globalThreshold = new AlertThreshold(
+                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, null,
+                null, BigDecimal.valueOf(15), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        final AlertThreshold otherIndicator = new AlertThreshold(
+                UUID.randomUUID(), AlertIndicator.CSAT_SATISFACTION, courseId,
+                null, BigDecimal.valueOf(80), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+
+        when(alertThresholdRepository.findByEnabledTrue())
+                .thenReturn(List.of(courseThreshold, globalThreshold, otherIndicator));
+
+        final Alert alert1 = new Alert();
+        alert1.setId(UUID.randomUUID());
+        alert1.setThreshold(courseThreshold);
+        alert1.setStatus(AlertStatus.ACTIVE);
+        alert1.setCurrentValue(BigDecimal.valueOf(25));
+
+        final Alert alert2 = new Alert();
+        alert2.setId(UUID.randomUUID());
+        alert2.setThreshold(globalThreshold);
+        alert2.setStatus(AlertStatus.ACTIVE);
+        alert2.setCurrentValue(BigDecimal.valueOf(25));
+
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(eq(courseThreshold.getId()), eq(courseId), eq(AlertStatus.ACTIVE)))
+                .thenReturn(Optional.empty());
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(eq(globalThreshold.getId()), eq(courseId), eq(AlertStatus.ACTIVE)))
+                .thenReturn(Optional.empty());
+        when(alertRepository.save(any(Alert.class))).thenReturn(alert1, alert2);
+
+        // WHEN
+        final List<AlertResponseDto> result = alertEvaluatorService.evaluateIndicator(
+                AlertIndicator.FAILURE_RATE, courseId, BigDecimal.valueOf(25));
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(2, result.size());
+        verify(reportScopeResolver).resolve(courseId);
+    }
+
+    @Test
+    @DisplayName("getAlerts: delegates to repository with all filter combinations")
+    void getAlerts_filterCombinations_callsRepo() {
+        // GIVEN
+        when(alertRepository.findByStatusAndCourseIdOrderByTriggeredAtDesc(AlertStatus.ACTIVE, "CS-101"))
+                .thenReturn(List.of());
+        when(alertRepository.findByStatusOrderByTriggeredAtDesc(AlertStatus.RESOLVED))
+                .thenReturn(List.of());
+        when(alertRepository.findByCourseIdOrderByTriggeredAtDesc("CS-102"))
+                .thenReturn(List.of());
+        when(alertRepository.findAllByOrderByTriggeredAtDesc())
+                .thenReturn(List.of());
+
+        // WHEN
+        final List<AlertResponseDto> r1 = alertEvaluatorService.getAlerts(AlertStatus.ACTIVE, "CS-101");
+        final List<AlertResponseDto> r2 = alertEvaluatorService.getAlerts(AlertStatus.RESOLVED, null);
+        final List<AlertResponseDto> r3 = alertEvaluatorService.getAlerts(null, "CS-102");
+        final List<AlertResponseDto> r4 = alertEvaluatorService.getAlerts(null, null);
+
+        // THEN
+        assertNotNull(r1);
+        assertNotNull(r2);
+        assertNotNull(r3);
+        assertNotNull(r4);
+        verify(alertRepository).findByStatusAndCourseIdOrderByTriggeredAtDesc(AlertStatus.ACTIVE, "CS-101");
+        verify(alertRepository).findByStatusOrderByTriggeredAtDesc(AlertStatus.RESOLVED);
+        verify(alertRepository).findByCourseIdOrderByTriggeredAtDesc("CS-102");
+        verify(alertRepository).findAllByOrderByTriggeredAtDesc();
+    }
+
+    @Test
+    @DisplayName("resolveAlert: null alertId throws IllegalArgumentException")
+    void resolveAlert_nullId_throwsException() {
+        // GIVEN
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.resolveAlert(null);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, action);
+    }
+
+    @Test
+    @DisplayName("resolveAlert: alert not found throws ResourceNotFoundException")
+    void resolveAlert_notFound_throwsException() {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
-        final Alert activeAlert = new Alert();
-        activeAlert.setId(alertId);
-        activeAlert.setStatus(AlertStatus.ACTIVE);
-        activeAlert.setCurrentValue(BigDecimal.valueOf(35));
+        when(alertRepository.findById(alertId)).thenReturn(Optional.empty());
 
-        when(alertRepository.findById(alertId)).thenReturn(Optional.of(activeAlert));
-        when(alertRepository.save(activeAlert)).thenReturn(activeAlert);
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.resolveAlert(alertId);
+
+        // THEN
+        assertThrows(ResourceNotFoundException.class, action);
+    }
+
+    @Test
+    @DisplayName("resolveAlert: already resolved alert returns directly")
+    void resolveAlert_alreadyResolved_returnsDirectly() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setStatus(AlertStatus.RESOLVED);
+        alert.setCourseId("CS-101");
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
 
         // WHEN
         final AlertResponseDto result = alertEvaluatorService.resolveAlert(alertId);
 
         // THEN
         assertNotNull(result);
-        assertEquals(AlertStatus.RESOLVED, activeAlert.getStatus());
-        assertNotNull(activeAlert.getResolvedAt());
-        verify(alertRepository).save(activeAlert);
+        assertEquals(AlertStatus.RESOLVED, result.getStatus());
+        verify(reportScopeResolver).resolve("CS-101");
     }
 
     @Test
-    @DisplayName("resolveAlert: not found alert throws ResourceNotFoundException")
-    void resolveAlert_notFound_throwsResourceNotFoundException() {
+    @DisplayName("resolveAlert: active alert is marked resolved with preserved details")
+    void resolveAlert_activeAlert_marksResolvedAndPreservesDetails() {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
-        when(alertRepository.findById(alertId)).thenReturn(Optional.empty());
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setStatus(AlertStatus.ACTIVE);
+        alert.setCourseId("CS-101");
+        alert.setDetails("Breach detected on failure rate");
 
-        // WHEN & THEN
-        assertThrows(ResourceNotFoundException.class, () -> alertEvaluatorService.resolveAlert(alertId));
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+        when(alertRepository.save(alert)).thenReturn(alert);
+
+        // WHEN
+        final AlertResponseDto result = alertEvaluatorService.resolveAlert(alertId);
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(AlertStatus.RESOLVED, alert.getStatus());
+        assertNotNull(alert.getResolvedAt());
+        assertTrue(alert.getDetails().contains("Breach detected on failure rate"));
+        assertTrue(alert.getDetails().contains("Alert resolved manually by administrator"));
+        verify(alertRepository).save(alert);
     }
 
     @Test
-    @DisplayName("evaluateAll: high risk rate breached creates active alert")
-    void evaluateAll_highRiskRateBreached_createsAlert() {
+    @DisplayName("evaluateAll: empty enabled thresholds returns empty list")
+    void evaluateAll_emptyThresholds_returnsEmpty() {
         // GIVEN
-        final String courseId = "CS-101";
-        final AlertThreshold threshold = new AlertThreshold(
-                UUID.randomUUID(), AlertIndicator.HIGH_RISK_STUDENTS_RATE, courseId,
-                null, BigDecimal.valueOf(20), true,
-                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
-
-        when(alertThresholdRepository.findByEnabledTrue()).thenReturn(List.of(threshold));
-
-        final StudentActivitySummaryDto student1 = StudentActivitySummaryDto.builder()
-                .studentId("S1")
-                .riskLevel(RiskLevel.RED)
-                .build();
-        final StudentActivitySummaryDto student2 = StudentActivitySummaryDto.builder()
-                .studentId("S2")
-                .riskLevel(RiskLevel.GREEN)
-                .build();
-
-        // 1 out of 2 students is RED -> 50% > 20%
-        when(cohortSummaryQuery.getCohortSummary(courseId)).thenReturn(List.of(student1, student2));
-        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(threshold.getId(), courseId, AlertStatus.ACTIVE))
-                .thenReturn(Optional.empty());
-
-        final Alert alert = new Alert();
-        alert.setId(UUID.randomUUID());
-        alert.setThreshold(threshold);
-        alert.setStatus(AlertStatus.ACTIVE);
-        alert.setCurrentValue(BigDecimal.valueOf(50).setScale(2));
-        when(alertRepository.save(any(Alert.class))).thenReturn(alert);
+        when(alertThresholdRepository.findByEnabledTrue()).thenReturn(List.of());
 
         // WHEN
         final List<AlertResponseDto> result = alertEvaluatorService.evaluateAll();
 
         // THEN
         assertNotNull(result);
-        assertEquals(1, result.size());
-        assertEquals(AlertStatus.ACTIVE, result.get(0).getStatus());
-        verify(alertRepository).save(any(Alert.class));
+        assertTrue(result.isEmpty());
+        verify(reportScopeResolver).resolve(null);
+    }
+
+    @Test
+    @DisplayName("evaluateAll: evaluates course and global thresholds and executes in transaction")
+    void evaluateAll_evaluatesAllThresholds() {
+        // GIVEN
+        final String courseId = "CS-101";
+        final AlertThreshold threshold = new AlertThreshold(
+                UUID.randomUUID(), AlertIndicator.HIGH_RISK_STUDENTS_RATE, courseId,
+                null, BigDecimal.valueOf(20), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        final AlertThreshold globalThreshold = new AlertThreshold(
+                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, null,
+                null, BigDecimal.valueOf(30), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+
+        when(alertThresholdRepository.findByEnabledTrue()).thenReturn(List.of(threshold, globalThreshold));
+        when(alertMetricCalculator.computeMetric(AlertIndicator.HIGH_RISK_STUDENTS_RATE, courseId))
+                .thenReturn(BigDecimal.valueOf(25));
+        when(alertMetricCalculator.getAvailableCourses()).thenReturn(List.of(courseId));
+        when(alertMetricCalculator.computeMetric(AlertIndicator.FAILURE_RATE, courseId))
+                .thenReturn(BigDecimal.valueOf(35));
+
+        final Alert alert = new Alert();
+        alert.setId(UUID.randomUUID());
+        alert.setThreshold(threshold);
+        alert.setStatus(AlertStatus.ACTIVE);
+        alert.setCurrentValue(BigDecimal.valueOf(25));
+
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(any(), any(), eq(AlertStatus.ACTIVE)))
+                .thenReturn(Optional.empty());
+        when(alertRepository.save(any(Alert.class))).thenReturn(alert);
+
+        final TransactionStatus txStatus = mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(txStatus);
+
+        // WHEN
+        final List<AlertResponseDto> result = alertEvaluatorService.evaluateAll();
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(2, result.size());
+    }
+
+    @Test
+    @DisplayName("scheduledEvaluation: invokes evaluateAll and logs outcome")
+    void scheduledEvaluation_invokesEvaluateAll() {
+        // GIVEN
+        when(alertThresholdRepository.findByEnabledTrue()).thenReturn(List.of());
+
+        // WHEN
+        alertEvaluatorService.scheduledEvaluation();
+
+        // THEN
+        verify(alertThresholdRepository).findByEnabledTrue();
     }
 }

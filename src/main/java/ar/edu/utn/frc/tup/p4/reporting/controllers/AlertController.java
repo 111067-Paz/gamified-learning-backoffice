@@ -25,15 +25,26 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * REST controller for querying and managing internal reporting alerts (HU14, Task #326, #327).
+ * Controller querying and managing internal reporting alerts (HU14).
  * Strictly internal to Backoffice: does not publish events to Kafka (D-08).
- * Access restricted to administrators (ADMIN).
+ * Access restricted to platform administrators (ADMIN).
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports/alerts", "/api/reports/alerts"})
 @RequiredArgsConstructor
-@Tag(name = "Alerts", description = "Consulta y resolución de alertas internas del Backoffice (HU14, solo ADMIN)")
+@Tag(name = "Alerts", description = "Query and manual resolution of Backoffice internal alerts (HU14, ADMIN only)")
 public class AlertController {
+
+    /** HTTP 200 status code string. */
+    private static final String STATUS_OK = "200";
+    /** HTTP 403 status code string. */
+    private static final String STATUS_FORBIDDEN = "403";
+    /** HTTP 404 status code string. */
+    private static final String STATUS_NOT_FOUND = "404";
+    /** Description for HTTP 403 response. */
+    private static final String DESC_FORBIDDEN = "Forbidden - caller lacks ADMIN role";
+    /** Description for HTTP 404 response. */
+    private static final String DESC_NOT_FOUND = "Not Found - alert does not exist";
 
     /** Service evaluating indicator metrics and managing alerts. */
     private final AlertEvaluatorService alertEvaluatorService;
@@ -45,11 +56,13 @@ public class AlertController {
      * @param courseId optional course filter
      * @return list of alerts
      */
-    @Operation(summary = "List alerts", description = "Retrieves internal alerts. Role: ADMIN only.")
+    @Operation(summary = "List alerts",
+            description = "Retrieves internal alerts. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "List of internal alerts",
-                    content = @Content(array = @ArraySchema(schema = @Schema(implementation = AlertResponseDto.class)))),
-            @ApiResponse(responseCode = "403", description = "Forbidden - caller lacks ADMIN role",
+            @ApiResponse(responseCode = STATUS_OK, description = "List of internal alerts",
+                    content = @Content(array = @ArraySchema(
+                            schema = @Schema(implementation = AlertResponseDto.class)))),
+            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping
@@ -61,15 +74,17 @@ public class AlertController {
     }
 
     /**
-     * Manually triggers evaluation of all enabled thresholds against reporting data.
+     * Manually triggers evaluation of all enabled thresholds against read models.
      *
      * @return list of generated or updated alerts
      */
-    @Operation(summary = "Evaluate all thresholds", description = "Triggers immediate threshold evaluation. Role: ADMIN only.")
+    @Operation(summary = "Evaluate all thresholds",
+            description = "Triggers immediate threshold evaluation. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Processed alerts",
-                    content = @Content(array = @ArraySchema(schema = @Schema(implementation = AlertResponseDto.class)))),
-            @ApiResponse(responseCode = "403", description = "Forbidden - caller lacks ADMIN role",
+            @ApiResponse(responseCode = STATUS_OK, description = "Processed alerts",
+                    content = @Content(array = @ArraySchema(
+                            schema = @Schema(implementation = AlertResponseDto.class)))),
+            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/evaluate")
@@ -79,18 +94,21 @@ public class AlertController {
     }
 
     /**
-     * Resolves an active alert manually.
+     * Resolves an active alert manually. If the indicator remains out of range
+     * on subsequent runs, a new alert will be triggered.
      *
      * @param id alert identifier
      * @return resolved alert response
      */
-    @Operation(summary = "Resolve alert", description = "Resolves an active alert manually. Role: ADMIN only.")
+    @Operation(summary = "Resolve alert",
+            description = "Resolves an active alert manually. If the indicator remains out of acceptable boundaries "
+                    + "during subsequent evaluations, a new alert will be triggered. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Alert successfully resolved",
+            @ApiResponse(responseCode = STATUS_OK, description = "Alert successfully resolved",
                     content = @Content(schema = @Schema(implementation = AlertResponseDto.class))),
-            @ApiResponse(responseCode = "404", description = "Not Found - alert does not exist",
+            @ApiResponse(responseCode = STATUS_NOT_FOUND, description = DESC_NOT_FOUND,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = "403", description = "Forbidden - caller lacks ADMIN role",
+            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/{id}/resolve")

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -30,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -118,8 +120,11 @@ class AlertThresholdControllerSecurityTest {
                 .indicator(AlertIndicator.FAILURE_RATE)
                 .build();
 
-        // WHEN & THEN
-        assertThrows(AccessDeniedException.class, () -> controller.createThreshold(request));
+        // WHEN
+        final Executable action = () -> controller.createThreshold(request);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 
@@ -132,8 +137,11 @@ class AlertThresholdControllerSecurityTest {
                 .indicator(AlertIndicator.FAILURE_RATE)
                 .build();
 
-        // WHEN & THEN
-        assertThrows(AccessDeniedException.class, () -> controller.createThreshold(request));
+        // WHEN
+        final Executable action = () -> controller.createThreshold(request);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 
@@ -146,8 +154,11 @@ class AlertThresholdControllerSecurityTest {
                 .indicator(AlertIndicator.FAILURE_RATE)
                 .build();
 
-        // WHEN & THEN
-        assertThrows(Exception.class, () -> controller.createThreshold(request));
+        // WHEN
+        final Executable action = () -> controller.createThreshold(request);
+
+        // THEN
+        assertThrows(Exception.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 
@@ -172,8 +183,148 @@ class AlertThresholdControllerSecurityTest {
         // GIVEN
         authenticateAs("PROFESSOR");
 
-        // WHEN & THEN
-        assertThrows(AccessDeniedException.class, () -> controller.getThresholds("CS-101"));
+        // WHEN
+        final Executable action = () -> controller.getThresholds("CS-101");
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verifyNoInteractions(alertThresholdService);
+    }
+
+    @Test
+    @DisplayName("getThresholdById: ADMIN is authorized")
+    void getThresholdById_admin_isAllowed() {
+        // GIVEN
+        authenticateAs("ADMIN");
+        final UUID id = UUID.randomUUID();
+        when(alertThresholdService.getThresholdById(id)).thenReturn(AlertThresholdResponseDto.builder().id(id).build());
+
+        // WHEN
+        final AlertThresholdResponseDto response = controller.getThresholdById(id);
+
+        // THEN
+        assertNotNull(response);
+        verify(alertThresholdService).getThresholdById(id);
+    }
+
+    @Test
+    @DisplayName("getThresholdById: PROFESSOR is rejected with AccessDeniedException")
+    void getThresholdById_professor_isDenied() {
+        // GIVEN
+        authenticateAs("PROFESSOR");
+        final UUID id = UUID.randomUUID();
+
+        // WHEN
+        final Executable action = () -> controller.getThresholdById(id);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verifyNoInteractions(alertThresholdService);
+    }
+
+    @Test
+    @DisplayName("getThresholdById: STUDENT is rejected with AccessDeniedException")
+    void getThresholdById_student_isDenied() {
+        // GIVEN
+        authenticateAs("STUDENT");
+        final UUID id = UUID.randomUUID();
+
+        // WHEN
+        final Executable action = () -> controller.getThresholdById(id);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verifyNoInteractions(alertThresholdService);
+    }
+
+    @Test
+    @DisplayName("getThresholdById: unauthenticated user is rejected")
+    void getThresholdById_anonymous_isDenied() {
+        // GIVEN
+        SecurityContextHolder.clearContext();
+        final UUID id = UUID.randomUUID();
+
+        // WHEN
+        final Executable action = () -> controller.getThresholdById(id);
+
+        // THEN
+        assertThrows(Exception.class, action);
+        verifyNoInteractions(alertThresholdService);
+    }
+
+    @Test
+    @DisplayName("updateThreshold: ADMIN is authorized")
+    void updateThreshold_admin_isAllowed() {
+        // GIVEN
+        authenticateAs("ADMIN");
+        final UUID id = UUID.randomUUID();
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .minValue(BigDecimal.valueOf(15))
+                .maxValue(BigDecimal.valueOf(25))
+                .build();
+        when(alertThresholdService.updateThreshold(eq(id), any(AlertThresholdRequestDto.class)))
+                .thenReturn(AlertThresholdResponseDto.builder().id(id).build());
+
+        // WHEN
+        final AlertThresholdResponseDto response = controller.updateThreshold(id, request);
+
+        // THEN
+        assertNotNull(response);
+        verify(alertThresholdService).updateThreshold(eq(id), any(AlertThresholdRequestDto.class));
+    }
+
+    @Test
+    @DisplayName("updateThreshold: PROFESSOR is rejected with AccessDeniedException")
+    void updateThreshold_professor_isDenied() {
+        // GIVEN
+        authenticateAs("PROFESSOR");
+        final UUID id = UUID.randomUUID();
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .build();
+
+        // WHEN
+        final Executable action = () -> controller.updateThreshold(id, request);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verifyNoInteractions(alertThresholdService);
+    }
+
+    @Test
+    @DisplayName("updateThreshold: STUDENT is rejected with AccessDeniedException")
+    void updateThreshold_student_isDenied() {
+        // GIVEN
+        authenticateAs("STUDENT");
+        final UUID id = UUID.randomUUID();
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .build();
+
+        // WHEN
+        final Executable action = () -> controller.updateThreshold(id, request);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verifyNoInteractions(alertThresholdService);
+    }
+
+    @Test
+    @DisplayName("updateThreshold: anonymous caller is rejected")
+    void updateThreshold_anonymous_isDenied() {
+        // GIVEN
+        SecurityContextHolder.clearContext();
+        final UUID id = UUID.randomUUID();
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .build();
+
+        // WHEN
+        final Executable action = () -> controller.updateThreshold(id, request);
+
+        // THEN
+        assertThrows(Exception.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 
@@ -200,8 +351,11 @@ class AlertThresholdControllerSecurityTest {
         authenticateAs("PROFESSOR");
         final UUID id = UUID.randomUUID();
 
-        // WHEN & THEN
-        assertThrows(AccessDeniedException.class, () -> controller.deleteThreshold(id));
+        // WHEN
+        final Executable action = () -> controller.deleteThreshold(id);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 }

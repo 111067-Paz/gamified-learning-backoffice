@@ -20,7 +20,8 @@ import java.util.UUID;
 
 /**
  * Configurable alert threshold defined by an administrator (HU14, Task #326).
- * Defines minimum and maximum boundaries for academic and satisfaction indicators.
+ * Defines minimum and maximum boundaries for academic and
+ * satisfaction indicators.
  */
 @Entity
 @Table(name = "alert_threshold", schema = "reporting")

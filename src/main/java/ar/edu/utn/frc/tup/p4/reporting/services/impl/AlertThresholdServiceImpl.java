@@ -3,33 +3,48 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdResponseDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertThresholdService;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.modelmapper.ModelMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Implementation of {@link AlertThresholdService} managing threshold configuration (HU14).
+ * Service managing configurable alert threshold definitions (HU14).
  */
 @Service
 @Slf4j
 @RequiredArgsConstructor
-@SuppressWarnings("checkstyle:DesignForExtension")
 public class AlertThresholdServiceImpl implements AlertThresholdService {
-
-    /** Scope marker forbidden in course identifiers. */
-    private static final String FORBIDDEN_SCOPE_MARKER = "ALL";
 
     /** Repository managing alert thresholds. */
     private final AlertThresholdRepository alertThresholdRepository;
+
+    /** Repository managing alerts. */
+    private final AlertRepository alertRepository;
+
+    /** Scope resolver applying RLS policies to the transaction. */
+    private final Optional<ReportScopeResolver> reportScopeResolver;
+
+    /** ModelMapper for entity-DTO transformations. */
+    private final ModelMapper modelMapper;
+
+    /** Validator for threshold requests. */
+    private final AlertThresholdValidator alertThresholdValidator;
 
     /**
      * {@inheritDoc}
@@ -37,20 +52,29 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     @Override
     @Transactional
     public AlertThresholdResponseDto createThreshold(final AlertThresholdRequestDto request) {
-        validateRequest(request);
-        final String sanitizedCourseId = sanitizeCourseId(request.getCourseId());
+        alertThresholdValidator.validateRequest(request);
+        final String sanitizedCourseId = alertThresholdValidator.sanitizeCourseId(request.getCourseId());
+
+        if (alertThresholdRepository.findByIndicatorAndCourseId(
+                request.getIndicator(), sanitizedCourseId).isPresent()) {
+            throw new IllegalArgumentException(
+                    "A threshold already exists for indicator " + request.getIndicator()
+                            + " and course " + sanitizedCourseId);
+        }
+
+        applyScope(sanitizedCourseId);
 
         final AlertThreshold threshold = new AlertThreshold();
         threshold.setIndicator(request.getIndicator());
         threshold.setCourseId(sanitizedCourseId);
         threshold.setMinValue(request.getMinValue());
         threshold.setMaxValue(request.getMaxValue());
-        threshold.setEnabled(request.getEnabled() != null ? request.getEnabled() : true);
+        threshold.setEnabled(request.getEnabled() == null || request.getEnabled());
 
         final AlertThreshold saved = alertThresholdRepository.save(threshold);
         log.info("Created alert threshold: id={}, indicator={}, courseId={}",
                 saved.getId(), saved.getIndicator(), saved.getCourseId());
-        return mapToResponse(saved);
+        return modelMapper.map(saved, AlertThresholdResponseDto.class);
     }
 
     /**
@@ -62,24 +86,31 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         if (id == null) {
             throw new IllegalArgumentException("Threshold ID must not be null");
         }
-        validateRequest(request);
+        alertThresholdValidator.validateRequest(request);
 
         final AlertThreshold threshold = alertThresholdRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Alert threshold not found with ID: " + id));
 
-        final String sanitizedCourseId = sanitizeCourseId(request.getCourseId());
-        threshold.setIndicator(request.getIndicator());
-        threshold.setCourseId(sanitizedCourseId);
+        applyScope(threshold.getCourseId());
+
+        final String sanitizedCourseId = alertThresholdValidator.sanitizeCourseId(request.getCourseId());
+        alertThresholdValidator.validateUpdate(threshold, request, sanitizedCourseId);
+
         threshold.setMinValue(request.getMinValue());
         threshold.setMaxValue(request.getMaxValue());
+
         if (request.getEnabled() != null) {
+            final boolean wasEnabled = threshold.isEnabled();
             threshold.setEnabled(request.getEnabled());
+            if (wasEnabled && !threshold.isEnabled()) {
+                resolveActiveAlerts(threshold.getId(), "Resolved because threshold was disabled");
+            }
         }
 
         final AlertThreshold updated = alertThresholdRepository.save(threshold);
         log.info("Updated alert threshold: id={}, indicator={}, courseId={}",
                 updated.getId(), updated.getIndicator(), updated.getCourseId());
-        return mapToResponse(updated);
+        return modelMapper.map(updated, AlertThresholdResponseDto.class);
     }
 
     /**
@@ -93,8 +124,13 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         }
         final AlertThreshold threshold = alertThresholdRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Alert threshold not found with ID: " + id));
-        alertThresholdRepository.delete(threshold);
-        log.info("Deleted alert threshold: id={}", id);
+
+        applyScope(threshold.getCourseId());
+
+        threshold.setEnabled(false);
+        alertThresholdRepository.save(threshold);
+        resolveActiveAlerts(threshold.getId(), "Resolved because threshold was deactivated");
+        log.info("Deactivated alert threshold (soft delete): id={}", id);
     }
 
     /**
@@ -108,7 +144,10 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         }
         final AlertThreshold threshold = alertThresholdRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Alert threshold not found with ID: " + id));
-        return mapToResponse(threshold);
+
+        applyScope(threshold.getCourseId());
+
+        return modelMapper.map(threshold, AlertThresholdResponseDto.class);
     }
 
     /**
@@ -117,9 +156,11 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     @Override
     @Transactional(readOnly = true)
     public List<AlertThresholdResponseDto> getThresholds(final String courseId) {
+        applyScope(courseId);
+
         final List<AlertThreshold> entities;
         if (courseId != null && !courseId.isBlank()) {
-            final String cleanCourseId = sanitizeCourseId(courseId);
+            final String cleanCourseId = alertThresholdValidator.sanitizeCourseId(courseId);
             entities = alertThresholdRepository.findByCourseId(cleanCourseId);
         } else {
             entities = alertThresholdRepository.findAll();
@@ -130,48 +171,28 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         }
 
         return entities.stream()
-                .map(this::mapToResponse)
+                .map(entity -> modelMapper.map(entity, AlertThresholdResponseDto.class))
                 .collect(Collectors.toList());
     }
 
-    private void validateRequest(final AlertThresholdRequestDto request) {
-        if (request == null) {
-            throw new IllegalArgumentException("Threshold request payload must not be null");
-        }
-        if (request.getIndicator() == null) {
-            throw new IllegalArgumentException("Indicator is mandatory");
-        }
-        final BigDecimal min = request.getMinValue();
-        final BigDecimal max = request.getMaxValue();
-        if (min != null && max != null && min.compareTo(max) > 0) {
-            throw new IllegalArgumentException("Minimum value cannot be greater than maximum value");
+    private void applyScope(final String courseId) {
+        if (reportScopeResolver.isPresent()) {
+            reportScopeResolver.get().resolve(courseId);
         }
     }
 
-    private String sanitizeCourseId(final String courseId) {
-        if (courseId == null) {
-            return null;
+    private void resolveActiveAlerts(final UUID thresholdId, final String resolutionReason) {
+        final List<Alert> activeAlerts = alertRepository.findByThresholdIdAndStatus(
+                thresholdId, AlertStatus.ACTIVE);
+        final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        for (Alert alert : activeAlerts) {
+            alert.setStatus(AlertStatus.RESOLVED);
+            alert.setResolvedAt(now);
+            final String existingDetails = alert.getDetails() != null ? alert.getDetails() : "";
+            alert.setDetails(existingDetails.isEmpty()
+                    ? resolutionReason
+                    : existingDetails + " | " + resolutionReason);
+            alertRepository.save(alert);
         }
-        final String trimmed = courseId.trim();
-        if (trimmed.isEmpty()) {
-            return null;
-        }
-        if (FORBIDDEN_SCOPE_MARKER.equalsIgnoreCase(trimmed)) {
-            throw new IllegalArgumentException("Course ID cannot be the reserved scope marker 'ALL'");
-        }
-        return trimmed;
-    }
-
-    private AlertThresholdResponseDto mapToResponse(final AlertThreshold entity) {
-        return AlertThresholdResponseDto.builder()
-                .id(entity.getId())
-                .indicator(entity.getIndicator())
-                .courseId(entity.getCourseId())
-                .minValue(entity.getMinValue())
-                .maxValue(entity.getMaxValue())
-                .enabled(entity.isEnabled())
-                .createdAt(entity.getCreatedAt())
-                .updatedAt(entity.getUpdatedAt())
-                .build();
     }
 }

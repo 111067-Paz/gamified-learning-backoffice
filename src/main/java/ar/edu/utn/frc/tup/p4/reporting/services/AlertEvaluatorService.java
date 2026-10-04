@@ -10,8 +10,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Service evaluating metric values against configurable alert thresholds (HU14, Task #327).
- * Maintains internal alert lifecycle (ACTIVE / RESOLVED) without publishing Kafka events (D-08).
+ * Service evaluating metric values against configurable alert thresholds
+ * (HU14, Task #327).
+ * Maintains internal alert lifecycle (ACTIVE / RESOLVED) without publishing
+ * Kafka events (D-08).
  */
 public interface AlertEvaluatorService {
 
@@ -20,19 +22,19 @@ public interface AlertEvaluatorService {
      *
      * @param thresholdId threshold identifier
      * @param metricValue observed indicator value
-     * @return resulting alert if triggered or resolved, empty if already within thresholds
+     * @return resulting alert if triggered or resolved, empty if within range
      */
     Optional<AlertResponseDto> evaluateThreshold(UUID thresholdId, BigDecimal metricValue);
 
     /**
-     * Evaluates a metric value against all matching thresholds for the given indicator and course.
-     *
+     * Evaluates metric against matching thresholds for indicator and course.
      * @param indicator indicator type
      * @param courseId course identifier, or null for global
      * @param metricValue observed indicator value
      * @return list of alerts triggered or resolved
      */
-    List<AlertResponseDto> evaluateIndicator(AlertIndicator indicator, String courseId, BigDecimal metricValue);
+    List<AlertResponseDto> evaluateIndicator(
+            AlertIndicator indicator, String courseId, BigDecimal metricValue);
 
     /**
      * Retrieves alerts filtered by status and course identifier.
@@ -52,7 +54,7 @@ public interface AlertEvaluatorService {
     AlertResponseDto resolveAlert(UUID alertId);
 
     /**
-     * Runs periodic evaluation of all enabled thresholds against reporting data.
+     * Runs periodic evaluation of all enabled thresholds against read models.
      *
      * @return list of processed alerts
      */
