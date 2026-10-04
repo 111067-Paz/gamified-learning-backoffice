@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
@@ -14,13 +15,16 @@ import lombok.Setter;
 import java.time.LocalDate;
 import java.util.List;
 
+// The no-args constructor is marked as the creator: Jackson 3, which Spring MVC
+// uses, would otherwise build the object with the all-args constructor and
+// pass null for every omitted field, ignoring the @Builder.Default lists.
 /**
  * Definition of a dynamic report (US-15): what to compute, how to group it
  * and over which course and period. Shared by runs and saved templates.
  */
 @Getter
 @Setter
-@NoArgsConstructor
+@NoArgsConstructor(onConstructor_ = @JsonCreator)
 @AllArgsConstructor
 @Builder
 public class ReportConfigDto {
