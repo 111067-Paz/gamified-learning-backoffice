@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.dynamic.ReportAttemptEventRe
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.ZoneOffset;
@@ -20,18 +21,17 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+// The scope reaches the database once, when the runner resolves it (V20).
+// The strategy never opens a transaction of its own: it joins the one the
+// scope was applied to, and a caller without one is rejected.
 /**
  * Strategy of the activity family of a dynamic report (US-15): reads the
  * students of the scope and the attempts of the period, crosses them and
- * hands them to the aggregator. It is the only transactional point of the
- * engine: every read happens after the scope is bound to the transaction.
+ * hands them to the aggregator.
  */
 @Service
 @RequiredArgsConstructor
 public class ActivityQueryStrategy {
-
-    /** Seam of the row level security: fixes the scope before reading. */
-    private final ReportScopeBinder scopeBinder;
 
     /** Read model the population of the report comes from. */
     private final StudentActivitySummaryRepository studentRepository;
@@ -49,20 +49,19 @@ public class ActivityQueryStrategy {
     private final ActivityAggregator aggregator = new ActivityAggregator();
 
     /**
-     * Runs the activity metrics of a plan inside a scope. Metrics that are
-     * not executable are left out; without any of them nothing is read.
+     * Runs the activity metrics of a plan inside the transaction its scope
+     * was applied to. Metrics that are not executable are left out.
      * @param plan validated plan of the report
      * @param scope data the caller may read, already resolved
      * @return the rows of the report, ordered by the dimensions of the plan
      */
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.MANDATORY)
     public List<ReportRowDto> execute(ReportPlan plan, ReportScope scope) {
         List<ReportMetric> metrics = plan.metrics().stream().filter(ActivityQueryStrategy::isRunnable).toList();
         if (metrics.isEmpty()) {
             return List.of();
         }
         ReportPlan runnable = new ReportPlan(metrics, plan.groupBy(), plan.riskLevels(), plan.period());
-        scopeBinder.bind(scope);
         List<StudentSnapshot> population = populationOf(scope);
         // The risk distribution is today's picture: alone, it needs no attempt.
         if (population.isEmpty() || metrics.stream().allMatch(ReportMetric.RISK_DISTRIBUTION::equals)) {
@@ -81,8 +80,9 @@ public class ActivityQueryStrategy {
         return rule.executable() && rule.family() == MetricRules.Family.ACTIVITY;
     }
 
-    // First barrier of the scope: the population is always read by course,
-    // or as a whole only for the platform scope of an ADMIN.
+    // Explicit barrier of the scope, on top of the row level security: the
+    // population is always read by course, or as a whole only for the
+    // platform scope of an ADMIN.
     private List<StudentSnapshot> populationOf(ReportScope scope) {
         List<StudentActivitySummary> summaries = scope.isAllCourses()
                 ? studentRepository.findAll()
@@ -95,7 +95,8 @@ public class ActivityQueryStrategy {
 
     // The events table has no course column, so the attempts of the period are
     // crossed here with the population: what is outside the scope is dropped
-    // before it is counted, and only matched attempts count against the cap.
+    // before it is counted. The cap counts the attempts of the population of
+    // the scope, before the risk filter of the plan is applied.
     private Stream<AttemptFact> matchedFacts(Stream<AttemptEventRow> rows, List<StudentSnapshot> population) {
         Set<List<String>> enrolments = population.stream()
                 .map(student -> List.of(student.courseId(), student.studentId()))

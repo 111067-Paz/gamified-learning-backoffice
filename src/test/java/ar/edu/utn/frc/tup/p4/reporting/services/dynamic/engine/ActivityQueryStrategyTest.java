@@ -20,6 +20,8 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -37,6 +39,7 @@ import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportDimension.RISK_
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.RISK_DISTRIBUTION;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.WEEKLY_ACTIVITY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -63,9 +66,6 @@ class ActivityQueryStrategyTest {
     private static final OffsetDateTime INSIDE = OffsetDateTime.of(2026, 9, 10, 15, 0, 0, 0, ZoneOffset.UTC);
 
     @Mock
-    private ReportScopeBinder scopeBinder;
-
-    @Mock
     private StudentActivitySummaryRepository studentRepository;
 
     @Mock
@@ -84,7 +84,7 @@ class ActivityQueryStrategyTest {
 
     @BeforeEach
     void createStrategy() {
-        strategy = new ActivityQueryStrategy(scopeBinder, studentRepository, eventRepository,
+        strategy = new ActivityQueryStrategy(studentRepository, eventRepository,
                 new AttemptFactParser(new ObjectMapper()), properties);
     }
 
@@ -116,8 +116,8 @@ class ActivityQueryStrategyTest {
     }
 
     @Test
-    @DisplayName("execute - course scope: binds it first, then reads only that course and closes the stream")
-    void execute_courseScope_bindsThenReadsOnlyThatCourse() {
+    @DisplayName("execute - course scope: reads only that course, then the events, and closes the stream")
+    void execute_courseScope_readsOnlyThatCourse() {
         // GIVEN: the events of the period also carry another course and a student without read model row
         ReportScope scope = ReportScope.ofCourse("c-a");
         when(studentRepository.findByCourseId("c-a")).thenReturn(List.of(student("c-a", "s-1", RiskLevel.GREEN)));
@@ -131,8 +131,7 @@ class ActivityQueryStrategyTest {
         assertEquals("c-a", rows.get(0).getDimensions().get(COURSE));
         assertValue("2", rows.get(0), WEEKLY_ACTIVITY);
         assertTrue(streamClosed.get());
-        InOrder order = inOrder(scopeBinder, studentRepository, eventRepository);
-        order.verify(scopeBinder).bind(scope);
+        InOrder order = inOrder(studentRepository, eventRepository);
         order.verify(studentRepository).findByCourseId("c-a");
         order.verify(eventRepository).streamAttempts(List.of("T03"), AttemptFactParser.EVENT_TYPES,
                 START.atOffset(ZoneOffset.UTC), END.atOffset(ZoneOffset.UTC));
@@ -154,7 +153,7 @@ class ActivityQueryStrategyTest {
         assertEquals(List.of("c-a", "c-b"), rows.stream().map(row -> row.getDimensions().get(COURSE)).toList());
         assertValue("1", rows.get(0), WEEKLY_ACTIVITY);
         assertValue("2", rows.get(1), WEEKLY_ACTIVITY);
-        verify(scopeBinder).bind(ReportScope.all());
+        verify(studentRepository, never()).findByCourseId(any());
     }
 
     @Test
@@ -260,7 +259,7 @@ class ActivityQueryStrategyTest {
     }
 
     @Test
-    @DisplayName("execute - without any executable metric nothing is bound nor read")
+    @DisplayName("execute - without any executable metric nothing is read")
     void execute_noExecutableMetric_readsNothing() {
         // GIVEN
         List<ReportMetric> metrics = List.of(ReportMetric.CSAT_SATISFIED_PCT, ReportMetric.PROMOTION_RATE);
@@ -270,6 +269,18 @@ class ActivityQueryStrategyTest {
 
         // THEN
         assertEquals(Collections.emptyList(), rows);
-        verifyNoInteractions(scopeBinder, studentRepository, eventRepository);
+        verifyNoInteractions(studentRepository, eventRepository);
+    }
+
+    @Test
+    @DisplayName("execute - joins the transaction of the runner and never opens one: the scope lives there")
+    void execute_declaration_requiresTheTransactionOfTheCaller() throws NoSuchMethodException {
+        // GIVEN / WHEN
+        Transactional transactional = ActivityQueryStrategy.class
+                .getMethod("execute", ReportPlan.class, ReportScope.class).getAnnotation(Transactional.class);
+
+        // THEN
+        assertNotNull(transactional);
+        assertEquals(Propagation.MANDATORY, transactional.propagation());
     }
 }
