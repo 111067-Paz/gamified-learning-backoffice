@@ -234,10 +234,35 @@ paths:
       operationId: runReport
       summary: Run a dynamic report
       description: |
-        Roles: `ADMIN`, `PROFESSOR`. Send either `templateId` or `config`, never both.
+        Roles: `ADMIN`, `PROFESSOR`. Send either `templateId` or `config`, never both. Also served
+        under the alias `/api/reports/run`.
+
+        **Scope.** `courseId` null means the whole platform and is for `ADMIN` only. A `PROFESSOR` must
+        name a course they teach; any other course, and the platform, answer 403. The course of a saved
+        template is authorized again every time it runs.
+
+        **Period.** `from` and `to` are optional and inclusive, as days of `America/Argentina/Cordoba`.
+        Without dates the period is the last 30 days up to today; with only `to`, the 30 days that end
+        on it; with only `from`, from that day up to today. A period over 180 days answers 422.
+
+        **Rows.** One row per group, ordered by the dimensions of `groupBy` in the order given (risk
+        levels by urgency, the rest by their text), never by a metric. A value without data is `null`.
+
+        **Metrics.** A metric that cannot be computed today (the catalog does not offer it, or the
+        engine has no source for it yet) comes back in `unavailableMetrics` and gets no column: it is
+        missing from `metrics` and from `values`. The metric x dimension matrix is still checked on
+        every requested metric, executable or not: a dimension a metric does not admit, or a missing
+        required one (`RISK_DISTRIBUTION` needs `RISK_LEVEL`), answers 400.
+
+        **Limits.** A run that covers more than 20000 attempts answers 422: narrow the period or the
+        course.
+
+        **Paging.** `page` and `size` must be sent today: a body without them answers 400. The
+        defaults of the schema (0 and 50) are not applied on the wire yet.
+
         An unknown metric or dimension, a negative page, a size outside 1 to 100, a config without
-        metrics, a period that ends before it starts, or sending both or neither of `templateId` and `config`
-        answers 400. The period is optional; its maximum length is still to be agreed with the engine owner.
+        metrics, a blank `courseId`, a period that ends before it starts, or sending both or neither of
+        `templateId` and `config` answers 400.
       requestBody:
         required: true
         content:
@@ -255,6 +280,16 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: >-
+            `templateId` names a template that does not exist or belongs to someone else. The answer is
+            the same in both cases, also for an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorApi'
+        '422':
+          $ref: '#/components/responses/UnprocessableReport'
 components:
   parameters:
     CourseId:
@@ -285,6 +320,14 @@ components:
             $ref: '#/components/schemas/ErrorApi'
     NotFound:
       description: The resource does not exist or is not the caller's. The answer is the same in both cases.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApi'
+    UnprocessableReport:
+      description: >-
+        The request is well formed but the report cannot run: its period covers more than 180 days, it
+        covers more than 20000 attempts, or the saved template is no longer a valid report.
       content:
         application/json:
           schema:
@@ -394,8 +437,8 @@ components:
       properties:
         templateId: { type: integer, format: int64 }
         config: { $ref: '#/components/schemas/ReportConfig' }
-        page: { type: integer, minimum: 0, default: 0, description: Zero-based page. }
-        size: { type: integer, minimum: 1, maximum: 100, default: 50, description: Rows per page. }
+        page: { type: integer, minimum: 0, default: 0, description: 'Zero-based page. Must be sent today.' }
+        size: { type: integer, minimum: 1, maximum: 100, default: 50, description: 'Rows per page. Must be sent today.' }
     ReportRow:
       type: object
       properties:
@@ -404,7 +447,8 @@ components:
           additionalProperties: { type: string }
         values:
           type: object
-          additionalProperties: { type: number }
+          description: One entry per executable metric; null when the group has no data for it.
+          additionalProperties: { type: number, nullable: true }
     ReportRunResponse:
       type: object
       properties:
