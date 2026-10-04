@@ -74,4 +74,11 @@ public interface ReadModelProjector {
      * @return its receivedAt, empty when nothing is waiting
      */
     Optional<OffsetDateTime> oldestUnprojectedEvent(String sourceTeam, OffsetDateTime now);
+
+    /**
+     * Source themes that feed the read model right now.
+     *
+     * @return T03, plus T02 while its roster projection is on
+     */
+    List<String> sourceTeams();
 }

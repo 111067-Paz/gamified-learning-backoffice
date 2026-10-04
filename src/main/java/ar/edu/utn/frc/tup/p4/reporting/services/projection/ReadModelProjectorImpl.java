@@ -212,8 +212,21 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         });
     }
 
+    // While t02-roster-enabled is off the roster is derived from T03, so T02
+    // does not feed the read model and a report must not wait for it.
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public List<String> sourceTeams() {
+        return properties.isT02RosterEnabled()
+                ? List.of(CHALLENGE_SOURCE_TEAM, ROSTER_SOURCE_TEAM)
+                : List.of(CHALLENGE_SOURCE_TEAM);
+    }
+
     // While t02-roster-enabled is off the roster is derived from T03, so no
-    // T02 event feeds the read model and none is waiting.
+    // T02 event feeds the read model and none is waiting. Themes match in any
+    // case, as in DataFreshnessProvider ("t03" is "T03").
     /**
      * Projection fed by a source theme.
      *
@@ -221,10 +234,10 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      * @return the projection name, empty when the theme does not feed the read model
      */
     private Optional<String> projectorOf(String sourceTeam) {
-        if (CHALLENGE_SOURCE_TEAM.equals(sourceTeam)) {
+        if (CHALLENGE_SOURCE_TEAM.equalsIgnoreCase(sourceTeam)) {
             return Optional.of(PROJECTOR_NAME);
         }
-        if (ROSTER_SOURCE_TEAM.equals(sourceTeam) && properties.isT02RosterEnabled()) {
+        if (ROSTER_SOURCE_TEAM.equalsIgnoreCase(sourceTeam) && properties.isT02RosterEnabled()) {
             return Optional.of(ROSTER_PROJECTOR_NAME);
         }
         return Optional.empty();

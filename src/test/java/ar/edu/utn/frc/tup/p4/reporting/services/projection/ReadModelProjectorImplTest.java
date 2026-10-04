@@ -571,4 +571,46 @@ class ReadModelProjectorImplTest {
         assertTrue(oldest.isEmpty());
         verifyNoInteractions(projectionCheckpointRepository, ingestedEventRepository);
     }
+
+    @Test
+    @DisplayName("A theme declared in lower case matches its projection")
+    void oldestUnprojectedEvent_lowerCaseTheme_matchesItsProjection() {
+        // GIVEN
+        when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.of(checkpoint));
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any()))
+                .thenReturn(List.of(completed("APPROVED", 3)));
+
+        // WHEN
+        Optional<OffsetDateTime> oldest = projector.oldestUnprojectedEvent("t03", NOW);
+
+        // THEN
+        assertEquals(Optional.of(NOW.minusMinutes(3)), oldest);
+    }
+
+    @Test
+    @DisplayName("With the T02 roster off, only T03 feeds the read model")
+    void sourceTeams_rosterDisabled_isOnlyT03() {
+        // GIVEN
+        properties.setT02RosterEnabled(false);
+
+        // WHEN
+        List<String> sources = projector.sourceTeams();
+
+        // THEN
+        assertEquals(List.of("T03"), sources);
+    }
+
+    @Test
+    @DisplayName("With the T02 roster on, T03 and T02 feed the read model")
+    void sourceTeams_rosterEnabled_isT03AndT02() {
+        // GIVEN
+        properties.setT02RosterEnabled(true);
+
+        // WHEN
+        List<String> sources = projector.sourceTeams();
+
+        // THEN
+        assertEquals(List.of("T03", "T02"), sources);
+    }
 }

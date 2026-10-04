@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.projection.ReadModelProjector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -28,7 +29,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
+@DisplayName("ReadModelFreshnessProviderImpl")
 class ReadModelFreshnessProviderImplTest {
 
     private static final OffsetDateTime NOW = OffsetDateTime.of(2026, 10, 4, 12, 0, 0, 0, ZoneOffset.UTC);
@@ -230,5 +233,27 @@ class ReadModelFreshnessProviderImplTest {
         // THEN
         assertEquals("no teams", error.getMessage());
         verifyNoInteractions(readModelProjector);
+    }
+
+    @Test
+    @DisplayName("Without the T02 roster the read model is dated by T03 alone, so the report is not stale for T02")
+    void freshness_rosterOff_readsOnlyTheSourcesThatFeedTheReadModel() {
+        // GIVEN
+        List<String> readModelSources = List.of("T03");
+        when(readModelProjector.sourceTeams()).thenReturn(readModelSources);
+        when(dataFreshnessProvider.freshnessOf(readModelSources)).thenReturn(DataFreshnessDto.builder()
+                .thresholdMinutes(THRESHOLD)
+                .sources(List.of(source("T03", FreshnessStatus.FRESH, 1L)))
+                .build());
+        when(readModelProjector.oldestUnprojectedEvent(any(), any())).thenReturn(Optional.empty());
+
+        // WHEN
+        DataFreshnessDto freshness = provider.freshness();
+
+        // THEN
+        assertFalse(freshness.isStale());
+        assertEquals(List.of("T03"),
+                freshness.getSources().stream().map(SourceFreshnessDto::getSourceTeam).toList());
+        verify(dataFreshnessProvider).freshnessOf(readModelSources);
     }
 }

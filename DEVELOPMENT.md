@@ -250,7 +250,7 @@ Cada lote, sus contadores y su checkpoint se confirman en la misma transacción,
 ### Frescura de los reportes
 
 - **`DataFreshnessProvider`**: para los reportes que leen la ingesta directo (por ejemplo, los KPIs de HU13). Mide cada fuente por su último evento ingerido contra PAR-23.
-- **`ReadModelFreshnessProvider`**: para los reportes que leen el read model (panel docente, riesgo). Parte de la frescura de ingesta y además fecha cada fuente proyectada (T03, y T02 con el padrón encendido) por el evento más viejo que todavía no se proyectó. Si el proyector se atrasa más que PAR-23, está apagado o se trabó, el reporte figura desactualizado aunque la fuente siga publicando.
+- **`ReadModelFreshnessProvider`**: para los reportes que leen el read model (panel docente, riesgo). Parte de la frescura de ingesta y además fecha cada fuente proyectada (T03, y T02 con el padrón encendido) por el evento más viejo que todavía no se proyectó. Si el proyector se atrasa más que PAR-23, está apagado o se trabó, el reporte figura desactualizado aunque la fuente siga publicando. Usar **`freshness()`**, sin parámetros: toma las fuentes que alimentan el read model (T03, y T02 solo con `t02-roster-enabled`). Pasar `T02` a mano mientras el padrón está apagado deja el reporte siempre desactualizado, porque T02 no alimenta el read model y figura `NO_EVENTS`.
 
 ---
 

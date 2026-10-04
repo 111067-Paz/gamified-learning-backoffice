@@ -36,6 +36,14 @@ public class ReadModelFreshnessProviderImpl implements ReadModelFreshnessProvide
      * {@inheritDoc}
      */
     @Override
+    public DataFreshnessDto freshness() {
+        return freshnessOf(readModelProjector.sourceTeams());
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public DataFreshnessDto freshnessOf(Collection<String> sourceTeams) {
         return freshnessOf(sourceTeams, OffsetDateTime.now(ZoneOffset.UTC));
     }

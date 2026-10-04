@@ -11,6 +11,16 @@ import java.util.Collection;
  */
 public interface ReadModelFreshnessProvider {
 
+    // The usual entry point: the read model decides its own sources (T03, and
+    // T02 only while its roster projection is on), so a report never waits for
+    // a theme that does not feed it, e.g. T02 while contract C3 is open.
+    /**
+     * Computes, at read time, how fresh the read model is.
+     *
+     * @return the freshness of the report
+     */
+    DataFreshnessDto freshness();
+
     // An event already ingested but not projected yet is not in the read
     // model: a projection that fell behind makes the report stale even while
     // its sources keep publishing. Same rules as DataFreshnessProvider otherwise.
