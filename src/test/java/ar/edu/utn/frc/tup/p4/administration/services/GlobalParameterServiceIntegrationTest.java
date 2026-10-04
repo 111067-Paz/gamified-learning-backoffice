@@ -128,6 +128,7 @@ class GlobalParameterServiceIntegrationTest {
      * @param expected the expected number, e.g. "5"
      */
     private static void assertNumeric(Object raw, String expected) {
+        assertThat(raw).withFailMessage("expected a numeric leaf, got: %s", raw).isNotNull();
         assertThat(new BigDecimal(String.valueOf(raw))).isEqualByComparingTo(expected);
     }
 
