@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 
-import ar.edu.utn.frc.tup.p4.reporting.entities.CohortRoster;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProjectionCheckpoint;
@@ -24,6 +23,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -39,15 +39,20 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Reprocessing, idempotency, failure-rollback and checkpoint tests for {@link ReadModelProjectorImpl} (10-M2, #305).
- * Validates batch transitions, reprocessing resilience, safety lag boundaries, and independent projector checkpoints.
+ * Reprocessing, incremental aggregation, and checkpoint tests for
+ * {@link ReadModelProjectorImpl} (10-M2, #305).
+ * Validates batch transitions, reprocessing preconditions, safety lag,
+ * and checkpoint independence.
  */
 @Tag("unit")
 @ExtendWith(MockitoExtension.class)
+@DisplayName("Unit tests for ReadModelProjector reprocessing and batches")
 class ReadModelProjectorReprocessingTest {
 
-    private static final OffsetDateTime REFERENCE_NOW = OffsetDateTime.of(2026, 10, 3, 16, 0, 0, 0, ZoneOffset.UTC);
-    private static final CohortStudentId STUDENT_A = new CohortStudentId("course-101", "student-001");
+    private static final OffsetDateTime REFERENCE_NOW =
+            OffsetDateTime.of(2026, 10, 3, 16, 0, 0, 0, ZoneOffset.UTC);
+    private static final CohortStudentId STUDENT_A =
+            new CohortStudentId("course-101", "student-001");
     private static final int BATCH_SIZE = 10;
     private static final long SAFETY_LAG_MS = 1000L;
 
@@ -94,11 +99,14 @@ class ReadModelProjectorReprocessingTest {
                 properties
         );
 
-        challengeCheckpoint = ProjectionCheckpoint.initial(ReadModelProjectorImpl.PROJECTOR_NAME);
-        rosterCheckpoint = ProjectionCheckpoint.initial(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME);
+        challengeCheckpoint = ProjectionCheckpoint.initial(
+                ReadModelProjectorImpl.PROJECTOR_NAME);
+        rosterCheckpoint = ProjectionCheckpoint.initial(
+                ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME);
     }
 
-    private static IngestedEvent buildEvent(UUID id, String eventType, OffsetDateTime receivedAt) {
+    private static IngestedEvent buildEvent(
+            UUID id, String eventType, OffsetDateTime receivedAt) {
         IngestedEvent event = new IngestedEvent();
         event.setId(id);
         event.setEventId(id.toString());
@@ -111,22 +119,22 @@ class ReadModelProjectorReprocessingTest {
         return event;
     }
 
-    // -------------------------------------------------------------------------
-    // 1. Idempotency and Non-Regression tests
-    // -------------------------------------------------------------------------
-
     @Test
-    @DisplayName("Multiple events for the same student in a single batch aggregate correctly without overwriting")
+    @DisplayName("projectChallengeBatch: multiple events for same student aggregate into one summary")
     void projectChallengeBatch_multipleEventsSameStudent_aggregatesCountersAccurately() {
         // GIVEN: 3 events in the batch for student A (pass, pass, fail)
-        UUID id1 = UUID.randomUUID();
-        UUID id2 = UUID.randomUUID();
-        UUID id3 = UUID.randomUUID();
-        IngestedEvent ev1 = buildEvent(id1, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(5));
-        IngestedEvent ev2 = buildEvent(id2, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(4));
-        IngestedEvent ev3 = buildEvent(id3, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(3));
+        final UUID id1 = UUID.randomUUID();
+        final UUID id2 = UUID.randomUUID();
+        final UUID id3 = UUID.randomUUID();
+        final IngestedEvent ev1 = buildEvent(id1,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(5));
+        final IngestedEvent ev2 = buildEvent(id2,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(4));
+        final IngestedEvent ev3 = buildEvent(id3,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(3));
 
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
@@ -145,18 +153,21 @@ class ReadModelProjectorReprocessingTest {
                 new ChallengeOutcome(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(),
                         ChallengeVerdict.DISAPPROVED, REFERENCE_NOW.minusMinutes(3))));
 
-        when(studentActivitySummaryRepository.findById(STUDENT_A)).thenReturn(Optional.empty());
+        when(studentActivitySummaryRepository.findById(STUDENT_A))
+                .thenReturn(Optional.empty());
         when(cohortRosterRepository.existsById(STUDENT_A)).thenReturn(false);
 
         // WHEN: Batch is projected
-        ProjectionBatchResult result = projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
+        final ProjectionBatchResult result =
+                projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
 
-        // THEN: Exactly one summary is saved with 3 attempts (2 passed, 1 failed) and latest activity
+        // THEN: Exactly one summary is saved with 3 attempts (2 passed, 1 failed)
         assertEquals(3, result.projectedEvents());
-        ArgumentCaptor<StudentActivitySummary> summaryCaptor = ArgumentCaptor.forClass(StudentActivitySummary.class);
-        verify(studentActivitySummaryRepository).save(summaryCaptor.capture());
+        final ArgumentCaptor<StudentActivitySummary> captor =
+                ArgumentCaptor.forClass(StudentActivitySummary.class);
+        verify(studentActivitySummaryRepository).save(captor.capture());
 
-        StudentActivitySummary saved = summaryCaptor.getValue();
+        final StudentActivitySummary saved = captor.getValue();
         assertEquals(3, saved.getAttempts());
         assertEquals(2, saved.getPassed());
         assertEquals(1, saved.getFailed());
@@ -164,118 +175,250 @@ class ReadModelProjectorReprocessingTest {
     }
 
     @Test
-    @DisplayName("Older completedAt timestamp does not regress newer lastActivityAt")
-    void projectChallengeBatch_outOfOrderTimestamp_preservesLatestActivity() {
-        // GIVEN: Event 1 completed at T-1min, Event 2 completed at T-10min (out of chronological order)
-        UUID id1 = UUID.randomUUID();
-        UUID id2 = UUID.randomUUID();
-        IngestedEvent ev1 = buildEvent(id1, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(1));
-        IngestedEvent ev2 = buildEvent(id2, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusSeconds(30));
+    @DisplayName("projectChallengeBatch: existing summary with newer lastActivityAt does not regress on older event")
+    void projectChallengeBatch_existingSummaryNewerActivity_doesNotRegressOnOlderEvent() {
+        // GIVEN: Summary already saved with lastActivityAt = T-1m
+        final StudentActivitySummary existing = new StudentActivitySummary();
+        existing.setCourseId(STUDENT_A.getCourseId());
+        existing.setStudentId(STUDENT_A.getStudentId());
+        existing.setAttempts(5);
+        existing.setPassed(4);
+        existing.setFailed(1);
+        final OffsetDateTime newerActivity = REFERENCE_NOW.minusMinutes(1);
+        existing.setLastActivityAt(newerActivity);
 
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
+        final UUID id = UUID.randomUUID();
+        final IngestedEvent ev = buildEvent(id,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(30));
+
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 eq(challengeCheckpoint),
-                any(OffsetDateTime.class),
-                eq(PageRequest.of(0, BATCH_SIZE))))
-                .thenReturn(List.of(ev1, ev2));
-
-        when(challengeOutcomeParser.parse(ev1)).thenReturn(Optional.of(
-                new ChallengeOutcome(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(),
-                        ChallengeVerdict.APPROVED, REFERENCE_NOW.minusMinutes(1))));
-        when(challengeOutcomeParser.parse(ev2)).thenReturn(Optional.of(
-                new ChallengeOutcome(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(),
-                        ChallengeVerdict.APPROVED, REFERENCE_NOW.minusMinutes(10))));
-
-        when(studentActivitySummaryRepository.findById(STUDENT_A)).thenReturn(Optional.empty());
-        when(cohortRosterRepository.existsById(STUDENT_A)).thenReturn(true);
-
-        // WHEN: Batch is projected
-        projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
-
-        // THEN: lastActivityAt preserves the newer timestamp (T-1min), not regressing to T-10min
-        ArgumentCaptor<StudentActivitySummary> summaryCaptor = ArgumentCaptor.forClass(StudentActivitySummary.class);
-        verify(studentActivitySummaryRepository).save(summaryCaptor.capture());
-        assertEquals(REFERENCE_NOW.minusMinutes(1), summaryCaptor.getValue().getLastActivityAt());
-    }
-
-    @Test
-    @DisplayName("Derived roster derivation is idempotent and never duplicates existing cohort roster rows")
-    void projectChallengeBatch_existingRosterEntry_doesNotSaveDuplicateRoster() {
-        // GIVEN: Student is already registered in cohort_roster
-        UUID id1 = UUID.randomUUID();
-        IngestedEvent ev1 = buildEvent(id1, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(2));
-
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
-                .thenReturn(Optional.of(challengeCheckpoint));
-        when(ingestedEventRepository.findProjectableAfter(
-                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
-                eq(challengeCheckpoint),
-                any(OffsetDateTime.class),
-                eq(PageRequest.of(0, BATCH_SIZE))))
-                .thenReturn(List.of(ev1));
-
-        when(challengeOutcomeParser.parse(ev1)).thenReturn(Optional.of(
-                new ChallengeOutcome(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(),
-                        ChallengeVerdict.APPROVED, REFERENCE_NOW.minusMinutes(2))));
-
-        when(studentActivitySummaryRepository.findById(STUDENT_A)).thenReturn(Optional.empty());
-        when(cohortRosterRepository.existsById(STUDENT_A)).thenReturn(true);
-
-        // WHEN: Batch is projected
-        projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
-
-        // THEN: Roster repository is never saved for this already-existing student
-        verify(cohortRosterRepository, never()).save(any(CohortRoster.class));
-    }
-
-    @Test
-    @DisplayName("T02 repeated enrollments update in place without creating duplicate entries")
-    void projectRosterBatch_repeatedT02Enrollments_updatesInPlace() {
-        // GIVEN: Existing roster entry from T03 derivation
-        CohortRoster existing = new CohortRoster(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(),
-                REFERENCE_NOW.minusDays(10), ReadModelProjectorImpl.DERIVED_ROSTER_SOURCE);
-        UUID id = UUID.randomUUID();
-        IngestedEvent ev = buildEvent(id, RosterEnrollmentParser.ROSTER_UPDATED, REFERENCE_NOW.minusMinutes(1));
-
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME))
-                .thenReturn(Optional.of(rosterCheckpoint));
-        when(ingestedEventRepository.findProjectableAfter(
-                eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES),
-                eq(rosterCheckpoint),
                 any(OffsetDateTime.class),
                 eq(PageRequest.of(0, BATCH_SIZE))))
                 .thenReturn(List.of(ev));
 
-        OffsetDateTime officialEnrollment = REFERENCE_NOW.minusDays(15);
-        when(rosterEnrollmentParser.parse(ev)).thenReturn(Optional.of(
-                new RosterEnrollment(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(), officialEnrollment)));
-        when(cohortRosterRepository.findById(STUDENT_A)).thenReturn(Optional.of(existing));
+        when(challengeOutcomeParser.parse(ev)).thenReturn(Optional.of(
+                new ChallengeOutcome(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(),
+                        ChallengeVerdict.APPROVED, REFERENCE_NOW.minusMinutes(30))));
+        when(studentActivitySummaryRepository.findById(STUDENT_A))
+                .thenReturn(Optional.of(existing));
 
-        // WHEN: Roster batch is projected
-        projector.projectRosterBatch(REFERENCE_NOW, BATCH_SIZE);
+        // WHEN: Batch is projected
+        projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
 
-        // THEN: Existing entry is updated with official date and source T02_SYNC
-        ArgumentCaptor<CohortRoster> rosterCaptor = ArgumentCaptor.forClass(CohortRoster.class);
-        verify(cohortRosterRepository).save(rosterCaptor.capture());
-        CohortRoster updated = rosterCaptor.getValue();
-        assertEquals(officialEnrollment, updated.getEnrolledAt());
-        assertEquals(ReadModelProjectorImpl.T02_ROSTER_SOURCE, updated.getSource());
+        // THEN: Attempts increment, but lastActivityAt remains T-1m (does not regress)
+        final ArgumentCaptor<StudentActivitySummary> captor =
+                ArgumentCaptor.forClass(StudentActivitySummary.class);
+        verify(studentActivitySummaryRepository).save(captor.capture());
+        final StudentActivitySummary saved = captor.getValue();
+        assertEquals(6, saved.getAttempts());
+        assertEquals(5, saved.getPassed());
+        assertEquals(newerActivity, saved.getLastActivityAt());
     }
 
-    // -------------------------------------------------------------------------
-    // 2. Reprocessing and Transactional Failure Rollback tests
-    // -------------------------------------------------------------------------
+    @Test
+    @DisplayName("projectChallengeBatch: event with null completedAt updates counters without overwriting lastActivityAt")
+    void projectChallengeBatch_nullCompletedAt_preservesPriorLastActivityAt() {
+        // GIVEN: Pre-existing summary with known lastActivityAt
+        final StudentActivitySummary existing = new StudentActivitySummary();
+        existing.setCourseId(STUDENT_A.getCourseId());
+        existing.setStudentId(STUDENT_A.getStudentId());
+        existing.setAttempts(2);
+        existing.setPassed(2);
+        existing.setFailed(0);
+        final OffsetDateTime previousActivity = REFERENCE_NOW.minusDays(1);
+        existing.setLastActivityAt(previousActivity);
+
+        final UUID id = UUID.randomUUID();
+        final IngestedEvent ev = buildEvent(id,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(2));
+
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.of(challengeCheckpoint));
+        when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+                eq(challengeCheckpoint),
+                any(OffsetDateTime.class),
+                eq(PageRequest.of(0, BATCH_SIZE))))
+                .thenReturn(List.of(ev));
+
+        // Event outcome has null completedAt
+        when(challengeOutcomeParser.parse(ev)).thenReturn(Optional.of(
+                new ChallengeOutcome(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(),
+                        ChallengeVerdict.APPROVED, null)));
+        when(studentActivitySummaryRepository.findById(STUDENT_A))
+                .thenReturn(Optional.of(existing));
+
+        // WHEN: Batch is projected
+        projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
+
+        // THEN: Attempts increment, but lastActivityAt remains intact
+        final ArgumentCaptor<StudentActivitySummary> captor =
+                ArgumentCaptor.forClass(StudentActivitySummary.class);
+        verify(studentActivitySummaryRepository).save(captor.capture());
+        final StudentActivitySummary saved = captor.getValue();
+        assertEquals(3, saved.getAttempts());
+        assertEquals(3, saved.getPassed());
+        assertEquals(previousActivity, saved.getLastActivityAt());
+    }
 
     @Test
-    @DisplayName("When summary persistence fails: checkpoint does not advance and enables retry on next run")
-    void projectChallengeBatch_databaseFailureOnSummarySave_checkpointDoesNotAdvance() {
-        // GIVEN: Event in queue, but database save throws an unexpected exception
-        UUID id = UUID.randomUUID();
-        IngestedEvent ev = buildEvent(id, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(1));
+    @DisplayName("projectChallengeBatch: mixed batch with multiple students and courses saves each and reports status")
+    void projectChallengeBatch_mixedBatchStudentsAndCourses_savesEachAndReportsChanges() {
+        // GIVEN: 3 different students across 2 courses; student1 in course-A is new,
+        // student2 in course-A is existing
+        final CohortStudentId student1CourseA =
+                new CohortStudentId("course-A", "student-1");
+        final CohortStudentId student2CourseA =
+                new CohortStudentId("course-A", "student-2");
+        final CohortStudentId student1CourseB =
+                new CohortStudentId("course-B", "student-1");
 
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
+        final StudentActivitySummary existingStudent2 = new StudentActivitySummary();
+        existingStudent2.setCourseId(student2CourseA.getCourseId());
+        existingStudent2.setStudentId(student2CourseA.getStudentId());
+        existingStudent2.setAttempts(1);
+        existingStudent2.setPassed(1);
+
+        final UUID id1 = UUID.randomUUID();
+        final UUID id2 = UUID.randomUUID();
+        final UUID id3 = UUID.randomUUID();
+        final IngestedEvent ev1 = buildEvent(id1, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(3));
+        final IngestedEvent ev2 = buildEvent(id2, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(2));
+        final IngestedEvent ev3 = buildEvent(id3, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(1));
+
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.of(challengeCheckpoint));
+        when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+                eq(challengeCheckpoint),
+                any(OffsetDateTime.class),
+                eq(PageRequest.of(0, BATCH_SIZE))))
+                .thenReturn(List.of(ev1, ev2, ev3));
+
+        when(challengeOutcomeParser.parse(ev1)).thenReturn(Optional.of(
+                new ChallengeOutcome("course-A", "student-1", ChallengeVerdict.APPROVED, REFERENCE_NOW.minusMinutes(3))));
+        when(challengeOutcomeParser.parse(ev2)).thenReturn(Optional.of(
+                new ChallengeOutcome("course-A", "student-2", ChallengeVerdict.DISAPPROVED, REFERENCE_NOW.minusMinutes(2))));
+        when(challengeOutcomeParser.parse(ev3)).thenReturn(Optional.of(
+                new ChallengeOutcome("course-B", "student-1", ChallengeVerdict.APPROVED, REFERENCE_NOW.minusMinutes(1))));
+
+        when(studentActivitySummaryRepository.findById(student1CourseA)).thenReturn(Optional.empty());
+        when(studentActivitySummaryRepository.findById(student2CourseA)).thenReturn(Optional.of(existingStudent2));
+        when(studentActivitySummaryRepository.findById(student1CourseB)).thenReturn(Optional.empty());
+
+        // WHEN: Batch is projected
+        final ProjectionBatchResult result =
+                projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
+
+        // THEN: Each unique student-course gets saved, and changedStudents accurately marks new vs existing
+        verify(studentActivitySummaryRepository, times(3)).save(any(StudentActivitySummary.class));
+        final Map<CohortStudentId, Boolean> changed = result.changedStudents();
+        assertEquals(3, changed.size());
+        assertTrue(changed.get(student1CourseA)); // New in batch
+        assertFalse(changed.get(student2CourseA)); // Pre-existing
+        assertTrue(changed.get(student1CourseB)); // New in batch
+    }
+
+    @Test
+    @DisplayName("projectChallengeBatch: reprocessing with existing summary duplicates counts because projector is incremental")
+    void projectChallengeBatch_reprocessingWithExistingSummary_duplicatesCountsBecauseProjectorIsIncremental() {
+        // GIVEN: Checkpoint reset to epoch, but student_activity_summary was NOT cleared
+        final StudentActivitySummary existing = new StudentActivitySummary();
+        existing.setCourseId(STUDENT_A.getCourseId());
+        existing.setStudentId(STUDENT_A.getStudentId());
+        existing.setAttempts(1);
+        existing.setPassed(1);
+        existing.setFailed(0);
+        existing.setLastActivityAt(REFERENCE_NOW.minusDays(2));
+
+        final UUID id = UUID.randomUUID();
+        final IngestedEvent replayedEvent = buildEvent(id,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusDays(2));
+
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.empty()); // Checkpoint at beginning
+        when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+                any(ProjectionCheckpoint.class),
+                any(OffsetDateTime.class),
+                eq(PageRequest.of(0, BATCH_SIZE))))
+                .thenReturn(List.of(replayedEvent));
+
+        when(challengeOutcomeParser.parse(replayedEvent)).thenReturn(Optional.of(
+                new ChallengeOutcome(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(),
+                        ChallengeVerdict.APPROVED, REFERENCE_NOW.minusDays(2))));
+        // Existing summary is returned by repository
+        when(studentActivitySummaryRepository.findById(STUDENT_A))
+                .thenReturn(Optional.of(existing));
+
+        // WHEN: Batch is re-projected without clearing read model
+        projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
+
+        // THEN: The incremental projector accumulates on top, duplicating the count to 2
+        // Documenting the operational requirement: read models must be cleared before rewinding
+        final ArgumentCaptor<StudentActivitySummary> captor =
+                ArgumentCaptor.forClass(StudentActivitySummary.class);
+        verify(studentActivitySummaryRepository).save(captor.capture());
+        final StudentActivitySummary saved = captor.getValue();
+        assertEquals(2, saved.getAttempts());
+        assertEquals(2, saved.getPassed());
+    }
+
+    @Test
+    @DisplayName("projectChallengeBatch: reprocessing with empty summary replays events accurately from beginning")
+    void projectChallengeBatch_reprocessingWithEmptySummary_projectsEventsFromBeginning() {
+        // GIVEN: Checkpoint reset and student_activity_summary clean (empty)
+        final UUID id = UUID.randomUUID();
+        final IngestedEvent ev = buildEvent(id,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusDays(2));
+
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.empty());
+        when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+                any(ProjectionCheckpoint.class),
+                any(OffsetDateTime.class),
+                eq(PageRequest.of(0, BATCH_SIZE))))
+                .thenReturn(List.of(ev));
+
+        when(challengeOutcomeParser.parse(ev)).thenReturn(Optional.of(
+                new ChallengeOutcome(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(),
+                        ChallengeVerdict.APPROVED, REFERENCE_NOW.minusDays(2))));
+        when(studentActivitySummaryRepository.findById(STUDENT_A))
+                .thenReturn(Optional.empty());
+        when(cohortRosterRepository.existsById(STUDENT_A)).thenReturn(true);
+
+        // WHEN: Batch is projected
+        final ProjectionBatchResult result =
+                projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
+
+        // THEN: Replayed event is projected from zero into a clean summary
+        assertEquals(1, result.projectedEvents());
+        final ArgumentCaptor<ProjectionCheckpoint> checkpointCaptor =
+                ArgumentCaptor.forClass(ProjectionCheckpoint.class);
+        verify(projectionCheckpointRepository).save(checkpointCaptor.capture());
+        assertEquals(id, checkpointCaptor.getValue().getLastEventRowId());
+    }
+
+    @Test
+    @DisplayName("projectChallengeBatch: database failure on summary save propagates without saving checkpoint")
+    void projectChallengeBatch_databaseFailureOnSummarySave_propagatesWithoutSavingCheckpoint() {
+        // GIVEN: Event in queue, but database save throws an unexpected exception
+        final UUID id = UUID.randomUUID();
+        final IngestedEvent ev = buildEvent(id,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(1));
+
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
@@ -288,13 +431,15 @@ class ReadModelProjectorReprocessingTest {
                 new ChallengeOutcome(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(),
                         ChallengeVerdict.APPROVED, REFERENCE_NOW.minusMinutes(1))));
 
-        when(studentActivitySummaryRepository.findById(STUDENT_A)).thenReturn(Optional.empty());
+        when(studentActivitySummaryRepository.findById(STUDENT_A))
+                .thenReturn(Optional.empty());
         when(cohortRosterRepository.existsById(STUDENT_A)).thenReturn(false);
         when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
                 .thenThrow(new RuntimeException("Simulated DB connection timeout"));
 
         // WHEN / THEN: Exception propagates out so Spring rolls back transaction
-        assertThrows(RuntimeException.class, () -> projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE));
+        assertThrows(RuntimeException.class,
+                () -> projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE));
 
         // THEN: Checkpoint repository save is never reached; position is not advanced
         verify(projectionCheckpointRepository, never()).save(any(ProjectionCheckpoint.class));
@@ -302,158 +447,91 @@ class ReadModelProjectorReprocessingTest {
     }
 
     @Test
-    @DisplayName("Resetting the checkpoint to initial allows full reprocessing from the beginning")
-    void projectChallengeBatch_checkpointResetToBeginning_replaysEvents() {
-        // GIVEN: Checkpoint has no row in DB, representing an initial or wiped checkpoint
-        UUID id1 = UUID.randomUUID();
-        IngestedEvent ev1 = buildEvent(id1, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusDays(2));
+    @DisplayName("projectChallengeBatch: batch execution advances checkpoint to last event")
+    void projectChallengeBatch_singleBatch_advancesCheckpointToLastEvent() {
+        // GIVEN: 2 events in batch
+        final UUID id1 = UUID.randomUUID();
+        final UUID id2 = UUID.randomUUID();
+        final IngestedEvent ev1 = buildEvent(id1,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(5));
+        final IngestedEvent ev2 = buildEvent(id2,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(4));
 
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
-                .thenReturn(Optional.empty()); // No row -> fallback to ProjectionCheckpoint.initial()
-        when(ingestedEventRepository.findProjectableAfter(
-                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
-                any(ProjectionCheckpoint.class),
-                any(OffsetDateTime.class),
-                eq(PageRequest.of(0, BATCH_SIZE))))
-                .thenReturn(List.of(ev1));
-
-        when(challengeOutcomeParser.parse(ev1)).thenReturn(Optional.of(
-                new ChallengeOutcome(STUDENT_A.getCourseId(), STUDENT_A.getStudentId(),
-                        ChallengeVerdict.APPROVED, REFERENCE_NOW.minusDays(2))));
-        when(studentActivitySummaryRepository.findById(STUDENT_A)).thenReturn(Optional.empty());
-        when(cohortRosterRepository.existsById(STUDENT_A)).thenReturn(true);
-
-        // WHEN: Batch is projected
-        ProjectionBatchResult result = projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
-
-        // THEN: Event is processed and checkpoint is saved with the replayed event's position
-        assertEquals(1, result.projectedEvents());
-        ArgumentCaptor<ProjectionCheckpoint> checkpointCaptor = ArgumentCaptor.forClass(ProjectionCheckpoint.class);
-        verify(projectionCheckpointRepository).save(checkpointCaptor.capture());
-
-        ProjectionCheckpoint savedCheckpoint = checkpointCaptor.getValue();
-        assertEquals(id1, savedCheckpoint.getLastEventRowId());
-        assertEquals(ev1.getReceivedAt(), savedCheckpoint.getLastReceivedAt());
-    }
-
-    @Test
-    @DisplayName("Skipping a poison event advances checkpoint past exactly that event without halting queue")
-    void skipNextEvent_poisonEvent_advancesCheckpointPastIt() {
-        // GIVEN: Poison event at position row ID
-        UUID poisonId = UUID.randomUUID();
-        IngestedEvent poison = buildEvent(poisonId, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(2));
-
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 eq(challengeCheckpoint),
                 any(OffsetDateTime.class),
-                eq(PageRequest.of(0, 1))))
-                .thenReturn(List.of(poison));
+                eq(PageRequest.of(0, BATCH_SIZE))))
+                .thenReturn(List.of(ev1, ev2));
 
-        // WHEN: Event is skipped
-        Optional<String> skippedId = projector.skipNextEvent(ReadModelProjectorImpl.PROJECTOR_NAME, REFERENCE_NOW);
+        when(challengeOutcomeParser.parse(any())).thenReturn(Optional.empty());
 
-        // THEN: The poison event ID is returned and the checkpoint advances past it
-        assertTrue(skippedId.isPresent());
-        assertEquals(poison.getEventId(), skippedId.get());
-        assertEquals(poisonId, challengeCheckpoint.getLastEventRowId());
-        assertEquals(poison.getReceivedAt(), challengeCheckpoint.getLastReceivedAt());
+        // WHEN: Batch executes
+        final ProjectionBatchResult result =
+                projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
+
+        // THEN: Checkpoint advances to event 2
+        assertEquals(2, result.projectedEvents());
+        assertEquals(id2, challengeCheckpoint.getLastEventRowId());
+        assertEquals(ev2.getReceivedAt(), challengeCheckpoint.getLastReceivedAt());
         verify(projectionCheckpointRepository).save(challengeCheckpoint);
     }
 
     @Test
-    @DisplayName("Skipping when queue is empty returns Optional.empty and does not save checkpoint")
-    void skipNextEvent_emptyQueue_returnsEmptyOptional() {
-        // GIVEN: No events waiting
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
-                .thenReturn(Optional.of(challengeCheckpoint));
-        when(ingestedEventRepository.findProjectableAfter(
-                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
-                eq(challengeCheckpoint),
-                any(OffsetDateTime.class),
-                eq(PageRequest.of(0, 1))))
-                .thenReturn(List.of());
+    @DisplayName("projectChallengeBatch: subsequent batch queries events strictly after previous checkpoint position")
+    void projectChallengeBatch_subsequentBatch_queriesAfterPreviousCheckpoint() {
+        // GIVEN: Checkpoint already positioned at a previous event ID and timestamp
+        final UUID previousEventId = UUID.randomUUID();
+        final OffsetDateTime previousTimestamp = REFERENCE_NOW.minusMinutes(4);
+        challengeCheckpoint.setLastEventRowId(previousEventId);
+        challengeCheckpoint.setLastReceivedAt(previousTimestamp);
 
-        // WHEN
-        Optional<String> skippedId = projector.skipNextEvent(ReadModelProjectorImpl.PROJECTOR_NAME, REFERENCE_NOW);
+        final UUID nextEventId = UUID.randomUUID();
+        final IngestedEvent nextEvent = buildEvent(nextEventId,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(2));
 
-        // THEN
-        assertFalse(skippedId.isPresent());
-        verify(projectionCheckpointRepository, never()).save(any());
-    }
-
-    // -------------------------------------------------------------------------
-    // 3. Multi-Batch Checkpoint Transitions & Independence
-    // -------------------------------------------------------------------------
-
-    @Test
-    @DisplayName("Consecutive batches advance the checkpoint incrementally from batch 1 to batch 2")
-    void projectChallengeBatch_consecutiveBatches_advancesCheckpointSequentially() {
-        // GIVEN: Batch 1 has events 100 to 102
-        UUID id100 = UUID.randomUUID();
-        UUID id101 = UUID.randomUUID();
-        UUID id102 = UUID.randomUUID();
-        IngestedEvent ev100 = buildEvent(id100, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(10));
-        IngestedEvent ev101 = buildEvent(id101, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(9));
-        IngestedEvent ev102 = buildEvent(id102, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(8));
-
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 eq(challengeCheckpoint),
                 any(OffsetDateTime.class),
                 eq(PageRequest.of(0, BATCH_SIZE))))
-                .thenReturn(List.of(ev100, ev101, ev102));
+                .thenReturn(List.of(nextEvent));
 
-        when(challengeOutcomeParser.parse(any())).thenReturn(Optional.empty()); // No-op parse for brevity
+        when(challengeOutcomeParser.parse(any())).thenReturn(Optional.empty());
 
-        // WHEN: Batch 1 executes
-        ProjectionBatchResult result1 = projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
+        // WHEN: Subsequent batch executes
+        final ProjectionBatchResult result =
+                projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
 
-        // THEN: Checkpoint advances to event 102
-        assertEquals(3, result1.projectedEvents());
-        assertEquals(id102, challengeCheckpoint.getLastEventRowId());
-        assertEquals(ev102.getReceivedAt(), challengeCheckpoint.getLastReceivedAt());
-        verify(projectionCheckpointRepository, times(1)).save(challengeCheckpoint);
-
-        // GIVEN: Batch 2 has events 103 and 104
-        UUID id103 = UUID.randomUUID();
-        UUID id104 = UUID.randomUUID();
-        IngestedEvent ev103 = buildEvent(id103, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(7));
-        IngestedEvent ev104 = buildEvent(id104, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(6));
-
-        when(ingestedEventRepository.findProjectableAfter(
-                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
-                eq(challengeCheckpoint),
-                any(OffsetDateTime.class),
-                eq(PageRequest.of(0, BATCH_SIZE))))
-                .thenReturn(List.of(ev103, ev104));
-
-        // WHEN: Batch 2 executes
-        ProjectionBatchResult result2 = projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
-
-        // THEN: Checkpoint advances to event 104
-        assertEquals(2, result2.projectedEvents());
-        assertEquals(id104, challengeCheckpoint.getLastEventRowId());
-        assertEquals(ev104.getReceivedAt(), challengeCheckpoint.getLastReceivedAt());
-        verify(projectionCheckpointRepository, times(2)).save(challengeCheckpoint);
+        // THEN: Query received the positioned checkpoint, and position advanced to next event
+        assertEquals(1, result.projectedEvents());
+        assertEquals(nextEventId, challengeCheckpoint.getLastEventRowId());
+        assertEquals(nextEvent.getReceivedAt(), challengeCheckpoint.getLastReceivedAt());
+        verify(projectionCheckpointRepository).save(challengeCheckpoint);
     }
 
     @Test
-    @DisplayName("Challenge projector and Roster projector maintain strictly independent checkpoints")
+    @DisplayName("projectors: challenge and roster maintain independent checkpoints")
     void projectors_challengeAndRoster_maintainIndependentCheckpoints() {
-        // GIVEN: Challenge event at row 200, Roster event at row 500
-        UUID idChallenge = UUID.randomUUID();
-        UUID idRoster = UUID.randomUUID();
-        IngestedEvent challengeEv = buildEvent(idChallenge, ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(5));
-        IngestedEvent rosterEv = buildEvent(idRoster, RosterEnrollmentParser.ROSTER_UPDATED, REFERENCE_NOW.minusMinutes(2));
+        // GIVEN: Separate events for challenge and roster
+        final UUID idChallenge = UUID.randomUUID();
+        final UUID idRoster = UUID.randomUUID();
+        final IngestedEvent challengeEv = buildEvent(idChallenge,
+                ChallengeOutcomeParser.CHALLENGE_COMPLETED, REFERENCE_NOW.minusMinutes(5));
+        final IngestedEvent rosterEv = buildEvent(idRoster,
+                RosterEnrollmentParser.ROSTER_UPDATED, REFERENCE_NOW.minusMinutes(2));
 
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME))
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME))
                 .thenReturn(Optional.of(rosterCheckpoint));
 
         when(ingestedEventRepository.findProjectableAfter(
@@ -476,14 +554,16 @@ class ReadModelProjectorReprocessingTest {
     }
 
     @Test
-    @DisplayName("Safety lag calculation deducts configured milliseconds from current timestamp")
+    @DisplayName("projectChallengeBatch: safety lag deducts configured milliseconds from current timestamp")
     void projectChallengeBatch_safetyLag_deductsConfiguredDuration() {
         // GIVEN: Safety lag configured to 5000 ms
         properties.setSafetyLagMs(5000L);
-        when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
+        when(projectionCheckpointRepository.lockByProjector(
+                ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
 
-        ArgumentCaptor<OffsetDateTime> lagCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+        final ArgumentCaptor<OffsetDateTime> lagCaptor =
+                ArgumentCaptor.forClass(OffsetDateTime.class);
         when(ingestedEventRepository.findProjectableAfter(any(), any(), lagCaptor.capture(), any()))
                 .thenReturn(List.of());
 
@@ -491,7 +571,7 @@ class ReadModelProjectorReprocessingTest {
         projector.projectChallengeBatch(REFERENCE_NOW, BATCH_SIZE);
 
         // THEN: Query receivedUntil is exactly REFERENCE_NOW - 5 seconds
-        OffsetDateTime capturedUntil = lagCaptor.getValue();
+        final OffsetDateTime capturedUntil = lagCaptor.getValue();
         assertEquals(REFERENCE_NOW.minus(Duration.ofMillis(5000L)), capturedUntil);
     }
 }

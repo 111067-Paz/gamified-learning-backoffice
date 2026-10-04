@@ -211,6 +211,21 @@ Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida;
 
 ---
 
+## 🔄 Reproceso de Read Models (Proyector HU10/HU11)
+
+El proyector de actividad de estudiantes (`ReadModelProjectorImpl`) opera de forma **estrictamente incremental**: acumula contadores (`attempts += 1`, `passed += 1`) a medida que consume eventos de `challenge_completed` y `challenge_failed` a partir de un cursor de avance (`reporting.projection_checkpoint`).
+
+El proyector **no** almacena una bitácora granular de IDs de eventos procesados en la tabla de resumen (`reporting.student_activity_summary`). Por este motivo, si se reinicia o rebobina el cursor de checkpoint a `0` sin limpiar previamente la tabla de resumen, los eventos re-leídos **duplicarán los contadores** (comportamiento validado en `ReadModelProjectorReprocessingTest`).
+
+### Procedimiento operativo obligatorio para Replay / Reproceso completo:
+Para regenerar de forma segura el read model desde el origen de eventos:
+1. **Detener la ingesta/proyector:** Pausar o suspender temporalmente la ejecución del scheduler o consumidor del proyector.
+2. **Limpiar el Read Model:** Ejecutar `TRUNCATE TABLE reporting.student_activity_summary;` para eliminar las agregaciones previas.
+3. **Reiniciar el Checkpoint:** Actualizar `reporting.projection_checkpoint` para la proyección deseada (ej. `CHALLENGE_ACTIVITY`) reseteando `last_event_row_id = 0` y `last_received_at = '1970-01-01 00:00:00+00'`.
+4. **Reanudar la ejecución:** Reactivar el servicio proyector para procesar secuencialmente el histórico de eventos desde el principio sin duplicación.
+
+---
+
 ## 🌿 Flujo de ramas (GitFlow obligatorio)
 
 ```

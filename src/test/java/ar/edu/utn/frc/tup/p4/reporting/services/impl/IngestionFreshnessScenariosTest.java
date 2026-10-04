@@ -234,4 +234,34 @@ class IngestionFreshnessScenariosTest {
         assertEquals(1L, stats.getDeadLettered());
         assertEquals(0L, ingestedEventRepository.count());
     }
+
+    @Test
+    @DisplayName("Scenario 4: dynamic PAR-23 adjustment recalculates stale threshold immediately")
+    void findAllSourceStats_dynamicPar23Adjustment_recalculatesStaleStatusImmediately() {
+        // GIVEN: Team has an event recorded 12 minutes ago, and PAR-23 is initially 15 minutes
+        givenLastEventMinutesAgo(TEAM, 12L);
+
+        // WHEN: Stats are queried with initial threshold of 15
+        SourceIngestionStatsDto initialStats = statsOf(TEAM);
+
+        // THEN: 12 minutes is <= 15 minutes, so the team is fresh
+        assertFalse(initialStats.isStale());
+        assertEquals(12L, initialStats.getMinutesSinceLastEvent());
+        assertEquals(15, initialStats.getThresholdMinutes());
+
+        // GIVEN: PAR-23 is dynamically lowered from 15 to 10 minutes
+        when(globalParameterService.findByKey(IngestionReportServiceImpl.FRESHNESS_PARAMETER_KEY))
+                .thenReturn(ParameterResponseDto.builder()
+                        .key(IngestionReportServiceImpl.FRESHNESS_PARAMETER_KEY)
+                        .value(10)
+                        .build());
+
+        // WHEN: Stats are re-queried without modifying stored events
+        SourceIngestionStatsDto updatedStats = statsOf(TEAM);
+
+        // THEN: 12 minutes is now > 10 minutes, so the team is immediately marked stale
+        assertTrue(updatedStats.isStale());
+        assertEquals(12L, updatedStats.getMinutesSinceLastEvent());
+        assertEquals(10, updatedStats.getThresholdMinutes());
+    }
 }
