@@ -204,6 +204,16 @@ docker compose -f .compose/docker-compose.yml up -d --build
 
 > H2 en memoria **no es un perfil de la app** — solo lo usa Maven automáticamente durante `mvn test` / `mvn verify`, con Flyway deshabilitado (`src/test/resources/application.properties`). No sirve para validar migraciones ni persistencia real.
 
+### Procesos programados (`@Scheduled`)
+
+Todos los procesos programados comparten un pool de hilos: el publicador del outbox, el proyector del read model y su recálculo de riesgo, la limpieza de exportaciones y los que se agreguen. Spring Boot usa **un solo hilo** por defecto: un proceso lento (por ejemplo, un lote grande del proyector) atrasaba a los demás, y el outbox dejaba de publicar mientras tanto.
+
+| Propiedad | Variable | Por defecto | Para qué |
+|---|---|---|---|
+| `spring.task.scheduling.pool.size` | `SCHEDULING_POOL_SIZE` | `4` | Hilos del scheduler. Si se agregan procesos programados, conviene que haya al menos uno por proceso |
+
+Un proceso nunca se solapa consigo mismo: la corrida siguiente se programa recién cuando termina la anterior. Además, `ReadModelProjectionJob.run()` y `refreshRisk()` son `synchronized`, así que no se pisan entre ellos.
+
 ---
 
 ## 🔒 Seguridad por fila de los reportes (RLS, V20)
