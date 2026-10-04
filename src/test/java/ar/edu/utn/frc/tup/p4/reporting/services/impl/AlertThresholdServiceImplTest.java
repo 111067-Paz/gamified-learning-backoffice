@@ -69,7 +69,7 @@ class AlertThresholdServiceImplTest {
         alertThresholdService = new AlertThresholdServiceImpl(
                 alertThresholdRepository,
                 alertRepository,
-                Optional.of(reportScopeResolver),
+                reportScopeResolver,
                 modelMapper,
                 new AlertThresholdValidator()
         );

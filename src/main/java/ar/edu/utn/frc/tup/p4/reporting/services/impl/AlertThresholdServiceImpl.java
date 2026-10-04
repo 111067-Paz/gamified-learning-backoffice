@@ -21,7 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -40,7 +39,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     private final AlertRepository alertRepository;
 
     /** Scope resolver applying RLS policies to the transaction. */
-    private final Optional<ReportScopeResolver> reportScopeResolver;
+    private final ReportScopeResolver reportScopeResolver;
 
     /** ModelMapper for entity-DTO transformations. */
     private final ModelMapper modelMapper;
@@ -182,9 +181,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     }
 
     private void applyAdminScope() {
-        if (reportScopeResolver.isPresent()) {
-            reportScopeResolver.get().resolve(null);
-        }
+        reportScopeResolver.resolve(null);
     }
 
     private void resolveActiveAlerts(final UUID thresholdId, final String resolutionReason) {

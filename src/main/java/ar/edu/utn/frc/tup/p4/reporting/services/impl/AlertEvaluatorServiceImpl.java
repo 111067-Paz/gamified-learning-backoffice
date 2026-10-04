@@ -10,19 +10,14 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertMetricCalculator;
-import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
-import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
-import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -39,7 +34,6 @@ import java.util.stream.Collectors;
 @Service
 @Slf4j
 @RequiredArgsConstructor
-@SuppressWarnings("PMD.GodClass")
 public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
 
     /** Repository managing configurable alert thresholds. */
@@ -51,14 +45,8 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     /** Calculator computing metric values for indicators. */
     private final AlertMetricCalculator alertMetricCalculator;
 
-    /** Tenant context for applying RLS scopes. */
-    private final TenantContext tenantContext;
-
     /** Scope resolver applying RLS policies to authenticated transactions. */
-    private final Optional<ReportScopeResolver> reportScopeResolver;
-
-    /** Transaction manager for isolated threshold evaluations. */
-    private final PlatformTransactionManager transactionManager;
+    private final ReportScopeResolver reportScopeResolver;
 
     /** ModelMapper for entity-DTO transformations. */
     private final ModelMapper modelMapper;
@@ -66,8 +54,8 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     /** Evaluation engine managing threshold checks and alert persistence. */
     private final AlertEvaluationEngine alertEvaluationEngine;
 
-    /** Provider for minimum CSAT sample size from PAR-18. */
-    private final MinimumSampleProvider minimumSampleProvider;
+    /** System-level evaluator executing batch background evaluations. */
+    private final AlertSystemEvaluator alertSystemEvaluator;
 
     /**
      * {@inheritDoc}
@@ -167,85 +155,7 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
      */
     @Override
     public List<AlertResponseDto> evaluateAll() {
-        final TransactionTemplate readOnlyTx = new TransactionTemplate(transactionManager);
-        readOnlyTx.setReadOnly(true);
-
-        final EvaluationTargets targets = loadEvaluationTargets(readOnlyTx);
-        if (targets == null || targets.thresholds() == null || targets.thresholds().isEmpty()) {
-            return List.of();
-        }
-
-        final int minimumSample = minimumSampleProvider.getMinimumSample();
-        final TransactionTemplate writeTx = new TransactionTemplate(transactionManager);
-        writeTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-
-        final List<AlertResponseDto> results = new ArrayList<>();
-        for (AlertThreshold threshold : targets.thresholds()) {
-            evaluateThresholdForCourses(
-                    threshold, targets.courses(), minimumSample, readOnlyTx, writeTx, results);
-        }
-
-        return results;
-    }
-
-    private EvaluationTargets loadEvaluationTargets(final TransactionTemplate readOnlyTx) {
-        return readOnlyTx.execute(status -> {
-            tenantContext.apply(ReportScope.all());
-            final List<AlertThreshold> thresholds =
-                    alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull();
-            final List<String> courses = alertMetricCalculator.getAvailableCourses();
-            return new EvaluationTargets(thresholds, courses);
-        });
-    }
-
-    private void evaluateThresholdForCourses(final AlertThreshold threshold,
-                                             final List<String> availableCourses,
-                                             final int minimumSample,
-                                             final TransactionTemplate readOnlyTx,
-                                             final TransactionTemplate writeTx,
-                                             final List<AlertResponseDto> results) {
-        final List<String> targetCourses = resolveCoursesForThreshold(threshold, availableCourses);
-        for (String courseId : targetCourses) {
-            evaluateCourseThresholdPair(threshold, courseId, minimumSample, readOnlyTx, writeTx)
-                    .ifPresent(results::add);
-        }
-    }
-
-    private List<String> resolveCoursesForThreshold(final AlertThreshold threshold,
-                                                    final List<String> availableCourses) {
-        if (threshold.getCourseId() != null) {
-            return List.of(threshold.getCourseId());
-        }
-        return availableCourses != null ? availableCourses : List.of();
-    }
-
-    private Optional<AlertResponseDto> evaluateCourseThresholdPair(final AlertThreshold threshold,
-                                                                   final String courseId,
-                                                                   final int minimumSample,
-                                                                   final TransactionTemplate readOnlyTx,
-                                                                   final TransactionTemplate writeTx) {
-        try {
-            final BigDecimal metricValue = readOnlyTx.execute(status -> {
-                tenantContext.apply(ReportScope.ofCourse(courseId));
-                return alertMetricCalculator.computeMetric(
-                        threshold.getIndicator(), courseId, minimumSample);
-            });
-
-            if (metricValue == null) {
-                return Optional.empty();
-            }
-
-            final Optional<Alert> alert = writeTx.execute(status -> {
-                tenantContext.apply(ReportScope.ofCourse(courseId));
-                return alertEvaluationEngine.evaluate(threshold, courseId, metricValue);
-            });
-
-            return alert.map(this::mapToResponse);
-        } catch (Exception ex) {
-            log.error("Failed to evaluate alert threshold id={} for course {}: {}",
-                    threshold.getId(), courseId, ex.getMessage(), ex);
-            return Optional.empty();
-        }
+        return alertSystemEvaluator.evaluateAll();
     }
 
     /**
@@ -271,15 +181,11 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     }
 
     private void applyScope(final String courseId) {
-        if (reportScopeResolver.isPresent()) {
-            reportScopeResolver.get().resolve(courseId);
-        }
+        reportScopeResolver.resolve(courseId);
     }
 
     private void applyAdminScope() {
-        if (reportScopeResolver.isPresent()) {
-            reportScopeResolver.get().resolve(null);
-        }
+        reportScopeResolver.resolve(null);
     }
 
     private AlertResponseDto mapToResponse(final Alert entity) {
@@ -289,8 +195,4 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
         }
         return dto;
     }
-
-    private record EvaluationTargets(List<AlertThreshold> thresholds, List<String> courses) { }
 }
-
-

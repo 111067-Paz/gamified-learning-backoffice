@@ -9,10 +9,8 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertMetricCalculator;
-import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
-import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
-import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -67,16 +65,10 @@ class AlertEvaluatorServiceImplTest {
     private AlertMetricCalculator alertMetricCalculator;
 
     @Mock
-    private TenantContext tenantContext;
-
-    @Mock
     private ReportScopeResolver reportScopeResolver;
 
     @Mock
-    private PlatformTransactionManager transactionManager;
-
-    @Mock
-    private MinimumSampleProvider minimumSampleProvider;
+    private AlertSystemEvaluator alertSystemEvaluator;
 
     private ModelMapper modelMapper;
 
@@ -89,12 +81,10 @@ class AlertEvaluatorServiceImplTest {
                 alertThresholdRepository,
                 alertRepository,
                 alertMetricCalculator,
-                tenantContext,
-                Optional.of(reportScopeResolver),
-                transactionManager,
+                reportScopeResolver,
                 modelMapper,
                 new AlertEvaluationEngine(alertRepository),
-                minimumSampleProvider
+                alertSystemEvaluator
         );
     }
 
@@ -417,7 +407,9 @@ class AlertEvaluatorServiceImplTest {
         // THEN
         assertNotNull(results);
         assertEquals(1, results.size());
-        verify(reportScopeResolver).resolve(COURSE_ID);
+        final InOrder inOrder = inOrder(reportScopeResolver, alertRepository);
+        inOrder.verify(reportScopeResolver).resolve(COURSE_ID);
+        inOrder.verify(alertRepository).findByStatusAndCourseIdOrderByTriggeredAtDesc(AlertStatus.ACTIVE, COURSE_ID);
     }
 
     @Test
@@ -527,126 +519,33 @@ class AlertEvaluatorServiceImplTest {
     }
 
     @Test
-    @DisplayName("evaluateAll: empty enabled thresholds returns empty list")
-    void evaluateAll_emptyThresholds_returnsEmpty() {
+    @DisplayName("evaluateAll: delegates to AlertSystemEvaluator")
+    void evaluateAll_delegatesToSystemEvaluator() {
         // GIVEN
-        final TransactionStatus txStatus = mock(TransactionStatus.class);
-        when(transactionManager.getTransaction(any())).thenReturn(txStatus);
-        when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull()).thenReturn(List.of());
+        final AlertResponseDto dto = new AlertResponseDto();
+        dto.setId(UUID.randomUUID());
+        when(alertSystemEvaluator.evaluateAll()).thenReturn(List.of(dto));
 
         // WHEN
         final List<AlertResponseDto> result = alertEvaluatorService.evaluateAll();
 
         // THEN
-        assertNotNull(result);
-        assertTrue(result.isEmpty());
-        verify(tenantContext).apply(ReportScope.all());
-        verify(reportScopeResolver, never()).resolve(any());
-    }
-
-    @Test
-    @DisplayName("evaluateAll: evaluates course and global thresholds and executes in transaction")
-    void evaluateAll_evaluatesAllThresholds() {
-        // GIVEN
-        final AlertThreshold threshold = buildThreshold(
-                UUID.randomUUID(), AlertIndicator.HIGH_RISK_STUDENTS_RATE, COURSE_ID,
-                null, BigDecimal.valueOf(20), true,
-                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
-        final AlertThreshold globalThreshold = buildThreshold(
-                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, null,
-                null, BigDecimal.valueOf(30), true,
-                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
-
-        when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull())
-                .thenReturn(List.of(threshold, globalThreshold));
-        when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
-        when(alertMetricCalculator.computeMetric(AlertIndicator.HIGH_RISK_STUDENTS_RATE, COURSE_ID, 5))
-                .thenReturn(BigDecimal.valueOf(25));
-        when(alertMetricCalculator.getAvailableCourses()).thenReturn(List.of(COURSE_ID));
-        when(alertMetricCalculator.computeMetric(AlertIndicator.FAILURE_RATE, COURSE_ID, 5))
-                .thenReturn(BigDecimal.valueOf(35));
-
-        final Alert alert = new Alert();
-        alert.setId(UUID.randomUUID());
-        alert.setThreshold(threshold);
-        alert.setStatus(AlertStatus.ACTIVE);
-        alert.setCurrentValue(BigDecimal.valueOf(25));
-
-        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(any(), any(), eq(AlertStatus.ACTIVE)))
-                .thenReturn(Optional.empty());
-        when(alertRepository.save(any(Alert.class))).thenReturn(alert);
-
-        final TransactionStatus txStatus = mock(TransactionStatus.class);
-        when(transactionManager.getTransaction(any())).thenReturn(txStatus);
-
-        // WHEN
-        final List<AlertResponseDto> result = alertEvaluatorService.evaluateAll();
-
-        // THEN
-        assertNotNull(result);
-        assertEquals(2, result.size());
-        verify(tenantContext).apply(ReportScope.all());
-        verify(tenantContext, times(4)).apply(ReportScope.ofCourse(COURSE_ID));
-        verify(reportScopeResolver, never()).resolve(any());
-    }
-
-    @Test
-    @DisplayName("evaluateAll: failure in one pair continues evaluating other pairs")
-    void evaluateAll_failureInOnePair_continuesEvaluatingOtherPairs() {
-        // GIVEN: Two thresholds, first one throws exception during metric calculation
-        final AlertThreshold failingThreshold = buildThreshold(
-                UUID.randomUUID(), AlertIndicator.HIGH_RISK_STUDENTS_RATE, COURSE_ID,
-                null, BigDecimal.valueOf(20), true,
-                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
-        final AlertThreshold succeedingThreshold = buildThreshold(
-                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, "CURS-SUCCESS-2",
-                null, BigDecimal.valueOf(30), true,
-                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
-
-        when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull())
-                .thenReturn(List.of(failingThreshold, succeedingThreshold));
-        when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
-
-        when(alertMetricCalculator.computeMetric(AlertIndicator.HIGH_RISK_STUDENTS_RATE, COURSE_ID, 5))
-                .thenThrow(new RuntimeException("Transient metric error"));
-        when(alertMetricCalculator.computeMetric(AlertIndicator.FAILURE_RATE, "CURS-SUCCESS-2", 5))
-                .thenReturn(BigDecimal.valueOf(35));
-
-        final Alert alert = new Alert();
-        alert.setId(UUID.randomUUID());
-        alert.setThreshold(succeedingThreshold);
-        alert.setStatus(AlertStatus.ACTIVE);
-        alert.setCurrentValue(BigDecimal.valueOf(35));
-
-        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(any(), eq("CURS-SUCCESS-2"), eq(AlertStatus.ACTIVE)))
-                .thenReturn(Optional.empty());
-        when(alertRepository.save(any(Alert.class))).thenReturn(alert);
-
-        final TransactionStatus txStatus = mock(TransactionStatus.class);
-        when(transactionManager.getTransaction(any())).thenReturn(txStatus);
-
-        // WHEN
-        final List<AlertResponseDto> result = alertEvaluatorService.evaluateAll();
-
-        // THEN: One alert generated from the succeeding pair
         assertNotNull(result);
         assertEquals(1, result.size());
-        verify(alertRepository).save(any(Alert.class));
+        verify(alertSystemEvaluator).evaluateAll();
     }
 
     @Test
     @DisplayName("scheduledEvaluation: invokes evaluateAll and logs outcome")
     void scheduledEvaluation_invokesEvaluateAll() {
         // GIVEN
-        final TransactionStatus txStatus = mock(TransactionStatus.class);
-        when(transactionManager.getTransaction(any())).thenReturn(txStatus);
-        when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull()).thenReturn(List.of());
+        when(alertSystemEvaluator.evaluateAll()).thenReturn(List.of());
 
         // WHEN
         alertEvaluatorService.scheduledEvaluation();
 
         // THEN
-        verify(alertThresholdRepository).findByEnabledTrueAndDeletedAtIsNull();
+        verify(alertSystemEvaluator).evaluateAll();
     }
 
     private static AlertThreshold buildThreshold(final UUID id, final AlertIndicator indicator,
