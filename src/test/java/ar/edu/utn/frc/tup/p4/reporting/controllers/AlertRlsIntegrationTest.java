@@ -191,6 +191,13 @@ class AlertRlsIntegrationTest {
 
         final String thresholdId = JsonPath.read(createResult.getResponse().getContentAsString(), "$.id");
 
+        // THEN: Duplicate creation of same indicator and course returns 409 Conflict
+        mockMvc.perform(asAdmin(
+                post("/api/backoffice/reports/alert-thresholds")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createJson)))
+                .andExpect(status().isConflict());
+
         // WHEN: View threshold by ID
         mockMvc.perform(asAdmin(get("/api/backoffice/reports/alert-thresholds/{id}", thresholdId)))
                 .andExpect(status().isOk())
@@ -224,6 +231,13 @@ class AlertRlsIntegrationTest {
         // THEN: Threshold is no longer retrievable
         mockMvc.perform(asAdmin(get("/api/backoffice/reports/alert-thresholds/{id}", thresholdId)))
                 .andExpect(status().isNotFound());
+
+        // THEN: Re-creating threshold with same indicator and course succeeds (partial unique index)
+        mockMvc.perform(asAdmin(
+                post("/api/backoffice/reports/alert-thresholds")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createJson)))
+                .andExpect(status().isCreated());
     }
 
     @Test

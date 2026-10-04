@@ -96,7 +96,7 @@ class AlertThresholdServiceImplTest {
         when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
                 AlertIndicator.FAILURE_RATE, COURSE_ID))
                 .thenReturn(Optional.empty());
-        when(alertThresholdRepository.save(any(AlertThreshold.class))).thenReturn(savedThreshold);
+        when(alertThresholdRepository.saveAndFlush(any(AlertThreshold.class))).thenReturn(savedThreshold);
 
         // WHEN
         final AlertThresholdResponseDto response = alertThresholdService.createThreshold(request);
@@ -110,7 +110,7 @@ class AlertThresholdServiceImplTest {
         assertEquals(BigDecimal.valueOf(30), response.getMaxValue());
         assertTrue(response.isEnabled());
         verify(reportScopeResolver).resolve(null);
-        verify(alertThresholdRepository).save(any(AlertThreshold.class));
+        verify(alertThresholdRepository).saveAndFlush(any(AlertThreshold.class));
     }
 
     @Test
@@ -132,7 +132,7 @@ class AlertThresholdServiceImplTest {
         when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
                 AlertIndicator.FAILURE_RATE, COURSE_ID))
                 .thenReturn(Optional.empty());
-        when(alertThresholdRepository.save(any(AlertThreshold.class))).thenReturn(savedThreshold);
+        when(alertThresholdRepository.saveAndFlush(any(AlertThreshold.class))).thenReturn(savedThreshold);
 
         // WHEN
         alertThresholdService.createThreshold(request);
@@ -142,7 +142,7 @@ class AlertThresholdServiceImplTest {
         inOrder.verify(reportScopeResolver).resolve(null);
         inOrder.verify(alertThresholdRepository).findByIndicatorAndCourseIdAndDeletedAtIsNull(
                 AlertIndicator.FAILURE_RATE, COURSE_ID);
-        inOrder.verify(alertThresholdRepository).save(any(AlertThreshold.class));
+        inOrder.verify(alertThresholdRepository).saveAndFlush(any(AlertThreshold.class));
     }
 
     @Test
@@ -177,7 +177,7 @@ class AlertThresholdServiceImplTest {
         when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
                 AlertIndicator.FAILURE_RATE, COURSE_ID))
                 .thenReturn(Optional.empty());
-        when(alertThresholdRepository.save(any(AlertThreshold.class)))
+        when(alertThresholdRepository.saveAndFlush(any(AlertThreshold.class)))
                 .thenThrow(new DataIntegrityViolationException("ux_alert_threshold_indicator_course"));
 
         // WHEN

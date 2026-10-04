@@ -74,7 +74,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
 
         final AlertThreshold saved;
         try {
-            saved = alertThresholdRepository.save(threshold);
+            saved = alertThresholdRepository.saveAndFlush(threshold);
         } catch (DataIntegrityViolationException ex) {
             throw new BusinessConflictException(
                     "A threshold already exists for indicator " + request.getIndicator()
