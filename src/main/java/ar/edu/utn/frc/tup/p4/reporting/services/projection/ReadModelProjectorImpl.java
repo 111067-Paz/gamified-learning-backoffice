@@ -57,6 +57,12 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     /** Event types of the roster projection. */
     static final List<String> ROSTER_EVENT_TYPES = List.of(RosterEnrollmentParser.ROSTER_UPDATED);
 
+    /** Source theme of the challenge projection. */
+    static final String CHALLENGE_SOURCE_TEAM = "T03";
+
+    /** Source theme of the roster projection. */
+    static final String ROSTER_SOURCE_TEAM = "T02";
+
     /** Roster source of the students seen in T03 while T02 does not feed it. */
     static final String DERIVED_ROSTER_SOURCE = "T03_DERIVED";
 
@@ -185,6 +191,43 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
                 projector, skipped.getEventType(), skipped.getEventId(), skipped.getReceivedAt());
         moveCheckpoint(checkpoint, events);
         return Optional.of(skipped.getEventId());
+    }
+
+    // Reads the checkpoint without the lock, so a report never waits for a
+    // running batch. Events inside the safety lag count as waiting too: they
+    // are not in the read model yet.
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<OffsetDateTime> oldestUnprojectedEvent(String sourceTeam, OffsetDateTime now) {
+        return projectorOf(sourceTeam).flatMap(projector -> {
+            ProjectionCheckpoint checkpoint = projectionCheckpointRepository.findById(projector)
+                    .orElseGet(() -> ProjectionCheckpoint.initial(projector));
+            return ingestedEventRepository.findProjectableAfter(eventTypesOf(projector), checkpoint, now,
+                    PageRequest.of(0, 1)).stream()
+                    .findFirst()
+                    .map(IngestedEvent::getReceivedAt);
+        });
+    }
+
+    // While t02-roster-enabled is off the roster is derived from T03, so no
+    // T02 event feeds the read model and none is waiting.
+    /**
+     * Projection fed by a source theme.
+     *
+     * @param sourceTeam the source theme, e.g. "T03"
+     * @return the projection name, empty when the theme does not feed the read model
+     */
+    private Optional<String> projectorOf(String sourceTeam) {
+        if (CHALLENGE_SOURCE_TEAM.equals(sourceTeam)) {
+            return Optional.of(PROJECTOR_NAME);
+        }
+        if (ROSTER_SOURCE_TEAM.equals(sourceTeam) && properties.isT02RosterEnabled()) {
+            return Optional.of(ROSTER_PROJECTOR_NAME);
+        }
+        return Optional.empty();
     }
 
     /**

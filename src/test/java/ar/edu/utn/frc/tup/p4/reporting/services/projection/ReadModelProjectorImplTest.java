@@ -473,4 +473,102 @@ class ReadModelProjectorImplTest {
         assertThrows(IllegalArgumentException.class, () -> projector.skipNextEvent("unknown", NOW));
         verifyNoInteractions(projectionCheckpointRepository, ingestedEventRepository);
     }
+
+    @Test
+    @DisplayName("A T03 event waiting after the checkpoint dates how far behind the read model is")
+    void oldestUnprojectedEvent_t03EventWaiting_returnsItsReceivedAt() {
+        // GIVEN
+        IngestedEvent waiting = completed("APPROVED", 20);
+        when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.of(checkpoint));
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any()))
+                .thenReturn(List.of(waiting));
+
+        // WHEN
+        Optional<OffsetDateTime> oldest = projector.oldestUnprojectedEvent("T03", NOW);
+
+        // THEN
+        assertEquals(Optional.of(NOW.minusMinutes(20)), oldest);
+        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+                eq(checkpoint), eq(NOW), eq(PageRequest.of(0, 1)));
+        verify(projectionCheckpointRepository, never()).lockByProjector(any());
+    }
+
+    @Test
+    @DisplayName("A projection that caught up has nothing waiting")
+    void oldestUnprojectedEvent_caughtUp_isEmpty() {
+        // GIVEN
+        when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.of(checkpoint));
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any())).thenReturn(List.of());
+
+        // WHEN
+        Optional<OffsetDateTime> oldest = projector.oldestUnprojectedEvent("T03", NOW);
+
+        // THEN
+        assertTrue(oldest.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Without a checkpoint row every ingested event counts as waiting")
+    void oldestUnprojectedEvent_noCheckpointRow_readsFromTheBeginning() {
+        // GIVEN
+        when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.PROJECTOR_NAME))
+                .thenReturn(Optional.empty());
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any())).thenReturn(List.of());
+
+        // WHEN
+        projector.oldestUnprojectedEvent("T03", NOW);
+
+        // THEN
+        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+                argThat(from -> EPOCH.isEqual(from.getLastReceivedAt())), eq(NOW), eq(PageRequest.of(0, 1)));
+    }
+
+    @Test
+    @DisplayName("With the T02 roster on, a waiting enrollment is read from the roster checkpoint")
+    void oldestUnprojectedEvent_t02RosterEnabled_readsRosterProjection() {
+        // GIVEN
+        properties.setT02RosterEnabled(true);
+        when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME))
+                .thenReturn(Optional.of(rosterCheckpoint));
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any()))
+                .thenReturn(List.of(enrollment(7)));
+
+        // WHEN
+        Optional<OffsetDateTime> oldest = projector.oldestUnprojectedEvent("T02", NOW);
+
+        // THEN
+        assertEquals(Optional.of(NOW.minusMinutes(7)), oldest);
+        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES),
+                eq(rosterCheckpoint), eq(NOW), eq(PageRequest.of(0, 1)));
+    }
+
+    @Test
+    @DisplayName("With the T02 roster off, T02 does not feed the read model and nothing is read")
+    void oldestUnprojectedEvent_t02RosterDisabled_isEmptyWithoutReads() {
+        // GIVEN
+        properties.setT02RosterEnabled(false);
+
+        // WHEN
+        Optional<OffsetDateTime> oldest = projector.oldestUnprojectedEvent("T02", NOW);
+
+        // THEN
+        assertTrue(oldest.isEmpty());
+        verifyNoInteractions(projectionCheckpointRepository, ingestedEventRepository);
+    }
+
+    @Test
+    @DisplayName("A theme that no projection reads has nothing waiting")
+    void oldestUnprojectedEvent_themeNotProjected_isEmptyWithoutReads() {
+        // GIVEN
+        String themeWithoutProjection = "T08";
+
+        // WHEN
+        Optional<OffsetDateTime> oldest = projector.oldestUnprojectedEvent(themeWithoutProjection, NOW);
+
+        // THEN
+        assertTrue(oldest.isEmpty());
+        verifyNoInteractions(projectionCheckpointRepository, ingestedEventRepository);
+    }
 }
