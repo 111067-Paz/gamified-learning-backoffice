@@ -1,0 +1,440 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.impl;
+
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportDimension;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRowDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunRequestDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunResponseDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
+import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportMetricAvailability;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportTemplateLookup;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.InvalidReportDefinitionException;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportDefinitionValidator;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPeriodResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPlan;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportScopeGuard;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ScopedReportRunner;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.IntStream;
+
+import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.ACTIVE_STUDENTS;
+import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.APPROVAL_RATE;
+import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.CSAT_SATISFIED_PCT;
+import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.PROMOTION_RATE;
+import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.RISK_DISTRIBUTION;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@Tag("unit")
+@ExtendWith(MockitoExtension.class)
+class ReportRunServiceImplTest {
+
+    /** Noon of 2026-10-03 in Cordoba (UTC-3). */
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-10-03T15:00:00Z"), ZoneOffset.UTC);
+
+    private static final String COURSE = "c-101";
+
+    private static final String CALLER = "usr-7";
+
+    private static final long TEMPLATE_ID = 42L;
+
+    @Mock
+    private ReportScopeGuard scopeGuard;
+
+    @Mock
+    private ScopedReportRunner runner;
+
+    @Mock
+    private DataFreshnessProvider freshnessProvider;
+
+    @Mock
+    private ObjectProvider<ReportTemplateLookup> templateLookups;
+
+    @Mock
+    private ObjectProvider<ReportMetricAvailability> availabilities;
+
+    @Mock
+    private ObjectProvider<Clock> clocks;
+
+    @Mock
+    private ReportTemplateLookup templateLookup;
+
+    private final DataFreshnessDto freshness = DataFreshnessDto.builder().thresholdMinutes(15).build();
+
+    private ReportRunServiceImpl service;
+
+    @BeforeEach
+    void createService() {
+        when(clocks.getIfAvailable(any())).thenReturn(CLOCK);
+        ReportPeriodResolver periodResolver = new ReportPeriodResolver(new ReportEngineProperties(), clocks);
+        service = new ReportRunServiceImpl(new ReportDefinitionValidator(), periodResolver, scopeGuard, runner,
+                freshnessProvider, templateLookups, availabilities);
+        lenient().when(freshnessProvider.freshnessOf(any())).thenReturn(freshness);
+    }
+
+    private static ReportConfigDto config(ReportMetric... metrics) {
+        return ReportConfigDto.builder().courseId(COURSE).metrics(List.of(metrics)).build();
+    }
+
+    private static ReportRunRequestDto inline(ReportConfigDto config) {
+        return ReportRunRequestDto.builder().config(config).build();
+    }
+
+    private static ReportRunRequestDto template() {
+        return ReportRunRequestDto.builder().templateId(TEMPLATE_ID).build();
+    }
+
+    private static List<ReportRowDto> rows(int count) {
+        return IntStream.range(0, count)
+                .mapToObj(index -> ReportRowDto.builder()
+                        .dimensions(Map.of(ReportDimension.CHALLENGE, "ch-%02d".formatted(index)))
+                        .values(Map.of(ACTIVE_STUDENTS, BigDecimal.valueOf(index)))
+                        .build())
+                .toList();
+    }
+
+    private void givenSavedConfig(ReportConfigDto saved) {
+        when(templateLookups.getIfAvailable()).thenReturn(templateLookup);
+        when(scopeGuard.callerId()).thenReturn(CALLER);
+        when(templateLookup.findOwnedConfig(TEMPLATE_ID, CALLER)).thenReturn(Optional.ofNullable(saved));
+    }
+
+    private ReportPlan planSentToTheRunner() {
+        ArgumentCaptor<ReportPlan> plan = ArgumentCaptor.forClass(ReportPlan.class);
+        verify(runner).run(plan.capture(), any());
+        return plan.getValue();
+    }
+
+    @Test
+    @DisplayName("run - inline config: runs the validated plan in the course and answers its rows and freshness")
+    void run_inlineConfig_returnsRowsAndFreshness() {
+        // GIVEN
+        ReportConfigDto config = ReportConfigDto.builder().courseId("  c-101 ")
+                .metrics(List.of(APPROVAL_RATE, ACTIVE_STUDENTS, APPROVAL_RATE))
+                .groupBy(List.of(ReportDimension.WEEK)).riskLevels(List.of(RiskLevel.RED))
+                .from(LocalDate.of(2026, 9, 1)).to(LocalDate.of(2026, 9, 30)).build();
+        List<ReportRowDto> rows = rows(2);
+        when(runner.run(any(), eq(COURSE))).thenReturn(rows);
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config));
+
+        // THEN
+        ReportPlan plan = planSentToTheRunner();
+        assertEquals(List.of(APPROVAL_RATE, ACTIVE_STUDENTS), plan.metrics());
+        assertEquals(List.of(ReportDimension.WEEK), plan.groupBy());
+        assertEquals(List.of(RiskLevel.RED), plan.riskLevels());
+        assertEquals(LocalDate.of(2026, 9, 1), plan.period().from());
+        assertEquals(LocalDate.of(2026, 9, 30), plan.period().to());
+        assertEquals(List.of(APPROVAL_RATE, ACTIVE_STUDENTS), response.getMetrics());
+        assertEquals(List.of(ReportDimension.WEEK), response.getGroupBy());
+        assertEquals(rows, response.getRows());
+        assertEquals(List.of(), response.getUnavailableMetrics());
+        assertEquals(0, response.getPage());
+        assertEquals(ReportRunRequestDto.DEFAULT_PAGE_SIZE, response.getSize());
+        assertEquals(2L, response.getTotalElements());
+        assertSame(freshness, response.getFreshness());
+        verify(freshnessProvider).freshnessOf(List.of("T03"));
+        verifyNoInteractions(templateLookups);
+    }
+
+    @Test
+    @DisplayName("run - no dates: the plan covers the default 30 days up to today in Cordoba")
+    void run_withoutDates_usesTheDefaultPeriod() {
+        // GIVEN
+        when(runner.run(any(), eq(COURSE))).thenReturn(List.of());
+
+        // WHEN
+        service.run(inline(config(ACTIVE_STUDENTS)));
+
+        // THEN
+        ReportPlan plan = planSentToTheRunner();
+        assertEquals(LocalDate.of(2026, 9, 4), plan.period().from());
+        assertEquals(LocalDate.of(2026, 10, 3), plan.period().to());
+    }
+
+    @Test
+    @DisplayName("run - platform config: the runner receives a null course, so the scope decides")
+    void run_platformConfig_runsWithoutCourse() {
+        // GIVEN
+        ReportConfigDto config = ReportConfigDto.builder().metrics(List.of(ACTIVE_STUDENTS)).build();
+        when(runner.run(any(), eq(null))).thenReturn(List.of());
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config));
+
+        // THEN
+        verify(runner).run(any(), eq(null));
+        assertEquals(0L, response.getTotalElements());
+    }
+
+    @Test
+    @DisplayName("run - metrics without contract: listed as unavailable and kept out of the plan")
+    void run_unavailableMetrics_areReportedNotExecuted() {
+        // GIVEN
+        when(runner.run(any(), eq(COURSE))).thenReturn(rows(1));
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(PROMOTION_RATE, ACTIVE_STUDENTS,
+                CSAT_SATISFIED_PCT)));
+
+        // THEN
+        assertEquals(List.of(ACTIVE_STUDENTS), planSentToTheRunner().metrics());
+        assertEquals(List.of(ACTIVE_STUDENTS), response.getMetrics());
+        assertEquals(List.of(PROMOTION_RATE, CSAT_SATISFIED_PCT), response.getUnavailableMetrics());
+        verify(freshnessProvider).freshnessOf(List.of("T03"));
+    }
+
+    @Test
+    @DisplayName("run - every metric unavailable: 200 without rows, scope still resolved, freshness of what was asked")
+    void run_everyMetricUnavailable_returnsNoRowsWithFreshness() {
+        // GIVEN
+        when(runner.run(any(), eq(COURSE))).thenReturn(List.of());
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(CSAT_SATISFIED_PCT, PROMOTION_RATE)));
+
+        // THEN
+        assertEquals(List.of(), planSentToTheRunner().metrics());
+        assertEquals(List.of(), response.getMetrics());
+        assertEquals(List.of(), response.getRows());
+        assertEquals(List.of(CSAT_SATISFIED_PCT, PROMOTION_RATE), response.getUnavailableMetrics());
+        assertSame(freshness, response.getFreshness());
+        verify(freshnessProvider).freshnessOf(List.of("T02", "T10"));
+    }
+
+    @Test
+    @DisplayName("run - catalog says a metric is not available: it is not executed even if the engine could")
+    void run_catalogMarksMetricUnavailable_isNotExecuted() {
+        // GIVEN
+        ReportMetricAvailability catalog = metric -> metric != APPROVAL_RATE;
+        when(availabilities.getIfAvailable()).thenReturn(catalog);
+        when(runner.run(any(), eq(COURSE))).thenReturn(List.of());
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(APPROVAL_RATE, ACTIVE_STUDENTS)));
+
+        // THEN
+        assertEquals(List.of(ACTIVE_STUDENTS), planSentToTheRunner().metrics());
+        assertEquals(List.of(APPROVAL_RATE), response.getUnavailableMetrics());
+    }
+
+    @Test
+    @DisplayName("run - catalog says a metric is available but the engine has no strategy: still unavailable")
+    void run_catalogMarksUnsupportedMetricAvailable_staysUnavailable() {
+        // GIVEN
+        ReportMetricAvailability catalog = metric -> true;
+        when(availabilities.getIfAvailable()).thenReturn(catalog);
+        when(runner.run(any(), eq(COURSE))).thenReturn(List.of());
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(CSAT_SATISFIED_PCT)));
+
+        // THEN
+        assertEquals(List.of(), planSentToTheRunner().metrics());
+        assertEquals(List.of(CSAT_SATISFIED_PCT), response.getUnavailableMetrics());
+    }
+
+    @Test
+    @DisplayName("run - second page: answers that slice and the total of the whole result")
+    void run_secondPage_returnsThatSlice() {
+        // GIVEN
+        List<ReportRowDto> rows = rows(5);
+        when(runner.run(any(), eq(COURSE))).thenReturn(rows);
+        ReportRunRequestDto request = ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
+                .page(1).size(2).build();
+
+        // WHEN
+        ReportRunResponseDto response = service.run(request);
+
+        // THEN
+        assertEquals(rows.subList(2, 4), response.getRows());
+        assertEquals(1, response.getPage());
+        assertEquals(2, response.getSize());
+        assertEquals(5L, response.getTotalElements());
+    }
+
+    @Test
+    @DisplayName("run - last partial page and page out of range: short slice, then no rows with the real total")
+    void run_pagesAtAndPastTheEnd_returnShortThenEmpty() {
+        // GIVEN
+        List<ReportRowDto> rows = rows(5);
+        when(runner.run(any(), eq(COURSE))).thenReturn(rows);
+
+        // WHEN
+        ReportRunResponseDto last = service.run(ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
+                .page(2).size(2).build());
+        ReportRunResponseDto beyond = service.run(ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
+                .page(Integer.MAX_VALUE).size(100).build());
+
+        // THEN
+        assertEquals(rows.subList(4, 5), last.getRows());
+        assertEquals(List.of(), beyond.getRows());
+        assertEquals(5L, beyond.getTotalElements());
+    }
+
+    @Test
+    @DisplayName("run - scope denied: the 403 goes out and the freshness is never asked")
+    void run_scopeDenied_propagatesWithoutFreshness() {
+        // GIVEN
+        when(runner.run(any(), eq(COURSE))).thenThrow(new AccessDeniedException("denied"));
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> service.run(inline(config(ACTIVE_STUDENTS))));
+        verifyNoInteractions(freshnessProvider);
+    }
+
+    @Test
+    @DisplayName("run - invalid inline definition: 400 before anything is resolved or read")
+    void run_invalidInlineDefinition_throwsBadRequest() {
+        // GIVEN
+        ReportRunRequestDto request = inline(config(RISK_DISTRIBUTION));
+
+        // WHEN
+        InvalidReportDefinitionException thrown = assertThrows(InvalidReportDefinitionException.class,
+                () -> service.run(request));
+
+        // THEN
+        assertEquals(HttpStatus.BAD_REQUEST, thrown.getStatusCode());
+        verifyNoInteractions(runner, freshnessProvider);
+    }
+
+    @Test
+    @DisplayName("run - inline period over the maximum: 422 before anything is read")
+    void run_inlinePeriodTooLong_throwsUnprocessable() {
+        // GIVEN
+        ReportConfigDto config = config(ACTIVE_STUDENTS);
+        config.setFrom(LocalDate.of(2026, 1, 1));
+        config.setTo(LocalDate.of(2026, 9, 30));
+
+        // WHEN / THEN
+        assertThrows(BusinessRuleViolationException.class, () -> service.run(inline(config)));
+        verifyNoInteractions(runner, freshnessProvider);
+    }
+
+    @Test
+    @DisplayName("run - neither template nor config, or both: 400 instead of a null definition")
+    void run_templateAndConfigNotExclusive_throwsBadRequest() {
+        // GIVEN
+        ReportRunRequestDto neither = ReportRunRequestDto.builder().build();
+        ReportRunRequestDto both = ReportRunRequestDto.builder().templateId(TEMPLATE_ID)
+                .config(config(ACTIVE_STUDENTS)).build();
+
+        // WHEN / THEN
+        assertThrows(InvalidReportDefinitionException.class, () -> service.run(neither));
+        assertThrows(InvalidReportDefinitionException.class, () -> service.run(both));
+        verifyNoInteractions(runner, templateLookups, freshnessProvider);
+    }
+
+    @Test
+    @DisplayName("run - template of the caller: runs its saved definition")
+    void run_ownedTemplate_runsTheSavedDefinition() {
+        // GIVEN
+        givenSavedConfig(config(ACTIVE_STUDENTS));
+        when(runner.run(any(), eq(COURSE))).thenReturn(rows(1));
+
+        // WHEN
+        ReportRunResponseDto response = service.run(template());
+
+        // THEN
+        assertEquals(List.of(ACTIVE_STUDENTS), planSentToTheRunner().metrics());
+        assertEquals(1L, response.getTotalElements());
+        verify(templateLookup).findOwnedConfig(TEMPLATE_ID, CALLER);
+    }
+
+    @Test
+    @DisplayName("run - template without a template store: 404 with a clear message, nothing is run")
+    void run_templateWithoutStore_throwsNotFound() {
+        // GIVEN
+        when(templateLookups.getIfAvailable()).thenReturn(null);
+
+        // WHEN
+        ResourceNotFoundException thrown = assertThrows(ResourceNotFoundException.class,
+                () -> service.run(template()));
+
+        // THEN
+        assertTrue(thrown.getReason().contains("not available yet"));
+        verifyNoInteractions(runner, freshnessProvider);
+    }
+
+    @Test
+    @DisplayName("run - template missing or owned by someone else: 404 that does not tell which")
+    void run_templateNotOwned_throwsNotFound() {
+        // GIVEN
+        givenSavedConfig(null);
+
+        // WHEN
+        ResourceNotFoundException thrown = assertThrows(ResourceNotFoundException.class,
+                () -> service.run(template()));
+
+        // THEN
+        assertEquals("Report template 42 was not found", thrown.getReason());
+        verifyNoInteractions(runner, freshnessProvider);
+    }
+
+    @Test
+    @DisplayName("run - saved definition that no longer passes the rules: 422, not the 400 of an inline one")
+    void run_templateWithInvalidDefinition_throwsUnprocessable() {
+        // GIVEN
+        givenSavedConfig(config(RISK_DISTRIBUTION));
+
+        // WHEN
+        BackofficeException thrown = assertThrows(BackofficeException.class, () -> service.run(template()));
+
+        // THEN
+        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, thrown.getStatusCode());
+        assertTrue(thrown.getReason().contains("requires grouping by RISK_LEVEL"));
+        verifyNoInteractions(runner, freshnessProvider);
+    }
+
+    @Test
+    @DisplayName("run - saved definition with an inverted period: 422 as well")
+    void run_templateWithInvertedPeriod_throwsUnprocessable() {
+        // GIVEN
+        ReportConfigDto saved = config(ACTIVE_STUDENTS);
+        saved.setFrom(LocalDate.of(2026, 9, 30));
+        saved.setTo(LocalDate.of(2026, 9, 1));
+        givenSavedConfig(saved);
+
+        // WHEN
+        BackofficeException thrown = assertThrows(BackofficeException.class, () -> service.run(template()));
+
+        // THEN
+        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, thrown.getStatusCode());
+        verifyNoInteractions(runner);
+    }
+}
