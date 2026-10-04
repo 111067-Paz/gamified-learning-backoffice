@@ -232,9 +232,44 @@ Si el rol está configurado pero el usuario no lo tiene concedido, cada reporte 
 
 **El rol se aplica solo en transacciones de solo lectura.** `backoffice_rls` solo tiene `SELECT`. Por eso una transacción que también escribe conserva el usuario de la aplicación y solo fija el curso; por ejemplo, el pedido de exportación de HU09, que guarda el trabajo. De ahí salen dos reglas:
 - **Todo servicio de reportes nuevo declara `@Transactional(readOnly = true)`.** Si no lo hace, igual se fija el curso, pero con un superusuario la RLS no aplica.
-- **Los procesos sin request, como el worker de exportaciones, aplican el alcance ellos mismos.** Lo hacen con `TenantContext.apply(...)` dentro de una transacción de solo lectura, usando el alcance que se autorizó al crear el trabajo.
+- **Los procesos sin request aplican el alcance ellos mismos**, al principio de cada transacción que toca estas tablas, con `TenantContext.apply(...)`. El worker de exportaciones usa el alcance que se autorizó al crear el trabajo, dentro de una transacción de solo lectura. El proyector del read model y su recálculo de riesgo usan `ReportScope.all()`, también cuando escriben: sin alcance, con un usuario que no es superusuario, sus escrituras violan la política y sus lecturas no ven filas. La futura ingesta de las encuestas de T02 (`survey_summary`) sigue la misma regla.
 
 Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida; en los tests con H2 está apagada), `reporting.access.rls-role` (`REPORTING_RLS_ROLE`, por defecto `backoffice_rls`) y `reporting.access.t02-membership-enabled` (`REPORTING_T02_MEMBERSHIP_ENABLED`, apagada hasta que cierre el contrato C3 con T02).
+
+---
+
+## 🚨 Alertas Internas Configurables (HU14, V23)
+
+El sistema de alertas internas permite a los administradores supervisar métricas e indicadores de las cohortes y disparar advertencias automáticas ante desvíos fuera de rango (según lineamientos de D-08, sin publicación a Kafka).
+
+### 🗄️ Modelo de Datos y Aislamiento RLS
+- **`reporting.alert_threshold`**: Umbrales configurables con límites `min_value` y `max_value`. Soporta umbrales globales (`course_id IS NULL`) y específicos por cohorte (`course_id IS NOT NULL`). Cuenta con restricción única sobre `(indicator, COALESCE(course_id, '')) WHERE deleted_at IS NULL`.
+- **`reporting.alert`**: Instancias de alertas activas (`ACTIVE`) y resueltas (`RESOLVED`). Tiene restricción única parcial sobre alertas activas `(threshold_id, COALESCE(course_id, '')) WHERE status = 'ACTIVE'`, evitando duplicación y carreras.
+- **Fail-closed en PostgreSQL RLS**: La política RLS en `reporting.alert` y `reporting.alert_threshold` fuerza `app.current_course = 'ALL' OR course_id = app.current_course`. Un tenant vacío o no inicializado no puede acceder a filas globales ni de otros cursos. Las transacciones de escritura conservan las credenciales de la aplicación para registrar altas y modificaciones sin cambiar a rol de solo lectura.
+
+### 📊 Indicadores Soportados (`AlertIndicator`)
+1. `FAILURE_RATE`: Porcentaje de reprobación sobre desafíos evaluados en la cohorte.
+2. `INACTIVITY_DAYS`: Máximo de días sin actividad del alumno más inactivo de la cohorte.
+3. `HIGH_RISK_STUDENTS_RATE`: Porcentaje de estudiantes clasificados en riesgo alto dentro de la cohorte.
+4. `DROPOUT_RATE`: Porcentaje de alumnos sin intentos ("nunca empezó") dentro de la cohorte.
+5. `CSAT_SATISFACTION`: Porcentaje de satisfacción de encuestas CSAT para la cohorte.
+6. `CSAT_DETRACTORS`: Porcentaje de detractores de encuestas CSAT para la cohorte.
+
+### ⏱️ Evaluación Periódica Automática
+- Se ejecuta mediante `@Scheduled` gobernado por la propiedad `app.reports.alert-evaluator-cron` (`ALERT_EVALUATOR_CRON`, por defecto `0 */15 * * * *`, cada 15 minutos).
+- Evalúa los read models (`student_activity_summary`, `cohort_roster`, etc.) en transacciones independientes (`PROPAGATION_REQUIRES_NEW`), actualizando alertas existentes o creando nuevas si se exceden los límites, y resolviendo automáticamente alertas activas cuando los valores regresan al rango tolerable.
+
+### 🌐 Endpoints REST (Exclusivos ADMIN)
+| Método | Endpoint | Descripción |
+|---|---|---|
+| `POST` | `/api/reports/alert-thresholds` | Crea un nuevo umbral configurable |
+| `GET` | `/api/reports/alert-thresholds` | Lista umbrales configurados (filtro opcional `courseId`, excluye bajas lógicas) |
+| `GET` | `/api/reports/alert-thresholds/{id}` | Obtiene detalle de un umbral específico |
+| `PUT` | `/api/reports/alert-thresholds/{id}` | Modifica límites o estado (habilitado/deshabilitado) de un umbral |
+| `DELETE` | `/api/reports/alert-thresholds/{id}` | Baja lógica: asigna `deleted_at` y resuelve alertas activas asociadas |
+| `GET` | `/api/reports/alerts` | Consulta historial de alertas (filtros `status`, `courseId`) |
+| `POST` | `/api/reports/alerts/{id}/resolve` | Resuelve manualmente una alerta activa |
+| `POST` | `/api/reports/alerts/evaluate` | Dispara evaluación síncrona manual de todos los umbrales |
 
 ---
 
@@ -265,6 +300,38 @@ Cada lote, sus contadores y su checkpoint se confirman en la misma transacción,
 
 - **`DataFreshnessProvider`**: para los reportes que leen la ingesta directo (por ejemplo, los KPIs de HU13). Mide cada fuente por su último evento ingerido contra PAR-23.
 - **`ReadModelFreshnessProvider`**: para los reportes que leen el read model (panel docente, riesgo). Parte de la frescura de ingesta y además fecha cada fuente proyectada (T03, y T02 con el padrón encendido) por el evento más viejo que todavía no se proyectó. Si el proyector se atrasa más que PAR-23, está apagado o se trabó, el reporte figura desactualizado aunque la fuente siga publicando. Usar **`freshness()`**, sin parámetros: toma las fuentes que alimentan el read model (T03, y T02 solo con `t02-roster-enabled`). Pasar `T02` a mano mientras el padrón está apagado deja el reporte siempre desactualizado, porque T02 no alimenta el read model y figura `NO_EVENTS`.
+
+### 🔁 Reproceso de read models (Replay HU10/HU11)
+
+El proyector opera de forma **estrictamente incremental**: acumula contadores (`attempts += 1`, `passed += 1`) a medida que consume eventos `CHALLENGE_COMPLETED` y actualiza la última actividad con `CHALLENGE_ABORTED` (que no suma intentos), avanzando los checkpoints descriptos arriba (`cohort-read-model` y `cohort-roster`).
+
+El proyector **no** almacena una bitácora granular de IDs de eventos en `reporting.student_activity_summary`. Por lo tanto, si se reinicia un checkpoint sin limpiar previamente el read model, los eventos reprocesados **duplicarán los contadores** (validado en `ReadModelProjectorReprocessingTest`).
+
+#### Procedimiento operativo para replay completo:
+
+1. **Detener el proyector en todas las instancias:** Establecer `reporting.projection.enabled=false` (`REPORTING_PROJECTION_ENABLED=false`) y reiniciar o detener las instancias de la aplicación para asegurar que ningún lote esté en ejecución concurrente.
+2. **Ejecutar la limpieza y reseteo en una sola transacción:**
+   Debido a que `student_activity_summary` y `cohort_roster` tienen RLS forzada (V20), un `DELETE` requiere establecer el contexto de todos los cursos (`app.current_course = 'ALL'`) para visualizar y purgar todas las filas (salvo conexión como superusuario). Se eliminan los resúmenes agregados, el roster derivado (`source = 'T03_DERIVED'`), y se devuelven los checkpoints a su posición inicial:
+
+```sql
+BEGIN;
+-- Habilitar visibilidad de todos los cursos bajo RLS
+SELECT set_config('app.current_course', 'ALL', true);
+
+-- Limpiar resúmenes agregados y padrón derivado
+DELETE FROM reporting.student_activity_summary;
+DELETE FROM reporting.cohort_roster WHERE source = 'T03_DERIVED';
+
+-- Reiniciar checkpoints de las proyecciones a su estado inicial de semilla (V26)
+UPDATE reporting.projection_checkpoint
+   SET last_received_at = TIMESTAMPTZ '1970-01-01 00:00:00+00',
+       last_event_row_id = '00000000-0000-0000-0000-000000000000';
+-- (Alternativamente, `DELETE FROM reporting.projection_checkpoint WHERE projector = 'cohort-read-model';` permite que el proyector arranque desde ProjectionCheckpoint.initial)
+COMMIT;
+```
+
+3. **Reanudar la ejecución:** Reactivar `REPORTING_PROJECTION_ENABLED=true` e iniciar las instancias. El proyector procesará secuencialmente el histórico de eventos desde el principio sin duplicar registros.
+4. **Impacto en alertas de riesgo:** Como el estado de riesgo vive en `student_activity_summary`, durante el reproceso las alertas se recalculan como primera evaluación de los alumnos y no se reemiten duplicados de eventos `STUDENT_AT_HIGH_RISK`.
 
 ---
 
