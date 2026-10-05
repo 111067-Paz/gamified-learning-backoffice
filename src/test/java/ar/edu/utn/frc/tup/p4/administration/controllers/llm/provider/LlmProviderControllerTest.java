@@ -67,8 +67,8 @@ public class LlmProviderControllerTest {
         mockMvc.perform(get(BASE_URL + "/providers")
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].providerKey").value("anthropic"))
-                .andExpect(jsonPath("$[0].displayName").value("Anthropic"))
+                .andExpect(jsonPath("$[0].provider_key").value("anthropic"))
+                .andExpect(jsonPath("$[0].display_name").value("Anthropic"))
                 .andExpect(jsonPath("$[0].status").value("ACTIVE"));
 
         verify(providerService).getProviders();
@@ -94,8 +94,8 @@ public class LlmProviderControllerTest {
         mockMvc.perform(get(BASE_URL + "/provider-credentials")
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].credentialId").value(credentialId.toString()))
-                .andExpect(jsonPath("$[0].providerKey").value("anthropic"));
+                .andExpect(jsonPath("$[0].credential_id").value(credentialId.toString()))
+                .andExpect(jsonPath("$[0].provider_key").value("anthropic"));
 
         verify(providerService).getCredentials();
     }
@@ -103,6 +103,35 @@ public class LlmProviderControllerTest {
     @Test
     @DisplayName("POST /provider-credentials returns 201 and Location header")
     public void createCredential_whenValid_shouldReturn201() throws Exception {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        ProviderCredentialSummaryDto created = ProviderCredentialSummaryDto.builder()
+                .credentialId(credentialId)
+                .providerKey("anthropic")
+                .displayName("Production Claude")
+                .status("ACTIVE")
+                .createdAt(Instant.now())
+                .build();
+
+        when(providerService.createCredential(any(CreateProviderCredentialRequestDto.class))).thenReturn(created);
+
+        String requestJson = "{\"provider_key\":\"anthropic\",\"display_name\":\"Production Claude\"}";
+
+        // WHEN & THEN
+        mockMvc.perform(post(BASE_URL + "/provider-credentials")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestJson))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/backoffice/llm/provider-credentials/" + credentialId))
+                .andExpect(jsonPath("$.credential_id").value(credentialId.toString()))
+                .andExpect(jsonPath("$.provider_key").value("anthropic"));
+
+        verify(providerService).createCredential(any(CreateProviderCredentialRequestDto.class));
+    }
+
+    @Test
+    @DisplayName("POST /provider-credentials parses camelCase input via aliases")
+    public void createCredential_whenCamelCaseInput_shouldReturn201() throws Exception {
         // GIVEN
         UUID credentialId = UUID.randomUUID();
         ProviderCredentialSummaryDto created = ProviderCredentialSummaryDto.builder()
@@ -123,8 +152,8 @@ public class LlmProviderControllerTest {
                         .content(requestJson))
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", "/api/backoffice/llm/provider-credentials/" + credentialId))
-                .andExpect(jsonPath("$.credentialId").value(credentialId.toString()))
-                .andExpect(jsonPath("$.providerKey").value("anthropic"));
+                .andExpect(jsonPath("$.credential_id").value(credentialId.toString()))
+                .andExpect(jsonPath("$.provider_key").value("anthropic"));
 
         verify(providerService).createCredential(any(CreateProviderCredentialRequestDto.class));
     }
@@ -133,7 +162,7 @@ public class LlmProviderControllerTest {
     @DisplayName("POST /provider-credentials returns 400 when missing required fields")
     public void createCredential_whenMissingFields_shouldReturn400() throws Exception {
         // GIVEN
-        String invalidJson = "{\"providerKey\":\"\"}";
+        String invalidJson = "{\"provider_key\":\"\"}";
 
         // WHEN & THEN
         mockMvc.perform(post(BASE_URL + "/provider-credentials")
@@ -169,7 +198,7 @@ public class LlmProviderControllerTest {
         // WHEN & THEN
         mockMvc.perform(post(BASE_URL + "/provider-credentials/" + credentialId + "/discover-models"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].modelId").value("claude-3-7-sonnet"));
+                .andExpect(jsonPath("$[0].model_id").value("claude-3-7-sonnet"));
 
         verify(providerService).discoverModels(credentialId);
     }
@@ -187,6 +216,33 @@ public class LlmProviderControllerTest {
                 .build();
         when(providerService.testModel(eq(credentialId), any(TestModelRequestDto.class))).thenReturn(outcome);
 
+        String requestJson = "{\"model_id\":\"claude-3-7-sonnet\"}";
+
+        // WHEN & THEN
+        mockMvc.perform(post(BASE_URL + "/provider-credentials/" + credentialId + "/test-model")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.model_id").value("claude-3-7-sonnet"))
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.latency_ms").value(150));
+
+        verify(providerService).testModel(eq(credentialId), any(TestModelRequestDto.class));
+    }
+
+    @Test
+    @DisplayName("POST /provider-credentials/{id}/test-model parses camelCase input via aliases")
+    public void testModel_whenCamelCaseInput_shouldReturn200AndOutcome() throws Exception {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        TestModelResponseDto outcome = TestModelResponseDto.builder()
+                .modelId("claude-3-7-sonnet")
+                .success(true)
+                .message("OK")
+                .latencyMs(150L)
+                .build();
+        when(providerService.testModel(eq(credentialId), any(TestModelRequestDto.class))).thenReturn(outcome);
+
         String requestJson = "{\"modelId\":\"claude-3-7-sonnet\"}";
 
         // WHEN & THEN
@@ -194,8 +250,9 @@ public class LlmProviderControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(requestJson))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.model_id").value("claude-3-7-sonnet"))
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.latencyMs").value(150));
+                .andExpect(jsonPath("$.latency_ms").value(150));
 
         verify(providerService).testModel(eq(credentialId), any(TestModelRequestDto.class));
     }

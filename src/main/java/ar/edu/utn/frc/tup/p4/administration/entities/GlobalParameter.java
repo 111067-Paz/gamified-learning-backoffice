@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.entities;
 
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -67,6 +68,7 @@ public class GlobalParameter {
     // Postgres table already created by V2__global_parameter.sql.
     /** Current value, free JSON. */
     @JdbcTypeCode(SqlTypes.JSON)
+    @Convert(converter = JsonValueConverter.class)
     @Column(name = "`value`", nullable = false)
     private Object value;
 

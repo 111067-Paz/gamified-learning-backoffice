@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -19,6 +21,8 @@ public class DiscoveredModelDto {
     /**
      * Model identifier according to the provider, e.g. claude-3-7-sonnet.
      */
+    @JsonProperty("model_id")
+    @JsonAlias({"modelId", "model_id"})
     private String modelId;
 
     /**
@@ -34,5 +38,7 @@ public class DiscoveredModelDto {
     /**
      * Maximum context window tokens supported.
      */
+    @JsonProperty("context_window")
+    @JsonAlias({"contextWindow", "context_window"})
     private Integer contextWindow;
 }
