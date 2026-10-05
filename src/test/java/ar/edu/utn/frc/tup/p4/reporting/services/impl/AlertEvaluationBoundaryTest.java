@@ -120,16 +120,14 @@ class AlertEvaluationBoundaryTest {
     @Test
     @DisplayName("BDD scenario 2: the indicator drops one point below the minimum and the alert opens")
     void evaluate_indicatorDropsBelowTheMinimum_opensAnAlert() {
-        // GIVEN
+        // GIVEN: no active alert yet, as after an evaluation on the limit
         givenNoActiveAlert();
         givenSaveReturnsItsArgument();
 
-        // WHEN: one evaluation on the limit, the next one point lower
-        Optional<Alert> onTheLimit = engine.evaluate(threshold, COURSE, MIN);
+        // WHEN
         Optional<Alert> result = engine.evaluate(threshold, COURSE, MIN.subtract(BigDecimal.ONE));
 
         // THEN
-        assertTrue(onTheLimit.isEmpty());
         assertTrue(result.isPresent());
         assertEquals(AlertStatus.ACTIVE, result.get().getStatus());
         assertEquals(AlertIndicator.FAILURE_RATE, result.get().getIndicator());

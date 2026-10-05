@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
@@ -49,6 +50,9 @@ import static org.mockito.Mockito.when;
 class AlertThresholdServiceAuthorizationTest {
 
     private static final String COURSE = "CURS-AUTH";
+
+    /** Message of every denial of ReportScopeResolverImpl; it never says why. */
+    private static final String DENIED_MESSAGE = "The report is not available for this course";
 
     @Mock
     private AlertThresholdRepository alertThresholdRepository;
@@ -89,30 +93,65 @@ class AlertThresholdServiceAuthorizationTest {
         Executable create = () -> service.createThreshold(request);
 
         // THEN
-        assertThrows(AccessDeniedException.class, create);
+        AccessDeniedException denied = assertThrows(AccessDeniedException.class, create);
+        assertEquals(DENIED_MESSAGE, denied.getMessage());
         verifyNoInteractions(alertThresholdRepository, alertRepository, tenantContext);
     }
 
     @Test
-    @DisplayName("A student cannot list, read, edit or delete thresholds")
-    void thresholdAdministration_student_isDeniedBeforeAnyQuery() {
+    @DisplayName("A student cannot list the thresholds of a course")
+    void getThresholds_student_isDeniedBeforeAnyQuery() {
+        // GIVEN
+        authenticateAs("usr-student", "ROLE_STUDENT");
+
+        // WHEN
+        Executable list = () -> service.getThresholds(COURSE);
+
+        // THEN
+        assertDeniedBeforeAnyQuery(list);
+    }
+
+    @Test
+    @DisplayName("A student cannot read a threshold")
+    void getThresholdById_student_isDeniedBeforeAnyQuery() {
+        // GIVEN
+        authenticateAs("usr-student", "ROLE_STUDENT");
+        UUID id = UUID.randomUUID();
+
+        // WHEN
+        Executable read = () -> service.getThresholdById(id);
+
+        // THEN
+        assertDeniedBeforeAnyQuery(read);
+    }
+
+    @Test
+    @DisplayName("A student cannot edit a threshold")
+    void updateThreshold_student_isDeniedBeforeAnyQuery() {
         // GIVEN
         authenticateAs("usr-student", "ROLE_STUDENT");
         UUID id = UUID.randomUUID();
         AlertThresholdRequestDto request = request();
 
         // WHEN
-        List<Executable> operations = List.of(
-                () -> service.getThresholds(COURSE),
-                () -> service.getThresholdById(id),
-                () -> service.updateThreshold(id, request),
-                () -> service.deleteThreshold(id));
+        Executable update = () -> service.updateThreshold(id, request);
 
         // THEN
-        for (Executable operation : operations) {
-            assertThrows(AccessDeniedException.class, operation);
-        }
-        verifyNoInteractions(alertThresholdRepository, alertRepository, tenantContext);
+        assertDeniedBeforeAnyQuery(update);
+    }
+
+    @Test
+    @DisplayName("A student cannot delete a threshold")
+    void deleteThreshold_student_isDeniedBeforeAnyQuery() {
+        // GIVEN
+        authenticateAs("usr-student", "ROLE_STUDENT");
+        UUID id = UUID.randomUUID();
+
+        // WHEN
+        Executable delete = () -> service.deleteThreshold(id);
+
+        // THEN
+        assertDeniedBeforeAnyQuery(delete);
     }
 
     @Test
@@ -125,8 +164,7 @@ class AlertThresholdServiceAuthorizationTest {
         Executable create = () -> service.createThreshold(request);
 
         // THEN
-        assertThrows(AccessDeniedException.class, create);
-        verifyNoInteractions(alertThresholdRepository, alertRepository, tenantContext);
+        assertDeniedBeforeAnyQuery(create);
     }
 
     @Test
@@ -145,6 +183,14 @@ class AlertThresholdServiceAuthorizationTest {
         // THEN
         verify(tenantContext).apply(ReportScope.all());
         verify(alertThresholdRepository).saveAndFlush(any(AlertThreshold.class));
+    }
+
+    // The denial comes from the scope resolver, with its generic message, and
+    // before any repository is read or the database scope is applied.
+    private void assertDeniedBeforeAnyQuery(Executable operation) {
+        AccessDeniedException denied = assertThrows(AccessDeniedException.class, operation);
+        assertEquals(DENIED_MESSAGE, denied.getMessage());
+        verifyNoInteractions(alertThresholdRepository, alertRepository, tenantContext);
     }
 
     private static void authenticateAs(String userId, String authority) {

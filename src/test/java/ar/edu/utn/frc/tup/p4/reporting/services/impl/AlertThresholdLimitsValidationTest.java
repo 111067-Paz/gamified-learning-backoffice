@@ -100,7 +100,8 @@ class AlertThresholdLimitsValidationTest {
         Executable sanitize = () -> validator.sanitizeCourseId(courseId);
 
         // THEN
-        assertThrows(IllegalArgumentException.class, sanitize);
+        IllegalArgumentException rejected = assertThrows(IllegalArgumentException.class, sanitize);
+        assertEquals("Course ID must not exceed 64 characters", rejected.getMessage());
     }
 
     @Test
