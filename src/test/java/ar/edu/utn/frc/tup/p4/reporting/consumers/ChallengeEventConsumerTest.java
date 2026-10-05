@@ -68,16 +68,71 @@ class ChallengeEventConsumerTest {
     @Mock
     private IngestionRecorder ingestionRecorder;
 
+    @Mock
+    private RawEnvelopeIngestor rawEnvelopeIngestor;
+
     private ChallengeEventConsumer challengeEventConsumer;
 
     @BeforeEach
     void setUp() {
-        challengeEventConsumer = new ChallengeEventConsumer(
-                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder);
+        challengeEventConsumer = consumerWithT05(true);
+    }
+
+    private ChallengeEventConsumer consumerWithT05(boolean t05Enabled) {
+        return new ChallengeEventConsumer(OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher,
+                ingestionRecorder, new PracticeChallengeIngestor(rawEnvelopeIngestor, t05Enabled));
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
         return new ConsumerRecord<>(TOPIC, 0, 0L, key, value);
+    }
+
+    private static String envelopeFrom(String producer) {
+        return "{\"eventId\":\"4b1e2c3d-0005-4a5b-8c6d-000000000005\",\"eventType\":\"CHALLENGE_COMPLETED\","
+                + "\"eventVersion\":1,\"timestamp\":\"2026-10-04T15:20:00Z\",\"producer\":\"" + producer + "\","
+                + "\"payload\":{\"id_user\":\"alu-1\",\"id_course\":\"cur-1\"}}";
+    }
+
+    @Test
+    @DisplayName("A practice-service record goes to the T05 ingestion and is never counted as T03")
+    void onChallengeEvent_practiceProducer_goesToT05() {
+        // GIVEN
+        ConsumerRecord<String, String> record = record("alu-1", envelopeFrom("tema-05-practice-service"));
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record);
+
+        // THEN
+        verify(rawEnvelopeIngestor).ingest(record, PracticeChallengeIngestor.SOURCE_TEAM,
+                PracticeChallengeIngestor.CONSUMER_NAME);
+        verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
+    }
+
+    @Test
+    @DisplayName("With T05 off a practice-service record is dropped without touching the T03 counters")
+    void onChallengeEvent_practiceProducerWithT05Off_isDropped() {
+        // GIVEN
+        ChallengeEventConsumer consumer = consumerWithT05(false);
+
+        // WHEN
+        consumer.onChallengeEvent(record("alu-1", envelopeFrom("THEME-05-PRACTICE-SERVICE")));
+
+        // THEN
+        verifyNoInteractions(rawEnvelopeIngestor, processedEventRegistry, ingestionRecorder, deadLetterPublisher);
+    }
+
+    @Test
+    @DisplayName("A challenge engine record is still handled as T03")
+    void onChallengeEvent_engineProducer_staysT03() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", envelopeFrom("THEME-02-CHALLENGE-ENGINE")));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+        verifyNoInteractions(rawEnvelopeIngestor);
     }
 
     @Test
