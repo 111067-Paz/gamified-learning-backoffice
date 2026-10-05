@@ -1,0 +1,383 @@
+package ar.edu.utn.frc.tup.p4.administration.services.llm.provider.impl;
+
+import ar.edu.utn.frc.tup.p4.administration.configs.llm.client.T07ClientProperties;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.CreateProviderCredentialRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.DiscoveredModelDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderCredentialSummaryDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderSummaryDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.provider.LlmProviderException;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07ErrorTranslator;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07RestClientFactory;
+import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.RestClient;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.delete;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
+import static com.github.tomakehurst.wiremock.client.WireMock.noContent;
+import static com.github.tomakehurst.wiremock.client.WireMock.ok;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * Tests of the real {@link T07LlmProviderClient} against a WireMock Gateway
+ * (04-T2): provider listing, credentials management, model discovery and testing,
+ * and upstream error mapping to {@link LlmProviderException}.
+ */
+@Tag("unit")
+class T07LlmProviderClientTest {
+
+    private static final String ADMIN = "/api/llm/admin";
+    private static final UUID CREDENTIAL_ID = UUID.fromString("9b1e2c3a-0000-4000-8000-000000000020");
+
+    private static final String PROVIDER_JSON = """
+            {
+              "providerKey": "openai",
+              "displayName": "OpenAI",
+              "status": "ACTIVE"
+            }
+            """;
+
+    private static final String CREDENTIAL_JSON = """
+            {
+              "credentialId": "9b1e2c3a-0000-4000-8000-000000000020",
+              "providerKey": "openai",
+              "displayName": "Prod OpenAI Key",
+              "status": "ACTIVE",
+              "createdAt": "2026-09-01T12:00:00Z"
+            }
+            """;
+
+    private static final String DISCOVERED_MODEL_JSON = """
+            {
+              "modelId": "gpt-4o",
+              "name": "GPT-4o",
+              "description": "High-intelligence flagship model",
+              "contextWindow": 128000
+            }
+            """;
+
+    private static final String TEST_MODEL_RESPONSE_JSON = """
+            {
+              "modelId": "gpt-4o",
+              "success": true,
+              "message": "Connection verified successfully",
+              "latencyMs": 142
+            }
+            """;
+
+    private WireMockServer gateway;
+    private T07LlmProviderClient client;
+
+    @BeforeEach
+    void setUp() {
+        gateway = new WireMockServer(options().dynamicPort());
+        gateway.start();
+        ServiceTokenProvider tokenProvider = mock(ServiceTokenProvider.class);
+        when(tokenProvider.tokenFor("llm-service", "llm.calibration.manage")).thenReturn("tok-1");
+        T07ClientProperties properties = new T07ClientProperties();
+        properties.setRetryBackoffMs(0);
+        RestClient restClient = T07RestClientFactory.create(RestClient.builder(), gateway.baseUrl(),
+                properties, tokenProvider);
+
+        ObjectMapper objectMapper = new ObjectMapper();
+        objectMapper.registerModule(new JavaTimeModule());
+        client = new T07LlmProviderClient(restClient, new T07ErrorTranslator(objectMapper));
+    }
+
+    @AfterEach
+    void tearDown() {
+        gateway.stop();
+    }
+
+    @Test
+    @DisplayName("Listing installed providers maps the T07 answer to the DTO list")
+    void listInstalledProviders_t07Answers_listIsMapped() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(okJson("[" + PROVIDER_JSON + "]")));
+
+        List<ProviderSummaryDto> providers = client.listInstalledProviders();
+
+        assertEquals(1, providers.size());
+        assertEquals("openai", providers.get(0).getProviderKey());
+        assertEquals("OpenAI", providers.get(0).getDisplayName());
+        assertEquals("ACTIVE", providers.get(0).getStatus());
+    }
+
+    @Test
+    @DisplayName("Listing installed providers with empty body answers an empty list")
+    void listInstalledProviders_noBody_returnsEmptyList() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(ok()));
+
+        List<ProviderSummaryDto> providers = client.listInstalledProviders();
+
+        assertNotNull(providers);
+        assertTrue(providers.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Listing installed providers with unreadable body throws 502 BAD_GATEWAY")
+    void listInstalledProviders_unreadableBody_throws502() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(ok("invalid-json")));
+
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.listInstalledProviders());
+
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Listing provider credentials maps the T07 answer to DTOs")
+    void listProviderCredentials_t07Answers_listIsMapped() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/provider-credentials"))
+                .willReturn(okJson("[" + CREDENTIAL_JSON + "]")));
+
+        List<ProviderCredentialSummaryDto> credentials = client.listProviderCredentials();
+
+        assertEquals(1, credentials.size());
+        assertEquals(CREDENTIAL_ID, credentials.get(0).getCredentialId());
+        assertEquals("openai", credentials.get(0).getProviderKey());
+        assertEquals("Prod OpenAI Key", credentials.get(0).getDisplayName());
+        assertEquals("ACTIVE", credentials.get(0).getStatus());
+        assertEquals(Instant.parse("2026-09-01T12:00:00Z"), credentials.get(0).getCreatedAt());
+    }
+
+    @Test
+    @DisplayName("Listing provider credentials with empty body returns an empty list")
+    void listProviderCredentials_noBody_returnsEmptyList() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/provider-credentials"))
+                .willReturn(ok()));
+
+        List<ProviderCredentialSummaryDto> credentials = client.listProviderCredentials();
+
+        assertNotNull(credentials);
+        assertTrue(credentials.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Listing provider credentials with unreadable body throws 502 BAD_GATEWAY")
+    void listProviderCredentials_unreadableBody_throws502() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/provider-credentials"))
+                .willReturn(ok("not-json")));
+
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.listProviderCredentials());
+
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Creating provider credential posts to T07 and returns summary DTO without secrets")
+    void createProviderCredential_t07Accepts_returnsCreatedCredential() {
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials"))
+                .withRequestBody(matchingJsonPath("$.providerKey", equalTo("openai")))
+                .withRequestBody(matchingJsonPath("$.displayName", equalTo("Prod OpenAI Key")))
+                .withRequestBody(matchingJsonPath("$.secrets.apiKey", equalTo("sk-secret-12345")))
+                .willReturn(okJson(CREDENTIAL_JSON)));
+
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey("openai")
+                .displayName("Prod OpenAI Key")
+                .secrets(Map.of("apiKey", "sk-secret-12345"))
+                .build();
+
+        ProviderCredentialSummaryDto created = client.createProviderCredential(request);
+
+        assertEquals(CREDENTIAL_ID, created.getCredentialId());
+        assertEquals("openai", created.getProviderKey());
+        assertEquals("Prod OpenAI Key", created.getDisplayName());
+        assertEquals("ACTIVE", created.getStatus());
+    }
+
+    @Test
+    @DisplayName("Creating provider credential with unreadable answer throws 502 BAD_GATEWAY")
+    void createProviderCredential_unreadableBody_throws502() {
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials"))
+                .willReturn(ok("invalid-response")));
+
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey("openai")
+                .displayName("Prod OpenAI Key")
+                .build();
+
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.createProviderCredential(request));
+
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Disabling provider credential sends DELETE and completes successfully on 204")
+    void disableProviderCredential_t07Answers204_doesNotThrow() {
+        gateway.stubFor(delete(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID))
+                .willReturn(noContent()));
+
+        Executable call = () -> client.disableProviderCredential(CREDENTIAL_ID);
+
+        assertDoesNotThrow(call);
+    }
+
+    @Test
+    @DisplayName("Disabling provider credential mapping 404 from upstream RFC 7807 problem")
+    void disableProviderCredential_upstreamNotFound_throws404() {
+        gateway.stubFor(delete(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID))
+                .willReturn(aResponse()
+                        .withStatus(404)
+                        .withHeader("Content-Type", "application/problem+json")
+                        .withBody("""
+                                {
+                                  "type": "about:blank",
+                                  "title": "Not Found",
+                                  "detail": "Credential not found"
+                                }
+                                """)));
+
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.disableProviderCredential(CREDENTIAL_ID));
+
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Discovering provider models posts to discover-models and returns discovered models")
+    void discoverProviderModels_t07Answers_listIsMapped() {
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/discover-models"))
+                .willReturn(okJson("[" + DISCOVERED_MODEL_JSON + "]")));
+
+        List<DiscoveredModelDto> models = client.discoverProviderModels(CREDENTIAL_ID);
+
+        assertEquals(1, models.size());
+        assertEquals("gpt-4o", models.get(0).getModelId());
+        assertEquals("GPT-4o", models.get(0).getName());
+        assertEquals("High-intelligence flagship model", models.get(0).getDescription());
+        assertEquals(128000, models.get(0).getContextWindow());
+    }
+
+    @Test
+    @DisplayName("Discovering provider models with empty body returns empty list")
+    void discoverProviderModels_noBody_returnsEmptyList() {
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/discover-models"))
+                .willReturn(ok()));
+
+        List<DiscoveredModelDto> models = client.discoverProviderModels(CREDENTIAL_ID);
+
+        assertNotNull(models);
+        assertTrue(models.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Discovering provider models with unreadable body throws 502 BAD_GATEWAY")
+    void discoverProviderModels_unreadableBody_throws502() {
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/discover-models"))
+                .willReturn(ok("invalid-json")));
+
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.discoverProviderModels(CREDENTIAL_ID));
+
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Testing provider model posts to test-model and returns result")
+    void testProviderModel_t07Accepts_returnsResult() {
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/test-model"))
+                .withRequestBody(matchingJsonPath("$.modelId", equalTo("gpt-4o")))
+                .willReturn(okJson(TEST_MODEL_RESPONSE_JSON)));
+
+        TestModelRequestDto request = TestModelRequestDto.builder()
+                .modelId("gpt-4o")
+                .build();
+
+        TestModelResponseDto response = client.testProviderModel(CREDENTIAL_ID, request);
+
+        assertEquals("gpt-4o", response.getModelId());
+        assertTrue(response.isSuccess());
+        assertEquals("Connection verified successfully", response.getMessage());
+        assertEquals(142L, response.getLatencyMs());
+    }
+
+    @Test
+    @DisplayName("Testing provider model with unreadable body throws 502 BAD_GATEWAY")
+    void testProviderModel_unreadableBody_throws502() {
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/test-model"))
+                .willReturn(ok("malformed-json")));
+
+        TestModelRequestDto request = TestModelRequestDto.builder()
+                .modelId("gpt-4o")
+                .build();
+
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.testProviderModel(CREDENTIAL_ID, request));
+
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("A connection reset by T07 maps to a 503 SERVICE_UNAVAILABLE")
+    void listInstalledProviders_connectionReset_throws503() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.listInstalledProviders());
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("An unavailable T07 maps to 503 SERVICE_UNAVAILABLE")
+    void listInstalledProviders_t07Down_throws503() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(aResponse().withStatus(503)));
+
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.listInstalledProviders());
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("A 401 response from T07 maps to 502 BAD_GATEWAY")
+    void listInstalledProviders_t07Unauthorized_throws502() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(aResponse().withStatus(401)));
+
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.listInstalledProviders());
+
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+}
