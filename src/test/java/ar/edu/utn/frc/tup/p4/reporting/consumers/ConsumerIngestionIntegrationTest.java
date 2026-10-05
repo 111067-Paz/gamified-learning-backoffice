@@ -53,6 +53,15 @@ class ConsumerIngestionIntegrationTest {
     /** Dead Letter Topic of the challenge topic. */
     private static final String CHALLENGES_DLT = CHALLENGES_TOPIC + ".DLT";
 
+    /** Producer of the Challenge Engine contract (T03), the value the consumer filters on. */
+    private static final String CHALLENGE_ENGINE_PRODUCER = "THEME-02-CHALLENGE-ENGINE";
+
+    /** Producer of the accounting service (T08). */
+    private static final String ACCOUNTING_PRODUCER = "tema-08-accounting-service";
+
+    /** Partition key used for the emitted records. */
+    private static final String MESSAGE_KEY = "s-1";
+
     /** How long an asynchronous consumer is allowed to react. */
     private static final Duration ACCEPT_TIMEOUT = Duration.ofSeconds(30);
 
@@ -109,15 +118,15 @@ class ConsumerIngestionIntegrationTest {
         String eventId = UUID.randomUUID().toString();
 
         // WHEN it is published to challenges.events
-        publish(CHALLENGES_TOPIC, "s-1", envelope(eventId, "CHALLENGE_COMPLETED",
-                "{\"courseId\":\"c-1\",\"xpGanada\":10,\"nivel\":2}"));
+        publish(CHALLENGES_TOPIC, MESSAGE_KEY, envelope(eventId, "CHALLENGE_COMPLETED",
+                CHALLENGE_ENGINE_PRODUCER, "{\"courseId\":\"c-1\",\"xpGanada\":10,\"nivel\":2}"));
 
-        // THEN it is stored and the T03 counter counts one processed event
+        // THEN it is stored and the T03 counter counts exactly one processed event
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
                 assertThat(processedEventRepository.existsById(UUID.fromString(eventId))).isTrue());
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
                 assertThat(counterOf("T03").map(IngestionCounter::getEventsProcessed).orElse(0L))
-                        .isGreaterThanOrEqualTo(1L));
+                        .isEqualTo(1L));
     }
 
     @Test
@@ -125,19 +134,20 @@ class ConsumerIngestionIntegrationTest {
     void onChallengeEvent_sameEventId_discardsDuplicate() {
         // GIVEN the same envelope published twice
         String eventId = UUID.randomUUID().toString();
-        String value = envelope(eventId, "CHALLENGE_COMPLETED", "{\"courseId\":\"c-1\",\"xpGanada\":10,\"nivel\":2}");
+        String value = envelope(eventId, "CHALLENGE_COMPLETED", CHALLENGE_ENGINE_PRODUCER,
+                "{\"courseId\":\"c-1\",\"xpGanada\":10,\"nivel\":2}");
 
         // WHEN both records arrive
-        publish(CHALLENGES_TOPIC, "s-1", value);
-        publish(CHALLENGES_TOPIC, "s-1", value);
+        publish(CHALLENGES_TOPIC, MESSAGE_KEY, value);
+        publish(CHALLENGES_TOPIC, MESSAGE_KEY, value);
 
-        // THEN one is processed and the other is discarded
+        // THEN one is processed and the other is discarded, each exactly once
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
                 assertThat(counterOf("T03").map(IngestionCounter::getDuplicatesDiscarded).orElse(0L))
-                        .isGreaterThanOrEqualTo(1L));
+                        .isEqualTo(1L));
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
                 assertThat(counterOf("T03").map(IngestionCounter::getEventsProcessed).orElse(0L))
-                        .isGreaterThanOrEqualTo(1L));
+                        .isEqualTo(1L));
     }
 
     @Test
@@ -146,12 +156,12 @@ class ConsumerIngestionIntegrationTest {
         // GIVEN a record that is not JSON
 
         // WHEN it is published to challenges.events
-        publish(CHALLENGES_TOPIC, "s-1", "this is not json");
+        publish(CHALLENGES_TOPIC, MESSAGE_KEY, "this is not json");
 
         // THEN the counter dead-letters it and the record lands on challenges.events.DLT
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
                 assertThat(counterOf("T03").map(IngestionCounter::getDeadLettered).orElse(0L))
-                        .isGreaterThanOrEqualTo(1L));
+                        .isEqualTo(1L));
         assertThat(dltCount(CHALLENGES_DLT)).isGreaterThanOrEqualTo(1L);
     }
 
@@ -159,16 +169,21 @@ class ConsumerIngestionIntegrationTest {
     @DisplayName("with the flag off an optional source is never consumed")
     void onEconomyEvent_flagOff_doesNotConsume() {
         // GIVEN the T08 flag is off (default)
-        String eventId = UUID.randomUUID().toString();
+        String economyEventId = UUID.randomUUID().toString();
+        String controlEventId = UUID.randomUUID().toString();
 
-        // WHEN a valid accounting event is published
-        publish(ACCOUNTING_TOPIC, "s-1", envelope(eventId, "BALANCE_CREDITED",
+        // WHEN a valid accounting event is published, followed by a challenge control
+        publish(ACCOUNTING_TOPIC, MESSAGE_KEY, envelope(economyEventId, "BALANCE_CREDITED", ACCOUNTING_PRODUCER,
                 "{\"studentId\":\"u-1\",\"courseId\":\"c-1\",\"amount\":100,\"totalBalance\":350}"));
+        publish(CHALLENGES_TOPIC, MESSAGE_KEY, envelope(controlEventId, "CHALLENGE_COMPLETED",
+                CHALLENGE_ENGINE_PRODUCER, "{\"courseId\":\"c-1\",\"xpGanada\":10,\"nivel\":2}"));
 
-        // THEN no T08 counter appears and the event is not stored
-        await().during(SETTLE_TIMEOUT).atMost(SETTLE_TIMEOUT).untilAsserted(() ->
+        // THEN the control proves the consumers are up, and the accounting event was never consumed
+        await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
+                assertThat(processedEventRepository.existsById(UUID.fromString(controlEventId))).isTrue());
+        await().during(SETTLE_TIMEOUT).atMost(SETTLE_TIMEOUT.plusSeconds(2)).untilAsserted(() ->
                 assertThat(counterOf("T08")).isEmpty());
-        assertThat(processedEventRepository.existsById(UUID.fromString(eventId))).isFalse();
+        assertThat(processedEventRepository.existsById(UUID.fromString(economyEventId))).isFalse();
     }
 
     /**
@@ -187,16 +202,17 @@ class ConsumerIngestionIntegrationTest {
      *
      * @param eventId the event id
      * @param eventType the event type
+     * @param producer the producer of the source team
      * @param payloadJson the raw payload
      * @return the envelope text
      */
-    private static String envelope(String eventId, String eventType, String payloadJson) {
+    private static String envelope(String eventId, String eventType, String producer, String payloadJson) {
         return "{"
                 + "\"eventId\":\"" + eventId + "\","
                 + "\"eventType\":\"" + eventType + "\","
                 + "\"eventVersion\":1,"
                 + "\"timestamp\":\"2026-10-04T15:00:00Z\","
-                + "\"producer\":\"tema-03-desafios\","
+                + "\"producer\":\"" + producer + "\","
                 + "\"payload\":" + payloadJson
                 + "}";
     }
