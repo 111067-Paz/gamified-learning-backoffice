@@ -4,12 +4,14 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -27,9 +29,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 /**
  * Integration tests of the reporting consumers (US-08): a real PostgreSQL and
@@ -39,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest
 @Testcontainers(disabledWithoutDocker = true)
+@Tag("integration")
 class ConsumerIngestionIntegrationTest {
 
     /** Topic of the always-on challenge consumer (T03). */
@@ -50,8 +53,14 @@ class ConsumerIngestionIntegrationTest {
     /** Dead Letter Topic of the challenge topic. */
     private static final String CHALLENGES_DLT = CHALLENGES_TOPIC + ".DLT";
 
-    /** Maximum wait while polling the broker, in milliseconds. */
-    private static final long POLL_TIMEOUT_MS = 20_000L;
+    /** How long an asynchronous consumer is allowed to react. */
+    private static final Duration ACCEPT_TIMEOUT = Duration.ofSeconds(30);
+
+    /** How long we wait for a record to land on the Dead Letter Topic. */
+    private static final Duration DLT_TIMEOUT = Duration.ofSeconds(20);
+
+    /** How long the "flag off" check watches to conclude nothing is consumed. */
+    private static final Duration SETTLE_TIMEOUT = Duration.ofSeconds(3);
 
     /** Real PostgreSQL instance. */
     @Container
@@ -83,6 +92,16 @@ class ConsumerIngestionIntegrationTest {
     @Autowired
     private ProcessedEventRepository processedEventRepository;
 
+    /**
+     * Clears the shared state between tests: the PostgreSQL container is static,
+     * so counters and processed events from earlier tests must not leak in.
+     */
+    @BeforeEach
+    void cleanState() {
+        processedEventRepository.deleteAll();
+        counterRepository.deleteAll();
+    }
+
     @Test
     @DisplayName("a valid challenge event is ingested and counted as processed")
     void onChallengeEvent_validEnvelope_ingestsAndCounts() {
@@ -94,8 +113,11 @@ class ConsumerIngestionIntegrationTest {
                 "{\"courseId\":\"c-1\",\"xpGanada\":10,\"nivel\":2}"));
 
         // THEN it is stored and the T03 counter counts one processed event
-        assertThat(await(() -> processedEventRepository.existsById(UUID.fromString(eventId)))).isTrue();
-        assertThat(await(() -> counterOf("T03").filter(c -> c.getEventsProcessed() >= 1).isPresent())).isTrue();
+        await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
+                assertThat(processedEventRepository.existsById(UUID.fromString(eventId))).isTrue());
+        await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
+                assertThat(counterOf("T03").map(IngestionCounter::getEventsProcessed).orElse(0L))
+                        .isGreaterThanOrEqualTo(1L));
     }
 
     @Test
@@ -110,20 +132,27 @@ class ConsumerIngestionIntegrationTest {
         publish(CHALLENGES_TOPIC, "s-1", value);
 
         // THEN one is processed and the other is discarded
-        assertThat(await(() -> counterOf("T03").filter(c -> c.getDuplicatesDiscarded() >= 1).isPresent())).isTrue();
-        assertThat(await(() -> counterOf("T03").filter(c -> c.getEventsProcessed() >= 1).isPresent())).isTrue();
+        await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
+                assertThat(counterOf("T03").map(IngestionCounter::getDuplicatesDiscarded).orElse(0L))
+                        .isGreaterThanOrEqualTo(1L));
+        await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
+                assertThat(counterOf("T03").map(IngestionCounter::getEventsProcessed).orElse(0L))
+                        .isGreaterThanOrEqualTo(1L));
     }
 
     @Test
     @DisplayName("a malformed envelope goes to the dead letter topic")
     void onChallengeEvent_malformedEnvelope_deadLetters() {
         // GIVEN a record that is not JSON
+
         // WHEN it is published to challenges.events
         publish(CHALLENGES_TOPIC, "s-1", "this is not json");
 
-        // THEN it lands on challenges.events.DLT and the counter dead-letters it
-        assertThat(await(() -> counterOf("T03").filter(c -> c.getDeadLettered() >= 1).isPresent())).isTrue();
-        assertThat(await(() -> dltCount(CHALLENGES_DLT) >= 1)).isTrue();
+        // THEN the counter dead-letters it and the record lands on challenges.events.DLT
+        await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
+                assertThat(counterOf("T03").map(IngestionCounter::getDeadLettered).orElse(0L))
+                        .isGreaterThanOrEqualTo(1L));
+        assertThat(dltCount(CHALLENGES_DLT)).isGreaterThanOrEqualTo(1L);
     }
 
     @Test
@@ -136,8 +165,9 @@ class ConsumerIngestionIntegrationTest {
         publish(ACCOUNTING_TOPIC, "s-1", envelope(eventId, "BALANCE_CREDITED",
                 "{\"studentId\":\"u-1\",\"courseId\":\"c-1\",\"amount\":100,\"totalBalance\":350}"));
 
-        // THEN no T08 counter exists and the event is not stored
-        assertThat(await(() -> counterOf("T08").isEmpty())).isTrue();
+        // THEN no T08 counter appears and the event is not stored
+        await().during(SETTLE_TIMEOUT).atMost(SETTLE_TIMEOUT).untilAsserted(() ->
+                assertThat(counterOf("T08")).isEmpty());
         assertThat(processedEventRepository.existsById(UUID.fromString(eventId))).isFalse();
     }
 
@@ -184,22 +214,27 @@ class ConsumerIngestionIntegrationTest {
     }
 
     /**
-     * Consumes the DLT topic and returns how many records it holds.
+     * Consumes the Dead Letter Topic once and returns how many records it holds.
+     * The consumer assigns the partitions directly (no subscription), so it never
+     * joins a group and cannot trigger a rebalance on the broker.
      *
      * @param topic the DLT topic
      * @return the record count
      */
     private long dltCount(String topic) {
         try (KafkaConsumer<String, String> consumer = newConsumer()) {
-            consumer.subscribe(List.of(topic));
-            consumer.poll(Duration.ofMillis(500));
-            ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(POLL_TIMEOUT_MS));
+            List<TopicPartition> partitions = consumer.partitionsFor(topic).stream()
+                    .map(info -> new TopicPartition(topic, info.partition()))
+                    .toList();
+            consumer.assign(partitions);
+            consumer.seekToBeginning(partitions);
+            ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(DLT_TIMEOUT.toMillis()));
             return records.count();
         }
     }
 
     /**
-     * Creates a consumer for the DLT topic.
+     * Creates a Consumer for the DLT topic.
      *
      * @return the consumer
      */
@@ -212,27 +247,5 @@ class ConsumerIngestionIntegrationTest {
         properties.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         properties.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         return new KafkaConsumer<>(properties);
-    }
-
-    /**
-     * Polls a condition until it holds or the timeout is reached.
-     *
-     * @param condition the condition
-     * @return whether the condition held
-     */
-    private boolean await(BooleanSupplier condition) {
-        long deadline = System.currentTimeMillis() + POLL_TIMEOUT_MS;
-        while (System.currentTimeMillis() < deadline) {
-            if (condition.getAsBoolean()) {
-                return true;
-            }
-            try {
-                Thread.sleep(200);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
-        }
-        return condition.getAsBoolean();
     }
 }
