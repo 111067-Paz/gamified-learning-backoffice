@@ -76,7 +76,7 @@ public class LlmProviderServiceImpl implements LlmProviderService {
     @Override
     public void disableCredential(UUID credentialId) {
         if (credentialId == null) {
-            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "credentialId cannot be null");
+            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "credential_id cannot be null");
         }
         client.disableProviderCredential(credentialId);
     }
@@ -87,7 +87,7 @@ public class LlmProviderServiceImpl implements LlmProviderService {
     @Override
     public List<DiscoveredModelDto> discoverModels(UUID credentialId) {
         if (credentialId == null) {
-            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "credentialId cannot be null");
+            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "credential_id cannot be null");
         }
         List<DiscoveredModelDto> models = client.discoverProviderModels(credentialId);
         if (models == null) {
@@ -102,7 +102,7 @@ public class LlmProviderServiceImpl implements LlmProviderService {
     @Override
     public TestModelResponseDto testModel(UUID credentialId, TestModelRequestDto request) {
         if (credentialId == null) {
-            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "credentialId cannot be null");
+            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "credential_id cannot be null");
         }
         if (request == null || request.getModelId() == null || request.getModelId().isBlank()) {
             throw new LlmProviderException(HttpStatus.BAD_REQUEST, "model_id cannot be blank");
