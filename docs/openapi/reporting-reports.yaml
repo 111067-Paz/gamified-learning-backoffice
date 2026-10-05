@@ -257,6 +257,11 @@ paths:
         **Limits.** A run that covers more than 20000 attempts answers 422: narrow the period or the
         course.
 
+        **Freshness.** The executable metrics read their students and risk levels from the read model,
+        so `freshness` is the one of the read model (as in the teacher panel): it is stale when the
+        sources stop publishing and also when the projection falls behind. A run where no metric is
+        executable reads nothing and answers the ingestion freshness of the themes it asked for.
+
         **Paging.** `page` and `size` must be sent today: a body without them answers 400. The
         defaults of the schema (0 and 50) are not applied on the wire yet.
 

@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
+import ar.edu.utn.frc.tup.p4.reporting.services.ReadModelFreshnessProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportMetricAvailability;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportRunService;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportTemplateLookup;
@@ -20,11 +21,11 @@ import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPlan;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportScopeGuard;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ScopedReportRunner;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Set;
 
 // Not transactional on purpose: the definition is judged before a
 // connection is taken, only the runner opens the read-only transaction and
@@ -49,14 +50,17 @@ public class ReportRunServiceImpl implements ReportRunService {
     /** Resolves the scope (403) and reads inside one transaction. */
     private final ScopedReportRunner runner;
 
-    /** Freshness of the sources behind the report (HU10). */
-    private final DataFreshnessProvider freshnessProvider;
+    /** Freshness of the read model the activity metrics read (HU10). */
+    private final ReadModelFreshnessProvider readModelFreshnessProvider;
 
-    /** Template store, when the context has one (15-T3). */
-    private final ObjectProvider<ReportTemplateLookup> templateLookups;
+    /** Ingestion freshness, for a run that did not read the read model. */
+    private final DataFreshnessProvider ingestionFreshnessProvider;
 
-    /** Metric catalog, when the context has one (15-T1). */
-    private final ObjectProvider<ReportMetricAvailability> availabilities;
+    /** Template store (15-T3). */
+    private final ReportTemplateLookup templateLookup;
+
+    /** Metric catalog (15-T1). */
+    private final ReportMetricAvailability availability;
 
     /**
      * Definition ready to run.
@@ -74,15 +78,18 @@ public class ReportRunServiceImpl implements ReportRunService {
     public ReportRunResponseDto run(ReportRunRequestDto request) {
         Definition definition = definitionOf(request);
         ReportConfigDto config = definition.config();
-        List<ReportMetric> executable = config.getMetrics().stream().filter(this::isExecutable).toList();
+        // Executable only when the engine can compute it and the catalog
+        // offers it; the catalog, asked once, never enables a metric alone.
+        Set<ReportMetric> offered = availability.availableMetrics();
+        List<ReportMetric> executable = config.getMetrics().stream()
+                .filter(metric -> MetricRules.ruleOf(metric).executable() && offered.contains(metric)).toList();
         List<ReportMetric> unavailable = config.getMetrics().stream()
                 .filter(metric -> !executable.contains(metric)).toList();
         ReportPlan plan = new ReportPlan(executable, config.getGroupBy(), config.getRiskLevels(),
                 definition.period());
         // Always called, even with nothing to execute: the 403 comes first.
         List<ReportRowDto> rows = runner.run(plan, config.getCourseId());
-        DataFreshnessDto freshness = freshnessProvider.freshnessOf(
-                sourceTeamsOf(executable.isEmpty() ? config.getMetrics() : executable));
+        DataFreshnessDto freshness = freshnessOf(executable, config.getMetrics());
         return ReportRunResponseDto.builder()
                 .metrics(executable)
                 .groupBy(config.getGroupBy())
@@ -122,22 +129,22 @@ public class ReportRunServiceImpl implements ReportRunService {
 
     // A missing template and one of another owner answer the same 404.
     private ReportConfigDto savedConfigOf(long templateId) {
-        ReportTemplateLookup lookup = templateLookups.getIfAvailable();
-        if (lookup == null) {
-            throw new ResourceNotFoundException(
-                    "Report templates are not available yet: send the report as an inline config");
-        }
-        return lookup.findOwnedConfig(templateId, scopeGuard.callerId())
+        return templateLookup.findOwnedConfig(templateId, scopeGuard.callerId())
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Report template %d was not found".formatted(templateId)));
     }
 
-    // Executable only when the engine can compute it and the catalog, if
-    // there is one, offers it; the catalog alone never enables a metric.
-    private boolean isExecutable(ReportMetric metric) {
-        ReportMetricAvailability availability = availabilities.getIfAvailable();
-        return MetricRules.ruleOf(metric).executable()
-                && (availability == null || availability.isAvailable(metric));
+    // An activity metric reads its population and risk from the read model,
+    // so a projector that fell behind must show: the read model freshness
+    // applies. A run that executed nothing did not read it and answers the
+    // ingestion freshness of the themes it asked for.
+    private DataFreshnessDto freshnessOf(List<ReportMetric> executable, List<ReportMetric> requested) {
+        boolean readsTheReadModel = executable.stream()
+                .anyMatch(metric -> MetricRules.ruleOf(metric).family() == MetricRules.Family.ACTIVITY);
+        if (readsTheReadModel) {
+            return readModelFreshnessProvider.freshness();
+        }
+        return ingestionFreshnessProvider.freshnessOf(sourceTeamsOf(executable.isEmpty() ? requested : executable));
     }
 
     private static List<String> sourceTeamsOf(List<ReportMetric> metrics) {

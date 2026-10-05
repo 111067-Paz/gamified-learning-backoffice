@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
+import ar.edu.utn.frc.tup.p4.reporting.services.ReadModelFreshnessProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportMetricAvailability;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportTemplateLookup;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.InvalidReportDefinitionException;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
@@ -38,6 +40,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -49,12 +52,16 @@ import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.CSAT_SAT
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.PROMOTION_RATE;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.RISK_DISTRIBUTION;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -79,13 +86,10 @@ class ReportRunServiceImplTest {
     private ScopedReportRunner runner;
 
     @Mock
-    private DataFreshnessProvider freshnessProvider;
+    private ReadModelFreshnessProvider readModelFreshnessProvider;
 
     @Mock
-    private ObjectProvider<ReportTemplateLookup> templateLookups;
-
-    @Mock
-    private ObjectProvider<ReportMetricAvailability> availabilities;
+    private DataFreshnessProvider ingestionFreshnessProvider;
 
     @Mock
     private ObjectProvider<Clock> clocks;
@@ -93,7 +97,15 @@ class ReportRunServiceImplTest {
     @Mock
     private ReportTemplateLookup templateLookup;
 
-    private final DataFreshnessDto freshness = DataFreshnessDto.builder().thresholdMinutes(15).build();
+    @Mock
+    private ReportMetricAvailability availability;
+
+    /** What the read model holds: the projector may be behind the ingestion. */
+    private final DataFreshnessDto readModelFreshness = DataFreshnessDto.builder().thresholdMinutes(15)
+            .stale(true).build();
+
+    /** What was ingested, whether it reached the read model or not. */
+    private final DataFreshnessDto ingestionFreshness = DataFreshnessDto.builder().thresholdMinutes(15).build();
 
     private ReportRunServiceImpl service;
 
@@ -102,8 +114,10 @@ class ReportRunServiceImplTest {
         when(clocks.getIfAvailable(any())).thenReturn(CLOCK);
         ReportPeriodResolver periodResolver = new ReportPeriodResolver(new ReportEngineProperties(), clocks);
         service = new ReportRunServiceImpl(new ReportDefinitionValidator(), periodResolver, scopeGuard, runner,
-                freshnessProvider, templateLookups, availabilities);
-        lenient().when(freshnessProvider.freshnessOf(any())).thenReturn(freshness);
+                readModelFreshnessProvider, ingestionFreshnessProvider, templateLookup, availability);
+        lenient().when(readModelFreshnessProvider.freshness()).thenReturn(readModelFreshness);
+        lenient().when(ingestionFreshnessProvider.freshnessOf(any())).thenReturn(ingestionFreshness);
+        lenient().when(availability.availableMetrics()).thenReturn(EnumSet.allOf(ReportMetric.class));
     }
 
     private static ReportConfigDto config(ReportMetric... metrics) {
@@ -128,7 +142,6 @@ class ReportRunServiceImplTest {
     }
 
     private void givenSavedConfig(ReportConfigDto saved) {
-        when(templateLookups.getIfAvailable()).thenReturn(templateLookup);
         when(scopeGuard.callerId()).thenReturn(CALLER);
         when(templateLookup.findOwnedConfig(TEMPLATE_ID, CALLER)).thenReturn(Optional.ofNullable(saved));
     }
@@ -167,9 +180,27 @@ class ReportRunServiceImplTest {
         assertEquals(0, response.getPage());
         assertEquals(ReportRunRequestDto.DEFAULT_PAGE_SIZE, response.getSize());
         assertEquals(2L, response.getTotalElements());
-        assertSame(freshness, response.getFreshness());
-        verify(freshnessProvider).freshnessOf(List.of("T03"));
-        verifyNoInteractions(templateLookups);
+        assertSame(readModelFreshness, response.getFreshness());
+        verifyNoInteractions(templateLookup, ingestionFreshnessProvider);
+    }
+
+    @Test
+    @DisplayName("run - activity metric: the freshness is the one of the read model, asked after the read")
+    void run_activityMetric_answersTheReadModelFreshnessAfterTheRead() {
+        // GIVEN: the ingestion is up to date, but the projector fell behind
+        when(runner.run(any(), eq(COURSE))).thenReturn(rows(1));
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(ACTIVE_STUDENTS)));
+
+        // THEN
+        assertSame(readModelFreshness, response.getFreshness());
+        assertNotSame(ingestionFreshness, response.getFreshness());
+        assertTrue(response.getFreshness().isStale());
+        InOrder order = inOrder(runner, readModelFreshnessProvider);
+        order.verify(runner).run(any(), eq(COURSE));
+        order.verify(readModelFreshnessProvider).freshness();
+        verifyNoInteractions(ingestionFreshnessProvider);
     }
 
     @Test
@@ -216,11 +247,12 @@ class ReportRunServiceImplTest {
         assertEquals(List.of(ACTIVE_STUDENTS), planSentToTheRunner().metrics());
         assertEquals(List.of(ACTIVE_STUDENTS), response.getMetrics());
         assertEquals(List.of(PROMOTION_RATE, CSAT_SATISFIED_PCT), response.getUnavailableMetrics());
-        verify(freshnessProvider).freshnessOf(List.of("T03"));
+        assertSame(readModelFreshness, response.getFreshness());
+        verifyNoInteractions(ingestionFreshnessProvider);
     }
 
     @Test
-    @DisplayName("run - every metric unavailable: 200 without rows, scope still resolved, freshness of what was asked")
+    @DisplayName("run - every metric unavailable: 200 without rows, ingestion freshness of the themes asked")
     void run_everyMetricUnavailable_returnsNoRowsWithFreshness() {
         // GIVEN
         when(runner.run(any(), eq(COURSE))).thenReturn(List.of());
@@ -233,16 +265,16 @@ class ReportRunServiceImplTest {
         assertEquals(List.of(), response.getMetrics());
         assertEquals(List.of(), response.getRows());
         assertEquals(List.of(CSAT_SATISFIED_PCT, PROMOTION_RATE), response.getUnavailableMetrics());
-        assertSame(freshness, response.getFreshness());
-        verify(freshnessProvider).freshnessOf(List.of("T02", "T10"));
+        assertSame(ingestionFreshness, response.getFreshness());
+        verify(ingestionFreshnessProvider).freshnessOf(List.of("T02", "T10"));
+        verify(readModelFreshnessProvider, never()).freshness();
     }
 
     @Test
     @DisplayName("run - catalog says a metric is not available: it is not executed even if the engine could")
     void run_catalogMarksMetricUnavailable_isNotExecuted() {
         // GIVEN
-        ReportMetricAvailability catalog = metric -> metric != APPROVAL_RATE;
-        when(availabilities.getIfAvailable()).thenReturn(catalog);
+        when(availability.availableMetrics()).thenReturn(EnumSet.complementOf(EnumSet.of(APPROVAL_RATE)));
         when(runner.run(any(), eq(COURSE))).thenReturn(List.of());
 
         // WHEN
@@ -254,11 +286,39 @@ class ReportRunServiceImplTest {
     }
 
     @Test
+    @DisplayName("run - several metrics: the catalog is asked once for the whole run")
+    void run_severalMetrics_asksTheCatalogOnce() {
+        // GIVEN
+        when(runner.run(any(), eq(COURSE))).thenReturn(List.of());
+
+        // WHEN
+        service.run(inline(config(APPROVAL_RATE, ACTIVE_STUDENTS, CSAT_SATISFIED_PCT, PROMOTION_RATE)));
+
+        // THEN
+        verify(availability, times(1)).availableMetrics();
+    }
+
+    @Test
+    @DisplayName("run - catalog offers nothing: nothing is executed, every metric is unavailable")
+    void run_catalogOffersNothing_executesNothing() {
+        // GIVEN
+        when(availability.availableMetrics()).thenReturn(EnumSet.noneOf(ReportMetric.class));
+        when(runner.run(any(), eq(COURSE))).thenReturn(List.of());
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(ACTIVE_STUDENTS)));
+
+        // THEN
+        assertEquals(List.of(), planSentToTheRunner().metrics());
+        assertEquals(List.of(ACTIVE_STUDENTS), response.getUnavailableMetrics());
+        assertSame(ingestionFreshness, response.getFreshness());
+        verify(ingestionFreshnessProvider).freshnessOf(List.of("T03"));
+    }
+
+    @Test
     @DisplayName("run - catalog says a metric is available but the engine has no strategy: still unavailable")
     void run_catalogMarksUnsupportedMetricAvailable_staysUnavailable() {
         // GIVEN
-        ReportMetricAvailability catalog = metric -> true;
-        when(availabilities.getIfAvailable()).thenReturn(catalog);
         when(runner.run(any(), eq(COURSE))).thenReturn(List.of());
 
         // WHEN
@@ -315,7 +375,7 @@ class ReportRunServiceImplTest {
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> service.run(inline(config(ACTIVE_STUDENTS))));
-        verifyNoInteractions(freshnessProvider);
+        verifyNoInteractions(readModelFreshnessProvider, ingestionFreshnessProvider);
     }
 
     @Test
@@ -330,7 +390,7 @@ class ReportRunServiceImplTest {
 
         // THEN
         assertEquals(HttpStatus.BAD_REQUEST, thrown.getStatusCode());
-        verifyNoInteractions(runner, freshnessProvider);
+        verifyNoInteractions(runner, readModelFreshnessProvider, ingestionFreshnessProvider);
     }
 
     @Test
@@ -343,7 +403,7 @@ class ReportRunServiceImplTest {
 
         // WHEN / THEN
         assertThrows(BusinessRuleViolationException.class, () -> service.run(inline(config)));
-        verifyNoInteractions(runner, freshnessProvider);
+        verifyNoInteractions(runner, readModelFreshnessProvider, ingestionFreshnessProvider);
     }
 
     @Test
@@ -357,7 +417,7 @@ class ReportRunServiceImplTest {
         // WHEN / THEN
         assertThrows(InvalidReportDefinitionException.class, () -> service.run(neither));
         assertThrows(InvalidReportDefinitionException.class, () -> service.run(both));
-        verifyNoInteractions(runner, templateLookups, freshnessProvider);
+        verifyNoInteractions(runner, templateLookup, readModelFreshnessProvider, ingestionFreshnessProvider);
     }
 
     @Test
@@ -377,21 +437,6 @@ class ReportRunServiceImplTest {
     }
 
     @Test
-    @DisplayName("run - template without a template store: 404 with a clear message, nothing is run")
-    void run_templateWithoutStore_throwsNotFound() {
-        // GIVEN
-        when(templateLookups.getIfAvailable()).thenReturn(null);
-
-        // WHEN
-        ResourceNotFoundException thrown = assertThrows(ResourceNotFoundException.class,
-                () -> service.run(template()));
-
-        // THEN
-        assertTrue(thrown.getReason().contains("not available yet"));
-        verifyNoInteractions(runner, freshnessProvider);
-    }
-
-    @Test
     @DisplayName("run - template missing or owned by someone else: 404 that does not tell which")
     void run_templateNotOwned_throwsNotFound() {
         // GIVEN
@@ -403,7 +448,7 @@ class ReportRunServiceImplTest {
 
         // THEN
         assertEquals("Report template 42 was not found", thrown.getReason());
-        verifyNoInteractions(runner, freshnessProvider);
+        verifyNoInteractions(runner, readModelFreshnessProvider, ingestionFreshnessProvider);
     }
 
     @Test
@@ -418,7 +463,7 @@ class ReportRunServiceImplTest {
         // THEN
         assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, thrown.getStatusCode());
         assertTrue(thrown.getReason().contains("requires grouping by RISK_LEVEL"));
-        verifyNoInteractions(runner, freshnessProvider);
+        verifyNoInteractions(runner, readModelFreshnessProvider, ingestionFreshnessProvider);
     }
 
     @Test
