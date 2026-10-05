@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.AttributeConverter;
 import jakarta.persistence.Converter;
+import lombok.NoArgsConstructor;
 
 /**
  * Symmetric JSON converter of the free-form parameter value: serializes any
@@ -14,6 +15,7 @@ import jakarta.persistence.Converter;
  * PostgreSQL and H2.
  */
 @Converter
+@NoArgsConstructor
 public class JsonValueConverter implements AttributeConverter<Object, String> {
 
     /** Jackson used to serialize and parse the value. */
