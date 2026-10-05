@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.PartitionInfo;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
@@ -62,11 +63,17 @@ class ConsumerIngestionIntegrationTest {
     /** Partition key used for the emitted records. */
     private static final String MESSAGE_KEY = "s-1";
 
+    /** Source team recorded by the challenge consumer. */
+    private static final String CHALLENGES_SOURCE_TEAM = "T03";
+
+    /** Source team recorded by the economy consumer. */
+    private static final String ECONOMY_SOURCE_TEAM = "T08";
+
     /** How long an asynchronous consumer is allowed to react. */
     private static final Duration ACCEPT_TIMEOUT = Duration.ofSeconds(30);
 
     /** How long we wait for a record to land on the Dead Letter Topic. */
-    private static final Duration DLT_TIMEOUT = Duration.ofSeconds(20);
+    private static final Duration DLT_TIMEOUT = Duration.ofSeconds(5);
 
     /** How long the "flag off" check watches to conclude nothing is consumed. */
     private static final Duration SETTLE_TIMEOUT = Duration.ofSeconds(3);
@@ -121,11 +128,12 @@ class ConsumerIngestionIntegrationTest {
         publish(CHALLENGES_TOPIC, MESSAGE_KEY, envelope(eventId, "CHALLENGE_COMPLETED",
                 CHALLENGE_ENGINE_PRODUCER, "{\"courseId\":\"c-1\",\"xpGanada\":10,\"nivel\":2}"));
 
-        // THEN it is stored and the T03 counter counts exactly one processed event
+        // THEN it is stored for the challenge consumer and the T03 counter counts one processed event
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
-                assertThat(processedEventRepository.existsById(UUID.fromString(eventId))).isTrue());
+                assertThat(processedEventRepository.existsByConsumerAndEventId(
+                        ChallengeEventConsumer.CONSUMER_NAME, eventId)).isTrue());
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
-                assertThat(counterOf("T03").map(IngestionCounter::getEventsProcessed).orElse(0L))
+                assertThat(counterOf(CHALLENGES_SOURCE_TEAM).map(IngestionCounter::getEventsProcessed).orElse(0L))
                         .isEqualTo(1L));
     }
 
@@ -143,26 +151,28 @@ class ConsumerIngestionIntegrationTest {
 
         // THEN one is processed and the other is discarded, each exactly once
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
-                assertThat(counterOf("T03").map(IngestionCounter::getDuplicatesDiscarded).orElse(0L))
-                        .isEqualTo(1L));
+                assertThat(counterOf(CHALLENGES_SOURCE_TEAM)
+                        .map(IngestionCounter::getDuplicatesDiscarded).orElse(0L)).isEqualTo(1L));
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
-                assertThat(counterOf("T03").map(IngestionCounter::getEventsProcessed).orElse(0L))
-                        .isEqualTo(1L));
+                assertThat(counterOf(CHALLENGES_SOURCE_TEAM)
+                        .map(IngestionCounter::getEventsProcessed).orElse(0L)).isEqualTo(1L));
     }
 
     @Test
     @DisplayName("a malformed envelope goes to the dead letter topic")
     void onChallengeEvent_malformedEnvelope_deadLetters() {
         // GIVEN a record that is not JSON
+        String malformedRecord = "this is not json";
 
         // WHEN it is published to challenges.events
-        publish(CHALLENGES_TOPIC, MESSAGE_KEY, "this is not json");
+        publish(CHALLENGES_TOPIC, MESSAGE_KEY, malformedRecord);
 
         // THEN the counter dead-letters it and the record lands on challenges.events.DLT
-        await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
-                assertThat(counterOf("T03").map(IngestionCounter::getDeadLettered).orElse(0L))
-                        .isEqualTo(1L));
-        assertThat(dltCount(CHALLENGES_DLT)).isGreaterThanOrEqualTo(1L);
+        await().atMost(ACCEPT_TIMEOUT).untilAsserted(() -> {
+            assertThat(counterOf(CHALLENGES_SOURCE_TEAM)
+                    .map(IngestionCounter::getDeadLettered).orElse(0L)).isEqualTo(1L);
+            assertThat(dltCount(CHALLENGES_DLT)).isGreaterThanOrEqualTo(1L);
+        });
     }
 
     @Test
@@ -173,17 +183,19 @@ class ConsumerIngestionIntegrationTest {
         String controlEventId = UUID.randomUUID().toString();
 
         // WHEN a valid accounting event is published, followed by a challenge control
-        publish(ACCOUNTING_TOPIC, MESSAGE_KEY, envelope(economyEventId, "BALANCE_CREDITED", ACCOUNTING_PRODUCER,
-                "{\"studentId\":\"u-1\",\"courseId\":\"c-1\",\"amount\":100,\"totalBalance\":350}"));
+        publish(ACCOUNTING_TOPIC, MESSAGE_KEY, envelope(economyEventId, "BALANCE_CREDITED",
+                ACCOUNTING_PRODUCER, "{\"studentId\":\"u-1\",\"courseId\":\"c-1\",\"amount\":100,\"totalBalance\":350}"));
         publish(CHALLENGES_TOPIC, MESSAGE_KEY, envelope(controlEventId, "CHALLENGE_COMPLETED",
                 CHALLENGE_ENGINE_PRODUCER, "{\"courseId\":\"c-1\",\"xpGanada\":10,\"nivel\":2}"));
 
         // THEN the control proves the consumers are up, and the accounting event was never consumed
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
-                assertThat(processedEventRepository.existsById(UUID.fromString(controlEventId))).isTrue());
+                assertThat(processedEventRepository.existsByConsumerAndEventId(
+                        ChallengeEventConsumer.CONSUMER_NAME, controlEventId)).isTrue());
         await().during(SETTLE_TIMEOUT).atMost(SETTLE_TIMEOUT.plusSeconds(2)).untilAsserted(() ->
-                assertThat(counterOf("T08")).isEmpty());
-        assertThat(processedEventRepository.existsById(UUID.fromString(economyEventId))).isFalse();
+                assertThat(counterOf(ECONOMY_SOURCE_TEAM)).isEmpty());
+        assertThat(processedEventRepository.existsByConsumerAndEventId(
+                EconomyTransactionConsumer.CONSUMER_NAME, economyEventId)).isFalse();
     }
 
     /**
@@ -220,13 +232,11 @@ class ConsumerIngestionIntegrationTest {
     /**
      * Reads the ingestion counter of a source team, if any.
      *
-     * @param team the source team
+     * @param team the source team (the counter primary key)
      * @return the counter
      */
     private Optional<IngestionCounter> counterOf(String team) {
-        return counterRepository.findAllByOrderBySourceTeamAsc().stream()
-                .filter(counter -> counter.getSourceTeam().equals(team))
-                .findFirst();
+        return counterRepository.findById(team);
     }
 
     /**
@@ -235,15 +245,19 @@ class ConsumerIngestionIntegrationTest {
      * joins a group and cannot trigger a rebalance on the broker.
      *
      * @param topic the DLT topic
-     * @return the record count
+     * @return the record count, 0 while the topic metadata is not available yet
      */
     private long dltCount(String topic) {
         try (KafkaConsumer<String, String> consumer = newConsumer()) {
-            List<TopicPartition> partitions = consumer.partitionsFor(topic).stream()
-                    .map(info -> new TopicPartition(topic, info.partition()))
+            List<PartitionInfo> partitions = consumer.partitionsFor(topic);
+            if (partitions == null || partitions.isEmpty()) {
+                return 0L;
+            }
+            List<TopicPartition> topicPartitions = partitions.stream()
+                    .map(info -> new TopicPartition(info.topic(), info.partition()))
                     .toList();
-            consumer.assign(partitions);
-            consumer.seekToBeginning(partitions);
+            consumer.assign(topicPartitions);
+            consumer.seekToBeginning(topicPartitions);
             ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(DLT_TIMEOUT.toMillis()));
             return records.count();
         }
