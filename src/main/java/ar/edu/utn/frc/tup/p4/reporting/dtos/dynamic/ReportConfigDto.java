@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -30,8 +31,12 @@ import java.util.List;
 @Builder
 public class ReportConfigDto {
 
+    // Templates saved before the snake_case wire keep camelCase keys in the
+    // config column; the aliases still read them, so a course template
+    // never turns into a platform-wide one with no dimensions.
     /** Course to report on, or null for the whole platform (ADMIN only). */
     @JsonProperty("course_id")
+    @JsonAlias("courseId")
     private String courseId;
 
     /** Metrics to compute; they are also the columns of the result. */
@@ -42,11 +47,13 @@ public class ReportConfigDto {
     /** Dimensions to group by. */
     @Builder.Default
     @JsonProperty("group_by")
+    @JsonAlias("groupBy")
     private List<ReportDimension> groupBy = List.of();
 
     /** Optional filter: only students with these risk levels. */
     @Builder.Default
     @JsonProperty("risk_levels")
+    @JsonAlias("riskLevels")
     private List<RiskLevel> riskLevels = List.of();
 
     /** Start of the period, inclusive. */

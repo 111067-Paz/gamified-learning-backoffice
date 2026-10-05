@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
@@ -38,11 +39,13 @@ class ReportTemplateMapperTest {
 
     private static final String OWNER = "usr-professor-1";
 
+    private ObjectMapper objectMapper;
+
     private ReportTemplateMapper mapper;
 
     @BeforeEach
     void setUp() {
-        ObjectMapper objectMapper = JsonMapper.builder().findAndAddModules()
+        objectMapper = JsonMapper.builder().findAndAddModules()
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
         mapper = new ReportTemplateMapper(objectMapper);
     }
@@ -150,6 +153,47 @@ class ReportTemplateMapperTest {
 
         // THEN
         assertEquals(List.of(ReportMetric.APPROVAL_RATE, ReportMetric.ACTIVE_STUDENTS), dto.getConfig().getMetrics());
+    }
+
+    @Test
+    @DisplayName("A new configuration is stored with the snake_case keys of the HTTP wire")
+    void toEntity_template_storesSnakeCaseKeys() {
+        // GIVEN
+        ReportTemplateDto template = template();
+
+        // WHEN
+        JsonNode config = mapper.toEntity(OWNER, template).getConfig();
+
+        // THEN
+        assertEquals("C-1", config.get("course_id").asText());
+        assertEquals("WEEK", config.get("group_by").get(0).asText());
+        assertEquals("RED", config.get("risk_levels").get(0).asText());
+        assertFalse(config.has("courseId"));
+        assertFalse(config.has("groupBy"));
+        assertFalse(config.has("riskLevels"));
+    }
+
+    @Test
+    @DisplayName("A template saved before the snake_case wire keeps its course, dimensions and risk filter")
+    void toDto_storedConfigWithCamelCaseKeys_keepsCourseDimensionsAndRiskLevels() throws Exception {
+        // GIVEN: a row written with the old camelCase keys
+        ReportTemplate entity = new ReportTemplate();
+        entity.setId(7L);
+        entity.setOwnerId(OWNER);
+        entity.setName("Saved before the migration");
+        entity.setCourseId("C-1");
+        entity.setConfig(objectMapper.readTree("""
+                {"courseId": "C-1", "metrics": ["APPROVAL_RATE"],
+                 "groupBy": ["WEEK", "CHALLENGE"], "riskLevels": ["RED"]}"""));
+
+        // WHEN
+        ReportConfigDto config = mapper.toDto(entity).getConfig();
+
+        // THEN
+        assertEquals("C-1", config.getCourseId());
+        assertEquals(List.of(ReportDimension.WEEK, ReportDimension.CHALLENGE), config.getGroupBy());
+        assertEquals(List.of(RiskLevel.RED), config.getRiskLevels());
+        assertEquals(List.of(ReportMetric.APPROVAL_RATE), config.getMetrics());
     }
 
     @Test
