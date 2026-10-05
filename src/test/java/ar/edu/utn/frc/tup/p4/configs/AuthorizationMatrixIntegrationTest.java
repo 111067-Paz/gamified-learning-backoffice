@@ -2,10 +2,12 @@ package ar.edu.utn.frc.tup.p4.configs;
 
 import ar.edu.utn.frc.tup.p4.administration.controllers.ParameterController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.audit.AdministrativeAuditController;
+import ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration.LlmCalibrationProfileController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.llm.provider.LlmProviderController;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderCredentialSummaryDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.IdentityAuditClient;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.IngestionReportController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.contracts.ReadContractController;
@@ -40,6 +42,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.util.Arrays;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -156,6 +160,9 @@ class AuthorizationMatrixIntegrationTest {
         LLM_TEST_MODEL(HttpMethod.POST, LlmProviderController.class, CREDENTIAL + "/test-model",
                 "{\"model_id\": \"claude-sonnet\"}",
                 200, 403, 403, 403, 403, 403, 403, 401),
+        // Institutional calibration profile (HU06): ADMIN only, read from T07.
+        LLM_CALIBRATION_PROFILE(HttpMethod.GET, LlmCalibrationProfileController.class, "/golden-set/profile", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
         PING(HttpMethod.GET, null, "/ping", null,
                 200, 200, 200, 200, 200, 200, 200, 200),
         PUBLIC_PING(HttpMethod.GET, null, "${app.api.public-path}/ping", null,
@@ -202,6 +209,9 @@ class AuthorizationMatrixIntegrationTest {
     private LlmProviderService llmProviderService;
 
     @MockitoBean
+    private LlmCalibrationService llmCalibrationService;
+
+    @MockitoBean
     private ReadContractService readContractService;
 
     @MockitoBean
@@ -225,6 +235,9 @@ class AuthorizationMatrixIntegrationTest {
                 ProviderCredentialSummaryDto.builder().credentialId(UUID.randomUUID()).build());
         // The create endpoint builds its Location header from the new template id.
         when(reportTemplateService.create(any(), any())).thenReturn(ReportTemplateDto.builder().id(1L).build());
+        // A profile that exists answers 200; without one the endpoint answers 204.
+        when(llmCalibrationService.getInstitutionalProfile())
+                .thenReturn(Optional.of(Map.of("goldenSetVersionId", "g-1")));
     }
 
     static Stream<Arguments> matrix() {
