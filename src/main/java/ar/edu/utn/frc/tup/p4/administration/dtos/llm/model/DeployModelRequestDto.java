@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.llm.model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -27,15 +28,18 @@ public class DeployModelRequestDto {
     private static final int MAX_TOKENS_PER_CALL = 100000;
 
     /** Credential used to deploy the model. */
-    @NotNull(message = "credentialId is required")
+    @NotNull(message = "credential_id is required")
+    @JsonProperty("credential_id")
     private UUID credentialId;
 
     /** Model name, e.g. "claude-sonnet". */
-    @NotBlank(message = "modelName cannot be blank")
+    @NotBlank(message = "model_name cannot be blank")
+    @JsonProperty("model_name")
     private String modelName;
 
     /** Model version, e.g. "2026-06". */
-    @NotBlank(message = "modelVersion cannot be blank")
+    @NotBlank(message = "model_version cannot be blank")
+    @JsonProperty("model_version")
     private String modelVersion;
 
     /** Function this model is configured for. */
@@ -49,8 +53,9 @@ public class DeployModelRequestDto {
     private BigDecimal temperature;
 
     /** Maximum tokens per call. */
-    @NotNull(message = "maxTokens is required")
-    @Min(value = 1, message = "maxTokens must be between 1 and 100000")
-    @Max(value = MAX_TOKENS_PER_CALL, message = "maxTokens must be between 1 and 100000")
+    @NotNull(message = "max_tokens is required")
+    @Min(value = 1, message = "max_tokens must be between 1 and 100000")
+    @Max(value = MAX_TOKENS_PER_CALL, message = "max_tokens must be between 1 and 100000")
+    @JsonProperty("max_tokens")
     private Integer maxTokens;
 }

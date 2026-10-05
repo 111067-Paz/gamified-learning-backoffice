@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -19,11 +20,13 @@ public class ProviderSummaryDto {
     /**
      * Unique key of the provider (e.g., anthropic, openai).
      */
+    @JsonProperty("provider_key")
     private String providerKey;
 
     /**
      * Human-readable display name.
      */
+    @JsonProperty("display_name")
     private String displayName;
 
     /**

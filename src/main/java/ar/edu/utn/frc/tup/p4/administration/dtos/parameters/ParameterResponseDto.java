@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.parameters;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -63,6 +64,7 @@ public class ParameterResponseDto {
      * Data type of the value (INTEGER, STRING, OBJECT, etc.).
      */
     @Schema(description = "Value data type: INTEGER, STRING, OBJECT, etc.", example = "INTEGER")
+    @JsonProperty("value_type")
     private String valueType;
 
     /**
@@ -75,5 +77,6 @@ public class ParameterResponseDto {
      * Timestamp of the last update.
      */
     @Schema(description = "Timestamp of the last update")
+    @JsonProperty("updated_at")
     private LocalDateTime updatedAt;
 }

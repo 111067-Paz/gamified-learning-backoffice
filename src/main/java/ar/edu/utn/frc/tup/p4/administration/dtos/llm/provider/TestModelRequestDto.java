@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -20,7 +21,8 @@ public class TestModelRequestDto {
     /**
      * Identifier of the model to test.
      */
-    @NotBlank(message = "modelId is required")
+    @NotBlank(message = "model_id is required")
+    @JsonProperty("model_id")
     private String modelId;
 
     /**

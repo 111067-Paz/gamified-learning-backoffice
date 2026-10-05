@@ -61,10 +61,10 @@ public class LlmProviderServiceImpl implements LlmProviderService {
             throw new LlmProviderException(HttpStatus.BAD_REQUEST, "Credential request body cannot be null");
         }
         if (request.getProviderKey() == null || request.getProviderKey().isBlank()) {
-            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "providerKey cannot be blank");
+            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "provider_key cannot be blank");
         }
         if (request.getDisplayName() == null || request.getDisplayName().isBlank()) {
-            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "displayName cannot be blank");
+            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "display_name cannot be blank");
         }
 
         return client.createProviderCredential(request);
@@ -105,7 +105,7 @@ public class LlmProviderServiceImpl implements LlmProviderService {
             throw new LlmProviderException(HttpStatus.BAD_REQUEST, "credentialId cannot be null");
         }
         if (request == null || request.getModelId() == null || request.getModelId().isBlank()) {
-            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "modelId cannot be blank");
+            throw new LlmProviderException(HttpStatus.BAD_REQUEST, "model_id cannot be blank");
         }
         return client.testProviderModel(credentialId, request);
     }

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -19,6 +20,7 @@ public class TestModelResponseDto {
     /**
      * Tested model identifier.
      */
+    @JsonProperty("model_id")
     private String modelId;
 
     /**
@@ -34,5 +36,6 @@ public class TestModelResponseDto {
     /**
      * Execution latency in milliseconds.
      */
+    @JsonProperty("latency_ms")
     private Long latencyMs;
 }
