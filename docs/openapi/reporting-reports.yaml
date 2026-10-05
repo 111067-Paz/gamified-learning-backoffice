@@ -262,8 +262,8 @@ paths:
         sources stop publishing and also when the projection falls behind. A run where no metric is
         executable reads nothing and answers the ingestion freshness of the themes it asked for.
 
-        **Paging.** `page` and `size` must be sent today: a body without them answers 400. The
-        defaults of the schema (0 and 50) are not applied on the wire yet.
+        **Paging.** `page` and `size` are optional: a body without them uses the defaults of the
+        schema (0 and 50).
 
         An unknown metric or dimension, a negative page, a size outside 1 to 100, a config without
         metrics, a blank `courseId`, a period that ends before it starts, or sending both or neither of
@@ -442,8 +442,8 @@ components:
       properties:
         templateId: { type: integer, format: int64 }
         config: { $ref: '#/components/schemas/ReportConfig' }
-        page: { type: integer, minimum: 0, default: 0, description: 'Zero-based page. Must be sent today.' }
-        size: { type: integer, minimum: 1, maximum: 100, default: 50, description: 'Rows per page. Must be sent today.' }
+        page: { type: integer, minimum: 0, default: 0, description: 'Zero-based page.' }
+        size: { type: integer, minimum: 1, maximum: 100, default: 50, description: 'Rows per page.' }
     ReportRow:
       type: object
       properties:

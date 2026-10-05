@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.contracts.FreshnessStatus;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportDimension;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRowDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.SourceFreshnessDto;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -30,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
@@ -219,14 +222,14 @@ class ReportRunControllerSecurityTest {
         verifyNoInteractions(reportRunService);
     }
 
-    // Jackson 3 builds the frozen request through its all-args constructor
-    // and refuses a missing primitive, so the documented defaults (page 0,
-    // size 50) do not apply on the wire. This pins today's behaviour: when
-    // the DTO owner fixes it, this test must flip to expect 200.
+    // The body goes through the real mapper of Spring MVC (Jackson 3): the
+    // request is built with its no-args constructor, so an omitted page or
+    // size takes the documented default instead of failing.
     @Test
-    @DisplayName("POST /reports/run - body without page and size: 400 today, both are required on the wire")
-    void run_withoutPageAndSize_returns400() throws Exception {
+    @DisplayName("POST /reports/run - body without page and size: 200 with the defaults, page 0 and size 50")
+    void run_withoutPageAndSize_usesTheDefaults() throws Exception {
         // GIVEN
+        when(reportRunService.run(any())).thenReturn(sampleResponse());
         MockHttpServletRequestBuilder request = asUser(post(URL).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}}"), "ADMIN");
 
@@ -234,9 +237,11 @@ class ReportRunControllerSecurityTest {
         ResultActions result = mockMvc.perform(request);
 
         // THEN
-        result.andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("The request body is missing or malformed"));
-        verifyNoInteractions(reportRunService);
+        result.andExpect(status().isOk());
+        ArgumentCaptor<ReportRunRequestDto> sent = ArgumentCaptor.forClass(ReportRunRequestDto.class);
+        verify(reportRunService).run(sent.capture());
+        assertEquals(0, sent.getValue().getPage());
+        assertEquals(ReportRunRequestDto.DEFAULT_PAGE_SIZE, sent.getValue().getSize());
     }
 
     @Test
