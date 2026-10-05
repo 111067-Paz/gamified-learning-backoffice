@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -20,6 +21,7 @@ public class ReportMetricInfoDto {
     private ReportMetric metric;
 
     /** Theme that supplies the data, e.g. T03 (T12 is this Backoffice). */
+    @JsonProperty("source_team")
     private String sourceTeam;
 
     /** Whether the metric can be used today. */

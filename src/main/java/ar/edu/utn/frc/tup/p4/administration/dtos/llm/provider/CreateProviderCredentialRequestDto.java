@@ -25,7 +25,7 @@ public class CreateProviderCredentialRequestDto {
     /**
      * Unique key identifying the provider (e.g. anthropic, openai).
      */
-    @NotBlank(message = "providerKey is required")
+    @NotBlank(message = "provider_key is required")
     @JsonProperty("provider_key")
     @JsonAlias({"providerKey", "provider_key"})
     private String providerKey;
@@ -33,7 +33,7 @@ public class CreateProviderCredentialRequestDto {
     /**
      * Human-readable label for this credential.
      */
-    @NotBlank(message = "displayName is required")
+    @NotBlank(message = "display_name is required")
     @JsonProperty("display_name")
     @JsonAlias({"displayName", "display_name"})
     private String displayName;

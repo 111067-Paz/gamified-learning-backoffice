@@ -177,6 +177,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.createCredential(request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("provider_key cannot be blank", exception.getReason());
         verifyNoInteractions(client);
     }
 
@@ -193,6 +194,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.createCredential(request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("display_name cannot be blank", exception.getReason());
         verifyNoInteractions(client);
     }
 
@@ -220,6 +222,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.disableCredential(credentialId));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("credential_id cannot be null", exception.getReason());
         verifyNoInteractions(client);
     }
 
@@ -269,6 +272,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.discoverModels(credentialId));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("credential_id cannot be null", exception.getReason());
         verifyNoInteractions(client);
     }
 
@@ -310,6 +314,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.testModel(credentialId, request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("credential_id cannot be null", exception.getReason());
         verifyNoInteractions(client);
     }
 
@@ -324,6 +329,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.testModel(credentialId, request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("model_id cannot be blank", exception.getReason());
         verifyNoInteractions(client);
     }
 

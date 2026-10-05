@@ -63,7 +63,7 @@ public class ReportExportServiceImpl implements ReportExportService {
     @Transactional
     public ExportJobResponseDto requestExport(final ExportRequestDto request) {
         if (request == null || request.getExportType() == null) {
-            throw new IllegalArgumentException("Export request and exportType must not be null");
+            throw new IllegalArgumentException("Export request and export_type must not be null");
         }
 
         final Authentication caller = accessGuard.currentCaller();

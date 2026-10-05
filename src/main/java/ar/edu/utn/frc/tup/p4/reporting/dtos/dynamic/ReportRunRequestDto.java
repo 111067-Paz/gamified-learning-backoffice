@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
@@ -37,6 +38,7 @@ public class ReportRunRequestDto {
     public static final int DEFAULT_PAGE_SIZE = 50;
 
     /** Saved template to run, or null when the config is inline. */
+    @JsonProperty("template_id")
     private Long templateId;
 
     /** Inline configuration, or null when a template is given. */
@@ -62,7 +64,7 @@ public class ReportRunRequestDto {
      */
     @JsonIgnore
     @Schema(hidden = true)
-    @AssertTrue(message = "Exactly one of templateId or config is required")
+    @AssertTrue(message = "Exactly one of template_id or config is required")
     public boolean isTemplateXorConfig() {
         return (templateId != null) != (config != null);
     }

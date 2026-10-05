@@ -280,7 +280,7 @@ class ReportRunRequestDtoValidationTest {
         ObjectMapper mapper = new ObjectMapper();
 
         // WHEN
-        ReportRunRequestDto request = mapper.readValue("{\"templateId\": 3}", ReportRunRequestDto.class);
+        ReportRunRequestDto request = mapper.readValue("{\"template_id\": 3}", ReportRunRequestDto.class);
 
         // THEN
         assertEquals(3L, request.getTemplateId());

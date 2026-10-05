@@ -74,11 +74,11 @@ class TeacherPanelControllerTest {
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.courseId").value(COURSE_ID))
-                .andExpect(jsonPath("$.students[0].studentId").value("std-1"))
-                .andExpect(jsonPath("$.students[0].riskLevel").value("GREEN"))
-                .andExpect(jsonPath("$.riskDistribution.GREEN").value(1))
-                .andExpect(jsonPath("$.courseApprovalRate").value(80.00));
+                .andExpect(jsonPath("$.course_id").value(COURSE_ID))
+                .andExpect(jsonPath("$.students[0].student_id").value("std-1"))
+                .andExpect(jsonPath("$.students[0].risk_level").value("GREEN"))
+                .andExpect(jsonPath("$.risk_distribution.GREEN").value(1))
+                .andExpect(jsonPath("$.course_approval_rate").value(80.00));
 
         verify(teacherPanelService).getTeacherPanel(COURSE_ID);
     }

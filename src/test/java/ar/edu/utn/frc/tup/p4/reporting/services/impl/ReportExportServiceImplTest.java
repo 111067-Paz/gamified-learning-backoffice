@@ -171,7 +171,8 @@ class ReportExportServiceImplTest {
 
         // THEN
         assertThrows(IllegalArgumentException.class, nullRequestAction);
-        assertThrows(IllegalArgumentException.class, emptyRequestAction);
+        IllegalArgumentException emptyRequest = assertThrows(IllegalArgumentException.class, emptyRequestAction);
+        assertEquals("Export request and export_type must not be null", emptyRequest.getMessage());
     }
 
     @Test

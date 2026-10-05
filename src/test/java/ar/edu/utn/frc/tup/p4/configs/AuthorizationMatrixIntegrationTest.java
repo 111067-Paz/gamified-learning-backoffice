@@ -94,8 +94,8 @@ class AuthorizationMatrixIntegrationTest {
 
     private static final String CREDENTIAL = "/provider-credentials/3f1c2b7e-8a4d-4f0e-9b61-2d5c7a9e1f00";
 
-    private static final String TEMPLATE = "{\"name\": \"Weekly approval\", \"courseId\": \"C-1\", "
-            + "\"config\": {\"courseId\": \"C-1\", \"metrics\": [\"APPROVAL_RATE\"]}}";
+    private static final String TEMPLATE = "{\"name\": \"Weekly approval\", \"course_id\": \"C-1\", "
+            + "\"config\": {\"course_id\": \"C-1\", \"metrics\": [\"APPROVAL_RATE\"]}}";
 
     // Rows of the matrix. Expected statuses follow the Principal order:
     // ADMIN, GESTOR, PROFESSOR, STUDENT, MS+scope, scope without MS,
@@ -147,14 +147,14 @@ class AuthorizationMatrixIntegrationTest {
         LLM_CREDENTIALS(HttpMethod.GET, LlmProviderController.class, "/provider-credentials", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
         LLM_CREDENTIAL_CREATE(HttpMethod.POST, LlmProviderController.class, "/provider-credentials",
-                "{\"providerKey\": \"anthropic\", \"displayName\": \"Anthropic\"}",
+                "{\"provider_key\": \"anthropic\", \"display_name\": \"Anthropic\"}",
                 201, 403, 403, 403, 403, 403, 403, 401),
         LLM_CREDENTIAL_DISABLE(HttpMethod.DELETE, LlmProviderController.class, CREDENTIAL, null,
                 204, 403, 403, 403, 403, 403, 403, 401),
         LLM_DISCOVER_MODELS(HttpMethod.POST, LlmProviderController.class, CREDENTIAL + "/discover-models", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
         LLM_TEST_MODEL(HttpMethod.POST, LlmProviderController.class, CREDENTIAL + "/test-model",
-                "{\"modelId\": \"claude-sonnet\"}",
+                "{\"model_id\": \"claude-sonnet\"}",
                 200, 403, 403, 403, 403, 403, 403, 401),
         PING(HttpMethod.GET, null, "/ping", null,
                 200, 200, 200, 200, 200, 200, 200, 200),

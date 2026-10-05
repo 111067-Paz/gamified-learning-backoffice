@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -23,6 +24,7 @@ public class ReportRunResponseDto {
 
     /** Dimensions the rows are grouped by. */
     @Builder.Default
+    @JsonProperty("group_by")
     private List<ReportDimension> groupBy = List.of();
 
     /** Rows of the requested page. */
@@ -31,6 +33,7 @@ public class ReportRunResponseDto {
 
     /** Requested metrics whose source contract is not available yet. */
     @Builder.Default
+    @JsonProperty("unavailable_metrics")
     private List<ReportMetric> unavailableMetrics = List.of();
 
     /** Zero-based page returned. */
@@ -40,6 +43,7 @@ public class ReportRunResponseDto {
     private int size;
 
     /** Total rows of the whole result. */
+    @JsonProperty("total_elements")
     private long totalElements;
 
     /** Freshness of the data behind this report (HU10), computed at read time. */

@@ -118,7 +118,7 @@ class ReportExportRlsIntegrationTest {
 
     private UUID jobIdOf(MvcResult result) throws Exception {
         JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
-        return UUID.fromString(json.get("jobId").asText());
+        return UUID.fromString(json.get("job_id").asText());
     }
 
     private String statusOf(UUID jobId) {
@@ -165,7 +165,7 @@ class ReportExportRlsIntegrationTest {
     @DisplayName("Scenario 1: ADMIN gets 202 at once and the CSV of the course is generated in the background")
     void requestExport_adminForCourse_returns202AndGeneratesTheCourseCsv() throws Exception {
         // GIVEN: one student in each course (setUp) and an ADMIN asking for course A
-        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_A + "\"}";
+        String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"" + COURSE_A + "\"}";
 
         // WHEN
         ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
@@ -181,7 +181,7 @@ class ReportExportRlsIntegrationTest {
     @DisplayName("Scenario 1: ADMIN exports platform metrics without a course (scope ALL)")
     void requestExport_adminPlatformMetrics_returns202AndCompletes() throws Exception {
         // GIVEN: an ADMIN asking for a report that has no course
-        String body = "{\"exportType\":\"DYNAMIC_METRICS\"}";
+        String body = "{\"export_type\":\"DYNAMIC_METRICS\"}";
 
         // WHEN
         ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
@@ -197,7 +197,7 @@ class ReportExportRlsIntegrationTest {
     void requestExport_professorOfTheCourse_returns202AndGeneratesOnlyThatCourse() throws Exception {
         // GIVEN
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A)).thenReturn(true);
-        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_A + "\"}";
+        String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"" + COURSE_A + "\"}";
 
         // WHEN
         ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
@@ -213,7 +213,7 @@ class ReportExportRlsIntegrationTest {
     @DisplayName("Scenario 2: a professor asking for a foreign course gets 403 and nothing is saved")
     void requestExport_professorForeignCourse_returns403AndSavesNothing() throws Exception {
         // GIVEN: PROFESSOR_A is not a member of course B (the mock answers false)
-        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"" + COURSE_B + "\"}";
+        String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"" + COURSE_B + "\"}";
 
         // WHEN
         ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
@@ -227,7 +227,7 @@ class ReportExportRlsIntegrationTest {
     @DisplayName("Scenario 2: nobody exports a course named like the ALL marker")
     void requestExport_courseNamedAll_returns403AndSavesNothing() throws Exception {
         // GIVEN
-        String body = "{\"exportType\":\"COHORT_SUMMARY\",\"courseId\":\"ALL\"}";
+        String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"ALL\"}";
 
         // WHEN
         ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
