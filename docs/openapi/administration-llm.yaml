@@ -7,16 +7,20 @@ info:
     en el Backoffice (Tema 12), correspondiente a HU04 (Registro de proveedores y modelos de IA) y HU05
     (Sustitución y conmutación de modelos de IA).
 
-    **ESTADO: CONTRATO FORMALIZADO (Sprint 2).**
+    **ESTADO: EN CURSO (sujeto a la C1 con T07).**
     La fachada no persiste modelos ni credenciales en bases de datos locales: delega íntegramente en el
     microservicio de modelos de IA upstream (Tema 07 / `llm-service`).
 
     Reglas generales:
     - **Seguridad y roles:** Todos los endpoints exigen rol `ADMIN` propagado por el API Gateway
-      (vía contexto de seguridad / JWT).
-    - **Protección de credenciales:** Las claves secretas (API Keys, auth tokens) viajan cifradas en tránsito
-      hacia el upstream exclusivamente en la creación (`POST /provider-credentials`), nunca se devuelven en
-      respuestas de lectura ni se registran en logs.
+      en el header `X-User-Roles`, procesado por `GatewayAuthenticationFilter` según el contrato
+      `api-gateway-contract-for-services-behind-it` v3 (el Backoffice no valida JWT directamente).
+    - **Protección de credenciales:** Las claves secretas (API Keys, auth tokens) son *write-only*:
+      se reciben únicamente en la creación (`POST /provider-credentials`) para transmitirse al upstream sin
+      persistencia local, nunca se devuelven en respuestas de lectura ni se registran en logs.
+    - **Traslado de errores:** Los errores de cliente 400, 404 y 409 de T07 se trasladan tal cual al llamador,
+      mientras que fallas de credenciales de servicio o respuestas inesperadas de T07 se traducen a `502 Bad Gateway`
+      y caídas o demoras a `503 Service Unavailable`.
     - **Modelo activo:** `GET /models/active` responde `200 OK` con el modelo activo o `204 No Content` si
       ningún modelo está activo en el momento de la consulta (estado válido sin error).
     - **Formato de errores:** Todos los errores respetan el DTO `ErrorApi` de cátedra:
@@ -24,7 +28,7 @@ info:
   contact:
     name: tpi-backoffice
     email: tpi-backoffice@tup.com
-  x-contract-status: formal
+  x-contract-status: en curso, sujeto a la C1 con T07
 servers:
   - url: http://localhost:8080
     description: Local
@@ -32,7 +36,7 @@ tags:
   - name: LLM Providers
     description: Gestión administrativa de proveedores de LLM y credenciales (HU04).
   - name: LLM Models
-    description: Gestión administrativa del catálogo y conmutación de modelos evaluadores (HU04 / HU05).
+    description: Gestión administrativa del catálogo y conmutación de modelos evaluadores (HU05).
 paths:
   /api/backoffice/llm/providers:
     get:
@@ -58,10 +62,14 @@ paths:
                 - provider_key: openai
                   display_name: OpenAI GPT
                   status: ACTIVE
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -89,10 +97,14 @@ paths:
                   display_name: Claude Production Key
                   status: ACTIVE
                   created_at: '2026-10-01T12:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
     post:
@@ -124,12 +136,16 @@ paths:
                 $ref: '#/components/schemas/ProviderCredentialSummary'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -146,12 +162,16 @@ paths:
       responses:
         '204':
           description: Credencial deshabilitada exitosamente.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -180,12 +200,16 @@ paths:
                   name: Claude 3.7 Sonnet
                   description: Modelo evaluador avanzado de razonamiento
                   context_window: 200000
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -220,12 +244,16 @@ paths:
                 latency_ms: 245
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -246,10 +274,14 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/LlmModel'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
     post:
@@ -275,6 +307,8 @@ paths:
                 $ref: '#/components/schemas/LlmModel'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -283,6 +317,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -304,10 +340,14 @@ paths:
                 $ref: '#/components/schemas/LlmModel'
         '204':
           description: No hay ningún modelo activo actualmente configurado.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -317,9 +357,8 @@ paths:
       operationId: activateModel
       summary: Activar un modelo evaluador
       description: |
-        Activa un modelo desplegado para que asuma el rol activo en las evaluaciones.
-        El modelo debe encontrarse aprobado (`APPROVED`). Si el modelo está en `PENDING_REVIEW` o `REJECTED`,
-        se retorna `409 Conflict`.
+        Activa un modelo evaluador desplegado delegando en T07. T07 rechaza la activación si el modelo
+        no se encuentra aprobado (`APPROVED`) retornando un 409 que el Backoffice traslada directamente al cliente.
         Requiere rol `ADMIN`.
       parameters:
         - $ref: '#/components/parameters/ModelId'
@@ -330,6 +369,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LlmModel'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -338,6 +379,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -354,12 +397,16 @@ paths:
       responses:
         '204':
           description: Modelo eliminado exitosamente.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
@@ -646,6 +693,18 @@ components:
             error: Bad Request
             message: providerKey is required
 
+    Unauthorized:
+      description: Sin identidad del API Gateway o credenciales no suministradas. Requiere rol ADMIN.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApi'
+          example:
+            timestamp: '2026-10-05T01:15:30.123'
+            status: 401
+            error: Unauthorized
+            message: No Gateway identity
+
     Forbidden:
       description: Rol insuficiente o acceso restringido. Requiere rol ADMIN.
       content:
@@ -671,7 +730,7 @@ components:
             message: Credential not found with id 3fa85f64-5717-4562-b3fc-2c963f66afa6
 
     Conflict:
-      description: Conflicto de negocio (ej. activación de modelo en estado no aprobado).
+      description: Conflicto de negocio (ej. T07 rechaza la activación de un modelo en estado no aprobado).
       content:
         application/json:
           schema:
@@ -681,6 +740,18 @@ components:
             status: 409
             error: Conflict
             message: Model cannot be activated in status PENDING_REVIEW
+
+    BadGateway:
+      description: The LLM service (T07) answered an error or rejected the Backoffice credentials.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApi'
+          example:
+            timestamp: '2026-10-05T01:15:30.123'
+            status: 502
+            error: Bad Gateway
+            message: The LLM service (T07) answered an error or rejected the Backoffice credentials
 
     ServiceUnavailable:
       description: El servicio upstream de LLM (Tema 07) no se encuentra disponible.
