@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.p4.common;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07DeployModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07EvaluatorModelDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -15,8 +17,10 @@ import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.type.filter.RegexPatternTypeFilter;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.lang.reflect.Field;
+import java.math.BigDecimal;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.security.CodeSource;
@@ -28,6 +32,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -112,6 +117,28 @@ class SnakeCaseContractTest {
         // THEN
         assertTrue(excluded.size() > NOT_HTTP_BODIES.size(), "the Kafka packages were not scanned");
         assertEquals(List.of(), renamed);
+    }
+
+    @Test
+    @DisplayName("The Jackson 3 mapper of Spring MVC writes and reads the snake_case names")
+    void jackson3_httpDtos_roundTripWithSnakeCaseNames() {
+        // GIVEN: the same Jackson 3 mapper family Spring MVC uses for bodies
+        JsonMapper mapper = JsonMapper.builder().build();
+        ParameterResponseDto response = ParameterResponseDto.builder()
+                .key("PAR-13").value(3).valueType("INTEGER").build();
+        String request = """
+                {"indicator": "FAILURE_RATE", "course_id": "C-1", "min_value": 1.5, "max_value": 9}""";
+
+        // WHEN
+        String written = mapper.writeValueAsString(response);
+        AlertThresholdRequestDto read = mapper.readValue(request, AlertThresholdRequestDto.class);
+
+        // THEN
+        assertTrue(written.contains("\"value_type\":\"INTEGER\""), written);
+        assertFalse(written.contains("valueType"), written);
+        assertEquals("C-1", read.getCourseId());
+        assertEquals(0, new BigDecimal("1.5").compareTo(read.getMinValue()));
+        assertEquals(0, new BigDecimal("9").compareTo(read.getMaxValue()));
     }
 
     @Test

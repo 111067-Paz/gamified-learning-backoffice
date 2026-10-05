@@ -46,7 +46,7 @@ public class AdministrativeAuditController {
                     + "resource, actor, event type and time range (ISO-8601 instants). "
                     + "limit goes from 1 to 100 (50 by default). Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Page of the history {items, total, nextOffset}"),
+            @ApiResponse(responseCode = "200", description = "Page of the history {items, total, next_offset}"),
             @ApiResponse(
                     responseCode = "400",
                     description = "Invalid filter, such as a date that is not ISO-8601 or a limit out of range",
