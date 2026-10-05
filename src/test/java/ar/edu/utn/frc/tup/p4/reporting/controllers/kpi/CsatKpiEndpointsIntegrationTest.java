@@ -98,14 +98,14 @@ class CsatKpiEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.courseId").value("C-1"))
+                .andExpect(jsonPath("$.course_id").value("C-1"))
                 .andExpect(jsonPath("$.responses").value(10))
                 .andExpect(jsonPath("$.abstentions").value(3))
                 .andExpect(jsonPath("$.distribution['4']").value(5))
-                .andExpect(jsonPath("$.satisfiedPct").value(100.0))
-                .andExpect(jsonPath("$.insufficientSample").value(false))
-                .andExpect(jsonPath("$.availableAfterCourseClose").value(false))
-                .andExpect(jsonPath("$.freshness.thresholdMinutes").value(15));
+                .andExpect(jsonPath("$.satisfied_pct").value(100.0))
+                .andExpect(jsonPath("$.insufficient_sample").value(false))
+                .andExpect(jsonPath("$.available_after_course_close").value(false))
+                .andExpect(jsonPath("$.freshness.threshold_minutes").value(15));
     }
 
     @Test
@@ -120,10 +120,10 @@ class CsatKpiEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.responses").value(10))
-                .andExpect(jsonPath("$.availableAfterCourseClose").value(true))
+                .andExpect(jsonPath("$.available_after_course_close").value(true))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
-                .andExpect(jsonPath("$.satisfiedPct").value(nullValue()))
-                .andExpect(jsonPath("$.detractorPct").value(nullValue()))
+                .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
+                .andExpect(jsonPath("$.detractor_pct").value(nullValue()))
                 .andExpect(jsonPath("$.distribution").isEmpty());
     }
 
@@ -139,9 +139,9 @@ class CsatKpiEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.responses").value(3))
-                .andExpect(jsonPath("$.insufficientSample").value(true))
+                .andExpect(jsonPath("$.insufficient_sample").value(true))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
-                .andExpect(jsonPath("$.satisfiedPct").value(nullValue()));
+                .andExpect(jsonPath("$.satisfied_pct").value(nullValue()));
     }
 
     @Test
@@ -155,10 +155,10 @@ class CsatKpiEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.courseId").value("C-9"))
+                .andExpect(jsonPath("$.course_id").value("C-9"))
                 .andExpect(jsonPath("$.responses").value(0))
-                .andExpect(jsonPath("$.insufficientSample").value(false))
-                .andExpect(jsonPath("$.availableAfterCourseClose").value(false))
+                .andExpect(jsonPath("$.insufficient_sample").value(false))
+                .andExpect(jsonPath("$.available_after_course_close").value(false))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()));
     }
 
@@ -188,9 +188,9 @@ class CsatKpiEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.courseId").value("C-1"))
+                .andExpect(jsonPath("$.course_id").value("C-1"))
                 .andExpect(jsonPath("$.responses").value(10))
-                .andExpect(jsonPath("$.satisfiedPct").value(100.0));
+                .andExpect(jsonPath("$.satisfied_pct").value(100.0));
         verify(tenantContext).apply(ReportScope.ofCourse("C-1"));
     }
 
@@ -206,9 +206,9 @@ class CsatKpiEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.availableAfterCourseClose").value(true))
+                .andExpect(jsonPath("$.available_after_course_close").value(true))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
-                .andExpect(jsonPath("$.satisfiedPct").value(nullValue()));
+                .andExpect(jsonPath("$.satisfied_pct").value(nullValue()));
     }
 
     @Test
@@ -297,16 +297,16 @@ class CsatKpiEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(4))
-                .andExpect(jsonPath("$[0].courseId").value("ALL"))
+                .andExpect(jsonPath("$[0].course_id").value("ALL"))
                 .andExpect(jsonPath("$[0].responses").value(10))
-                .andExpect(jsonPath("$[0].satisfiedPct").value(100.0))
-                .andExpect(jsonPath("$[1].courseId").value("C-1"))
+                .andExpect(jsonPath("$[0].satisfied_pct").value(100.0))
+                .andExpect(jsonPath("$[1].course_id").value("C-1"))
                 .andExpect(jsonPath("$[1].abstentions").value(2))
-                .andExpect(jsonPath("$[2].courseId").value("C-2"))
-                .andExpect(jsonPath("$[2].insufficientSample").value(true))
+                .andExpect(jsonPath("$[2].course_id").value("C-2"))
+                .andExpect(jsonPath("$[2].insufficient_sample").value(true))
                 .andExpect(jsonPath("$[2].abstentions").value(nullValue()))
-                .andExpect(jsonPath("$[3].courseId").value("C-3"))
-                .andExpect(jsonPath("$[3].availableAfterCourseClose").value(true))
+                .andExpect(jsonPath("$[3].course_id").value("C-3"))
+                .andExpect(jsonPath("$[3].available_after_course_close").value(true))
                 .andExpect(jsonPath("$[3].abstentions").value(nullValue()));
     }
 
@@ -321,7 +321,7 @@ class CsatKpiEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].courseId").value("ALL"))
+                .andExpect(jsonPath("$[0].course_id").value("ALL"))
                 .andExpect(jsonPath("$[0].responses").value(0));
     }
 

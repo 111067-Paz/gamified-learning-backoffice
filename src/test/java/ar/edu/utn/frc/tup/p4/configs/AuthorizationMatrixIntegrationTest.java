@@ -94,8 +94,8 @@ class AuthorizationMatrixIntegrationTest {
 
     private static final String CREDENTIAL = "/provider-credentials/3f1c2b7e-8a4d-4f0e-9b61-2d5c7a9e1f00";
 
-    private static final String TEMPLATE = "{\"name\": \"Weekly approval\", \"courseId\": \"C-1\", "
-            + "\"config\": {\"courseId\": \"C-1\", \"metrics\": [\"APPROVAL_RATE\"]}}";
+    private static final String TEMPLATE = "{\"name\": \"Weekly approval\", \"course_id\": \"C-1\", "
+            + "\"config\": {\"course_id\": \"C-1\", \"metrics\": [\"APPROVAL_RATE\"]}}";
 
     // Rows of the matrix. Expected statuses follow the Principal order:
     // ADMIN, GESTOR, PROFESSOR, STUDENT, MS+scope, scope without MS,

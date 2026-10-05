@@ -188,9 +188,9 @@ class AlertRlsIntegrationTest {
         final String createJson = """
                 {
                     "indicator": "FAILURE_RATE",
-                    "courseId": "CURS-HTTP-1",
-                    "minValue": 10.00,
-                    "maxValue": 30.00,
+                    "course_id": "CURS-HTTP-1",
+                    "min_value": 10.00,
+                    "max_value": 30.00,
                     "enabled": true
                 }
                 """;
@@ -203,7 +203,7 @@ class AlertRlsIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").exists())
                 .andExpect(jsonPath("$.indicator").value("FAILURE_RATE"))
-                .andExpect(jsonPath("$.courseId").value("CURS-HTTP-1"))
+                .andExpect(jsonPath("$.course_id").value("CURS-HTTP-1"))
                 .andReturn();
 
         final String thresholdId = JsonPath.read(createResult.getResponse().getContentAsString(), "$.id");
@@ -220,16 +220,16 @@ class AlertRlsIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(thresholdId))
                 .andExpect(jsonPath("$.indicator").value("FAILURE_RATE"))
-                .andExpect(jsonPath("$.minValue").value(10.0))
-                .andExpect(jsonPath("$.maxValue").value(30.0));
+                .andExpect(jsonPath("$.min_value").value(10.0))
+                .andExpect(jsonPath("$.max_value").value(30.0));
 
         // WHEN: Edit threshold
         final String updateJson = """
                 {
                     "indicator": "FAILURE_RATE",
-                    "courseId": "CURS-HTTP-1",
-                    "minValue": 15.00,
-                    "maxValue": 35.00,
+                    "course_id": "CURS-HTTP-1",
+                    "min_value": 15.00,
+                    "max_value": 35.00,
                     "enabled": true
                 }
                 """;
@@ -238,8 +238,8 @@ class AlertRlsIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updateJson)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.minValue").value(15.0))
-                .andExpect(jsonPath("$.maxValue").value(35.0));
+                .andExpect(jsonPath("$.min_value").value(15.0))
+                .andExpect(jsonPath("$.max_value").value(35.0));
 
         // WHEN: Delete threshold (soft-delete)
         mockMvc.perform(asAdmin(delete("/api/backoffice/reports/alert-thresholds/{id}", thresholdId)))
@@ -274,9 +274,9 @@ class AlertRlsIntegrationTest {
         final String thresholdJson = """
                 {
                     "indicator": "FAILURE_RATE",
-                    "courseId": "CURS-EVAL-1",
-                    "minValue": 0.00,
-                    "maxValue": 20.00,
+                    "course_id": "CURS-EVAL-1",
+                    "min_value": 0.00,
+                    "max_value": 20.00,
                     "enabled": true
                 }
                 """;
@@ -292,7 +292,7 @@ class AlertRlsIntegrationTest {
         mockMvc.perform(asAdmin(post("/api/backoffice/reports/alerts/evaluate")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$[?(@.courseId == 'CURS-EVAL-1')]").exists());
+                .andExpect(jsonPath("$[?(@.course_id == 'CURS-EVAL-1')]").exists());
 
         // WHEN: Retrieve active alerts for COURSE_EVAL
         final MvcResult listResult = mockMvc.perform(asAdmin(

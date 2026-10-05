@@ -82,7 +82,7 @@ class AlertThresholdValidatorTest {
                 IllegalArgumentException.class,
                 call
         );
-        assertEquals("At least one boundary (minValue or maxValue) must be provided", ex.getMessage());
+        assertEquals("At least one boundary (min_value or max_value) must be provided", ex.getMessage());
     }
 
     @Test
@@ -207,7 +207,7 @@ class AlertThresholdValidatorTest {
                 call
         );
         assertEquals(
-                "Cannot modify courseId of an existing threshold; create a new threshold instead",
+                "Cannot modify course_id of an existing threshold; create a new threshold instead",
                 ex.getMessage()
         );
     }

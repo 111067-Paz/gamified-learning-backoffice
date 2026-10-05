@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotEmpty;
@@ -30,6 +31,7 @@ import java.util.List;
 public class ReportConfigDto {
 
     /** Course to report on, or null for the whole platform (ADMIN only). */
+    @JsonProperty("course_id")
     private String courseId;
 
     /** Metrics to compute; they are also the columns of the result. */
@@ -39,10 +41,12 @@ public class ReportConfigDto {
 
     /** Dimensions to group by. */
     @Builder.Default
+    @JsonProperty("group_by")
     private List<ReportDimension> groupBy = List.of();
 
     /** Optional filter: only students with these risk levels. */
     @Builder.Default
+    @JsonProperty("risk_levels")
     private List<RiskLevel> riskLevels = List.of();
 
     /** Start of the period, inclusive. */

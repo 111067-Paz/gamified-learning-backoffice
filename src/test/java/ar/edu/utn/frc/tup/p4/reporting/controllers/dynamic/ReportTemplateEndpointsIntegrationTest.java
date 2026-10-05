@@ -95,8 +95,8 @@ class ReportTemplateEndpointsIntegrationTest {
 
     private static String body(String name, String course) {
         String courseJson = course == null ? "null" : "\"" + course + "\"";
-        return "{\"name\": \"" + name + "\", \"courseId\": " + courseJson + ", \"config\": {\"courseId\": " + courseJson
-                + ", \"metrics\": [\"APPROVAL_RATE\", \"ACTIVE_STUDENTS\"], \"groupBy\": [\"WEEK\"], "
+        return "{\"name\": \"" + name + "\", \"course_id\": " + courseJson + ", \"config\": {\"course_id\": " + courseJson
+                + ", \"metrics\": [\"APPROVAL_RATE\", \"ACTIVE_STUDENTS\"], \"group_by\": [\"WEEK\"], "
                 + "\"from\": \"2026-09-01\", \"to\": \"2026-09-30\"}}";
     }
 
@@ -123,7 +123,7 @@ class ReportTemplateEndpointsIntegrationTest {
         result.andExpect(status().isCreated())
                 .andExpect(header().string("Location", endsWith("/reports/templates/" + latestId())))
                 .andExpect(jsonPath("$.name").value("Weekly approval"))
-                .andExpect(jsonPath("$.courseId").value("C-1"))
+                .andExpect(jsonPath("$.course_id").value("C-1"))
                 .andExpect(jsonPath("$.favorite").value(false))
                 .andExpect(jsonPath("$.config.metrics[0]").value("APPROVAL_RATE"))
                 .andExpect(jsonPath("$.config.from").value("2026-09-01"));
@@ -191,7 +191,7 @@ class ReportTemplateEndpointsIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(body("Platform", null)));
 
         // THEN
-        result.andExpect(status().isCreated()).andExpect(jsonPath("$.courseId").value(nullValue()));
+        result.andExpect(status().isCreated()).andExpect(jsonPath("$.course_id").value(nullValue()));
         verify(tenantContext).apply(ReportScope.all());
     }
 
@@ -199,7 +199,7 @@ class ReportTemplateEndpointsIntegrationTest {
     @DisplayName("A metric outside the allow-list answers 400 and nothing is stored")
     void create_unknownMetric_returns400AndStoresNothing() throws Exception {
         // GIVEN: a metric that is not in the closed list
-        String unknown = "{\"name\": \"Bad\", \"courseId\": \"C-1\", \"config\": {\"metrics\": [\"DROP_TABLE\"]}}";
+        String unknown = "{\"name\": \"Bad\", \"course_id\": \"C-1\", \"config\": {\"metrics\": [\"DROP_TABLE\"]}}";
 
         // WHEN
         ResultActions result = mockMvc.perform(as(post(TEMPLATES_URL), PROFESSOR_ONE, "PROFESSOR")
@@ -214,8 +214,8 @@ class ReportTemplateEndpointsIntegrationTest {
     @DisplayName("There is no teacher dimension to group by: it answers 400")
     void create_groupByTeacher_returns400() throws Exception {
         // GIVEN: the dimension that would compare teachers
-        String byTeacher = "{\"name\": \"Bad\", \"courseId\": \"C-1\", "
-                + "\"config\": {\"metrics\": [\"APPROVAL_RATE\"], \"groupBy\": [\"TEACHER\"]}}";
+        String byTeacher = "{\"name\": \"Bad\", \"course_id\": \"C-1\", "
+                + "\"config\": {\"metrics\": [\"APPROVAL_RATE\"], \"group_by\": [\"TEACHER\"]}}";
 
         // WHEN
         ResultActions result = mockMvc.perform(as(post(TEMPLATES_URL), PROFESSOR_ONE, "PROFESSOR")
@@ -368,8 +368,8 @@ class ReportTemplateEndpointsIntegrationTest {
     void update_ownTemplate_replacesTheDefinition() throws Exception {
         // GIVEN
         long id = createAs(PROFESSOR_ONE, "PROFESSOR", "Old name", "C-1");
-        String replacement = "{\"name\": \"New name\", \"courseId\": \"C-1\", "
-                + "\"config\": {\"metrics\": [\"FAILURE_RATE\"], \"groupBy\": [\"RISK_LEVEL\"]}}";
+        String replacement = "{\"name\": \"New name\", \"course_id\": \"C-1\", "
+                + "\"config\": {\"metrics\": [\"FAILURE_RATE\"], \"group_by\": [\"RISK_LEVEL\"]}}";
 
         // WHEN
         ResultActions result = mockMvc.perform(as(put(TEMPLATES_URL + "/" + id), PROFESSOR_ONE, "PROFESSOR")
@@ -380,7 +380,7 @@ class ReportTemplateEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.id").value(id))
                 .andExpect(jsonPath("$.name").value("New name"))
                 .andExpect(jsonPath("$.config.metrics[0]").value("FAILURE_RATE"))
-                .andExpect(jsonPath("$.config.groupBy[0]").value("RISK_LEVEL"));
+                .andExpect(jsonPath("$.config.group_by[0]").value("RISK_LEVEL"));
         ReportTemplate stored = reportTemplateRepository.findById(id).orElseThrow();
         assertEquals("FAILURE_RATE", stored.getConfig().get("metrics").get(0).asText());
         assertEquals(PROFESSOR_ONE, stored.getOwnerId());

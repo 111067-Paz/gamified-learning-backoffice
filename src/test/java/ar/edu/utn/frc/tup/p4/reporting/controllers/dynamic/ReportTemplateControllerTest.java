@@ -58,8 +58,8 @@ class ReportTemplateControllerTest {
     private static final String OWNER = "usr-professor-1";
 
     private static final String VALID_BODY = """
-            {"name": "Weekly approval", "courseId": "C-1",
-             "config": {"courseId": "C-1", "metrics": ["APPROVAL_RATE"], "groupBy": ["WEEK"]}}""";
+            {"name": "Weekly approval", "course_id": "C-1",
+             "config": {"course_id": "C-1", "metrics": ["APPROVAL_RATE"], "group_by": ["WEEK"]}}""";
 
     @Mock
     private ReportTemplateService reportTemplateService;
@@ -131,9 +131,9 @@ class ReportTemplateControllerTest {
             "{\"name\": \"Ok\"}",
             "{\"name\": \"Ok\", \"config\": {\"metrics\": []}}",
             "{\"name\": \"Ok\", \"config\": {\"metrics\": [\"NOT_A_METRIC\"]}}",
-            "{\"name\": \"Ok\", \"config\": {\"metrics\": [\"APPROVAL_RATE\"], \"groupBy\": [\"TEACHER\"]}}",
+            "{\"name\": \"Ok\", \"config\": {\"metrics\": [\"APPROVAL_RATE\"], \"group_by\": [\"TEACHER\"]}}",
             "{\"name\": \"Ok\", \"config\": {\"metrics\": [\"APPROVAL_RATE\"], \"from\": \"2026-10-02\", \"to\": \"2026-10-01\"}}",
-            "{\"name\": \"Ok\", \"config\": {\"metrics\": [\"APPROVAL_RATE\"], \"riskLevels\": [\"PURPLE\"]}}",
+            "{\"name\": \"Ok\", \"config\": {\"metrics\": [\"APPROVAL_RATE\"], \"risk_levels\": [\"PURPLE\"]}}",
             "not json"})
     @DisplayName("POST /templates answers 400 for an invalid template and never calls the service")
     void create_invalidTemplate_returns400(String body) throws Exception {
@@ -269,8 +269,8 @@ class ReportTemplateControllerTest {
 
         // THEN
         result.andExpect(status().isOk()).andExpect(jsonPath("$.favorite").value(true))
-                .andExpect(jsonPath("$.courseId").value("C-1"))
-                .andExpect(jsonPath("$.config.groupBy").isArray());
+                .andExpect(jsonPath("$.course_id").value("C-1"))
+                .andExpect(jsonPath("$.config.group_by").isArray());
     }
 
     @Test
