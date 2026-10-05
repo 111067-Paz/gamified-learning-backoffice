@@ -204,6 +204,27 @@ docker compose -f .compose/docker-compose.yml up -d --build
 
 > H2 en memoria **no es un perfil de la app** — solo lo usa Maven automáticamente durante `mvn test` / `mvn verify`, con Flyway deshabilitado (`src/test/resources/application.properties`). No sirve para validar migraciones ni persistencia real.
 
+### Procesos programados (`@Scheduled`)
+
+Todos los procesos programados comparten un pool de hilos: el publicador del outbox, el proyector del read model y su recálculo de riesgo, la limpieza de exportaciones, el evaluador de alertas de la HU14 y los que se agreguen. Spring Boot usa **un solo hilo** por defecto: un proceso lento (por ejemplo, un lote grande del proyector) atrasaba a los demás, y el outbox dejaba de publicar mientras tanto.
+
+| Propiedad | Variable | Por defecto | Para qué |
+|---|---|---|---|
+| `spring.task.scheduling.pool.size` | `SCHEDULING_POOL_SIZE` | `5` | Hilos del scheduler: uno por proceso programado. Si se agrega un proceso, subir este valor **y** el pool de conexiones |
+| `spring.task.scheduling.shutdown.await-termination` / `-period` | — | `true` / `30s` | Al apagar, la corrida en curso (un lote del proyector, una publicación del outbox) termina en vez de cortarse |
+| `spring.datasource.hikari.maximum-pool-size` | `DB_POOL_MAX_SIZE` | `30` | Conexiones a PostgreSQL, también en el perfil `prod` |
+
+**Pool de conexiones.** Cada hilo en segundo plano puede tener una conexión tomada al mismo tiempo mientras corre su transacción:
+- uno por proceso programado (`@Scheduled`, hoy 5);
+- los workers de exportación de HU09 (`AsyncConfig`, hasta 8);
+- uno por consumidor de Kafka (`@KafkaListener`, cada uno con un solo hilo: hoy `ChallengeEventConsumer`, `CourseEventConsumer`, `ReferenceConfigConsumer`, `EconomyTransactionConsumer` y `RoadmapEventConsumer`, 5 contando los que están detrás de un flag).
+
+Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + consumidores de Kafka + 10 para HTTP** (hoy 5 + 8 + 5 + 10 = 28, por eso 30). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
+
+**Apagado.** Docker espera 10 segundos por defecto antes de matar el contenedor. Los dos compose del repo le dan 40 (`stop_grace_period: 40s`) para que entren los 30 de espera del scheduler: el local (`.compose/docker-compose.yml`) y el del despliegue en la plataforma (`.tpi/platform/docker-compose.yml`, servicio `app`). Este último sale de la plantilla de la plataforma: **al sincronizarla con una versión nueva hay que conservar esa línea.** Si se despliega con otra herramienta, darle al menos esos 40 segundos.
+
+Un proceso nunca se solapa consigo mismo: la corrida siguiente se programa recién cuando termina la anterior. Además, `ReadModelProjectionJob.run()` y `refreshRisk()` son `synchronized`, así que no se pisan entre ellos.
+
 ---
 
 ## 🔒 Seguridad por fila de los reportes (RLS, V20)

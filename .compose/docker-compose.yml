@@ -85,6 +85,8 @@ services:
       context: ..
       dockerfile: Dockerfile
     restart: unless-stopped
+    # Longer than the 30s the scheduler waits for a running batch on shutdown (default 10s).
+    stop_grace_period: 40s
     ports:
       - "${BACKOFFICE_PORT:-8080}:8080" # Puerto a definir por Gateway (Tema 01) / cátedra (privado en red de plataforma)
     depends_on:
