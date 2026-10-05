@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.TestConstructor.AutowireMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -43,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @Tag("integration")
 @SpringBootTest
-@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
+@TestConstructor(autowireMode = AutowireMode.ALL)
 @DisplayName("HU14 alert thresholds and alerts over HTTP (14-T4)")
 class AlertThresholdEndpointsIntegrationTest {
 
@@ -125,6 +126,7 @@ class AlertThresholdEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value(containsString("Course ID must not exceed 64 characters")));
         assertEquals(0, alertThresholdRepository.count());
     }
@@ -141,6 +143,7 @@ class AlertThresholdEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value("At least one boundary (min_value or max_value) must be provided"));
         assertEquals(0, alertThresholdRepository.count());
     }

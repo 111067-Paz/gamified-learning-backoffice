@@ -100,6 +100,7 @@ class AlertEvaluationBoundaryTest {
 
         // THEN
         assertTrue(result.isEmpty());
+        verify(alertRepository, never()).save(any(Alert.class));
     }
 
     @Test
@@ -115,6 +116,7 @@ class AlertEvaluationBoundaryTest {
 
         // THEN
         assertTrue(result.isEmpty());
+        verify(alertRepository, never()).save(any(Alert.class));
     }
 
     @Test

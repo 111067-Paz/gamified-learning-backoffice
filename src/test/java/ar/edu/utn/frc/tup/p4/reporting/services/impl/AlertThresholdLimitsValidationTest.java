@@ -62,19 +62,29 @@ class AlertThresholdLimitsValidationTest {
     }
 
     @Test
-    @DisplayName("Only a minimum, or only a maximum, is a valid threshold")
-    void validateRequest_singleBoundary_isAccepted() {
+    @DisplayName("Only a minimum boundary is a valid threshold")
+    void validateRequest_onlyMinimumProvided_isAccepted() {
         // GIVEN
         AlertThresholdRequestDto onlyMinimum = request(BigDecimal.TEN, null);
+
+        // WHEN
+        Executable validation = () -> validator.validateRequest(onlyMinimum);
+
+        // THEN
+        assertDoesNotThrow(validation);
+    }
+
+    @Test
+    @DisplayName("Only a maximum boundary is a valid threshold")
+    void validateRequest_onlyMaximumProvided_isAccepted() {
+        // GIVEN
         AlertThresholdRequestDto onlyMaximum = request(null, BigDecimal.TEN);
 
         // WHEN
-        Executable validateMinimum = () -> validator.validateRequest(onlyMinimum);
-        Executable validateMaximum = () -> validator.validateRequest(onlyMaximum);
+        Executable validation = () -> validator.validateRequest(onlyMaximum);
 
         // THEN
-        assertDoesNotThrow(validateMinimum);
-        assertDoesNotThrow(validateMaximum);
+        assertDoesNotThrow(validation);
     }
 
     @Test
