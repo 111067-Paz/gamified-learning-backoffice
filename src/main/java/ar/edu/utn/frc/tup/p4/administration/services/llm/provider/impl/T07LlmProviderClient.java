@@ -10,10 +10,18 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseD
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.provider.LlmProviderException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07ErrorTranslator;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderClient;
+import com.fasterxml.jackson.databind.JavaType;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -23,12 +31,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
-
-import java.io.IOException;
-import java.util.List;
-import java.util.Objects;
-import java.util.UUID;
-import java.util.function.Supplier;
 
 /**
  * Real {@link LlmProviderClient} communicating with the upstream LLM service
@@ -54,7 +56,11 @@ public class T07LlmProviderClient implements LlmProviderClient {
     static final String TEST_MODEL_PATH = CREDENTIALS_PATH + "/{credentialId}/test-model";
 
     /** Message when T07 returns an unparseable response. */
-    static final String UNREADABLE_MESSAGE = "The LLM service (T07) answered an unreadable provider response";
+    static final String UNREADABLE_MESSAGE =
+            "The LLM service (T07) answered an unreadable provider response";
+
+    /** Property name of the items list wrapper in ApiPage. */
+    private static final String ITEMS_FIELD = "items";
 
     /** RestClient targeted to T07 behind the API Gateway. */
     private final RestClient t07RestClient;
@@ -62,16 +68,45 @@ public class T07LlmProviderClient implements LlmProviderClient {
     /** Translator mapping T07 problem+json responses into domain exceptions. */
     private final T07ErrorTranslator errorTranslator;
 
+    /** Jackson ObjectMapper for parsing wrapped or bare list payloads. */
+    private final ObjectMapper objectMapper;
+
     /**
-     * Constructs the real provider client with the configured RestClient.
+     * Constructs the real provider client with the configured RestClient,
+     * error translator, and Jackson ObjectMapper.
+     *
+     * @param restClient client bean connecting to T07
+     * @param translator error translator for problem+json responses
+     * @param mapper     object mapper for parsing API responses
+     */
+    @Autowired
+    public T07LlmProviderClient(@Qualifier(T07ClientConfig.T07_REST_CLIENT) RestClient restClient,
+                                T07ErrorTranslator translator,
+                                ObjectMapper mapper) {
+        this.t07RestClient = restClient;
+        this.errorTranslator = translator;
+        this.objectMapper = mapper != null ? mapper : createDefaultMapper();
+    }
+
+    /**
+     * Convenience constructor creating a default {@link ObjectMapper}.
      *
      * @param restClient client bean connecting to T07
      * @param translator error translator for problem+json responses
      */
-    public T07LlmProviderClient(@Qualifier(T07ClientConfig.T07_REST_CLIENT) RestClient restClient,
-                                T07ErrorTranslator translator) {
-        this.t07RestClient = restClient;
-        this.errorTranslator = translator;
+    public T07LlmProviderClient(RestClient restClient, T07ErrorTranslator translator) {
+        this(restClient, translator, createDefaultMapper());
+    }
+
+    /**
+     * Creates a default ObjectMapper with registered modules.
+     *
+     * @return initialized ObjectMapper
+     */
+    private static ObjectMapper createDefaultMapper() {
+        ObjectMapper mapper = new ObjectMapper();
+        mapper.findAndRegisterModules();
+        return mapper;
     }
 
     /**
@@ -79,16 +114,12 @@ public class T07LlmProviderClient implements LlmProviderClient {
      */
     @Override
     public List<ProviderSummaryDto> listInstalledProviders() {
-        List<ProviderSummaryDto> providers = execute(() -> t07RestClient.get()
+        String rawBody = execute(() -> t07RestClient.get()
                 .uri(PROVIDERS_PATH)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
-                .body(new ParameterizedTypeReference<>() {
-                }));
-        if (providers == null) {
-            return List.of();
-        }
-        return providers.stream().filter(Objects::nonNull).toList();
+                .body(String.class));
+        return parseList(rawBody, ProviderSummaryDto.class);
     }
 
     /**
@@ -96,16 +127,12 @@ public class T07LlmProviderClient implements LlmProviderClient {
      */
     @Override
     public List<ProviderCredentialSummaryDto> listProviderCredentials() {
-        List<ProviderCredentialSummaryDto> credentials = execute(() -> t07RestClient.get()
+        String rawBody = execute(() -> t07RestClient.get()
                 .uri(CREDENTIALS_PATH)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
-                .body(new ParameterizedTypeReference<>() {
-                }));
-        if (credentials == null) {
-            return List.of();
-        }
-        return credentials.stream().filter(Objects::nonNull).toList();
+                .body(String.class));
+        return parseList(rawBody, ProviderCredentialSummaryDto.class);
     }
 
     /**
@@ -149,16 +176,12 @@ public class T07LlmProviderClient implements LlmProviderClient {
     @Override
     public List<DiscoveredModelDto> discoverProviderModels(UUID credentialId) {
         log.debug("Discovering models on T07 for credentialId={}", credentialId);
-        List<DiscoveredModelDto> models = execute(() -> t07RestClient.post()
+        String rawBody = execute(() -> t07RestClient.post()
                 .uri(DISCOVER_MODELS_PATH, credentialId)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
-                .body(new ParameterizedTypeReference<>() {
-                }));
-        if (models == null) {
-            return List.of();
-        }
-        return models.stream().filter(Objects::nonNull).toList();
+                .body(String.class));
+        return parseList(rawBody, DiscoveredModelDto.class);
     }
 
     /**
@@ -166,7 +189,8 @@ public class T07LlmProviderClient implements LlmProviderClient {
      */
     @Override
     public TestModelResponseDto testProviderModel(UUID credentialId, TestModelRequestDto request) {
-        log.debug("Testing model connectivity on T07 for credentialId={}, modelId={}", credentialId, request.getModelId());
+        log.debug("Testing model connectivity on T07 for credentialId={}, modelId={}",
+                credentialId, request.getModelId());
         TestModelResponseDto response = execute(() -> t07RestClient.post()
                 .uri(TEST_MODEL_PATH, credentialId)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -178,6 +202,43 @@ public class T07LlmProviderClient implements LlmProviderClient {
             throw new LlmProviderException(HttpStatus.BAD_GATEWAY, UNREADABLE_MESSAGE);
         }
         return response;
+    }
+
+    /**
+     * Parses a list response tolerant to ApiPage and bare arrays.
+     *
+     * @param rawBody      raw JSON response string
+     * @param elementClass class of list items
+     * @param <T>          item type
+     * @return parsed list
+     */
+    private <T> List<T> parseList(String rawBody, Class<T> elementClass) {
+        if (rawBody == null || rawBody.isBlank()) {
+            return List.of();
+        }
+        try {
+            JsonNode root = objectMapper.readTree(rawBody);
+            JsonNode itemsNode;
+            if (root.isObject() && root.has(ITEMS_FIELD)) {
+                itemsNode = root.get(ITEMS_FIELD);
+            } else if (root.isArray()) {
+                itemsNode = root;
+            } else {
+                throw new LlmProviderException(HttpStatus.BAD_GATEWAY, UNREADABLE_MESSAGE);
+            }
+            if (itemsNode == null || !itemsNode.isArray()) {
+                throw new LlmProviderException(HttpStatus.BAD_GATEWAY, UNREADABLE_MESSAGE);
+            }
+            JavaType listType = objectMapper.getTypeFactory().constructCollectionType(List.class, elementClass);
+            List<T> result = objectMapper.readerFor(listType).readValue(itemsNode);
+            if (result == null) {
+                return List.of();
+            }
+            return result.stream().filter(Objects::nonNull).toList();
+        } catch (IOException e) {
+            log.error("Failed to parse T07 list response: {}", e.getMessage());
+            throw new LlmProviderException(HttpStatus.BAD_GATEWAY, UNREADABLE_MESSAGE, e);
+        }
     }
 
     /**

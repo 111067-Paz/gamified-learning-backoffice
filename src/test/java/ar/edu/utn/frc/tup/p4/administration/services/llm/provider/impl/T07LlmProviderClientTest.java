@@ -15,6 +15,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,11 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClient;
-
-import java.time.Instant;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
@@ -40,10 +39,8 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,9 +48,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests of the real {@link T07LlmProviderClient} against a WireMock Gateway
- * (04-T2): provider listing, credentials management, model discovery and testing,
- * and upstream error mapping to {@link LlmProviderException}.
+ * Tests of the real {@link T07LlmProviderClient} against WireMock
+ * (04-T2): provider listing, credentials management, model discovery and
+ * connectivity testing, verifying both ApiPage wrapper and bare array
+ * shapes, plus snake_case and camelCase wire deserialization.
  */
 @Tag("unit")
 class T07LlmProviderClientTest {
@@ -61,7 +59,15 @@ class T07LlmProviderClientTest {
     private static final String ADMIN = "/api/llm/admin";
     private static final UUID CREDENTIAL_ID = UUID.fromString("9b1e2c3a-0000-4000-8000-000000000020");
 
-    private static final String PROVIDER_JSON = """
+    private static final String PROVIDER_SNAKE_JSON = """
+            {
+              "provider_key": "openai",
+              "display_name": "OpenAI",
+              "status": "ACTIVE"
+            }
+            """;
+
+    private static final String PROVIDER_CAMEL_JSON = """
             {
               "providerKey": "openai",
               "displayName": "OpenAI",
@@ -69,7 +75,17 @@ class T07LlmProviderClientTest {
             }
             """;
 
-    private static final String CREDENTIAL_JSON = """
+    private static final String CREDENTIAL_SNAKE_JSON = """
+            {
+              "credential_id": "9b1e2c3a-0000-4000-8000-000000000020",
+              "provider_key": "openai",
+              "display_name": "Prod OpenAI Key",
+              "status": "ACTIVE",
+              "created_at": "2026-09-01T12:00:00Z"
+            }
+            """;
+
+    private static final String CREDENTIAL_CAMEL_JSON = """
             {
               "credentialId": "9b1e2c3a-0000-4000-8000-000000000020",
               "providerKey": "openai",
@@ -79,7 +95,16 @@ class T07LlmProviderClientTest {
             }
             """;
 
-    private static final String DISCOVERED_MODEL_JSON = """
+    private static final String DISCOVERED_MODEL_SNAKE_JSON = """
+            {
+              "model_id": "gpt-4o",
+              "name": "GPT-4o",
+              "description": "High-intelligence flagship model",
+              "context_window": 128000
+            }
+            """;
+
+    private static final String DISCOVERED_MODEL_CAMEL_JSON = """
             {
               "modelId": "gpt-4o",
               "name": "GPT-4o",
@@ -88,7 +113,16 @@ class T07LlmProviderClientTest {
             }
             """;
 
-    private static final String TEST_MODEL_RESPONSE_JSON = """
+    private static final String TEST_MODEL_RESPONSE_SNAKE_JSON = """
+            {
+              "model_id": "gpt-4o",
+              "success": true,
+              "message": "Connection verified successfully",
+              "latency_ms": 142
+            }
+            """;
+
+    private static final String TEST_MODEL_RESPONSE_CAMEL_JSON = """
             {
               "modelId": "gpt-4o",
               "success": true,
@@ -113,7 +147,7 @@ class T07LlmProviderClientTest {
 
         ObjectMapper objectMapper = new ObjectMapper();
         objectMapper.registerModule(new JavaTimeModule());
-        client = new T07LlmProviderClient(restClient, new T07ErrorTranslator(objectMapper));
+        client = new T07LlmProviderClient(restClient, new T07ErrorTranslator(objectMapper), objectMapper);
     }
 
     @AfterEach
@@ -122,10 +156,38 @@ class T07LlmProviderClientTest {
     }
 
     @Test
-    @DisplayName("Listing installed providers maps the T07 answer to the DTO list")
-    void listInstalledProviders_t07Answers_listIsMapped() {
+    @DisplayName("Listing installed providers with ApiPage wrapper maps to DTO list")
+    void listInstalledProviders_t07AnswersApiPage_listIsMapped() {
         gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
-                .willReturn(okJson("[" + PROVIDER_JSON + "]")));
+                .willReturn(okJson("{\"items\": [" + PROVIDER_SNAKE_JSON + "]}")));
+
+        List<ProviderSummaryDto> providers = client.listInstalledProviders();
+
+        assertEquals(1, providers.size());
+        assertEquals("openai", providers.get(0).getProviderKey());
+        assertEquals("OpenAI", providers.get(0).getDisplayName());
+        assertEquals("ACTIVE", providers.get(0).getStatus());
+    }
+
+    @Test
+    @DisplayName("Listing installed providers with bare array fallback maps to DTO list")
+    void listInstalledProviders_bareArray_listIsMapped() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(okJson("[" + PROVIDER_SNAKE_JSON + "]")));
+
+        List<ProviderSummaryDto> providers = client.listInstalledProviders();
+
+        assertEquals(1, providers.size());
+        assertEquals("openai", providers.get(0).getProviderKey());
+        assertEquals("OpenAI", providers.get(0).getDisplayName());
+        assertEquals("ACTIVE", providers.get(0).getStatus());
+    }
+
+    @Test
+    @DisplayName("Listing installed providers with camelCase fields maps to DTO list")
+    void listInstalledProviders_camelCase_listIsMapped() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(okJson("{\"items\": [" + PROVIDER_CAMEL_JSON + "]}")));
 
         List<ProviderSummaryDto> providers = client.listInstalledProviders();
 
@@ -160,10 +222,54 @@ class T07LlmProviderClientTest {
     }
 
     @Test
-    @DisplayName("Listing provider credentials maps the T07 answer to DTOs")
-    void listProviderCredentials_t07Answers_listIsMapped() {
+    @DisplayName("Listing installed providers with object missing items throws 502 BAD_GATEWAY")
+    void listInstalledProviders_missingItemsField_throws502() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(okJson("{\"invalid\": true}")));
+
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.listInstalledProviders());
+
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Listing provider credentials with ApiPage wrapper maps to DTOs")
+    void listProviderCredentials_t07AnswersApiPage_listIsMapped() {
         gateway.stubFor(get(urlEqualTo(ADMIN + "/provider-credentials"))
-                .willReturn(okJson("[" + CREDENTIAL_JSON + "]")));
+                .willReturn(okJson("{\"items\": [" + CREDENTIAL_SNAKE_JSON + "]}")));
+
+        List<ProviderCredentialSummaryDto> credentials = client.listProviderCredentials();
+
+        assertEquals(1, credentials.size());
+        assertEquals(CREDENTIAL_ID, credentials.get(0).getCredentialId());
+        assertEquals("openai", credentials.get(0).getProviderKey());
+        assertEquals("Prod OpenAI Key", credentials.get(0).getDisplayName());
+        assertEquals("ACTIVE", credentials.get(0).getStatus());
+        assertEquals(Instant.parse("2026-09-01T12:00:00Z"), credentials.get(0).getCreatedAt());
+    }
+
+    @Test
+    @DisplayName("Listing provider credentials with bare array fallback maps to DTOs")
+    void listProviderCredentials_bareArray_listIsMapped() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/provider-credentials"))
+                .willReturn(okJson("[" + CREDENTIAL_SNAKE_JSON + "]")));
+
+        List<ProviderCredentialSummaryDto> credentials = client.listProviderCredentials();
+
+        assertEquals(1, credentials.size());
+        assertEquals(CREDENTIAL_ID, credentials.get(0).getCredentialId());
+        assertEquals("openai", credentials.get(0).getProviderKey());
+        assertEquals("Prod OpenAI Key", credentials.get(0).getDisplayName());
+        assertEquals("ACTIVE", credentials.get(0).getStatus());
+        assertEquals(Instant.parse("2026-09-01T12:00:00Z"), credentials.get(0).getCreatedAt());
+    }
+
+    @Test
+    @DisplayName("Listing provider credentials with camelCase fields maps to DTOs")
+    void listProviderCredentials_camelCase_listIsMapped() {
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/provider-credentials"))
+                .willReturn(okJson("{\"items\": [" + CREDENTIAL_CAMEL_JSON + "]}")));
 
         List<ProviderCredentialSummaryDto> credentials = client.listProviderCredentials();
 
@@ -200,18 +306,38 @@ class T07LlmProviderClientTest {
     }
 
     @Test
-    @DisplayName("Creating provider credential posts to T07 and returns summary DTO without secrets")
+    @DisplayName("Creating provider credential posts snake_case and returns summary DTO without secrets")
     void createProviderCredential_t07Accepts_returnsCreatedCredential() {
         gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials"))
-                .withRequestBody(matchingJsonPath("$.providerKey", equalTo("openai")))
-                .withRequestBody(matchingJsonPath("$.displayName", equalTo("Prod OpenAI Key")))
+                .withRequestBody(matchingJsonPath("$.provider_key", equalTo("openai")))
+                .withRequestBody(matchingJsonPath("$.display_name", equalTo("Prod OpenAI Key")))
                 .withRequestBody(matchingJsonPath("$.secrets.apiKey", equalTo("sk-secret-12345")))
-                .willReturn(okJson(CREDENTIAL_JSON)));
+                .willReturn(okJson(CREDENTIAL_SNAKE_JSON)));
 
         CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
                 .providerKey("openai")
                 .displayName("Prod OpenAI Key")
                 .secrets(Map.of("apiKey", "sk-secret-12345"))
+                .build();
+
+        ProviderCredentialSummaryDto created = client.createProviderCredential(request);
+
+        assertEquals(CREDENTIAL_ID, created.getCredentialId());
+        assertEquals("openai", created.getProviderKey());
+        assertEquals("Prod OpenAI Key", created.getDisplayName());
+        assertEquals("ACTIVE", created.getStatus());
+        assertEquals(Instant.parse("2026-09-01T12:00:00Z"), created.getCreatedAt());
+    }
+
+    @Test
+    @DisplayName("Creating provider credential parses camelCase response via aliases")
+    void createProviderCredential_camelCaseResponse_returnsCreatedCredential() {
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials"))
+                .willReturn(okJson(CREDENTIAL_CAMEL_JSON)));
+
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey("openai")
+                .displayName("Prod OpenAI Key")
                 .build();
 
         ProviderCredentialSummaryDto created = client.createProviderCredential(request);
@@ -272,10 +398,10 @@ class T07LlmProviderClientTest {
     }
 
     @Test
-    @DisplayName("Discovering provider models posts to discover-models and returns discovered models")
-    void discoverProviderModels_t07Answers_listIsMapped() {
+    @DisplayName("Discovering provider models with ApiPage wrapper returns discovered models")
+    void discoverProviderModels_t07AnswersApiPage_listIsMapped() {
         gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/discover-models"))
-                .willReturn(okJson("[" + DISCOVERED_MODEL_JSON + "]")));
+                .willReturn(okJson("{\"items\": [" + DISCOVERED_MODEL_SNAKE_JSON + "]}")));
 
         List<DiscoveredModelDto> models = client.discoverProviderModels(CREDENTIAL_ID);
 
@@ -283,6 +409,35 @@ class T07LlmProviderClientTest {
         assertEquals("gpt-4o", models.get(0).getModelId());
         assertEquals("GPT-4o", models.get(0).getName());
         assertEquals("High-intelligence flagship model", models.get(0).getDescription());
+        assertEquals(128000, models.get(0).getContextWindow());
+    }
+
+    @Test
+    @DisplayName("Discovering provider models with bare array fallback returns discovered models")
+    void discoverProviderModels_bareArray_listIsMapped() {
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/discover-models"))
+                .willReturn(okJson("[" + DISCOVERED_MODEL_SNAKE_JSON + "]")));
+
+        List<DiscoveredModelDto> models = client.discoverProviderModels(CREDENTIAL_ID);
+
+        assertEquals(1, models.size());
+        assertEquals("gpt-4o", models.get(0).getModelId());
+        assertEquals("GPT-4o", models.get(0).getName());
+        assertEquals("High-intelligence flagship model", models.get(0).getDescription());
+        assertEquals(128000, models.get(0).getContextWindow());
+    }
+
+    @Test
+    @DisplayName("Discovering provider models with camelCase fields returns discovered models")
+    void discoverProviderModels_camelCase_listIsMapped() {
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/discover-models"))
+                .willReturn(okJson("{\"items\": [" + DISCOVERED_MODEL_CAMEL_JSON + "]}")));
+
+        List<DiscoveredModelDto> models = client.discoverProviderModels(CREDENTIAL_ID);
+
+        assertEquals(1, models.size());
+        assertEquals("gpt-4o", models.get(0).getModelId());
+        assertEquals("GPT-4o", models.get(0).getName());
         assertEquals(128000, models.get(0).getContextWindow());
     }
 
@@ -311,11 +466,11 @@ class T07LlmProviderClientTest {
     }
 
     @Test
-    @DisplayName("Testing provider model posts to test-model and returns result")
+    @DisplayName("Testing provider model posts snake_case and returns result")
     void testProviderModel_t07Accepts_returnsResult() {
         gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/test-model"))
-                .withRequestBody(matchingJsonPath("$.modelId", equalTo("gpt-4o")))
-                .willReturn(okJson(TEST_MODEL_RESPONSE_JSON)));
+                .withRequestBody(matchingJsonPath("$.model_id", equalTo("gpt-4o")))
+                .willReturn(okJson(TEST_MODEL_RESPONSE_SNAKE_JSON)));
 
         TestModelRequestDto request = TestModelRequestDto.builder()
                 .modelId("gpt-4o")
@@ -326,6 +481,23 @@ class T07LlmProviderClientTest {
         assertEquals("gpt-4o", response.getModelId());
         assertTrue(response.isSuccess());
         assertEquals("Connection verified successfully", response.getMessage());
+        assertEquals(142L, response.getLatencyMs());
+    }
+
+    @Test
+    @DisplayName("Testing provider model parses camelCase response via aliases")
+    void testProviderModel_camelCaseResponse_returnsResult() {
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/test-model"))
+                .willReturn(okJson(TEST_MODEL_RESPONSE_CAMEL_JSON)));
+
+        TestModelRequestDto request = TestModelRequestDto.builder()
+                .modelId("gpt-4o")
+                .build();
+
+        TestModelResponseDto response = client.testProviderModel(CREDENTIAL_ID, request);
+
+        assertEquals("gpt-4o", response.getModelId());
+        assertTrue(response.isSuccess());
         assertEquals(142L, response.getLatencyMs());
     }
 
