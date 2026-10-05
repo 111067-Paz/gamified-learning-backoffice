@@ -82,7 +82,9 @@ public class ActivityQueryStrategy {
 
     // Explicit barrier of the scope, on top of the row level security: the
     // population is always read by course, or as a whole only for the
-    // platform scope of an ADMIN.
+    // platform scope of an ADMIN. It comes only from student_activity_summary:
+    // a roster student without activity enters once the periodic
+    // recalculation creates its row, as in the teacher panel.
     private List<StudentSnapshot> populationOf(ReportScope scope) {
         List<StudentActivitySummary> summaries = scope.isAllCourses()
                 ? studentRepository.findAll()

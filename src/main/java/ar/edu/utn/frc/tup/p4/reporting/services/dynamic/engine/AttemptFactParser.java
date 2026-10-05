@@ -54,9 +54,8 @@ public class AttemptFactParser {
     private static final List<String> RESOLUTION_PATHS = List.of("/result/resolution_time", "/resolution_time",
             "/resolutionTimeSeconds", "/tiempoResolucionSegundos");
 
-    /** XP awarded: assumed contract names, then both legacy names. */
-    private static final List<String> XP_PATHS =
-            List.of("/result/resources/xp", "/resources/xp", "/xpEarned", "/xpGanada");
+    /** XP awarded: resources is a sibling of result; then legacy names. */
+    private static final List<String> XP_PATHS = List.of("/resources/xp", "/xpEarned", "/xpGanada");
 
     /** Statuses that count as a pass, contract value first. */
     private static final Set<String> APPROVED_STATUSES = Set.of("APPROVED", "APROBADO");

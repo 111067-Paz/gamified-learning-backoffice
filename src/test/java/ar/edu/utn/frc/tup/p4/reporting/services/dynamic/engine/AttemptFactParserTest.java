@@ -37,7 +37,7 @@ class AttemptFactParserTest {
     private static final String CONTRACT = """
             {"id_user":"u-1","id_course":"c-1","challenge_id":"ch-1",
              "result":{"status":"APPROVED","score":90,"attempt_number":2,"resolution_time":420,
-                       "completedAt":"2026-09-15T13:58:00Z","resources":{"xp":240,"coins":10}}}
+                       "completedAt":"2026-09-15T13:58:00Z"},"resources":{"xp":240,"coins":10}}
             """;
 
     private static final String LEGACY_SPANISH = """
@@ -187,7 +187,6 @@ class AttemptFactParserTest {
         "\"resolution_time\":\"95\"                                          |      | 95   |",
         "\"result\":{\"resolution_time\":\"fast\"},\"resolution_time\":95    |      | 95   |",
         "\"resolution_time\":12.5                                            |      | 12.5 |",
-        "\"result\":{\"resources\":{\"xp\":50}}                              |      |      | 50",
         "\"resources\":{\"xp\":50}                                           |      |      | 50",
         "\"xpEarned\":50                                                     |      |      | 50",
         "\"xpGanada\":0                                                      |      |      | 0"
@@ -213,6 +212,7 @@ class AttemptFactParserTest {
         "\"resolution_time\":1e999,\"xpGanada\":-1e999",
         "\"result\":{\"resolution_time\":1e999,\"resources\":{\"xp\":1e999}}",
         "\"result\":\"APPROVED\",\"resources\":7",
+        "\"result\":{\"resources\":{\"xp\":50}}",
         "\"challenge_id\":{\"id\":1}"
     })
     @DisplayName("parse - a number or id that cannot be read degrades to null, the fact is kept")
