@@ -206,11 +206,17 @@ docker compose -f .compose/docker-compose.yml up -d --build
 
 ### Procesos programados (`@Scheduled`)
 
-Todos los procesos programados comparten un pool de hilos: el publicador del outbox, el proyector del read model y su recálculo de riesgo, la limpieza de exportaciones y los que se agreguen. Spring Boot usa **un solo hilo** por defecto: un proceso lento (por ejemplo, un lote grande del proyector) atrasaba a los demás, y el outbox dejaba de publicar mientras tanto.
+Todos los procesos programados comparten un pool de hilos: el publicador del outbox, el proyector del read model y su recálculo de riesgo, la limpieza de exportaciones, el evaluador de alertas de la HU14 y los que se agreguen. Spring Boot usa **un solo hilo** por defecto: un proceso lento (por ejemplo, un lote grande del proyector) atrasaba a los demás, y el outbox dejaba de publicar mientras tanto.
 
 | Propiedad | Variable | Por defecto | Para qué |
 |---|---|---|---|
-| `spring.task.scheduling.pool.size` | `SCHEDULING_POOL_SIZE` | `4` | Hilos del scheduler. Si se agregan procesos programados, conviene que haya al menos uno por proceso |
+| `spring.task.scheduling.pool.size` | `SCHEDULING_POOL_SIZE` | `5` | Hilos del scheduler: uno por proceso programado. Si se agrega un proceso, subir este valor **y** el pool de conexiones |
+| `spring.task.scheduling.shutdown.await-termination` / `-period` | — | `true` / `30s` | Al apagar, la corrida en curso (un lote del proyector, una publicación del outbox) termina en vez de cortarse |
+| `spring.datasource.hikari.maximum-pool-size` | `DB_POOL_MAX_SIZE` | `20` | Conexiones a PostgreSQL, también en el perfil `prod` |
+
+**Pool de conexiones.** Cada hilo en segundo plano puede tener una conexión tomada mientras corre su transacción: hasta uno por proceso programado, más los workers de exportación de HU09 (`AsyncConfig`, hasta 8). Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Siempre que se suba `SCHEDULING_POOL_SIZE`, hay que subir `DB_POOL_MAX_SIZE` en la misma medida.**
+
+**Apagado.** Docker espera 10 segundos por defecto antes de matar el contenedor; el compose le da 40 (`stop_grace_period`) para que entren los 30 de espera del scheduler. Si se despliega con otra herramienta, darle al menos esos 40 segundos.
 
 Un proceso nunca se solapa consigo mismo: la corrida siguiente se programa recién cuando termina la anterior. Además, `ReadModelProjectionJob.run()` y `refreshRisk()` son `synchronized`, así que no se pisan entre ellos.
 
