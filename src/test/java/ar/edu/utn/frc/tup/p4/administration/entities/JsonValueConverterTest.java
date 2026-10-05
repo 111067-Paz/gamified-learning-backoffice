@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.administration.entities;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.util.Map;
 
@@ -21,7 +22,7 @@ class JsonValueConverterTest {
 
     @Test
     @DisplayName("a number round-trips as the same Java number")
-    void number_roundTrips_unchanged() {
+    void convertToEntityAttribute_number_roundTripsUnchanged() {
         // GIVEN a plain number
 
         // WHEN it is serialized and parsed back
@@ -33,7 +34,7 @@ class JsonValueConverterTest {
 
     @Test
     @DisplayName("a map round-trips as the same shape")
-    void map_roundTrips_unchanged() {
+    void convertToEntityAttribute_map_roundTripsUnchanged() {
         // GIVEN a JSON object
 
         // WHEN it is serialized and parsed back
@@ -46,25 +47,27 @@ class JsonValueConverterTest {
 
     @Test
     @DisplayName("a null value stays null")
-    void nullValue_roundTrips_null() {
+    void convertToEntityAttribute_nullValue_roundTripsNull() {
         // GIVEN a null value
 
-        // WHEN it is converted
+        // WHEN both conversions are applied
+        Object databaseValue = converter.convertToDatabaseColumn(null);
+        Object entityValue = converter.convertToEntityAttribute(null);
 
-        // THEN null is kept
-        assertNull(converter.convertToDatabaseColumn(null));
-        assertNull(converter.convertToEntityAttribute(null));
+        // THEN null is kept in both directions
+        assertNull(databaseValue);
+        assertNull(entityValue);
     }
 
     @Test
     @DisplayName("an invalid JSON text is rejected")
-    void invalidJson_parsing_fails() {
+    void convertToEntityAttribute_invalidJson_parsingFails() {
         // GIVEN a text that is not JSON
 
-        // WHEN it is parsed
+        // WHEN it is parsed back to an entity attribute
+        Executable parse = () -> converter.convertToEntityAttribute("not-json");
 
         // THEN an IllegalArgumentException is raised
-        assertThrows(IllegalArgumentException.class,
-                () -> converter.convertToEntityAttribute("not-json"));
+        assertThrows(IllegalArgumentException.class, parse);
     }
 }
