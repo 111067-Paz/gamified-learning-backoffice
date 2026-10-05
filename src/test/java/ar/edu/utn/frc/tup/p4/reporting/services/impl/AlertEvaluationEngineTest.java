@@ -1,0 +1,246 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.impl;
+
+import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * Unit tests for {@link AlertEvaluationEngine}.
+ */
+@Tag("unit")
+@ExtendWith(MockitoExtension.class)
+@DisplayName("Unit tests for AlertEvaluationEngine")
+class AlertEvaluationEngineTest {
+
+    @Mock
+    private AlertRepository alertRepository;
+
+    private AlertEvaluationEngine engine;
+
+    @BeforeEach
+    void setUp() {
+        engine = new AlertEvaluationEngine(alertRepository);
+    }
+
+    @Test
+    @DisplayName("evaluate: value below minimum creates new active alert")
+    void evaluate_belowMin_createsActiveAlert() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setIndicator(AlertIndicator.CSAT_SATISFACTION);
+        threshold.setMinValue(BigDecimal.valueOf(70));
+        threshold.setMaxValue(BigDecimal.valueOf(100));
+
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                threshold.getId(), "C-1", AlertStatus.ACTIVE))
+                .thenReturn(Optional.empty());
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.valueOf(65));
+
+        // THEN
+        assertTrue(result.isPresent());
+        assertEquals(AlertStatus.ACTIVE, result.get().getStatus());
+        assertEquals(BigDecimal.valueOf(65), result.get().getCurrentValue());
+        verify(alertRepository).save(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("evaluate: value above maximum updates existing active alert")
+    void evaluate_aboveMaxExistingActive_updatesAlert() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setIndicator(AlertIndicator.DROPOUT_RATE);
+        threshold.setMinValue(BigDecimal.ZERO);
+        threshold.setMaxValue(BigDecimal.valueOf(15));
+
+        final Alert existing = new Alert();
+        existing.setId(UUID.randomUUID());
+        existing.setStatus(AlertStatus.ACTIVE);
+        existing.setCurrentValue(BigDecimal.valueOf(16));
+
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                threshold.getId(), "C-1", AlertStatus.ACTIVE))
+                .thenReturn(Optional.of(existing));
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.valueOf(20));
+
+        // THEN
+        assertTrue(result.isPresent());
+        assertEquals(BigDecimal.valueOf(20), result.get().getCurrentValue());
+        verify(alertRepository).save(existing);
+    }
+
+    @Test
+    @DisplayName("evaluate: value within boundaries resolves existing active alert")
+    void evaluate_acceptableValue_resolvesExistingAlert() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setIndicator(AlertIndicator.CSAT_SATISFACTION);
+        threshold.setMinValue(BigDecimal.valueOf(70));
+
+        final Alert existing = new Alert();
+        existing.setStatus(AlertStatus.ACTIVE);
+
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                threshold.getId(), "C-1", AlertStatus.ACTIVE))
+                .thenReturn(Optional.of(existing));
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.valueOf(85));
+
+        // THEN
+        assertTrue(result.isPresent());
+        assertEquals(AlertStatus.RESOLVED, result.get().getStatus());
+        assertNotNull(result.get().getResolvedAt());
+        verify(alertRepository).save(existing);
+    }
+
+    @Test
+    @DisplayName("evaluate: value within boundaries with no active alert returns empty")
+    void evaluate_acceptableValueNoActive_returnsEmpty() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setIndicator(AlertIndicator.CSAT_SATISFACTION);
+        threshold.setMinValue(BigDecimal.valueOf(70));
+
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                threshold.getId(), "C-1", AlertStatus.ACTIVE))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.valueOf(85));
+
+        // THEN
+        assertFalse(result.isPresent());
+        verify(alertRepository, never()).save(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("findAlerts: filters by status and course when both provided")
+    void findAlerts_statusAndCourse_returnsFiltered() {
+        // GIVEN
+        when(alertRepository.findByStatusAndCourseIdOrderByTriggeredAtDesc(
+                AlertStatus.ACTIVE, "C-1"))
+                .thenReturn(List.of(new Alert()));
+
+        // WHEN
+        final List<Alert> results = engine.findAlerts(AlertStatus.ACTIVE, " C-1 ");
+
+        // THEN
+        assertEquals(1, results.size());
+        verify(alertRepository).findByStatusAndCourseIdOrderByTriggeredAtDesc(
+                AlertStatus.ACTIVE, "C-1");
+    }
+
+    @Test
+    @DisplayName("findAlerts: filters by status only when course is null")
+    void findAlerts_statusOnly_returnsFiltered() {
+        // GIVEN
+        when(alertRepository.findByStatusOrderByTriggeredAtDesc(AlertStatus.ACTIVE))
+                .thenReturn(List.of(new Alert()));
+
+        // WHEN
+        final List<Alert> results = engine.findAlerts(AlertStatus.ACTIVE, null);
+
+        // THEN
+        assertEquals(1, results.size());
+        verify(alertRepository).findByStatusOrderByTriggeredAtDesc(AlertStatus.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("findAlerts: filters by course only when status is null")
+    void findAlerts_courseOnly_returnsFiltered() {
+        // GIVEN
+        when(alertRepository.findByCourseIdOrderByTriggeredAtDesc("C-1"))
+                .thenReturn(List.of(new Alert()));
+
+        // WHEN
+        final List<Alert> results = engine.findAlerts(null, "C-1");
+
+        // THEN
+        assertEquals(1, results.size());
+        verify(alertRepository).findByCourseIdOrderByTriggeredAtDesc("C-1");
+    }
+
+    @Test
+    @DisplayName("findAlerts: returns all when status and course are null")
+    void findAlerts_neitherFilter_returnsAll() {
+        // GIVEN
+        when(alertRepository.findAllByOrderByTriggeredAtDesc())
+                .thenReturn(List.of(new Alert()));
+
+        // WHEN
+        final List<Alert> results = engine.findAlerts(null, null);
+
+        // THEN
+        assertEquals(1, results.size());
+        verify(alertRepository).findAllByOrderByTriggeredAtDesc();
+    }
+
+    @Test
+    @DisplayName("resolveManually: returns already resolved alert without re-saving")
+    void resolveManually_alreadyResolved_returnsSame() {
+        // GIVEN
+        final Alert alert = new Alert();
+        alert.setStatus(AlertStatus.RESOLVED);
+
+        // WHEN
+        final Alert result = engine.resolveManually(alert);
+
+        // THEN
+        assertEquals(AlertStatus.RESOLVED, result.getStatus());
+        verify(alertRepository, never()).save(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("resolveManually: transitions active alert to resolved and saves")
+    void resolveManually_activeAlert_transitionsAndSaves() {
+        // GIVEN
+        final Alert alert = new Alert();
+        alert.setStatus(AlertStatus.ACTIVE);
+        alert.setDetails("Prior note");
+
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        final Alert result = engine.resolveManually(alert);
+
+        // THEN
+        assertEquals(AlertStatus.RESOLVED, result.getStatus());
+        assertNotNull(result.getResolvedAt());
+        assertTrue(result.getDetails().contains("Alert resolved manually by administrator"));
+        verify(alertRepository).save(alert);
+    }
+}
