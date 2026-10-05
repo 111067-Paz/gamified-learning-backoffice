@@ -31,7 +31,7 @@ public class ChallengeEventConsumer {
     private static final String EVENT_TYPE_CHALLENGE_COMPLETED = "CHALLENGE_COMPLETED";
 
     /** Logical consumer name recorded in the idempotency registry. */
-    private static final String CONSUMER_NAME = "challenges-results-consumer";
+    static final String CONSUMER_NAME = "challenges-results-consumer";
 
     /** Source team code recorded in the ingestion counters (challenges). */
     private static final String SOURCE_TEAM = "T03";
