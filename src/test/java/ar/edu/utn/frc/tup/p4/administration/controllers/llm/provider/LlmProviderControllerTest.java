@@ -130,6 +130,35 @@ public class LlmProviderControllerTest {
     }
 
     @Test
+    @DisplayName("POST /provider-credentials parses camelCase input via aliases")
+    public void createCredential_whenCamelCaseInput_shouldReturn201() throws Exception {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        ProviderCredentialSummaryDto created = ProviderCredentialSummaryDto.builder()
+                .credentialId(credentialId)
+                .providerKey("anthropic")
+                .displayName("Production Claude")
+                .status("ACTIVE")
+                .createdAt(Instant.now())
+                .build();
+
+        when(providerService.createCredential(any(CreateProviderCredentialRequestDto.class))).thenReturn(created);
+
+        String requestJson = "{\"providerKey\":\"anthropic\",\"displayName\":\"Production Claude\"}";
+
+        // WHEN & THEN
+        mockMvc.perform(post(BASE_URL + "/provider-credentials")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestJson))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", "/api/backoffice/llm/provider-credentials/" + credentialId))
+                .andExpect(jsonPath("$.credential_id").value(credentialId.toString()))
+                .andExpect(jsonPath("$.provider_key").value("anthropic"));
+
+        verify(providerService).createCredential(any(CreateProviderCredentialRequestDto.class));
+    }
+
+    @Test
     @DisplayName("POST /provider-credentials returns 400 when missing required fields")
     public void createCredential_whenMissingFields_shouldReturn400() throws Exception {
         // GIVEN
@@ -194,6 +223,34 @@ public class LlmProviderControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(requestJson))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.model_id").value("claude-3-7-sonnet"))
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.latency_ms").value(150));
+
+        verify(providerService).testModel(eq(credentialId), any(TestModelRequestDto.class));
+    }
+
+    @Test
+    @DisplayName("POST /provider-credentials/{id}/test-model parses camelCase input via aliases")
+    public void testModel_whenCamelCaseInput_shouldReturn200AndOutcome() throws Exception {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        TestModelResponseDto outcome = TestModelResponseDto.builder()
+                .modelId("claude-3-7-sonnet")
+                .success(true)
+                .message("OK")
+                .latencyMs(150L)
+                .build();
+        when(providerService.testModel(eq(credentialId), any(TestModelRequestDto.class))).thenReturn(outcome);
+
+        String requestJson = "{\"modelId\":\"claude-3-7-sonnet\"}";
+
+        // WHEN & THEN
+        mockMvc.perform(post(BASE_URL + "/provider-credentials/" + credentialId + "/test-model")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestJson))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.model_id").value("claude-3-7-sonnet"))
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.latency_ms").value(150));
 

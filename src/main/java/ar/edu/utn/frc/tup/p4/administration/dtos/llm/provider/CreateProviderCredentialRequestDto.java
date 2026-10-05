@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 import java.util.Map;
@@ -10,8 +11,9 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Request payload to create a new provider credential on the upstream LLM service.
- * Secrets are write-only and never exposed in logs or string representations.
+ * Request payload to create a new provider credential on the upstream LLM
+ * service. Secrets are write-only and never exposed in logs or string
+ * representations.
  */
 @Getter
 @Setter
@@ -25,6 +27,7 @@ public class CreateProviderCredentialRequestDto {
      */
     @NotBlank(message = "provider_key is required")
     @JsonProperty("provider_key")
+    @JsonAlias({"providerKey", "provider_key"})
     private String providerKey;
 
     /**
@@ -32,6 +35,7 @@ public class CreateProviderCredentialRequestDto {
      */
     @NotBlank(message = "display_name is required")
     @JsonProperty("display_name")
+    @JsonAlias({"displayName", "display_name"})
     private String displayName;
 
     /**
@@ -45,7 +49,8 @@ public class CreateProviderCredentialRequestDto {
     private Map<String, String> secrets;
 
     /**
-     * Custom string representation to ensure secret values are never printed in logs.
+     * Custom string representation to ensure secret values are never printed
+     * in logs.
      *
      * @return sanitized string representation
      */

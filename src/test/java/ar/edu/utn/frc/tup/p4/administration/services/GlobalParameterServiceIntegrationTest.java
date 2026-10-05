@@ -50,7 +50,7 @@ class GlobalParameterServiceIntegrationTest {
      */
     @Container
     @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16")
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine")
             .withDatabaseName("backoffice_db")
             .withUsername("backoffice")
             .withPassword("backoffice");
