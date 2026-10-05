@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.kpi;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -22,6 +23,7 @@ import java.util.Map;
 public class CsatKpiDto {
 
     /** Course the KPIs belong to. */
+    @JsonProperty("course_id")
     private String courseId;
 
     /** Answers per star, from 1 to 5. */
@@ -35,15 +37,19 @@ public class CsatKpiDto {
     private Long abstentions;
 
     /** Share of 4-5 star answers, or null when it is not shown. */
+    @JsonProperty("satisfied_pct")
     private BigDecimal satisfiedPct;
 
     /** Share of 1-2 star answers, or null when it is not shown. */
+    @JsonProperty("detractor_pct")
     private BigDecimal detractorPct;
 
     /** True when answers are below the PAR-18 threshold. */
+    @JsonProperty("insufficient_sample")
     private boolean insufficientSample;
 
     /** True when scores are only visible once the survey closes. */
+    @JsonProperty("available_after_course_close")
     private boolean availableAfterCourseClose;
 
     /** Freshness of the data behind this report (HU10), computed at read time. */

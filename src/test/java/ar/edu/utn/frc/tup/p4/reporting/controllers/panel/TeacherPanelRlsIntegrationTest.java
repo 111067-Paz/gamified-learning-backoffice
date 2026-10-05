@@ -142,9 +142,9 @@ class TeacherPanelRlsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.courseId").value(COURSE_A))
+                .andExpect(jsonPath("$.course_id").value(COURSE_A))
                 .andExpect(jsonPath("$.students.length()").value(2))
-                .andExpect(jsonPath("$.students[*].studentId", containsInAnyOrder("a-green", "a-red")));
+                .andExpect(jsonPath("$.students[*].student_id", containsInAnyOrder("a-green", "a-red")));
     }
 
     @Test
@@ -158,10 +158,10 @@ class TeacherPanelRlsIntegrationTest {
 
         // THEN: 50% is course A alone; mixing in course B would give 66.67%
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.courseApprovalRate").value(50.0))
-                .andExpect(jsonPath("$.riskDistribution.GREEN").value(1))
-                .andExpect(jsonPath("$.riskDistribution.YELLOW").value(0))
-                .andExpect(jsonPath("$.riskDistribution.RED").value(1));
+                .andExpect(jsonPath("$.course_approval_rate").value(50.0))
+                .andExpect(jsonPath("$.risk_distribution.GREEN").value(1))
+                .andExpect(jsonPath("$.risk_distribution.YELLOW").value(0))
+                .andExpect(jsonPath("$.risk_distribution.RED").value(1));
     }
 
     @Test
@@ -221,8 +221,8 @@ class TeacherPanelRlsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.students.length()").value(1))
-                .andExpect(jsonPath("$.students[0].studentId").value("b-green"))
-                .andExpect(jsonPath("$.courseApprovalRate").value(100.0));
+                .andExpect(jsonPath("$.students[0].student_id").value("b-green"))
+                .andExpect(jsonPath("$.course_approval_rate").value(100.0));
     }
 
     @Test

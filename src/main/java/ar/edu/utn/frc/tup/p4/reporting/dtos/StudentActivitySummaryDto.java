@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -20,12 +21,15 @@ import java.time.OffsetDateTime;
 public class StudentActivitySummaryDto {
 
     /** Unique course identifier. */
+    @JsonProperty("course_id")
     private String courseId;
 
     /** Unique student identifier. */
+    @JsonProperty("student_id")
     private String studentId;
 
     /** Instant of the last recorded activity or challenge submission. */
+    @JsonProperty("last_activity_at")
     private OffsetDateTime lastActivityAt;
 
     /** Total challenge attempts submitted by the student. */
@@ -38,17 +42,22 @@ public class StudentActivitySummaryDto {
     private Integer failed;
 
     /** Total times student lives were exhausted (from T08 bank events). */
+    @JsonProperty("lives_exhausted")
     private Integer livesExhausted;
 
     /** Current academic risk classification level (GREEN, YELLOW, RED). */
+    @JsonProperty("risk_level")
     private RiskLevel riskLevel;
 
     /** Descriptors of triggers contributing to risk level. */
+    @JsonProperty("risk_factors")
     private String riskFactors;
 
     /** Instant when the risk classification was last computed. */
+    @JsonProperty("risk_computed_at")
     private OffsetDateTime riskComputedAt;
 
     /** Previous risk classification level before the last computation. */
+    @JsonProperty("previous_risk_level")
     private RiskLevel previousRiskLevel;
 }

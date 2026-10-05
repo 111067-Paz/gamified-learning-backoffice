@@ -14,6 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Set;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -108,6 +110,42 @@ class RawEnvelopeIngestorTest {
         // THEN
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MISSING_EVENT_ID), anyString());
         verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("An accepted event type is deduplicated and recorded as processed")
+    void ingest_acceptedEventType_recordsProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, Set.of("BALANCE_CHANGED", "OTHER"));
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess(EVENT_ID, "BALANCE_CHANGED", TOPIC, CONSUMER_NAME);
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("An event type outside the accepted ones is ignored before its eventId is reserved")
+    void ingest_eventTypeNotAccepted_isIgnoredWithoutStoring() {
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, Set.of("SCORE_CALCULATED"));
+
+        // THEN
+        verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
+    }
+
+    @Test
+    @DisplayName("A malformed envelope still goes to the DLT when only some event types are accepted")
+    void ingest_malformedEnvelopeWithAcceptedTypes_sendsToDlt() {
+        // WHEN
+        ingestor.ingest(record(MALFORMED_ENVELOPE), TEAM, CONSUMER_NAME, Set.of("SCORE_CALCULATED"));
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MALFORMED_ENVELOPE), anyString());
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
         verifyNoInteractions(processedEventRegistry);
     }
 }

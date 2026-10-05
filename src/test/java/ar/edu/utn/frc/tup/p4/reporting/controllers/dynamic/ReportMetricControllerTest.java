@@ -68,7 +68,7 @@ class ReportMetricControllerTest {
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].metric").value("APPROVAL_RATE"))
-                .andExpect(jsonPath("$[0].sourceTeam").value("T03"))
+                .andExpect(jsonPath("$[0].source_team").value("T03"))
                 .andExpect(jsonPath("$[0].availability").value("AVAILABLE"))
                 .andExpect(jsonPath("$[0].note").value(nullValue()))
                 .andExpect(jsonPath("$[1].availability").value("NOT_PROVIDED"))

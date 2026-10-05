@@ -145,16 +145,16 @@ class LlmModelControllerTest {
         assertEquals(0, new BigDecimal(temperature).compareTo(captor.getValue().getTemperature()));
     }
 
-    @ParameterizedTest(name = "maxTokens = {0} is accepted")
+    @ParameterizedTest(name = "max_tokens = {0} is accepted")
     @CsvSource({"1", "100000"})
-    @DisplayName("POST /models accepts the inclusive limits of maxTokens")
+    @DisplayName("POST /models accepts the inclusive limits of max_tokens")
     void deployModel_maxTokensOnInclusiveLimit_returns201(int maxTokens) throws Exception {
         // GIVEN
         ArgumentCaptor<DeployModelRequestDto> captor = stubDeployAndCaptureRequest();
 
         // WHEN
         mockMvc.perform(post(MODELS_URL).contentType(MediaType.APPLICATION_JSON)
-                        .content(deployJson(Map.of("maxTokens", String.valueOf(maxTokens)))))
+                        .content(deployJson(Map.of("max_tokens", String.valueOf(maxTokens)))))
                 .andExpect(status().isCreated());
 
         // THEN
@@ -164,18 +164,18 @@ class LlmModelControllerTest {
 
     @ParameterizedTest(name = "{0} = {1} -> {2}")
     @CsvSource(delimiter = '|', value = {
-        "credentialId | null     | credentialId is required",
-        "modelName    | null     | modelName cannot be blank",
-        "modelName    | \"\"     | modelName cannot be blank",
-        "modelName    | \"   \"  | modelName cannot be blank",
-        "modelVersion | \"   \"  | modelVersion cannot be blank",
+        "credential_id | null     | credential_id is required",
+        "model_name    | null     | model_name cannot be blank",
+        "model_name    | \"\"     | model_name cannot be blank",
+        "model_name    | \"   \"  | model_name cannot be blank",
+        "model_version | \"   \"  | model_version cannot be blank",
         "function     | null     | function is required",
         "temperature  | null     | temperature is required",
         "temperature  | -0.01    | temperature must be between 0.0 and 2.0",
         "temperature  | 2.01     | temperature must be between 0.0 and 2.0",
-        "maxTokens    | null     | maxTokens is required",
-        "maxTokens    | 0        | maxTokens must be between 1 and 100000",
-        "maxTokens    | 100001   | maxTokens must be between 1 and 100000"
+        "max_tokens    | null     | max_tokens is required",
+        "max_tokens    | 0        | max_tokens must be between 1 and 100000",
+        "max_tokens    | 100001   | max_tokens must be between 1 and 100000"
     })
     @DisplayName("POST /models rejects an invalid field with 400 ErrorApi and never calls the service")
     void deployModel_invalidField_returns400WithErrorApi(String field, String rawValue, String expectedMessage)
@@ -265,12 +265,12 @@ class LlmModelControllerTest {
      */
     private String deployJson(Map<String, String> overrides) {
         Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("credentialId", "\"" + CREDENTIAL_ID + "\"");
-        fields.put("modelName", "\"claude-sonnet\"");
-        fields.put("modelVersion", "\"2026-06\"");
+        fields.put("credential_id", "\"" + CREDENTIAL_ID + "\"");
+        fields.put("model_name", "\"claude-sonnet\"");
+        fields.put("model_version", "\"2026-06\"");
         fields.put("function", "\"EVALUATOR\"");
         fields.put("temperature", "0.20");
-        fields.put("maxTokens", "800");
+        fields.put("max_tokens", "800");
         fields.putAll(overrides);
         return fields.entrySet().stream()
                 .map(entry -> "\"" + entry.getKey() + "\":" + entry.getValue())

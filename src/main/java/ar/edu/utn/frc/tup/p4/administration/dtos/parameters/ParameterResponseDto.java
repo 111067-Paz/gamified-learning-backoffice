@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.parameters;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -59,10 +61,14 @@ public class ParameterResponseDto {
     @Schema(description = "Status of the parameter: CONFIRMED or CANDIDATE", example = "CONFIRMED")
     private String status;
 
+    // Idempotency-Key replays read responses cached before the snake_case
+    // wire (24 h TTL): the aliases keep their value_type and updated_at.
     /**
      * Data type of the value (INTEGER, STRING, OBJECT, etc.).
      */
     @Schema(description = "Value data type: INTEGER, STRING, OBJECT, etc.", example = "INTEGER")
+    @JsonProperty("value_type")
+    @JsonAlias("valueType")
     private String valueType;
 
     /**
@@ -75,5 +81,7 @@ public class ParameterResponseDto {
      * Timestamp of the last update.
      */
     @Schema(description = "Timestamp of the last update")
+    @JsonProperty("updated_at")
+    @JsonAlias("updatedAt")
     private LocalDateTime updatedAt;
 }

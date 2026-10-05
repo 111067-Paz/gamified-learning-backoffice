@@ -92,10 +92,10 @@ class ReportExportControllerTest {
         // THEN
         result.andExpect(status().isAccepted())
                 .andExpect(header().string(HttpHeaders.LOCATION, "/api/backoffice/reports/exports/" + jobId))
-                .andExpect(jsonPath("$.jobId").value(jobId.toString()))
+                .andExpect(jsonPath("$.job_id").value(jobId.toString()))
                 .andExpect(jsonPath("$.status").value("PENDING"))
-                .andExpect(jsonPath("$.exportType").value("COHORT_SUMMARY"))
-                .andExpect(jsonPath("$.courseId").value("CS-101"));
+                .andExpect(jsonPath("$.export_type").value("COHORT_SUMMARY"))
+                .andExpect(jsonPath("$.course_id").value("CS-101"));
 
         verify(reportExportService).requestExport(any(ExportRequestDto.class));
     }
@@ -133,9 +133,9 @@ class ReportExportControllerTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.jobId").value(jobId.toString()))
+                .andExpect(jsonPath("$.job_id").value(jobId.toString()))
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
-                .andExpect(jsonPath("$.exportType").value("TEACHER_PANEL"));
+                .andExpect(jsonPath("$.export_type").value("TEACHER_PANEL"));
 
         verify(reportExportService).getExportJob(jobId);
     }

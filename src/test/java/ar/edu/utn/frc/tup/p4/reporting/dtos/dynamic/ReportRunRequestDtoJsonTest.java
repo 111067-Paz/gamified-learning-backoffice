@@ -44,7 +44,7 @@ class ReportRunRequestDtoJsonTest {
     void readValue_templateRunWithoutPaging_usesTheDefaults() {
         // GIVEN: a run by template id only
         String body = """
-                {"templateId": 7}""";
+                {"template_id": 7}""";
 
         // WHEN
         ReportRunRequestDto request = mapper.readValue(body, ReportRunRequestDto.class);

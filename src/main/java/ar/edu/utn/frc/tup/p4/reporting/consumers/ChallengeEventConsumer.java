@@ -19,7 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Consumer of {@code challenges.events} (T03), US-08 T2a/T3/T4 and S7 7.1.
- * Topic and group come from the {@code ingestion.*} properties.
+ * Topic and group come from the {@code ingestion.*} properties. Records of
+ * practice-service (T05) go to {@link PracticeChallengeIngestor}.
  */
 @Slf4j
 @Component
@@ -50,6 +51,9 @@ public class ChallengeEventConsumer {
     /** Accepted events and per-team counters of the ingestion monitor. */
     private final IngestionRecorder ingestionRecorder;
 
+    /** Ingestion of the practical challenge (T05) records found on this topic (08-T1). */
+    private final PracticeChallengeIngestor practiceChallengeIngestor;
+
     // One transaction for the dedup row, the handling and the ingestion
     // counters: if the DLT publish, the processing or the recorder fails, the
     // eventId is rolled back with them and the redelivery is handled again
@@ -73,6 +77,13 @@ public class ChallengeEventConsumer {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope malformado: " + e.getOriginalMessage());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), null, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
+        // practice-service (T05) publishes on this topic too: its records are
+        // not challenge engine results and must not be counted as T03.
+        if (practiceChallengeIngestor.isPracticeProducer(envelope.producer())) {
+            practiceChallengeIngestor.ingest(record);
             return;
         }
 

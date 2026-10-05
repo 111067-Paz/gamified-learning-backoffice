@@ -66,6 +66,9 @@ class ChallengeEventConsumerTransactionTest {
     @MockitoBean
     private IngestionRecorder ingestionRecorder;
 
+    @MockitoBean
+    private PracticeChallengeIngestor practiceChallengeIngestor;
+
     @AfterEach
     void cleanUp() {
         processedEventRepository.deleteAll();
