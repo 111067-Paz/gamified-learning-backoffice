@@ -18,9 +18,9 @@ info:
     - **Protección de credenciales:** Las claves secretas (API Keys, auth tokens) son *write-only*:
       se reciben únicamente en la creación (`POST /provider-credentials`) para transmitirse al upstream sin
       persistencia local, nunca se devuelven en respuestas de lectura ni se registran en logs.
-    - **Traslado de errores:** Los errores de cliente 400, 404 y 409 de T07 se trasladan tal cual al llamador,
-      mientras que fallas de credenciales de servicio o respuestas inesperadas de T07 se traducen a `502 Bad Gateway`
-      y caídas o demoras a `503 Service Unavailable`.
+    - **Traslado de errores:** Los errores de cliente de T07 (400, 404, 409 y 422, mapeado a 400) se trasladan
+      al llamador (`The LLM service (T07) rejected the request: <detalle>`), mientras que fallas de credenciales de
+      servicio o respuestas inesperadas de T07 se traducen a `502 Bad Gateway` y caídas o demoras a `503 Service Unavailable`.
     - **Modelo activo:** `GET /models/active` responde `200 OK` con el modelo activo o `204 No Content` si
       ningún modelo está activo en el momento de la consulta (estado válido sin error).
     - **Formato de errores:** Todos los errores respetan el DTO `ErrorApi` de cátedra:
@@ -113,7 +113,7 @@ paths:
       summary: Registrar credencial de proveedor
       description: |
         Registra una nueva credencial para un proveedor ante el servicio upstream de LLM.
-        Las claves secretas viajan en el payload de creación y son enviadas de forma segura sin persistencia local.
+        Las claves secretas viajan solo en la creación, no se guardan en el Backoffice, no vuelven en ninguna respuesta y no se loguean.
         Requiere rol `ADMIN`.
       requestBody:
         required: true
@@ -162,6 +162,8 @@ paths:
       responses:
         '204':
           description: Credencial deshabilitada exitosamente.
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -200,6 +202,8 @@ paths:
                   name: Claude 3.7 Sonnet
                   description: Modelo evaluador avanzado de razonamiento
                   context_window: 200000
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -369,6 +373,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LlmModel'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -397,6 +403,8 @@ paths:
       responses:
         '204':
           description: Modelo eliminado exitosamente.
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -590,18 +598,18 @@ components:
     DeployModelRequest:
       type: object
       description: Solicitud para desplegar un nuevo modelo evaluador.
-      required: [credentialId, modelName, modelVersion, function, temperature, maxTokens]
+      required: [credential_id, model_name, model_version, function, temperature, max_tokens]
       properties:
-        credentialId:
+        credential_id:
           type: string
           format: uuid
           description: Identificador de la credencial a utilizar para invocar al modelo.
           example: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-        modelName:
+        model_name:
           type: string
           description: Nombre técnico del modelo (ej. claude-sonnet).
           example: claude-sonnet
-        modelVersion:
+        model_version:
           type: string
           description: Versión específica del modelo (ej. 2026-06).
           example: '2026-06'
@@ -614,7 +622,7 @@ components:
           maximum: 2.0
           description: Temperatura de muestreo (entre 0.0 y 2.0).
           example: 0.2
-        maxTokens:
+        max_tokens:
           type: integer
           minimum: 1
           maximum: 100000
@@ -624,7 +632,7 @@ components:
     LlmModel:
       type: object
       description: Modelo evaluador desplegado en el servicio upstream.
-      required: [id, modelName, modelVersion, function, status, temperature, maxTokens]
+      required: [id, model_name, model_version, function, status, temperature, max_tokens]
       properties:
         id:
           type: string
@@ -635,11 +643,11 @@ components:
           type: string
           description: Nombre descriptivo del proveedor asociado.
           example: Anthropic Claude
-        modelName:
+        model_name:
           type: string
           description: Nombre técnico del modelo.
           example: claude-sonnet
-        modelVersion:
+        model_version:
           type: string
           description: Versión del modelo.
           example: '2026-06'
@@ -652,7 +660,7 @@ components:
           format: double
           description: Temperatura configurada.
           example: 0.2
-        maxTokens:
+        max_tokens:
           type: integer
           description: Tokens máximos configurados por llamada.
           example: 4096
@@ -678,7 +686,7 @@ components:
         message:
           type: string
           description: Detalle del motivo del error.
-          example: providerKey is required
+          example: provider_key is required
 
   responses:
     BadRequest:
@@ -691,7 +699,7 @@ components:
             timestamp: '2026-10-05T01:15:30.123'
             status: 400
             error: Bad Request
-            message: providerKey is required
+            message: provider_key is required
 
     Unauthorized:
       description: Sin identidad del API Gateway o credenciales no suministradas. Requiere rol ADMIN.
@@ -703,7 +711,7 @@ components:
             timestamp: '2026-10-05T01:15:30.123'
             status: 401
             error: Unauthorized
-            message: No Gateway identity
+            message: Missing or invalid credentials
 
     Forbidden:
       description: Rol insuficiente o acceso restringido. Requiere rol ADMIN.
@@ -715,7 +723,7 @@ components:
             timestamp: '2026-10-05T01:15:30.123'
             status: 403
             error: Forbidden
-            message: Acceso denegado o permisos insuficientes
+            message: Access denied: insufficient permissions
 
     NotFound:
       description: El recurso solicitado (credencial o modelo) no existe.
@@ -727,7 +735,7 @@ components:
             timestamp: '2026-10-05T01:15:30.123'
             status: 404
             error: Not Found
-            message: Credential not found with id 3fa85f64-5717-4562-b3fc-2c963f66afa6
+            message: 'The LLM service (T07) rejected the request: Credential not found with id 3fa85f64-5717-4562-b3fc-2c963f66afa6'
 
     Conflict:
       description: Conflicto de negocio (ej. T07 rechaza la activación de un modelo en estado no aprobado).
@@ -739,7 +747,7 @@ components:
             timestamp: '2026-10-05T01:15:30.123'
             status: 409
             error: Conflict
-            message: Model cannot be activated in status PENDING_REVIEW
+            message: 'The LLM service (T07) rejected the request: Model cannot be activated in status PENDING_REVIEW'
 
     BadGateway:
       description: The LLM service (T07) answered an error or rejected the Backoffice credentials.
@@ -751,7 +759,7 @@ components:
             timestamp: '2026-10-05T01:15:30.123'
             status: 502
             error: Bad Gateway
-            message: The LLM service (T07) answered an error or rejected the Backoffice credentials
+            message: The LLM service (T07) rejected the Backoffice service credentials
 
     ServiceUnavailable:
       description: El servicio upstream de LLM (Tema 07) no se encuentra disponible.
@@ -763,7 +771,7 @@ components:
             timestamp: '2026-10-05T01:15:30.123'
             status: 503
             error: Service Unavailable
-            message: Upstream LLM service unavailable
+            message: The LLM service (T07) is unavailable; try again later
 
     InternalServerError:
       description: Error interno del servidor.
@@ -775,4 +783,4 @@ components:
             timestamp: '2026-10-05T01:15:30.123'
             status: 500
             error: Internal Server Error
-            message: Ha ocurrido un error interno en el servidor.
+            message: An internal server error occurred

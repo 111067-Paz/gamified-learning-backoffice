@@ -39,6 +39,11 @@ public final class OpenApiResponses {
     public static final String HTTP_SERVICE_UNAVAILABLE = "503";
 
     /**
+     * OpenAPI description for bad request response.
+     */
+    public static final String BAD_REQUEST_DESC = "Bad request: invalid parameter format or payload";
+
+    /**
      * OpenAPI description for unauthorized response.
      */
     public static final String UNAUTHORIZED_DESC = "No Gateway identity";

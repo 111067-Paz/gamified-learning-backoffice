@@ -168,6 +168,9 @@ public class LlmModelController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "Model activated successfully",
                     content = @Content(schema = @Schema(implementation = LlmModelDto.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST,
+                    description = OpenApiResponses.BAD_REQUEST_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
                     description = OpenApiResponses.UNAUTHORIZED_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
@@ -206,6 +209,9 @@ public class LlmModelController {
             description = "Deletes a deployed evaluator model. Role: ADMIN only.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = OpenApiResponses.HTTP_NO_CONTENT, description = "Model deleted successfully"),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST,
+                    description = OpenApiResponses.BAD_REQUEST_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
                     description = OpenApiResponses.UNAUTHORIZED_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),

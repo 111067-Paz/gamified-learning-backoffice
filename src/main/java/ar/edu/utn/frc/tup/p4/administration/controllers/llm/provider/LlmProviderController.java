@@ -171,6 +171,9 @@ public class LlmProviderController {
             description = "Disables and revokes a registered provider credential. Role: ADMIN only.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = OpenApiResponses.HTTP_NO_CONTENT, description = "Credential disabled successfully"),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST,
+                    description = OpenApiResponses.BAD_REQUEST_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
                     description = OpenApiResponses.UNAUTHORIZED_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
@@ -208,6 +211,9 @@ public class LlmProviderController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "List of discovered models",
                     content = @Content(array = @ArraySchema(schema = @Schema(implementation = DiscoveredModelDto.class)))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST,
+                    description = OpenApiResponses.BAD_REQUEST_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
                     description = OpenApiResponses.UNAUTHORIZED_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
