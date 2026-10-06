@@ -7,7 +7,17 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderSummaryDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
+import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -27,10 +37,14 @@ import org.springframework.web.bind.annotation.RestController;
  * Controller exposing administrative management endpoints for LLM providers
  * and credentials by delegating to the upstream LLM service.
  */
+@Tag(name = "LLM Providers", description = "Administrative management of LLM providers and credentials (HU04, ADMIN only)")
 @RestController
 @RequestMapping("${app.api.private-path:/api/backoffice}/llm")
 @RequiredArgsConstructor
 public class LlmProviderController {
+
+    /** OpenAPI description for not found response. */
+    private static final String NOT_FOUND_DESC = "Credential not found";
 
     /**
      * Application service for LLM providers.
@@ -42,6 +56,27 @@ public class LlmProviderController {
      *
      * @return list of provider summaries
      */
+    @Operation(summary = "List supported LLM providers",
+            description = "Retrieves the catalog of supported LLM providers from the upstream service. Role: ADMIN only.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "List of supported providers",
+                    content = @Content(array = @ArraySchema(schema = @Schema(implementation = ProviderSummaryDto.class)))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
+                    description = OpenApiResponses.UNAUTHORIZED_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_FORBIDDEN,
+                    description = OpenApiResponses.FORBIDDEN_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVER_ERROR,
+                    description = OpenApiResponses.SERVER_ERROR_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_GATEWAY,
+                    description = OpenApiResponses.BAD_GATEWAY_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVICE_UNAVAILABLE,
+                    description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
     @GetMapping("/providers")
     @PreAuthorize(SecurityExpressions.ADMIN)
     public ResponseEntity<List<ProviderSummaryDto>> listProviders() {
@@ -54,6 +89,28 @@ public class LlmProviderController {
      *
      * @return list of credential summaries
      */
+    @Operation(summary = "List provider credentials",
+            description = "Lists registered provider credentials without exposing secrets. Role: ADMIN only.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "List of registered provider credentials",
+                    content = @Content(array = @ArraySchema(schema =
+                            @Schema(implementation = ProviderCredentialSummaryDto.class)))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
+                    description = OpenApiResponses.UNAUTHORIZED_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_FORBIDDEN,
+                    description = OpenApiResponses.FORBIDDEN_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVER_ERROR,
+                    description = OpenApiResponses.SERVER_ERROR_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_GATEWAY,
+                    description = OpenApiResponses.BAD_GATEWAY_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVICE_UNAVAILABLE,
+                    description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
     @GetMapping("/provider-credentials")
     @PreAuthorize(SecurityExpressions.ADMIN)
     public ResponseEntity<List<ProviderCredentialSummaryDto>> listCredentials() {
@@ -67,6 +124,34 @@ public class LlmProviderController {
      * @param request configuration and secrets
      * @return created credential summary
      */
+    @Operation(summary = "Create provider credential",
+            description = "Registers a new provider credential on the upstream LLM service. "
+                    + "Secrets are write-only. Role: ADMIN only.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_CREATED, description = "Credential registered successfully",
+                    content = @Content(schema = @Schema(implementation = ProviderCredentialSummaryDto.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST,
+                    description = "Bad request: invalid payload or missing fields",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
+                    description = OpenApiResponses.UNAUTHORIZED_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_FORBIDDEN,
+                    description = OpenApiResponses.FORBIDDEN_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_CONFLICT,
+                    description = "Conflict: credential already exists or conflicting provider state",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVER_ERROR,
+                    description = OpenApiResponses.SERVER_ERROR_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_GATEWAY,
+                    description = OpenApiResponses.BAD_GATEWAY_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVICE_UNAVAILABLE,
+                    description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
     @PostMapping("/provider-credentials")
     @PreAuthorize(SecurityExpressions.ADMIN)
     public ResponseEntity<ProviderCredentialSummaryDto> createCredential(
@@ -82,9 +167,35 @@ public class LlmProviderController {
      * @param credentialId identifier of the credential to disable
      * @return 204 No Content
      */
+    @Operation(summary = "Disable provider credential",
+            description = "Disables and revokes a registered provider credential. Role: ADMIN only.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_NO_CONTENT, description = "Credential disabled successfully"),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST,
+                    description = OpenApiResponses.BAD_REQUEST_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
+                    description = OpenApiResponses.UNAUTHORIZED_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_FORBIDDEN,
+                    description = OpenApiResponses.FORBIDDEN_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_NOT_FOUND, description = NOT_FOUND_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVER_ERROR,
+                    description = OpenApiResponses.SERVER_ERROR_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_GATEWAY,
+                    description = OpenApiResponses.BAD_GATEWAY_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVICE_UNAVAILABLE,
+                    description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
     @DeleteMapping("/provider-credentials/{credentialId}")
     @PreAuthorize(SecurityExpressions.ADMIN)
-    public ResponseEntity<Void> disableCredential(@PathVariable UUID credentialId) {
+    public ResponseEntity<Void> disableCredential(
+            @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId) {
         providerService.disableCredential(credentialId);
         return ResponseEntity.noContent().build();
     }
@@ -95,9 +206,36 @@ public class LlmProviderController {
      * @param credentialId identifier of the credential
      * @return list of discovered models
      */
+    @Operation(summary = "Discover models for credential",
+            description = "Discovers models available on the provider using the specified credential. Role: ADMIN only.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "List of discovered models",
+                    content = @Content(array = @ArraySchema(schema = @Schema(implementation = DiscoveredModelDto.class)))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST,
+                    description = OpenApiResponses.BAD_REQUEST_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
+                    description = OpenApiResponses.UNAUTHORIZED_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_FORBIDDEN,
+                    description = OpenApiResponses.FORBIDDEN_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_NOT_FOUND, description = NOT_FOUND_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVER_ERROR,
+                    description = OpenApiResponses.SERVER_ERROR_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_GATEWAY,
+                    description = OpenApiResponses.BAD_GATEWAY_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVICE_UNAVAILABLE,
+                    description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
     @PostMapping("/provider-credentials/{credentialId}/discover-models")
     @PreAuthorize(SecurityExpressions.ADMIN)
-    public ResponseEntity<List<DiscoveredModelDto>> discoverModels(@PathVariable UUID credentialId) {
+    public ResponseEntity<List<DiscoveredModelDto>> discoverModels(
+            @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId) {
         List<DiscoveredModelDto> models = providerService.discoverModels(credentialId);
         return ResponseEntity.ok(models);
     }
@@ -109,10 +247,36 @@ public class LlmProviderController {
      * @param request      test parameters
      * @return connectivity test outcome
      */
+    @Operation(summary = "Test model connectivity",
+            description = "Tests connectivity and latency for a model through a credential. Role: ADMIN only.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "Connectivity test result",
+                    content = @Content(schema = @Schema(implementation = TestModelResponseDto.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST,
+                    description = "Bad request: invalid test parameters",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_UNAUTHORIZED,
+                    description = OpenApiResponses.UNAUTHORIZED_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_FORBIDDEN,
+                    description = OpenApiResponses.FORBIDDEN_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_NOT_FOUND, description = NOT_FOUND_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVER_ERROR,
+                    description = OpenApiResponses.SERVER_ERROR_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_GATEWAY,
+                    description = OpenApiResponses.BAD_GATEWAY_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVICE_UNAVAILABLE,
+                    description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
     @PostMapping("/provider-credentials/{credentialId}/test-model")
     @PreAuthorize(SecurityExpressions.ADMIN)
     public ResponseEntity<TestModelResponseDto> testModel(
-            @PathVariable UUID credentialId,
+            @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId,
             @Valid @RequestBody TestModelRequestDto request) {
         TestModelResponseDto response = providerService.testModel(credentialId, request);
         return ResponseEntity.ok(response);
