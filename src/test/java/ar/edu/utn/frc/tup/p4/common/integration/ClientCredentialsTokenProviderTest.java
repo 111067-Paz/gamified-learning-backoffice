@@ -41,7 +41,7 @@ public class ClientCredentialsTokenProviderTest {
 
     private static final String TOKEN_PATH = "/api/users/public/auth/token";
     private static final String LLM_AUDIENCE = "llm-service";
-    private static final String LLM_SCOPE = "llm.calibration.manage";
+    private static final String LLM_SCOPE = "llm.golden-set.manage";
     private static final String CLIENT_ID = "backoffice-service";
     private static final String CLIENT_SECRET = "test-secret";
 
@@ -90,7 +90,7 @@ public class ClientCredentialsTokenProviderTest {
                 .withHeader("Content-Type", containing("application/json"))
                 .withRequestBody(equalToJson("""
                         {"clientId":"backoffice-service","clientSecret":"test-secret",
-                         "grantType":"client_credentials","scope":"llm.calibration.manage",
+                         "grantType":"client_credentials","scope":"llm.golden-set.manage",
                          "audience":"llm-service"}
                         """)));
     }
