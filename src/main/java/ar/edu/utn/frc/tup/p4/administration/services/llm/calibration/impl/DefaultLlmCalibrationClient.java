@@ -30,6 +30,19 @@ public class DefaultLlmCalibrationClient implements LlmCalibrationClient {
     static final String RUNS_NOT_CONFIGURED_MESSAGE =
             "The LLM service (T07) client is not configured; the calibration runs cannot be read or started";
 
+    /** Actionable message of the fallback client for the active model. */
+    static final String MODEL_NOT_CONFIGURED_MESSAGE =
+            "The LLM service (T07) client is not configured; the active evaluator model cannot be read";
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Optional<Map<String, Object>> findActiveEvaluatorModel() {
+        log.warn("findActiveEvaluatorModel rejected: no LLM service client configured");
+        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE, MODEL_NOT_CONFIGURED_MESSAGE);
+    }
+
     /**
      * {@inheritDoc}
      */

@@ -53,6 +53,12 @@ public class T07LlmCalibrationClient implements LlmCalibrationClient {
     /** Message of a T07 answer that could not be read as a run or a list of runs. */
     static final String UNREADABLE_RUNS_MESSAGE = "The LLM service (T07) answered an unreadable calibration run";
 
+    /** Active evaluator model of T07, relative to the /api/llm base path. */
+    static final String ACTIVE_MODEL_PATH = "/admin/evaluator-models/active";
+
+    /** Message of a T07 answer that could not be read as an evaluator model. */
+    static final String UNREADABLE_MODEL_MESSAGE = "The LLM service (T07) answered an unreadable evaluator model";
+
     /** Header the ADMIN request may carry; forwarded to T07 only when present. */
     static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 
@@ -143,6 +149,20 @@ public class T07LlmCalibrationClient implements LlmCalibrationClient {
             throw new LlmCalibrationException(HttpStatus.BAD_GATEWAY, UNREADABLE_RUNS_MESSAGE);
         }
         return run;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Optional<Map<String, Object>> findActiveEvaluatorModel() {
+        // T07 answers 200 without a body while no model is active.
+        Map<String, Object> active = execute(() -> t07RestClient.get().uri(ACTIVE_MODEL_PATH)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
+                .body(new ParameterizedTypeReference<>() {
+                }), UNREADABLE_MODEL_MESSAGE);
+        return active == null || active.isEmpty() ? Optional.empty() : Optional.of(active);
     }
 
     /**
