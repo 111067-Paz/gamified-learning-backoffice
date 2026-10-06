@@ -3,3 +3,6 @@ backoffice-service:
   port: 8098
   team: grupo-06
   database: postgres
+  needs:
+  - llm.golden-set.manage
+  - llm.institutional-calibration.manage

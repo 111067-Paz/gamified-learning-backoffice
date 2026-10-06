@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.llm.client;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.model.LlmModelException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.provider.LlmProviderException;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -190,5 +191,75 @@ public class T07ErrorTranslatorTest {
         assertInstanceOf(LlmModelException.class, failure);
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, failure.getStatusCode());
         assertSame(timeout, failure.getCause());
+    }
+    @Test
+    @DisplayName("describe logs the stable error code and the request id of T07")
+    void describe_problemWithErrorAndRequestId_returnsBoth() throws JsonProcessingException {
+        // GIVEN
+        String body = """
+                {"type":"about:blank","status":409,"error":"provider_credential_not_active","request_id":"req-77"}
+                """;
+
+        // WHEN
+        String summary = T07ErrorTranslator.describe(new ObjectMapper().readTree(body));
+
+        // THEN
+        assertEquals("error=provider_credential_not_active, request_id=req-77", summary);
+    }
+
+    @Test
+    @DisplayName("describe marks the fields T07 did not send as none")
+    void describe_emptyProblem_returnsNoneForEachField() {
+        // GIVEN
+        ObjectMapper mapper = new ObjectMapper();
+
+        // WHEN
+        String summary = T07ErrorTranslator.describe(mapper.createObjectNode());
+
+        // THEN
+        assertEquals("error=none, request_id=none", summary);
+    }
+
+    @Test
+    @DisplayName("A snake_case conflict of T07 keeps its detail for the ADMIN")
+    void fromResponse_snakeCaseConflict_keepsTheDetail() throws IOException {
+        // GIVEN
+        MockClientHttpResponse response = problem(409, """
+                {"type":"about:blank","status":409,"error":"deployment_disabled",
+                 "detail":"The model candidate is disabled","request_id":"req-9"}
+                """);
+
+        // WHEN
+        LlmModelException failure = translator.fromResponse(response, LlmModelException::new);
+
+        // THEN
+        assertEquals(HttpStatus.CONFLICT, failure.getStatusCode());
+        assertEquals(T07ErrorTranslator.REJECTED_MESSAGE + ": The model candidate is disabled", failure.getReason());
+    }
+
+    @Test
+    @DisplayName("describe of a null body marks both fields as none")
+    void describe_nullProblem_returnsNoneForEachField() {
+        // GIVEN
+        String expected = "error=none, request_id=none";
+
+        // WHEN
+        String summary = T07ErrorTranslator.describe(null);
+
+        // THEN
+        assertEquals(expected, summary);
+    }
+
+    @Test
+    @DisplayName("sanitize of a null detail returns an empty text")
+    void sanitize_nullDetail_returnsEmpty() {
+        // GIVEN
+        String detail = null;
+
+        // WHEN
+        String cleaned = T07ErrorTranslator.sanitize(detail);
+
+        // THEN
+        assertEquals("", cleaned);
     }
 }

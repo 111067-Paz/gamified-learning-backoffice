@@ -77,9 +77,23 @@ public class T07ErrorTranslator {
         HttpStatusCode upstream = response.getStatusCode();
         JsonNode problem = readProblem(response);
         HttpStatus status = mapStatus(upstream);
-        log.warn("T07 answered {} (type={}); mapped to {}", upstream.value(),
-                problem.path("type").asText("none"), status.value());
+        log.warn("T07 answered {} ({}); mapped to {}", upstream.value(), describe(problem), status.value());
         return factory.create(status, messageFor(upstream, problem), null);
+    }
+
+    /**
+     * Summarizes a T07 problem for the log: its stable error code and its
+     * request id, since T07 always sends type about:blank (C1).
+     *
+     * @param problem the problem+json body, empty when unreadable
+     * @return the summary, with "none" for each missing field or a null body
+     */
+    static String describe(JsonNode problem) {
+        if (problem == null) {
+            return "error=none, request_id=none";
+        }
+        return "error=" + sanitize(problem.path("error").asText("none"))
+                + ", request_id=" + sanitize(problem.path("request_id").asText("none"));
     }
 
     /**
@@ -164,9 +178,12 @@ public class T07ErrorTranslator {
      * Keeps a T07 detail printable and short.
      *
      * @param detail the detail as sent by T07
-     * @return the cleaned detail, empty when blank
+     * @return the cleaned detail, empty when blank or null
      */
-    private static String sanitize(String detail) {
+    static String sanitize(String detail) {
+        if (detail == null) {
+            return "";
+        }
         String printable = detail.replaceAll("\\p{Cntrl}", " ").trim();
         return printable.length() > MAX_DETAIL_LENGTH ? printable.substring(0, MAX_DETAIL_LENGTH) + "..." : printable;
     }
