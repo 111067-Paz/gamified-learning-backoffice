@@ -360,8 +360,8 @@ class ReportRunRlsIntegrationTest {
                 .andExpect(jsonPath("$.rows.length()").value(1))
                 .andExpect(jsonPath("$.rows[0].dimensions.COURSE").value(COURSE_A))
                 .andExpect(jsonPath("$.rows[0].values.WEEKLY_ACTIVITY").value(3))
-                .andExpect(jsonPath("$.unavailableMetrics.length()").value(0))
-                .andExpect(jsonPath("$.freshness.sources[0].sourceTeam").value("T03"))
+                .andExpect(jsonPath("$.unavailable_metrics.length()").value(0))
+                .andExpect(jsonPath("$.freshness.sources[0].source_team").value("T03"))
                 .andExpect(content().string(not(containsString(COURSE_B))));
         foreign.andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
@@ -400,8 +400,8 @@ class ReportRunRlsIntegrationTest {
     }
 
     private static MockHttpServletRequestBuilder runAs(String userId, String roles, String courseId) {
-        String body = "{\"config\": {\"courseId\": \"" + courseId + "\", \"metrics\": [\"WEEKLY_ACTIVITY\"], "
-                + "\"groupBy\": [\"COURSE\"], \"from\": \"" + FROM + "\", \"to\": \"" + TO + "\"}, "
+        String body = "{\"config\": {\"course_id\": \"" + courseId + "\", \"metrics\": [\"WEEKLY_ACTIVITY\"], "
+                + "\"group_by\": [\"COURSE\"], \"from\": \"" + FROM + "\", \"to\": \"" + TO + "\"}, "
                 + "\"page\": 0, \"size\": 50}";
         return post(RUN_PATH).contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("X-Principal-Type", "user")

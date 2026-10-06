@@ -74,13 +74,13 @@ class ReportRunControllerTest {
     }
 
     @Test
-    @DisplayName("POST /reports/run - inline config: binds every camelCase field and answers 200")
+    @DisplayName("POST /reports/run - inline config: binds every snake_case field and answers 200")
     void run_inlineConfig_bindsTheRequestAndReturns200() throws Exception {
         // GIVEN
         when(reportRunService.run(any())).thenReturn(ReportRunResponseDto.builder().page(2).size(10).build());
         String body = """
-                {"config": {"courseId": "c-101", "metrics": ["APPROVAL_RATE", "ACTIVE_STUDENTS"],
-                            "groupBy": ["WEEK"], "riskLevels": ["RED"],
+                {"config": {"course_id": "c-101", "metrics": ["APPROVAL_RATE", "ACTIVE_STUDENTS"],
+                            "group_by": ["WEEK"], "risk_levels": ["RED"],
                             "from": "2026-09-01", "to": "2026-09-30"},
                  "page": 2, "size": 10}
                 """;
@@ -110,7 +110,7 @@ class ReportRunControllerTest {
         when(reportRunService.run(any())).thenReturn(new ReportRunResponseDto());
 
         // WHEN
-        ResultActions result = run("{\"templateId\": 42, \"page\": 0, \"size\": 50}");
+        ResultActions result = run("{\"template_id\": 42, \"page\": 0, \"size\": 50}");
 
         // THEN
         result.andExpect(status().isOk());
@@ -122,9 +122,9 @@ class ReportRunControllerTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
         "{\"page\": 0, \"size\": 50}",
-        "{\"templateId\": 1, \"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": 0, \"size\": 50}",
+        "{\"template_id\": 1, \"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": 0, \"size\": 50}",
         "{\"config\": {\"metrics\": []}, \"page\": 0, \"size\": 50}",
-        "{\"config\": {\"courseId\": \"c-101\"}, \"page\": 0, \"size\": 50}",
+        "{\"config\": {\"course_id\": \"c-101\"}, \"page\": 0, \"size\": 50}",
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": -1, \"size\": 50}",
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": 0, \"size\": 0}",
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": 0, \"size\": 101}",
@@ -149,9 +149,9 @@ class ReportRunControllerTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
         "{\"config\": {\"metrics\": [\"SALARY_OF_TEACHER\"]}, \"page\": 0, \"size\": 50}",
-        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"], \"groupBy\": [\"TEACHER\"]}, \"page\": 0, \"size\": 50}",
-        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"], \"groupBy\": [\"STUDENT\"]}, \"page\": 0, \"size\": 50}",
-        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"], \"riskLevels\": [\"PURPLE\"]}, \"page\": 0, \"size\": 50}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"], \"group_by\": [\"TEACHER\"]}, \"page\": 0, \"size\": 50}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"], \"group_by\": [\"STUDENT\"]}, \"page\": 0, \"size\": 50}",
+        "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"], \"risk_levels\": [\"PURPLE\"]}, \"page\": 0, \"size\": 50}",
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"], \"from\": \"01/09/2026\"}, \"page\": 0, \"size\": 50}",
         "{\"config\": {\"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": \"first\", \"size\": 50}",
         "{\"config\": "
@@ -190,7 +190,7 @@ class ReportRunControllerTest {
         when(reportRunService.run(any())).thenThrow(new AccessDeniedException("course c-999 is not yours"));
 
         // WHEN
-        ResultActions result = run("{\"config\": {\"courseId\": \"c-999\", \"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": 0, \"size\": 50}");
+        ResultActions result = run("{\"config\": {\"course_id\": \"c-999\", \"metrics\": [\"ACTIVE_STUDENTS\"]}, \"page\": 0, \"size\": 50}");
 
         // THEN
         result.andExpect(status().isForbidden())
@@ -206,7 +206,7 @@ class ReportRunControllerTest {
         when(reportRunService.run(any())).thenThrow(new ResourceNotFoundException("Report template 42 was not found"));
 
         // WHEN
-        ResultActions result = run("{\"templateId\": 42, \"page\": 0, \"size\": 50}");
+        ResultActions result = run("{\"template_id\": 42, \"page\": 0, \"size\": 50}");
 
         // THEN
         result.andExpect(status().isNotFound())

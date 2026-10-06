@@ -57,7 +57,7 @@ class ReportRunControllerSecurityTest {
     /** Gateway prefix of the reporting endpoints, served as an alias. */
     private static final String ALIAS_URL = "/api/reports/run";
 
-    private static final String BODY = "{\"config\": {\"courseId\": \"c-101\", \"metrics\": [\"ACTIVE_STUDENTS\"]},"
+    private static final String BODY = "{\"config\": {\"course_id\": \"c-101\", \"metrics\": [\"ACTIVE_STUDENTS\"]},"
             + " \"page\": 0, \"size\": 50}";
 
     @Autowired
@@ -211,7 +211,7 @@ class ReportRunControllerSecurityTest {
     void run_unknownMetric_returns400() throws Exception {
         // GIVEN
         MockHttpServletRequestBuilder request = asUser(post(URL).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"config\": {\"metrics\": [\"DROP TABLE\"], \"groupBy\": [\"TEACHER\"]},"
+                .content("{\"config\": {\"metrics\": [\"DROP TABLE\"], \"group_by\": [\"TEACHER\"]},"
                         + " \"page\": 0, \"size\": 50}"), "ADMIN");
 
         // WHEN
@@ -245,7 +245,7 @@ class ReportRunControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("POST /reports/run - wire format of the application mapper: camelCase, enum names, numbers, nulls")
+    @DisplayName("POST /reports/run - wire format of the application mapper: snake_case, enum names, numbers, nulls")
     void run_response_isSerializedWithTheApplicationMapper() throws Exception {
         // GIVEN
         when(reportRunService.run(any())).thenReturn(sampleResponse());
@@ -257,19 +257,19 @@ class ReportRunControllerSecurityTest {
         String json = result.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertTrue(json.contains("\"metrics\":[\"APPROVAL_RATE\",\"FAILURE_RATE\",\"ACTIVE_STUDENTS\","
                 + "\"AVG_RESOLUTION_TIME\"]"), json);
-        assertTrue(json.contains("\"groupBy\":[\"WEEK\"]"), json);
+        assertTrue(json.contains("\"group_by\":[\"WEEK\"]"), json);
         assertTrue(json.contains("\"dimensions\":{\"WEEK\":\"2026-08-31\"}"), json);
         assertTrue(json.contains("\"APPROVAL_RATE\":71.43"), json);
         assertTrue(json.contains("\"FAILURE_RATE\":28.50"), json);
         assertTrue(json.contains("\"ACTIVE_STUDENTS\":12"), json);
         assertTrue(json.contains("\"AVG_RESOLUTION_TIME\":null"), json);
-        assertTrue(json.contains("\"unavailableMetrics\":[\"PROMOTION_RATE\"]"), json);
-        assertTrue(json.contains("\"totalElements\":1"), json);
-        assertTrue(json.contains("\"thresholdMinutes\":15"), json);
-        assertTrue(json.contains("\"sourceTeam\":\"T03\""), json);
+        assertTrue(json.contains("\"unavailable_metrics\":[\"PROMOTION_RATE\"]"), json);
+        assertTrue(json.contains("\"total_elements\":1"), json);
+        assertTrue(json.contains("\"threshold_minutes\":15"), json);
+        assertTrue(json.contains("\"source_team\":\"T03\""), json);
         assertTrue(json.contains("\"status\":\"FRESH\""), json);
-        assertTrue(json.contains("\"minutesSinceLastEvent\":4"), json);
-        assertTrue(json.contains("\"lastEventAt\":null"), json);
-        assertTrue(json.contains("\"asOf\":\"2026-10-02T14:03:00Z\""), json);
+        assertTrue(json.contains("\"minutes_since_last_event\":4"), json);
+        assertTrue(json.contains("\"last_event_at\":null"), json);
+        assertTrue(json.contains("\"as_of\":\"2026-10-02T14:03:00Z\""), json);
     }
 }
