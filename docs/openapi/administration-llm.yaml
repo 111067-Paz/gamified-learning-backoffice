@@ -723,7 +723,7 @@ components:
             timestamp: '2026-10-05T01:15:30.123'
             status: 403
             error: Forbidden
-            message: Access denied: insufficient permissions
+            message: 'Access denied: insufficient permissions'
 
     NotFound:
       description: El recurso solicitado (credencial o modelo) no existe.
