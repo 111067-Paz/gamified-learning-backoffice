@@ -138,14 +138,22 @@ class RawEnvelopeIngestorTest {
     }
 
     @Test
-    @DisplayName("A malformed envelope still goes to the DLT when only some event types are accepted")
-    void ingest_malformedEnvelopeWithAcceptedTypes_sendsToDlt() {
+    @DisplayName("A malformed envelope of a source filtered by type is dropped, never copied to the shared DLT")
+    void ingest_malformedEnvelopeWithAcceptedTypes_isDroppedWithoutDlt() {
         // WHEN
         ingestor.ingest(record(MALFORMED_ENVELOPE), TEAM, CONSUMER_NAME, Set.of("SCORE_CALCULATED"));
 
         // THEN
-        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MALFORMED_ENVELOPE), anyString());
-        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
-        verifyNoInteractions(processedEventRegistry);
+        verifyNoInteractions(deadLetterPublisher, ingestionRecorder, processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("An envelope without eventId of a source filtered by type is dropped, never copied to the shared DLT")
+    void ingest_missingEventIdWithAcceptedTypes_isDroppedWithoutDlt() {
+        // WHEN
+        ingestor.ingest(record(MISSING_EVENT_ID), TEAM, CONSUMER_NAME, Set.of("SCORE_CALCULATED"));
+
+        // THEN
+        verifyNoInteractions(deadLetterPublisher, ingestionRecorder, processedEventRegistry);
     }
 }

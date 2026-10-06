@@ -70,9 +70,8 @@ public class RawEnvelopeIngestor {
         } catch (JsonProcessingException e) {
             log.error("Malformed envelope on {} partition={} offset={}: {}",
                     record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+            rejectUnreadable(record, sourceTeam, null, acceptedEventTypes,
                     "envelope malformado: " + e.getOriginalMessage());
-            ingestionRecorder.record(sourceTeam, record.topic(), null, IngestionOutcome.DEAD_LETTERED);
             return;
         }
 
@@ -81,9 +80,7 @@ public class RawEnvelopeIngestor {
         if (eventId == null || eventType == null) {
             log.error("Envelope without eventId/eventType on {} partition={} offset={}",
                     record.topic(), record.partition(), record.offset());
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope sin eventId/eventType");
-            ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            rejectUnreadable(record, sourceTeam, envelope, acceptedEventTypes, "envelope sin eventId/eventType");
             return;
         }
 
@@ -102,5 +99,32 @@ public class RawEnvelopeIngestor {
         log.info("Stored raw {} eventType={} eventId={} (schema not agreed yet)",
                 record.topic(), eventType, eventId);
         ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.PROCESSED);
+    }
+
+    // A source filtered by type shares its topic with types the Backoffice must
+    // not keep (llm.events: ATTEMPT_CLOSED carries a student transcript). A
+    // record we cannot read may be one of those, and the topic DLT belongs to
+    // its owner and is read by other groups, so it is only logged and dropped:
+    // it is not ours to copy nor to count. A source without filter keeps the
+    // DLT, as before.
+    /**
+     * Sends an unreadable record to the topic DLT, or drops it when the source
+     * keeps only some event types.
+     *
+     * @param record the Kafka record
+     * @param sourceTeam team that publishes the topic
+     * @param envelope the envelope when it could be read, null otherwise
+     * @param acceptedEventTypes event types the source stores; empty keeps every type
+     * @param reason why the record is unreadable, for the DLT header
+     */
+    private void rejectUnreadable(ConsumerRecord<String, String> record, String sourceTeam,
+            EventEnvelope<JsonNode> envelope, Set<String> acceptedEventTypes, String reason) {
+        if (!acceptedEventTypes.isEmpty()) {
+            log.warn("Dropped unreadable {} record partition={} offset={} without dead-lettering: {}",
+                    record.topic(), record.partition(), record.offset(), reason);
+            return;
+        }
+        deadLetterPublisher.publish(record.topic(), record.key(), record.value(), reason);
+        ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
     }
 }
