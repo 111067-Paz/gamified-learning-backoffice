@@ -118,14 +118,16 @@ class ReadModelProjectorImplTest {
     private void givenChallengeEvents(IngestedEvent... events) {
         when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
-        when(ingestedEventRepository.findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+        when(ingestedEventRepository.findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
+                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 any(), any(), any())).thenReturn(List.of(events));
     }
 
     private void givenRosterEvents(IngestedEvent... events) {
         when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME))
                 .thenReturn(Optional.of(rosterCheckpoint));
-        when(ingestedEventRepository.findProjectableAfter(eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES),
+        when(ingestedEventRepository.findProjectableAfter(eq(ReadModelProjectorImpl.ROSTER_SOURCE_TEAM),
+                eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES),
                 any(), any(), any())).thenReturn(List.of(events));
     }
 
@@ -301,13 +303,14 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.empty());
-        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any())).thenReturn(List.of());
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any(), any())).thenReturn(List.of());
 
         // WHEN
         projector.projectChallengeBatch(NOW, BATCH);
 
         // THEN
-        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
+                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 argThat(after -> EPOCH.equals(after.getLastReceivedAt())
                         && new UUID(0L, 0L).equals(after.getLastEventRowId())),
                 eq(NOW.minusSeconds(5)), eq(PageRequest.of(0, BATCH)));
@@ -379,7 +382,8 @@ class ReadModelProjectorImplTest {
 
         // THEN
         assertEquals(ProjectionBatchResult.EMPTY, result);
-        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES),
+        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.ROSTER_SOURCE_TEAM),
+                eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES),
                 eq(rosterCheckpoint), eq(NOW.minusSeconds(5)), eq(PageRequest.of(0, BATCH)));
         verify(projectionCheckpointRepository, never()).save(any());
     }
@@ -528,7 +532,7 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
-        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any())).thenReturn(List.of());
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any(), any())).thenReturn(List.of());
 
         // WHEN
         projector.oldestUnprojectedEvent("T03", NOW);
@@ -549,7 +553,8 @@ class ReadModelProjectorImplTest {
 
         // THEN
         assertEquals(Optional.of("evt-4"), skipped);
-        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
+                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 eq(checkpoint), eq(NOW.minusSeconds(5)), eq(PageRequest.of(0, 1)));
         assertEquals(failing.getId(), checkpoint.getLastEventRowId());
         verify(projectionCheckpointRepository).save(checkpoint);
@@ -585,7 +590,7 @@ class ReadModelProjectorImplTest {
         IngestedEvent waiting = completed("APPROVED", 20);
         when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
-        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any()))
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any(), any()))
                 .thenReturn(List.of(waiting));
 
         // WHEN
@@ -593,7 +598,8 @@ class ReadModelProjectorImplTest {
 
         // THEN
         assertEquals(Optional.of(NOW.minusMinutes(20)), oldest);
-        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
+                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 eq(checkpoint), eq(NOW), eq(PageRequest.of(0, 1)));
         verify(projectionCheckpointRepository, never()).lockByProjector(any());
     }
@@ -604,7 +610,7 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
-        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any())).thenReturn(List.of());
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any(), any())).thenReturn(List.of());
 
         // WHEN
         Optional<OffsetDateTime> oldest = projector.oldestUnprojectedEvent("T03", NOW);
@@ -619,13 +625,14 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.empty());
-        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any())).thenReturn(List.of());
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any(), any())).thenReturn(List.of());
 
         // WHEN
         projector.oldestUnprojectedEvent("T03", NOW);
 
         // THEN
-        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
+        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
+                eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 argThat(from -> EPOCH.isEqual(from.getLastReceivedAt())), eq(NOW), eq(PageRequest.of(0, 1)));
     }
 
@@ -636,7 +643,7 @@ class ReadModelProjectorImplTest {
         properties.setT02RosterEnabled(true);
         when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME))
                 .thenReturn(Optional.of(rosterCheckpoint));
-        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any()))
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any(), any()))
                 .thenReturn(List.of(enrollment(7)));
 
         // WHEN
@@ -644,7 +651,8 @@ class ReadModelProjectorImplTest {
 
         // THEN
         assertEquals(Optional.of(NOW.minusMinutes(7)), oldest);
-        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES),
+        verify(ingestedEventRepository).findProjectableAfter(eq(ReadModelProjectorImpl.ROSTER_SOURCE_TEAM),
+                eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES),
                 eq(rosterCheckpoint), eq(NOW), eq(PageRequest.of(0, 1)));
     }
 
@@ -682,7 +690,7 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.findById(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
-        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any()))
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any(), any()))
                 .thenReturn(List.of(completed("APPROVED", 3)));
 
         // WHEN
@@ -716,5 +724,14 @@ class ReadModelProjectorImplTest {
 
         // THEN
         assertEquals(List.of("T03", "T02"), sources);
+    }
+
+    @Test
+    @DisplayName("Each projection reads only its own team; an unknown one is rejected")
+    void sourceTeamOf_projection_isItsTeam() {
+        // WHEN & THEN
+        assertEquals("T03", ReadModelProjectorImpl.sourceTeamOf(ReadModelProjectorImpl.PROJECTOR_NAME));
+        assertEquals("T02", ReadModelProjectorImpl.sourceTeamOf(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME));
+        assertThrows(IllegalArgumentException.class, () -> ReadModelProjectorImpl.sourceTeamOf("other"));
     }
 }

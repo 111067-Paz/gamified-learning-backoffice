@@ -144,6 +144,7 @@ class ReadModelProjectorReprocessingTest {
                 ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 eq(challengeCheckpoint),
                 any(OffsetDateTime.class),
@@ -202,6 +203,7 @@ class ReadModelProjectorReprocessingTest {
                 ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 eq(challengeCheckpoint),
                 any(OffsetDateTime.class),
@@ -248,6 +250,7 @@ class ReadModelProjectorReprocessingTest {
                 ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 eq(challengeCheckpoint),
                 any(OffsetDateTime.class),
@@ -303,6 +306,7 @@ class ReadModelProjectorReprocessingTest {
                 ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 eq(challengeCheckpoint),
                 any(OffsetDateTime.class),
@@ -353,6 +357,7 @@ class ReadModelProjectorReprocessingTest {
                 ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.empty()); // Checkpoint at beginning
         when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 any(ProjectionCheckpoint.class),
                 any(OffsetDateTime.class),
@@ -391,6 +396,7 @@ class ReadModelProjectorReprocessingTest {
                 ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.empty());
         when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 any(ProjectionCheckpoint.class),
                 any(OffsetDateTime.class),
@@ -428,6 +434,7 @@ class ReadModelProjectorReprocessingTest {
                 ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 eq(challengeCheckpoint),
                 any(OffsetDateTime.class),
@@ -468,6 +475,7 @@ class ReadModelProjectorReprocessingTest {
                 ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 eq(challengeCheckpoint),
                 any(OffsetDateTime.class),
@@ -507,6 +515,7 @@ class ReadModelProjectorReprocessingTest {
                 ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(challengeCheckpoint));
         when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES),
                 any(ProjectionCheckpoint.class),
                 any(OffsetDateTime.class),
@@ -552,9 +561,11 @@ class ReadModelProjectorReprocessingTest {
                 .thenReturn(Optional.of(rosterCheckpoint));
 
         when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.CHALLENGE_SOURCE_TEAM),
                 eq(ReadModelProjectorImpl.CHALLENGE_EVENT_TYPES), eq(challengeCheckpoint), any(), any()))
                 .thenReturn(List.of(challengeEv));
         when(ingestedEventRepository.findProjectableAfter(
+                eq(ReadModelProjectorImpl.ROSTER_SOURCE_TEAM),
                 eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES), eq(rosterCheckpoint), any(), any()))
                 .thenReturn(List.of(rosterEv));
 
@@ -581,7 +592,7 @@ class ReadModelProjectorReprocessingTest {
 
         final ArgumentCaptor<OffsetDateTime> lagCaptor =
                 ArgumentCaptor.forClass(OffsetDateTime.class);
-        when(ingestedEventRepository.findProjectableAfter(any(), any(), lagCaptor.capture(), any()))
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), lagCaptor.capture(), any()))
                 .thenReturn(List.of());
 
         // WHEN: Batch is executed
