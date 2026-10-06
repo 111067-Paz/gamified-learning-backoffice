@@ -53,6 +53,7 @@ public interface IngestedEventRepository extends JpaRepository<IngestedEvent, UU
      * @param limit page holding the maximum number of events to return
      * @return the events, empty when nothing new arrived
      */
+    @SuppressWarnings("PMD.CommentSize")
     @Query("""
             select e from IngestedEvent e
             where e.sourceTeam = :sourceTeam

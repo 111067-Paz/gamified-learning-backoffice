@@ -320,6 +320,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      * @param batchSize maximum number of events
      * @return the events, oldest first
      */
+    @SuppressWarnings("PMD.CommentSize")
     private List<IngestedEvent> nextEvents(ProjectionCheckpoint checkpoint, String sourceTeam,
             List<String> eventTypes, OffsetDateTime now, int batchSize) {
         OffsetDateTime receivedUntil = now.minus(Duration.ofMillis(properties.getSafetyLagMs()));

@@ -107,7 +107,7 @@ class PracticeChallengeIngestorTest {
         // GIVEN
         PracticeChallengeIngestor ingestor = ingestor(false, AGREED_TYPES);
 
-        // WHEN: past the INFO line of the hundredth drop
+        // WHEN: up to the second INFO line, on the 101st drop
         for (int i = 0; i < PracticeChallengeIngestor.LOG_EVERY + 1; i++) {
             ingestor.ingest(RECORD);
         }

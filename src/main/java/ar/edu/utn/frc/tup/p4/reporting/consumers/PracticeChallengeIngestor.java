@@ -68,13 +68,13 @@ public class PracticeChallengeIngestor {
     // practice-service publishes the students' submissions, so a T05 payload
     // may carry their code. Like llm.events, only the agreed event types are
     // ever stored: with the list empty, turning the flag on stores nothing.
+    // The list holds the types agreed in C5 and stays empty until then.
     /**
      * Creates the T05 ingestion.
      *
      * @param ingestor shared envelope-only ingestion
      * @param sourceEnabled value of {@code ingestion.sources.t05.enabled}
-     * @param eventTypes value of {@code ingestion.sources.t05.event-types}, the
-     *     types agreed in C5; empty until then
+     * @param eventTypes value of {@code ingestion.sources.t05.event-types}
      * @param meterRegistry registry of the dropped-records counter
      */
     public PracticeChallengeIngestor(RawEnvelopeIngestor ingestor,
@@ -121,12 +121,13 @@ public class PracticeChallengeIngestor {
 
     // The counter tells how many records were lost if the flag is turned on
     // late; the log keeps one line per hundred instead of one per record.
+    // Counting the drops before this one logs the 1st, the 101st, the 201st...
     private void drop(ConsumerRecord<String, String> record, Counter counter, String reason) {
+        long droppedBefore = (long) counter.count();
         counter.increment();
-        long dropped = (long) counter.count();
-        if (dropped == 1 || dropped % LOG_EVERY == 0) {
+        if (droppedBefore % LOG_EVERY == 0) {
             log.info("Dropped T05 records on {}: {} so far ({}), last partition={} offset={}",
-                    record.topic(), dropped, reason, record.partition(), record.offset());
+                    record.topic(), droppedBefore + 1, reason, record.partition(), record.offset());
         } else {
             log.debug("Dropped T05 record on {} partition={} offset={}: {}",
                     record.topic(), record.partition(), record.offset(), reason);

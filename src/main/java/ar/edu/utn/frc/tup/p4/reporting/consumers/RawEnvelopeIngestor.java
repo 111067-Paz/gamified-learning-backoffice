@@ -106,17 +106,8 @@ public class RawEnvelopeIngestor {
     // record we cannot read may be one of those, and the topic DLT belongs to
     // its owner and is read by other groups, so it is only logged and dropped:
     // it is not ours to copy nor to count. A source without filter keeps the
-    // DLT, as before.
-    /**
-     * Sends an unreadable record to the topic DLT, or drops it when the source
-     * keeps only some event types.
-     *
-     * @param record the Kafka record
-     * @param sourceTeam team that publishes the topic
-     * @param envelope the envelope when it could be read, null otherwise
-     * @param acceptedEventTypes event types the source stores; empty keeps every type
-     * @param reason why the record is unreadable, for the DLT header
-     */
+    // DLT, as before. The envelope is null when it could not be read, and the
+    // reason goes to the DLT header.
     private void rejectUnreadable(ConsumerRecord<String, String> record, String sourceTeam,
             EventEnvelope<JsonNode> envelope, Set<String> acceptedEventTypes, String reason) {
         if (!acceptedEventTypes.isEmpty()) {
