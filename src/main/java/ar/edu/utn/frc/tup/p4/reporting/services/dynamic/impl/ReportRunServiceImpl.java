@@ -1,0 +1,163 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.impl;
+
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRowDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunRequestDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunResponseDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
+import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
+import ar.edu.utn.frc.tup.p4.reporting.services.ReadModelFreshnessProvider;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportMetricAvailability;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportRunService;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportTemplateLookup;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.InvalidReportDefinitionException;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.MetricRules;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportDefinitionValidator;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPeriodResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPlan;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportScopeGuard;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ScopedReportRunner;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.Set;
+
+// Not transactional on purpose: the definition is judged before a
+// connection is taken, only the runner opens the read-only transaction and
+// the freshness is asked after it (a missing PAR must not roll it back).
+/**
+ * Runs a dynamic report (US-15): resolves its definition, validates it,
+ * executes what the engine can compute and pages the result.
+ */
+@Service
+@RequiredArgsConstructor
+public class ReportRunServiceImpl implements ReportRunService {
+
+    /** Checks the definition against the allow-list (400). */
+    private final ReportDefinitionValidator validator;
+
+    /** Fills and limits the period of the report (400 and 422). */
+    private final ReportPeriodResolver periodResolver;
+
+    /** Gives the id of the caller, the owner of the templates it runs. */
+    private final ReportScopeGuard scopeGuard;
+
+    /** Resolves the scope (403) and reads inside one transaction. */
+    private final ScopedReportRunner runner;
+
+    /** Freshness of the read model the activity metrics read (HU10). */
+    private final ReadModelFreshnessProvider readModelFreshnessProvider;
+
+    /** Ingestion freshness, for a run that did not read the read model. */
+    private final DataFreshnessProvider ingestionFreshnessProvider;
+
+    /** Template store (15-T3). */
+    private final ReportTemplateLookup templateLookup;
+
+    /** Metric catalog (15-T1). */
+    private final ReportMetricAvailability availability;
+
+    /**
+     * Definition ready to run.
+     *
+     * @param config normalized definition that passed every rule
+     * @param period period resolved against defaults and limits
+     */
+    private record Definition(ReportConfigDto config, ReportPlan.Period period) {
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public ReportRunResponseDto run(ReportRunRequestDto request) {
+        Definition definition = definitionOf(request);
+        ReportConfigDto config = definition.config();
+        // Executable only when the engine can compute it and the catalog
+        // offers it; the catalog, asked once, never enables a metric alone.
+        Set<ReportMetric> offered = availability.availableMetrics();
+        List<ReportMetric> executable = config.getMetrics().stream()
+                .filter(metric -> MetricRules.ruleOf(metric).executable() && offered.contains(metric)).toList();
+        List<ReportMetric> unavailable = config.getMetrics().stream()
+                .filter(metric -> !executable.contains(metric)).toList();
+        ReportPlan plan = new ReportPlan(executable, config.getGroupBy(), config.getRiskLevels(),
+                definition.period());
+        // Always called, even with nothing to execute: the 403 comes first.
+        List<ReportRowDto> rows = runner.run(plan, config.getCourseId());
+        DataFreshnessDto freshness = freshnessOf(executable, config.getMetrics());
+        return ReportRunResponseDto.builder()
+                .metrics(executable)
+                .groupBy(config.getGroupBy())
+                .rows(pageOf(rows, request.getPage(), request.getSize()))
+                .unavailableMetrics(unavailable)
+                .page(request.getPage())
+                .size(request.getSize())
+                .totalElements(rows.size())
+                .freshness(freshness)
+                .build();
+    }
+
+    // The request rule is checked again: the service may be called directly.
+    private Definition definitionOf(ReportRunRequestDto request) {
+        Long templateId = request.getTemplateId();
+        ReportConfigDto inline = request.getConfig();
+        if ((templateId == null) == (inline == null)) {
+            throw new InvalidReportDefinitionException("Exactly one of templateId or config is required");
+        }
+        if (inline != null) {
+            return validated(inline);
+        }
+        ReportConfigDto saved = savedConfigOf(templateId);
+        try {
+            return validated(saved);
+        } catch (InvalidReportDefinitionException invalid) {
+            // The caller sent a valid request; what broke is the stored state.
+            throw new BackofficeException(HttpStatus.UNPROCESSABLE_CONTENT,
+                    "The saved template is no longer a valid report: " + invalid.getReason(), invalid);
+        }
+    }
+
+    private Definition validated(ReportConfigDto config) {
+        ReportConfigDto normalized = validator.validate(config);
+        return new Definition(normalized, periodResolver.resolve(normalized.getFrom(), normalized.getTo()));
+    }
+
+    // A missing template and one of another owner answer the same 404.
+    private ReportConfigDto savedConfigOf(long templateId) {
+        return templateLookup.findOwnedConfig(templateId, scopeGuard.callerId())
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Report template %d was not found".formatted(templateId)));
+    }
+
+    // An activity metric reads its population and risk from the read model,
+    // so a projector that fell behind must show: the read model freshness
+    // applies. A run that executed nothing did not read it and answers the
+    // ingestion freshness of the themes it asked for.
+    private DataFreshnessDto freshnessOf(List<ReportMetric> executable, List<ReportMetric> requested) {
+        boolean readsTheReadModel = executable.stream()
+                .anyMatch(metric -> MetricRules.ruleOf(metric).family() == MetricRules.Family.ACTIVITY);
+        if (readsTheReadModel) {
+            return readModelFreshnessProvider.freshness();
+        }
+        return ingestionFreshnessProvider.freshnessOf(sourceTeamsOf(executable.isEmpty() ? requested : executable));
+    }
+
+    private static List<String> sourceTeamsOf(List<ReportMetric> metrics) {
+        return metrics.stream().map(metric -> MetricRules.ruleOf(metric).sourceTeam()).distinct().toList();
+    }
+
+    // A page past the end is empty; the total still tells the real size.
+    private static List<ReportRowDto> pageOf(List<ReportRowDto> rows, int page, int size) {
+        long first = (long) page * size;
+        if (first >= rows.size()) {
+            return List.of();
+        }
+        long last = Math.min(first + size, rows.size());
+        return List.copyOf(rows.subList((int) first, (int) last));
+    }
+}
