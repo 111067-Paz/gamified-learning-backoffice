@@ -35,8 +35,8 @@ public interface LlmCalibrationClient {
      * Asks T07 to start an institutional calibration run. The request has no
      * body: T07 chooses the target model. It is never retried.
      *
-     * @param idempotencyKey the Idempotency-Key of the ADMIN request, forwarded
-     *                       as received; when null or blank none is generated.
+     * @param idempotencyKey the Idempotency-Key of the ADMIN request; T07
+     *                       requires it, so one is generated when missing.
      * @return the answer of T07 as it sent it; empty when it sent no body.
      */
     Map<String, Object> startRun(String idempotencyKey);

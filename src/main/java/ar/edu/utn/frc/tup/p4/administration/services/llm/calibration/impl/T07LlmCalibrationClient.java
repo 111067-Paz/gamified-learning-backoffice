@@ -146,16 +146,15 @@ public class T07LlmCalibrationClient implements LlmCalibrationClient {
     }
 
     /**
-     * Forwards the Idempotency-Key of the ADMIN request. The contract of T07
-     * does not declare the header, so none is generated when it is missing.
+     * Sends the Idempotency-Key T07 requires to start a run: the one of the
+     * ADMIN request, or a new UUID when it brought none.
      *
      * @param headers headers of the call to T07
      * @param idempotencyKey key received from the ADMIN, null or blank when none
      */
     private static void forwardIdempotencyKey(HttpHeaders headers, String idempotencyKey) {
-        if (StringUtils.hasText(idempotencyKey)) {
-            headers.set(IDEMPOTENCY_KEY_HEADER, idempotencyKey);
-        }
+        headers.set(IDEMPOTENCY_KEY_HEADER,
+                StringUtils.hasText(idempotencyKey) ? idempotencyKey : UUID.randomUUID().toString());
     }
 
     /**

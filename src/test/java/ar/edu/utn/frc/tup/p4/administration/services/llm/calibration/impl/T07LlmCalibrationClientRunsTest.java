@@ -37,6 +37,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -73,6 +74,9 @@ class T07LlmCalibrationClientRunsTest {
     private static final String IDEMPOTENCY_KEY = "7c1f0c5e-3a55-4d0f-9d2b-6f1f8f0f2a10";
 
     private static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
+
+    /** Shape of a UUID, the only Idempotency-Key T07 accepts. */
+    private static final String UUID_PATTERN = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 
     /**
      * Run as T07 may answer it: its schema is a free object, so the client
@@ -125,7 +129,10 @@ class T07LlmCalibrationClientRunsTest {
         gateway.stop();
     }
 
-    /** T07 status and the status the Backoffice answers, for every operation. */
+    /**
+     * T07 status and the status the Backoffice answers, for every operation.
+     * The 422 to 400 of the POST is pending contract point 9(c) with T07.
+     */
     static Stream<Arguments> upstreamErrors() {
         int[][] mapping = {
                 {400, 400}, {401, 502}, {403, 502}, {404, 404}, {409, 409}, {422, 400},
@@ -315,8 +322,8 @@ class T07LlmCalibrationClientRunsTest {
 
     @ParameterizedTest(name = "key \"{0}\"")
     @ValueSource(strings = {"", "  "})
-    @DisplayName("A blank Idempotency-Key is not sent")
-    void startRun_blankIdempotencyKey_sendsNoHeader(String key) {
+    @DisplayName("A blank Idempotency-Key is replaced by a generated UUID")
+    void startRun_blankIdempotencyKey_sendsAGeneratedKey(String key) {
         // GIVEN
         gateway.stubFor(post(urlEqualTo(RUNS)).willReturn(aResponse().withStatus(202)));
 
@@ -324,12 +331,12 @@ class T07LlmCalibrationClientRunsTest {
         client.startRun(key);
 
         // THEN
-        gateway.verify(postRequestedFor(urlEqualTo(RUNS)).withoutHeader(IDEMPOTENCY_HEADER));
+        gateway.verify(postRequestedFor(urlEqualTo(RUNS)).withHeader(IDEMPOTENCY_HEADER, matching(UUID_PATTERN)));
     }
 
     @Test
-    @DisplayName("Without an Idempotency-Key none is generated: the contract does not declare it")
-    void startRun_noIdempotencyKey_sendsNoHeader() {
+    @DisplayName("Without an Idempotency-Key a UUID is generated: T07 requires the header")
+    void startRun_noIdempotencyKey_sendsAGeneratedKey() {
         // GIVEN
         gateway.stubFor(post(urlEqualTo(RUNS)).willReturn(aResponse().withStatus(202)));
 
@@ -337,7 +344,25 @@ class T07LlmCalibrationClientRunsTest {
         client.startRun(null);
 
         // THEN
-        gateway.verify(postRequestedFor(urlEqualTo(RUNS)).withoutHeader(IDEMPOTENCY_HEADER));
+        gateway.verify(postRequestedFor(urlEqualTo(RUNS)).withHeader(IDEMPOTENCY_HEADER, matching(UUID_PATTERN)));
+    }
+
+    @Test
+    @DisplayName("Each start without an Idempotency-Key gets its own key")
+    void startRun_twiceWithoutIdempotencyKey_sendsDifferentKeys() {
+        // GIVEN
+        gateway.stubFor(post(urlEqualTo(RUNS)).willReturn(aResponse().withStatus(202)));
+
+        // WHEN
+        client.startRun(null);
+        client.startRun(null);
+
+        // THEN
+        List<String> keys = gateway.findAll(postRequestedFor(urlEqualTo(RUNS))).stream()
+                .map(request -> request.getHeader(IDEMPOTENCY_HEADER))
+                .distinct()
+                .toList();
+        assertEquals(2, keys.size());
     }
 
     @Test
@@ -471,7 +496,8 @@ class T07LlmCalibrationClientRunsTest {
     void runOperation_requestIdInContext_propagatesIt(Operation operation) {
         // GIVEN the request id the Gateway filter left in the MDC
         MDC.put(GatewayAuthenticationFilter.MDC_REQUEST_ID, "req-123");
-        gateway.stubFor(operation.request.get().willReturn(okJson("{\"items\": []}")));
+        gateway.stubFor(operation.request.get().withHeader("Authorization", equalTo("Bearer tok-1"))
+                .willReturn(okJson("{\"items\": []}")));
 
         // WHEN
         operation.call.accept(client);

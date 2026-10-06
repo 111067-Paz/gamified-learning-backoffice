@@ -48,7 +48,7 @@ public class LlmCalibrationRunController {
      * Asks T07 to start an institutional calibration run. The request has no
      * body: T07 chooses the target model.
      *
-     * @param idempotencyKey optional key of the ADMIN request, forwarded as received.
+     * @param idempotencyKey optional key of the ADMIN request, generated when missing.
      * @return 202 Accepted with the answer of T07: the run is not finished yet.
      */
     @PostMapping("/golden-set/runs")
