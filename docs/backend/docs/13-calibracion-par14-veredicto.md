@@ -1,0 +1,219 @@
+# Calibración del evaluador (HU07) — algoritmo, PAR-14 y recalibración
+
+> Tarea: **#286** (documentación) · Historia: **HU07 #29** · Autor: Team Member 07 (Grupo 06, Tema 12).
+> **Cómo se verificó:** lectura del código de T07 (`tpi-llm`, rama `develop` @ `06f7dbc`) y de este
+> repo (`develop`), el 06/10/2026. **No se ejecutó nada contra un T07 levantado**: lo que sigue
+> describe lo que dice el código, no un comportamiento observado en ejecución.
+
+## Resumen
+
+- **T07 (`tpi-llm`) calibra y decide el veredicto.** El Backoffice no calcula errores ni invoca LLMs:
+  es una fachada ADMIN sobre T07.
+- **El Backoffice administra PAR-14** (tolerancia de calibración): la valida, la versiona y publica
+  sus cambios.
+- **Brecha actual:** T07 decide con dos umbrales **fijos en su código (5 y 10)** y no lee PAR-14.
+  Hoy, cambiar PAR-14 **no cambia el veredicto**.
+- **No existe detección de deriva (drift)** en T07. Lo que existe es recalibración programada y
+  vencimiento de calibraciones (§4).
+
+## 1. Algoritmo de evaluación de una corrida (lo ejecuta T07)
+
+T07 hace evaluar al modelo cada caso del golden set y compara sus puntajes con los del docente.
+La corrida se resume en dos magnitudes:
+
+| Magnitud | Cómo se calcula | Umbral en T07 |
+|---|---|---|
+| `mae_final` | Promedio, sobre los casos, de `\|nota final humana − nota final del modelo\|`. La nota final de un caso es la suma ponderada de sus dimensiones (`peso / 100`). Redondeo `HALF_UP` a 4 decimales | `MAX_MAE = 5` |
+| `max_individual_error` | Máximo de `\|modelo − humano\|` sobre **toda dimensión de todo caso** (entero) | `MAX_INDIVIDUAL_ERROR = 10` |
+
+**Veredicto:** la corrida aprueba si `mae_final <= 5` **y** `max_individual_error <= 10`. Las dos
+comparaciones son inclusivas (un valor igual al umbral aprueba).
+
+`dimension_errors` (mapa con `AUTONOMY`, `CLARITY`, `PROGRESSION`, `COMPLIANCE`, `EFFICIENCY`, 4
+decimales) es **informativo**: sale solo en el detalle de la corrida y **no tiene umbral**. No hay
+ninguna regla sobre el promedio de una dimensión.
+
+### Ejemplo
+
+Dos casos, cinco dimensiones. Los puntajes y los pesos (20 cada una) son ilustrativos; los pesos
+reales los define la rúbrica de T07.
+
+| Caso | Fuente | AUT | CLA | PRO | COM | EFF | Nota final |
+|---|---|---|---|---|---|---|---|
+| 1 | Humano | 80 | 70 | 90 | 60 | 75 | 75,0 |
+| 1 | Modelo | 84 | 66 | 90 | 71 | 75 | 77,2 |
+| 2 | Humano | 60 | 80 | 70 | 90 | 50 | 70,0 |
+| 2 | Modelo | 55 | 80 | 78 | 90 | 50 | 70,6 |
+
+- Error de nota final: caso 1 = `|75,0 − 77,2|` = 2,2; caso 2 = `|70,0 − 70,6|` = 0,6.
+- `mae_final` = (2,2 + 0,6) / 2 = **1,4000** → cumple (`<= 5`).
+- `max_individual_error` = **11** (caso 1, `COMPLIANCE`: `|71 − 60|`) → no cumple (`<= 10`).
+- **Veredicto: no aprueba.** Los errores se compensan dentro de la nota final (por eso el MAE es
+  bajo), pero un único puntaje desviado alcanza para reprobar la corrida.
+
+Si en el caso 1 el modelo hubiera puesto 70 en `COMPLIANCE`: nota final 77,0, `mae_final` = 1,3000,
+`max_individual_error` = 10 → **aprueba** (el borde es inclusivo).
+
+### Efecto al terminar una corrida institucional (`PLATFORM`)
+
+- El `POST` calibra siempre el **modelo candidato** (*calibration target*) que eligió el ADMIN, no
+  el modelo activo.
+- Si la corrida aprueba, T07 **activa** ese modelo.
+- Si no aprueba o falla, T07 le **quita la marca de candidato**.
+
+## 2. PAR-14 — tolerancia de calibración (lo administra el Backoffice)
+
+| Aspecto | Valor |
+|---|---|
+| Forma | `{"average": 5, "dimension": 10}` (objeto JSON) |
+| Seed | V2 lo sembró como `{"promedio": 5, "dimension": 10}`; **V24 renombró `promedio` → `average`** y subió la versión |
+| Validación al editar | Objeto con `average` y `dimension` numéricos y `0 < average <= dimension <= 100`. Si no cumple: `400` con `ErrorApi` |
+| Quién lo cambia | Solo `ADMIN` (`PUT /api/backoffice/parameters/PAR-14`, con `Idempotency-Key`) |
+| Quién lo lee | `ADMIN`, `PROFESSOR`, o un servicio (`MS`) con el scope `backoffice.parameters.read` |
+| Evento al cambiar | `GLOBAL_CONFIGURATION_CHANGED` en `administration.events`, por Outbox en la misma transacción; payload con `paramKey`, `value`, `version`, `previousVersion` |
+
+### Correspondencia de las claves
+
+| Clave de PAR-14 | Magnitud de T07 | Constante de T07 |
+|---|---|---|
+| `average` | `mae_final` | `MAX_MAE` |
+| `dimension` | `max_individual_error` | `MAX_INDIVIDUAL_ERROR` |
+
+**El nombre `dimension` es ambiguo.** Se puede leer como "error promedio de una dimensión", pero lo
+que T07 limita es el **error individual máximo**: el peor puntaje de cualquier dimensión en
+cualquier caso. `PARAMETROS.md` lo describe como "±10 por dimensión", que admite las dos lecturas.
+Esta correspondencia es la lectura del grupo a partir del código; T07 no la tiene escrita, porque
+no usa PAR-14.
+
+### Brecha actual: PAR-14 no llega al veredicto
+
+- En T07 los umbrales son constantes de `CalibrationMetrics`. No hay cliente HTTP de T07 hacia el
+  Backoffice para leer parámetros.
+- El Backoffice sí cumple su parte: guarda, valida, versiona y publica PAR-14.
+- Mientras PAR-14 valga `{5, 10}` (el valor sembrado), ambos lados coinciden y la brecha no se nota.
+
+**Consecuencia para la pantalla.** El `state` de una corrida viene de T07 y la tolerancia mostrada
+viene de PAR-14; si el ADMIN edita PAR-14, pueden contradecirse:
+
+| PAR-14 editado a | Corrida | T07 responde | Lo que esperaría quien mira la tolerancia |
+|---|---|---|---|
+| `{"average": 3, "dimension": 6}` | `mae_final` = 4 | `PASSED` | reprobada |
+| `{"average": 8, "dimension": 15}` | `mae_final` = 6 | `FAILED` | aprobada |
+
+Regla para la interfaz: **el `state` de T07 manda**; el Backoffice no recalcula el veredicto. La
+tolerancia de PAR-14 no debe presentarse como el criterio con el que se juzgó la corrida.
+
+Además, la validación del Backoffice acepta valores que T07 no contempla (decimales, hasta 100),
+mientras que las constantes de T07 son enteras.
+
+**Qué hace falta para cerrarla.** Que T07 lea PAR-14 (lectura por REST e invalidación por el evento
+de cambio) en lugar de las constantes. Es una decisión de contrato con T07 y no se resuelve desde
+este repo. Se está conversando en `tpi-llm#92` y en el PR #102 de este repo.
+
+## 3. Estados de una corrida
+
+Valores posibles: `QUEUED`, `RUNNING`, `PASSED`, `FAILED`, `CANCELLED`, `EXPIRED`. Solo una corrida
+`PASSED` puede pasar a `EXPIRED`.
+
+**Cómo leer un `FAILED`** — cubre dos casos distintos:
+
+| Caso | `failure_code` | `mae_final` / `max_individual_error` | Qué significa |
+|---|---|---|---|
+| Fuera de tolerancia | ausente | presentes | El modelo se evaluó y no cumplió los umbrales |
+| Error técnico | presente | ausentes | La corrida no llegó a medir |
+
+Valores de `failure_code`: `MALFORMED_MODEL_RESPONSE`, `PROVIDER_RATE_LIMIT`, `PROVIDER_UNAVAILABLE`,
+`PROVIDER_CONNECTION_FAILED`, `CALIBRATION_EXECUTION_FAILED`. Un error técnico no dice nada sobre
+la calidad del modelo. En ambos casos T07 le quita al modelo la marca de candidato (§1), así que
+para reintentar hay que volver a elegirlo.
+
+**Cómo leer un `EXPIRED`** — la corrida había aprobado y dejó de ser válida. `expiration_reason`:
+
+| Valor | Motivo |
+|---|---|
+| `NEW_RUBRIC_VERSION` | Se publicó una nueva versión de la rúbrica |
+| `NEW_GOLDEN_SET_VERSION` | Se publicó una nueva versión del golden set |
+| `TIME_LIMIT_EXCEEDED` | Se superó el plazo de vigencia (`expiration_days`) |
+
+`EXPIRED` no indica que el modelo haya empeorado: indica que la evidencia de calibración quedó
+vieja.
+
+## 4. "Reglas de drift": qué existe y qué no
+
+**No existe detección de deriva en T07.** El término no aparece en su código (cero ocurrencias de
+"drift"/"deriva"). Ningún proceso compara el desempeño de un modelo aprobado contra la tolerancia a
+lo largo del tiempo ni conmuta a un modelo de reserva por ese motivo.
+
+Lo que sí existe:
+
+| Mecanismo | Qué hace | Alcance |
+|---|---|---|
+| Recalibración mensual | `RecalibrationScheduler` (cron diario 03:00) llama a `RecalibrationTriggerService`, que encola corridas `reason = 'MONTHLY'` para calibraciones activas con más de un mes | **Solo corridas de curso**, no institucionales |
+| Recalibración por cambio de modelo | Encola corridas `reason = 'MODEL_CHANGED'` | Solo corridas de curso; **no se encontró quién lo invoca** |
+| Vencimiento | `CalibrationExpirationService` pasa una corrida `PASSED` a `EXPIRED` por nueva rúbrica, nuevo golden set o límite de tiempo | Para el perfil institucional, `expiration_days` existe en la base pero no se expone ni se configura por API |
+
+Fuera de alcance o solo propuesto:
+
+- Los eventos `MODEL_CHANGED`, `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` figuran en
+  los contratos de T07 como **propuestos**; no tienen publicador.
+- **PAR-15** (recalibración periódica; en este repo vale `"mensual"`) no tiene referencias en el
+  código de T07: la periodicidad mensual está fija en T07.
+- El Backoffice no detecta deriva, no conmuta modelos y no emite eventos de modelos.
+
+En la interfaz, la palabra "deriva" no debe usarse como si fuera un estado que T07 informa. Lo que
+se puede mostrar es el `state` de la última corrida y, si venció, su `expiration_reason`.
+
+## 5. Fachadas del Backoffice
+
+| Fachada | Estado |
+|---|---|
+| Perfil institucional: `GET /api/backoffice/llm/golden-set/profile` (ADMIN) | En `develop` |
+| Corridas de calibración (HU06, #3539) | En curso |
+| `GET /api/backoffice/llm/models/active/calibration` (HU07, #4547) | En curso |
+
+## 6. Fuentes
+
+**T07** (`tpi-llm` @ `06f7dbc`, rutas relativas a `app/src/main/`):
+
+| Qué | Dónde |
+|---|---|
+| Umbrales fijos | `java/.../llm/domain/CalibrationMetrics.java:14` (`MAX_MAE = 5`), `:17` (`MAX_INDIVIDUAL_ERROR = 10`) |
+| Regla del veredicto | `CalibrationMetrics.java:54-57` y `158-161` |
+| Recalibración | `RecalibrationScheduler`, `RecalibrationTriggerService` |
+| Vencimiento | `CalibrationExpirationService` |
+
+**Backoffice** (este repo):
+
+| Qué | Dónde |
+|---|---|
+| Seed original (`promedio`) | `src/main/resources/db/migration/V2__global_parameter.sql:33` |
+| Tipo `OBJECT`, consumidor T07 | `src/main/resources/db/migration/V8__global_parameter_registry_metadata.sql:21` |
+| Renombre a `average` | `src/main/resources/db/migration/V24__global_parameter_skillhub_alignment.sql:7-18` |
+| Regla de validación | `administration/services/impl/Par14ToleranceRules.java:22-33` (tope 100: `ValueRulesSupport.java:20`) |
+| Despacho de la regla | `administration/services/impl/ParameterValueRules.java:30`; se aplica en `GlobalParameterServiceImpl.java:113` |
+| Escritura solo ADMIN / lectores | `administration/controllers/ParameterController.java:152-153`; `configs/security/SecurityExpressions.java:11` y `:21-22` |
+| Evento y Outbox | `administration/services/impl/ParameterChangeRecorderImpl.java:45` y `:85-114`; se invoca en `GlobalParameterServiceImpl.java:137` |
+| Fachada del perfil | `administration/controllers/llm/calibration/LlmCalibrationProfileController.java:33-34` |
+| PAR-15 = `"mensual"` | `src/main/resources/db/migration/V2__global_parameter.sql:34` |
+
+## 7. Puntos abiertos
+
+1. **¿T07 va a leer PAR-14?** Decisión de contrato pendiente (`tpi-llm#92`, PR #102). Hasta
+   entonces vale la brecha del §2.
+2. **Semántica de `dimension`.** Si T07 adopta PAR-14, confirmar que `dimension` es el error
+   individual máximo y no un promedio por dimensión; evaluar renombrar la clave.
+3. **Tipos y rango.** El Backoffice acepta decimales y hasta 100; T07 usa enteros. Acordar el
+   dominio válido.
+4. **Recalibración institucional.** Hoy la recalibración mensual cubre solo corridas de curso. No
+   está definido si el perfil institucional debe recalibrarse ni cómo se configura su
+   `expiration_days`.
+5. **PAR-15.** Lo sembramos y lo publicamos, pero T07 no lo usa. Definir si T07 lo lee o si el
+   parámetro queda sin consumidor.
+6. **Disparador `MODEL_CHANGED`.** Sin llamador encontrado en T07: confirmar con T07 si es código
+   pendiente de conectar.
+7. **Eventos de calibración.** `CALIBRATION_OUT_OF_TOLERANCE` y afines no se publican; el Backoffice
+   no puede alertar por evento.
+8. **Cómo calcula T07 cada valor de `dimension_errors`.** No se relevó la fórmula; solo que es
+   informativo.
+9. **Verificación en ejecución.** Todo lo anterior es lectura de código; falta contrastarlo con un
+   T07 levantado.
