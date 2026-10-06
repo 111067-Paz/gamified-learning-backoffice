@@ -56,9 +56,9 @@ class LlmModelControllerSecurityTest {
 
     private static final UUID MODEL_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
 
-    private static final String VALID_DEPLOY_BODY = "{\"credentialId\":\"" + UUID.randomUUID() + "\","
-            + "\"modelName\":\"claude-sonnet\",\"modelVersion\":\"2026-06\",\"function\":\"EVALUATOR\","
-            + "\"temperature\":0.20,\"maxTokens\":800}";
+    private static final String VALID_DEPLOY_BODY = "{\"credential_id\":\"" + UUID.randomUUID() + "\","
+            + "\"model_name\":\"claude-sonnet\",\"model_version\":\"2026-06\",\"function\":\"EVALUATOR\","
+            + "\"temperature\":0.20,\"max_tokens\":800}";
 
     private static final String ACCESS_DENIED_MESSAGE = "Access denied: insufficient permissions";
 

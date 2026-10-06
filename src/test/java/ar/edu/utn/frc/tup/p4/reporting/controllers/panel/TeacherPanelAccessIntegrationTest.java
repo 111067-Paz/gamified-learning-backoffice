@@ -85,7 +85,7 @@ class TeacherPanelAccessIntegrationTest {
         // WHEN / THEN
         mockMvc.perform(panelAs("usr-admin-1", "ADMIN", COURSE))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.courseId").value(COURSE));
+                .andExpect(jsonPath("$.course_id").value(COURSE));
         verify(tenantContext).apply(ReportScope.ofCourse(COURSE));
     }
 

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.alerts;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -28,20 +29,25 @@ public class AlertThresholdResponseDto {
     private AlertIndicator indicator;
 
     /** Course identifier, or null if threshold is global. */
+    @JsonProperty("course_id")
     private String courseId;
 
     /** Minimum acceptable boundary value. */
+    @JsonProperty("min_value")
     private BigDecimal minValue;
 
     /** Maximum acceptable boundary value. */
+    @JsonProperty("max_value")
     private BigDecimal maxValue;
 
     /** Whether the threshold is enabled. */
     private boolean enabled;
 
     /** Timestamp of creation. */
+    @JsonProperty("created_at")
     private OffsetDateTime createdAt;
 
     /** Timestamp of last update. */
+    @JsonProperty("updated_at")
     private OffsetDateTime updatedAt;
 }

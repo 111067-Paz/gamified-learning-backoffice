@@ -111,7 +111,7 @@ public class ParameterControllerTest {
                 .andExpect(jsonPath("$[0].key").value("PAR-13"))
                 .andExpect(jsonPath("$[0].value").value(3))
                 .andExpect(jsonPath("$[0].version").value(2))
-                .andExpect(jsonPath("$[0].updatedBy").doesNotExist());
+                .andExpect(jsonPath("$[0].updated_by").doesNotExist());
     }
 
     /**
@@ -291,9 +291,9 @@ public class ParameterControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].version").value(2))
                 .andExpect(jsonPath("$[0].value").value(4))
-                .andExpect(jsonPath("$[0].previousValue").value(3))
+                .andExpect(jsonPath("$[0].previous_value").value(3))
                 .andExpect(jsonPath("$[0].reason").value("Adjusted after feedback"))
-                .andExpect(jsonPath("$[0].changedBy").value("admin-001"));
+                .andExpect(jsonPath("$[0].changed_by").value("admin-001"));
     }
 
     /**

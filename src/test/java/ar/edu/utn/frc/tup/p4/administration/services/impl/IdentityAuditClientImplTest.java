@@ -48,15 +48,23 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 public class IdentityAuditClientImplTest {
 
     private static final String PAGE_JSON = """
+            {"items":[{"event_id":"evt-1","event_type":"ParameterChanged",
+            "occurred_at":"2026-09-12T14:00:00Z","correlation_id":"corr-1",
+            "actor_id":"usr-admin","role":"ADMIN","source":"administration-service",
+            "payload":{"operation":"UPDATE_PARAMETER","resource":"PAR-01"}}],
+            "total":1,"next_offset":50}
+            """;
+
+    private static final String CAMEL_CASE_PAGE_JSON = """
             {"items":[{"eventId":"evt-1","eventType":"ParameterChanged",
             "occurredAt":"2026-09-12T14:00:00Z","correlationId":"corr-1",
             "actorId":"usr-admin","role":"ADMIN","source":"administration-service",
             "payload":{"operation":"UPDATE_PARAMETER","resource":"PAR-01"}}],
-            "total":1,"nextOffset":null}
+            "total":1,"nextOffset":50}
             """;
 
     private static final String ENTRY_JSON = """
-            {"eventId":"evt-1","eventType":"ParameterChanged","actorId":"usr-admin"}
+            {"event_id":"evt-1","event_type":"ParameterChanged","actor_id":"usr-admin"}
             """;
 
     private static final String ERROR_API_JSON = """
@@ -110,7 +118,7 @@ public class IdentityAuditClientImplTest {
     }
 
     @Test
-    @DisplayName("findAuditEvents maps the {items, total, nextOffset} page")
+    @DisplayName("findAuditEvents maps the snake_case {items, total, next_offset} page")
     public void findAuditEvents_withValidResponse_mapsThePage() {
         // GIVEN
         server.expect(method(HttpMethod.GET))
@@ -124,9 +132,30 @@ public class IdentityAuditClientImplTest {
         // THEN
         assertNotNull(page);
         assertEquals(1L, page.getTotal());
+        assertEquals(50, page.getNextOffset());
         assertEquals(1, page.getItems().size());
         assertEquals("evt-1", page.getItems().get(0).getEventId());
+        assertEquals("ParameterChanged", page.getItems().get(0).getEventType());
+        assertEquals("corr-1", page.getItems().get(0).getCorrelationId());
         assertEquals("ADMIN", page.getItems().get(0).getRole());
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findAuditEvents still maps a camelCase page while T01 has not shipped snake_case")
+    public void findAuditEvents_camelCaseResponse_stillMapsThePage() {
+        // GIVEN
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withSuccess(CAMEL_CASE_PAGE_JSON, MediaType.APPLICATION_JSON));
+
+        // WHEN
+        AuditPageDto page = client.findAuditEvents(null);
+
+        // THEN
+        assertEquals(50, page.getNextOffset());
+        assertEquals("evt-1", page.getItems().get(0).getEventId());
+        assertEquals("2026-09-12T14:00:00Z", page.getItems().get(0).getOccurredAt());
+        assertEquals("usr-admin", page.getItems().get(0).getActorId());
         server.verify();
     }
 

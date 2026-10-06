@@ -22,7 +22,7 @@ public class TestModelRequestDto {
     /**
      * Identifier of the model to test.
      */
-    @NotBlank(message = "modelId is required")
+    @NotBlank(message = "model_id is required")
     @JsonProperty("model_id")
     @JsonAlias({"modelId", "model_id"})
     private String modelId;

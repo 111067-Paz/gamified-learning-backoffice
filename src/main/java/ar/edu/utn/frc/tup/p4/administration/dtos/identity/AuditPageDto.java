@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.identity;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -26,6 +28,11 @@ public class AuditPageDto {
     /** Cantidad total de registros que cumplen el filtro. */
     private Long total;
 
+    // This page is also our own HTTP answer, so it is written in snake_case;
+    // the camelCase alias keeps reading T01 until users-service ships its
+    // snake_case wire.
     /** Offset de la pagina siguiente, null si no hay mas. */
+    @JsonProperty("next_offset")
+    @JsonAlias("nextOffset")
     private Integer nextOffset;
 }

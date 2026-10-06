@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
+import java.util.Set;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -19,10 +21,11 @@ class FlaggedSourceConsumersTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withBean(RawEnvelopeIngestor.class, () -> mock(RawEnvelopeIngestor.class))
-            .withUserConfiguration(EconomyTransactionConsumer.class, RoadmapEventConsumer.class);
+            .withUserConfiguration(EconomyTransactionConsumer.class, RoadmapEventConsumer.class,
+                    LlmEventConsumer.class);
 
     @Test
-    @DisplayName("Without flags no T08 or T10 listener is created")
+    @DisplayName("Without flags no T07, T08 or T10 listener is created")
     void context_flagsOff_createsNoListener() {
         // GIVEN: no source flag is set
 
@@ -31,7 +34,38 @@ class FlaggedSourceConsumersTest {
             // THEN
             assertThat(context).doesNotHaveBean(EconomyTransactionConsumer.class);
             assertThat(context).doesNotHaveBean(RoadmapEventConsumer.class);
+            assertThat(context).doesNotHaveBean(LlmEventConsumer.class);
         });
+    }
+
+    @Test
+    @DisplayName("With the T07 flag only the llm.events listener is created")
+    void context_t07FlagOn_createsOnlyLlmListener() {
+        // GIVEN
+        String flag = "ingestion.sources.t07.enabled=true";
+
+        // WHEN
+        contextRunner.withPropertyValues(flag).run(context -> {
+            // THEN
+            assertThat(context).hasSingleBean(LlmEventConsumer.class);
+            assertThat(context).doesNotHaveBean(EconomyTransactionConsumer.class);
+            assertThat(context).doesNotHaveBean(RoadmapEventConsumer.class);
+        });
+    }
+
+    @Test
+    @DisplayName("The T07 listener delegates with its team, consumer name and only the score event types")
+    void onLlmEvent_delegatesWithT07AndScoreTypes() {
+        // GIVEN
+        RawEnvelopeIngestor ingestor = mock(RawEnvelopeIngestor.class);
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("llm.events", 0, 0L, "attempt-1", "{}");
+
+        // WHEN
+        new LlmEventConsumer(ingestor).onLlmEvent(record);
+
+        // THEN
+        verify(ingestor).ingest(record, LlmEventConsumer.SOURCE_TEAM, LlmEventConsumer.CONSUMER_NAME,
+                Set.of("SCORE_CALCULATED", "SCORE_DEFERRED"));
     }
 
     @Test

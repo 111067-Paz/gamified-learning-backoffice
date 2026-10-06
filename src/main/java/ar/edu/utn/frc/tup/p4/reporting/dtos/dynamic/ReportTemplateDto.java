@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -39,6 +40,7 @@ public class ReportTemplateDto {
 
     /** Course the template belongs to, or null for the platform. */
     @Size(max = COURSE_ID_MAX_LENGTH)
+    @JsonProperty("course_id")
     private String courseId;
 
     /** Saved report definition. */
