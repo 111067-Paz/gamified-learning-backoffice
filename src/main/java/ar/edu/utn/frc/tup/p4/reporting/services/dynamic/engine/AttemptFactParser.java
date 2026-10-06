@@ -19,9 +19,11 @@ import java.util.function.Function;
 /**
  * Reads a stored T03 challenge event into an {@link AttemptFact}, in the
  * contract format or a legacy one. It never throws: unreadable values become
- * null and an event without course or student is skipped. T03 confirmed only
- * id_user, id_course and result.status (C8); the other names are candidates,
- * and every place the parser looks at is one of the JSON pointers below.
+ * null and an event without course or student is skipped. The engine publishes
+ * camelCase since 2026-10-04 (userId, courseId, challengeId, result.status,
+ * result.resolutionTime); stored events keep the older names, so each list
+ * reads the current name first. Every place the parser looks at is one of the
+ * JSON pointers below.
  */
 @Slf4j
 @Component
@@ -37,22 +39,22 @@ public class AttemptFactParser {
     /** Event types that close an attempt: the only ones the engine reads. */
     public static final List<String> EVENT_TYPES = List.of(CHALLENGE_COMPLETED, CHALLENGE_ABORTED);
 
-    /** Course id: contract name, then legacy name. */
-    private static final List<String> COURSE_PATHS = List.of("/id_course", "/courseId");
+    /** Course id: contract name, then the one used until 2026-10-04. */
+    private static final List<String> COURSE_PATHS = List.of("/courseId", "/id_course");
 
-    /** Student id: contract name, then legacy name. */
-    private static final List<String> STUDENT_PATHS = List.of("/id_user", "/studentId");
+    /** Student id: contract name, then legacy names. */
+    private static final List<String> STUDENT_PATHS = List.of("/userId", "/id_user", "/studentId");
 
-    /** Challenge id: assumed contract names, then both legacy names. */
+    /** Challenge id: contract name, then legacy names. */
     private static final List<String> CHALLENGE_PATHS =
-            List.of("/challenge_id", "/id_challenge", "/challengeId", "/desafioId");
+            List.of("/challengeId", "/challenge_id", "/id_challenge", "/desafioId");
 
     /** Status: contract name, legacy name, then result as a plain text. */
     private static final List<String> STATUS_PATHS = List.of("/result/status", "/resultado", "/result");
 
-    /** Resolution time in seconds: assumed contract names, then legacy. */
-    private static final List<String> RESOLUTION_PATHS = List.of("/result/resolution_time", "/resolution_time",
-            "/resolutionTimeSeconds", "/tiempoResolucionSegundos");
+    /** Resolution time in seconds: contract name, then legacy names. */
+    private static final List<String> RESOLUTION_PATHS = List.of("/result/resolutionTime",
+            "/result/resolution_time", "/resolution_time", "/resolutionTimeSeconds", "/tiempoResolucionSegundos");
 
     /** XP awarded: resources is a sibling of result; then legacy names. */
     private static final List<String> XP_PATHS = List.of("/resources/xp", "/xpEarned", "/xpGanada");
