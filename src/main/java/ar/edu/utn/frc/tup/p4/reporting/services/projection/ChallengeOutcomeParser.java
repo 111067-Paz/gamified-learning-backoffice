@@ -14,12 +14,12 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
-// T03 confirmed (C8) that result.status, id_user and id_course are final, but
-// it still publishes resultado, studentId and courseId until its migration
-// lands. Each field is read by its contract name first and its legacy name
-// second, so a payload that is halfway through the migration (e.g. result
-// already nested but courseId still at the root) is not dropped. Remove the
-// legacy names once T03 announces the migration is done.
+// The engine moved its closure event to camelCase on 2026-10-04 (its
+// docs/contracts/eventos-bus.md): userId, courseId and result.status. Events
+// stored before that carry id_user and id_course, and older ones resultado
+// and studentId. Each field is read by its contract name first and its legacy
+// names after it, so the stored history keeps projecting. Remove the legacy
+// names once T03 signs the contract (C8) and confirms nothing old is replayed.
 /**
  * Reads a T03 challenge event stored in {@code ingested_event} into a
  * {@link ChallengeOutcome}, accepting the contract format and the legacy one.
@@ -69,8 +69,8 @@ public class ChallengeOutcomeParser {
             return Optional.empty();
         }
 
-        String courseId = firstText(payload, "id_course", "courseId");
-        String studentId = firstText(payload, "id_user", "studentId");
+        String courseId = firstText(payload, "courseId", "id_course");
+        String studentId = firstText(payload, "userId", "id_user", "studentId");
         if (courseId == null || studentId == null) {
             log.warn("Skipping {} eventId={}: no course or student", event.getEventType(), event.getEventId());
             return Optional.empty();

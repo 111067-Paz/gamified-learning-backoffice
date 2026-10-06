@@ -42,7 +42,7 @@ public class IngestedEventDto {
     private String eventType;
 
     /** producer carried by the envelope. */
-    @Schema(description = "producer del envelope", example = "tema-03-desafios")
+    @Schema(description = "producer del envelope", example = "tema-03-challenges-service")
     private String producer;
 
     /** Envelope timestamp, set by the producer. */

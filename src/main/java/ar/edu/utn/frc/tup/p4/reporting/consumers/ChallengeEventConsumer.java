@@ -17,18 +17,32 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Locale;
+import java.util.Set;
+
 /**
  * Consumer of {@code challenges.events} (T03), US-08 T2a/T3/T4 and S7 7.1.
  * Topic and group come from the {@code ingestion.*} properties. Records of
- * practice-service (T05) go to {@link PracticeChallengeIngestor}.
+ * practice-service (T05) go to {@link PracticeChallengeIngestor}; records of
+ * any other producer are skipped.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class ChallengeEventConsumer {
 
-    /** Only eventType handled so far; others are logged as unhandled. */
+    /** eventType of an attempt closed with a verdict. */
     private static final String EVENT_TYPE_CHALLENGE_COMPLETED = "CHALLENGE_COMPLETED";
+
+    /** eventType of an attempt closed without a verdict (cancelled, expired or abandoned). */
+    private static final String EVENT_TYPE_CHALLENGE_ABORTED = "CHALLENGE_ABORTED";
+
+    /**
+     * Producers of the challenge engine (T03), lower case: the current one and
+     * the one it used until 2026-10-04.
+     */
+    private static final Set<String> ENGINE_PRODUCERS =
+            Set.of("tema-03-challenges-service", "theme-02-challenge-engine");
 
     /** Logical consumer name recorded in the idempotency registry. */
     static final String CONSUMER_NAME = "challenges-results-consumer";
@@ -61,7 +75,7 @@ public class ChallengeEventConsumer {
     /**
      * Handles a raw Kafka record from {@code challenges.events}.
      *
-     * @param record the Kafka record (key = studentId, value = envelope)
+     * @param record the Kafka record (key = userId, value = envelope)
      */
     @KafkaListener(
             topics = "${ingestion.topics.challenges-events}",
@@ -87,6 +101,25 @@ public class ChallengeEventConsumer {
             return;
         }
 
+        // The platform envelope (contratos-kafka) always names its producer, and
+        // the engine sent one before 2026-10-04 too: without it the record
+        // cannot be attributed, so it is malformed like one without eventId.
+        if (envelope.producer() == null || envelope.producer().isBlank()) {
+            log.error("Envelope without producer on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(), "envelope sin producer");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
+        // Any other producer on the topic is not ours to count: it is skipped,
+        // not dead-lettered, because the record itself is not malformed.
+        if (!isEngineProducer(envelope.producer())) {
+            log.warn("Skipped challenges.events record of unknown producer '{}' partition={} offset={}",
+                    envelope.producer(), record.partition(), record.offset());
+            return;
+        }
+
         String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
@@ -106,10 +139,25 @@ public class ChallengeEventConsumer {
 
         if (EVENT_TYPE_CHALLENGE_COMPLETED.equals(eventType)) {
             handleChallengeCompleted(record, envelope);
+        } else if (EVENT_TYPE_CHALLENGE_ABORTED.equals(eventType)) {
+            // Stored like a completed one: the projector counts it as activity without a verdict
+            log.info("Accepted {} eventId={} eventVersion={}", EVENT_TYPE_CHALLENGE_ABORTED, eventId,
+                    envelope.eventVersion());
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         } else {
             log.warn("Unhandled challenges.events eventType '{}' (eventId={})", eventType, eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         }
+    }
+
+    /**
+     * Tells whether an envelope was published by the challenge engine (T03).
+     *
+     * @param producer producer of the envelope, may be null
+     * @return true for the engine's current or legacy producer
+     */
+    static boolean isEngineProducer(String producer) {
+        return producer != null && ENGINE_PRODUCERS.contains(producer.strip().toLowerCase(Locale.ROOT));
     }
 
     private void handleChallengeCompleted(ConsumerRecord<String, String> record,
