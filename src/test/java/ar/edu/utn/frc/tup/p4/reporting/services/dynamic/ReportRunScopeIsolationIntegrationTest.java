@@ -8,9 +8,11 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetricInfoDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportMetricCatalogService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportTemplateService;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportAccessProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.jayway.jsonpath.JsonPath;
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -33,12 +35,15 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import javax.sql.DataSource;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -97,6 +102,9 @@ class ReportRunScopeIsolationIntegrationTest {
     private final JdbcTemplate jdbcTemplate;
     private final ReportTemplateService reportTemplateService;
     private final ReportMetricCatalogService reportMetricCatalogService;
+    private final DataSource dataSource;
+    private final TransactionTemplate transactionTemplate;
+    private final ReportAccessProperties reportAccessProperties;
 
     private MockMvc mockMvc;
 
@@ -105,11 +113,16 @@ class ReportRunScopeIsolationIntegrationTest {
 
     ReportRunScopeIsolationIntegrationTest(WebApplicationContext webApplicationContext, JdbcTemplate jdbcTemplate,
                                            ReportTemplateService reportTemplateService,
-                                           ReportMetricCatalogService reportMetricCatalogService) {
+                                           ReportMetricCatalogService reportMetricCatalogService,
+                                           DataSource dataSource, PlatformTransactionManager transactionManager,
+                                           ReportAccessProperties reportAccessProperties) {
         this.webApplicationContext = webApplicationContext;
         this.jdbcTemplate = jdbcTemplate;
         this.reportTemplateService = reportTemplateService;
         this.reportMetricCatalogService = reportMetricCatalogService;
+        this.dataSource = dataSource;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.reportAccessProperties = reportAccessProperties;
     }
 
     @DynamicPropertySource
@@ -131,7 +144,9 @@ class ReportRunScopeIsolationIntegrationTest {
      * student of B that claims to be of A: neither may ever be counted.
      */
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
+        // The connection tests prove nothing if someone widens the pool
+        assertEquals(1, dataSource.unwrap(HikariDataSource.class).getMaximumPoolSize());
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
         jdbcTemplate.update("DELETE FROM reporting.report_template");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
@@ -263,21 +278,26 @@ class ReportRunScopeIsolationIntegrationTest {
     }
 
     @Test
-    @DisplayName("A platform scope never outlives its run: on the same connection the professor then reads only A")
-    void run_platformThenCourseOnTheSameConnection_doesNotLeakTheScope() throws Exception {
-        // GIVEN: the ADMIN run applies the platform scope to the only connection
+    @DisplayName("A platform scope never outlives its run: the next RLS transaction on the same connection sees nothing")
+    void run_platformRunThenScopelessTransaction_seesNoRowsOnTheSameConnection() throws Exception {
+        // GIVEN: the ADMIN run applies the platform scope (ALL) to the only connection
         mockMvc.perform(runAs(ADMIN, "ADMIN", config(null, "COURSE"))).andExpect(status().isOk());
 
-        // WHEN
-        ResultActions result = mockMvc.perform(runAs(PROFESSOR, "PROFESSOR", config(quoted(COURSE_A), "COURSE")));
+        // WHEN: a new transaction on that connection takes the RLS role and sets no course
+        Integer visibleRows = transactionTemplate.execute(transaction -> {
+            jdbcTemplate.queryForObject("SELECT set_config('role', ?, true)", String.class,
+                    reportAccessProperties.getRlsRole());
+            return jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.student_activity_summary",
+                    Integer.class);
+        });
+        String course = jdbcTemplate.queryForObject("SELECT current_setting('app.current_course', true)",
+                String.class);
+        String role = jdbcTemplate.queryForObject("SELECT current_user", String.class);
 
-        // THEN
-        result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.rows.length()").value(1))
-                .andExpect(jsonPath("$.rows[0].dimensions.COURSE").value(COURSE_A))
-                .andExpect(jsonPath("$.rows[0].values.WEEKLY_ACTIVITY").value(3))
-                .andExpect(content().string(not(containsString(COURSE_B))))
-                .andExpect(content().string(not(containsString(COURSE_C))));
+        // THEN: a leaked ALL would let the five students through; without a course RLS is fail-closed
+        assertEquals(0, visibleRows, "The platform scope leaked to the next transaction");
+        assertTrue(course == null || course.isEmpty(), () -> "The platform scope leaked: " + course);
+        assertEquals(POSTGRES.getUsername(), role);
     }
 
     @Test
