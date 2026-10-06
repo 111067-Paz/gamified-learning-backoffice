@@ -59,12 +59,12 @@ class IngestionReportControllerTest {
         // WHEN / THEN
         mockMvc.perform(get("/api/reports/health/freshness"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].sourceTeam").value("T02"))
-                .andExpect(jsonPath("$[0].eventsProcessed").value(0))
-                .andExpect(jsonPath("$[0].duplicatesDiscarded").value(0))
-                .andExpect(jsonPath("$[0].deadLettered").value(0))
+                .andExpect(jsonPath("$[0].source_team").value("T02"))
+                .andExpect(jsonPath("$[0].events_processed").value(0))
+                .andExpect(jsonPath("$[0].duplicates_discarded").value(0))
+                .andExpect(jsonPath("$[0].dead_lettered").value(0))
                 .andExpect(jsonPath("$[0].stale").value(true))
-                .andExpect(jsonPath("$[0].thresholdMinutes").value(15));
+                .andExpect(jsonPath("$[0].threshold_minutes").value(15));
     }
 
     @Test
@@ -78,10 +78,10 @@ class IngestionReportControllerTest {
         // WHEN / THEN
         mockMvc.perform(get("/api/reports/ingestion/events"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].eventId").value("evt-1"))
-                .andExpect(jsonPath("$[0].sourceTeam").value("T03"))
+                .andExpect(jsonPath("$[0].event_id").value("evt-1"))
+                .andExpect(jsonPath("$[0].source_team").value("T03"))
                 .andExpect(jsonPath("$[0].topic").value("challenges.events"))
-                .andExpect(jsonPath("$[0].eventType").value("CHALLENGE_COMPLETED"))
+                .andExpect(jsonPath("$[0].event_type").value("CHALLENGE_COMPLETED"))
                 .andExpect(jsonPath("$[0].producer").value("tema-03-desafios"));
         verify(ingestedEventQuery).findLatestEvents(isNull(), eq(50));
     }

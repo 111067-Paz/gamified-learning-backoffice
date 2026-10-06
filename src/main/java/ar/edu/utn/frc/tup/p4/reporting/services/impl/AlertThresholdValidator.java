@@ -34,7 +34,7 @@ public class AlertThresholdValidator {
         }
         if (request.getMinValue() == null && request.getMaxValue() == null) {
             throw new IllegalArgumentException(
-                    "At least one boundary (minValue or maxValue) must be provided");
+                    "At least one boundary (min_value or max_value) must be provided");
         }
         validateBoundaries(request.getMinValue(), request.getMaxValue());
     }
@@ -71,7 +71,7 @@ public class AlertThresholdValidator {
         }
         if (request.getCourseId() != null && !Objects.equals(sanitizedCourseId, existing.getCourseId())) {
             throw new IllegalArgumentException(
-                    "Cannot modify courseId of an existing threshold; create a new threshold instead");
+                    "Cannot modify course_id of an existing threshold; create a new threshold instead");
         }
     }
 

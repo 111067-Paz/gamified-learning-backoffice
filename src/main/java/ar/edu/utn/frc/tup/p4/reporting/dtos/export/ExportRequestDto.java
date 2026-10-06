@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.dtos.export;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -20,12 +21,14 @@ import lombok.Setter;
 public class ExportRequestDto {
 
     /** Type of report to be exported. */
-    @NotNull(message = "exportType is mandatory")
+    @NotNull(message = "export_type is mandatory")
+    @JsonProperty("export_type")
     private ExportType exportType;
 
     /** Desired file format (defaults to CSV if null). */
     private ExportFormat format;
 
     /** Optional course identifier for scoped exports. */
+    @JsonProperty("course_id")
     private String courseId;
 }

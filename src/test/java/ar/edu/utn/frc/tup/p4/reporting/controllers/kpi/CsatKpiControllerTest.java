@@ -80,14 +80,14 @@ class CsatKpiControllerTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.courseId").value(COURSE_ID))
+                .andExpect(jsonPath("$.course_id").value(COURSE_ID))
                 .andExpect(jsonPath("$.responses").value(10))
                 .andExpect(jsonPath("$.abstentions").value(2))
                 .andExpect(jsonPath("$.distribution['5']").value(5))
-                .andExpect(jsonPath("$.satisfiedPct").value(80.0))
-                .andExpect(jsonPath("$.detractorPct").value(10.0))
-                .andExpect(jsonPath("$.insufficientSample").value(false))
-                .andExpect(jsonPath("$.availableAfterCourseClose").value(false));
+                .andExpect(jsonPath("$.satisfied_pct").value(80.0))
+                .andExpect(jsonPath("$.detractor_pct").value(10.0))
+                .andExpect(jsonPath("$.insufficient_sample").value(false))
+                .andExpect(jsonPath("$.available_after_course_close").value(false));
         verify(csatKpiService).getCourseKpis(COURSE_ID);
     }
 
@@ -109,9 +109,9 @@ class CsatKpiControllerTest {
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.responses").value(3))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
-                .andExpect(jsonPath("$.satisfiedPct").value(nullValue()))
-                .andExpect(jsonPath("$.detractorPct").value(nullValue()))
-                .andExpect(jsonPath("$.insufficientSample").value(true))
+                .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
+                .andExpect(jsonPath("$.detractor_pct").value(nullValue()))
+                .andExpect(jsonPath("$.insufficient_sample").value(true))
                 .andExpect(jsonPath("$.distribution").isEmpty());
     }
 
@@ -158,8 +158,8 @@ class CsatKpiControllerTest {
         result.andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].courseId").value("ALL"))
-                .andExpect(jsonPath("$[1].courseId").value(COURSE_ID));
+                .andExpect(jsonPath("$[0].course_id").value("ALL"))
+                .andExpect(jsonPath("$[1].course_id").value(COURSE_ID));
         verify(csatKpiService).getPlatformKpis();
     }
 

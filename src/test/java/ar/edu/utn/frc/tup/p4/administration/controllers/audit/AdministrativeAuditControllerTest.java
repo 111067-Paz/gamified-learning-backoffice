@@ -134,8 +134,8 @@ class AdministrativeAuditControllerTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].eventId").value("evt-1"))
-                .andExpect(jsonPath("$.items[0].eventType").value("PARAMETER_CHANGED"))
+                .andExpect(jsonPath("$.items[0].event_id").value("evt-1"))
+                .andExpect(jsonPath("$.items[0].event_type").value("PARAMETER_CHANGED"))
                 .andExpect(jsonPath("$.items[0].payload.resource").value("PAR-13"))
                 .andExpect(jsonPath("$.total").value(1));
         AuditQueryDto query = capturedQuery();

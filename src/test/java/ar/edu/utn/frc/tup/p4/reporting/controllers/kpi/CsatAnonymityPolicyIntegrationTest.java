@@ -93,13 +93,13 @@ class CsatAnonymityPolicyIntegrationTest {
 
         // THEN: response indicates insufficient sample and strictly hides metrics and abstentions
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.courseId").value(TEST_COURSE_ID))
+                .andExpect(jsonPath("$.course_id").value(TEST_COURSE_ID))
                 .andExpect(jsonPath("$.responses").value(4))
-                .andExpect(jsonPath("$.insufficientSample").value(true))
-                .andExpect(jsonPath("$.availableAfterCourseClose").value(false))
+                .andExpect(jsonPath("$.insufficient_sample").value(true))
+                .andExpect(jsonPath("$.available_after_course_close").value(false))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
-                .andExpect(jsonPath("$.satisfiedPct").value(nullValue()))
-                .andExpect(jsonPath("$.detractorPct").value(nullValue()))
+                .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
+                .andExpect(jsonPath("$.detractor_pct").value(nullValue()))
                 .andExpect(jsonPath("$.distribution").isEmpty());
     }
 
@@ -118,13 +118,13 @@ class CsatAnonymityPolicyIntegrationTest {
 
         // THEN: response reveals satisfaction percentages and breakdown at the boundary
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.courseId").value(TEST_COURSE_ID))
+                .andExpect(jsonPath("$.course_id").value(TEST_COURSE_ID))
                 .andExpect(jsonPath("$.responses").value(5))
-                .andExpect(jsonPath("$.insufficientSample").value(false))
-                .andExpect(jsonPath("$.availableAfterCourseClose").value(false))
+                .andExpect(jsonPath("$.insufficient_sample").value(false))
+                .andExpect(jsonPath("$.available_after_course_close").value(false))
                 .andExpect(jsonPath("$.abstentions").value(3))
-                .andExpect(jsonPath("$.satisfiedPct").value(100.0))
-                .andExpect(jsonPath("$.detractorPct").value(0.0))
+                .andExpect(jsonPath("$.satisfied_pct").value(100.0))
+                .andExpect(jsonPath("$.detractor_pct").value(0.0))
                 .andExpect(jsonPath("$.distribution['4']").value(1))
                 .andExpect(jsonPath("$.distribution['5']").value(4));
     }
@@ -145,10 +145,10 @@ class CsatAnonymityPolicyIntegrationTest {
 
         // THEN: response reveals ratings, detractor and satisfaction rates
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.courseId").value(TEST_COURSE_ID))
+                .andExpect(jsonPath("$.course_id").value(TEST_COURSE_ID))
                 .andExpect(jsonPath("$.responses").value(6))
-                .andExpect(jsonPath("$.insufficientSample").value(false))
-                .andExpect(jsonPath("$.availableAfterCourseClose").value(false))
+                .andExpect(jsonPath("$.insufficient_sample").value(false))
+                .andExpect(jsonPath("$.available_after_course_close").value(false))
                 .andExpect(jsonPath("$.abstentions").value(1))
                 .andExpect(jsonPath("$.distribution['1']").value(1))
                 .andExpect(jsonPath("$.distribution['4']").value(2))
@@ -170,13 +170,13 @@ class CsatAnonymityPolicyIntegrationTest {
 
         // THEN: ratings are hidden and availableAfterCourseClose flag is set
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.courseId").value(TEST_COURSE_ID))
+                .andExpect(jsonPath("$.course_id").value(TEST_COURSE_ID))
                 .andExpect(jsonPath("$.responses").value(5))
-                .andExpect(jsonPath("$.insufficientSample").value(false))
-                .andExpect(jsonPath("$.availableAfterCourseClose").value(true))
+                .andExpect(jsonPath("$.insufficient_sample").value(false))
+                .andExpect(jsonPath("$.available_after_course_close").value(true))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
-                .andExpect(jsonPath("$.satisfiedPct").value(nullValue()))
-                .andExpect(jsonPath("$.detractorPct").value(nullValue()))
+                .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
+                .andExpect(jsonPath("$.detractor_pct").value(nullValue()))
                 .andExpect(jsonPath("$.distribution").isEmpty());
     }
 
@@ -196,10 +196,10 @@ class CsatAnonymityPolicyIntegrationTest {
         // THEN: insufficient sample takes precedence over course close status
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.responses").value(4))
-                .andExpect(jsonPath("$.insufficientSample").value(true))
-                .andExpect(jsonPath("$.availableAfterCourseClose").value(false))
+                .andExpect(jsonPath("$.insufficient_sample").value(true))
+                .andExpect(jsonPath("$.available_after_course_close").value(false))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
-                .andExpect(jsonPath("$.satisfiedPct").value(nullValue()))
+                .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
                 .andExpect(jsonPath("$.distribution").isEmpty());
     }
 
@@ -219,10 +219,10 @@ class CsatAnonymityPolicyIntegrationTest {
         // THEN: ratings are hidden pending course closing
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.responses").value(6))
-                .andExpect(jsonPath("$.insufficientSample").value(false))
-                .andExpect(jsonPath("$.availableAfterCourseClose").value(true))
+                .andExpect(jsonPath("$.insufficient_sample").value(false))
+                .andExpect(jsonPath("$.available_after_course_close").value(true))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
-                .andExpect(jsonPath("$.satisfiedPct").value(nullValue()));
+                .andExpect(jsonPath("$.satisfied_pct").value(nullValue()));
     }
 
     @Test
@@ -290,11 +290,11 @@ class CsatAnonymityPolicyIntegrationTest {
         // THEN: returns 200 with platform consolidated item followed by courses sorted alphabetically
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(3)))
-                .andExpect(jsonPath("$[0].courseId").value("ALL"))
+                .andExpect(jsonPath("$[0].course_id").value("ALL"))
                 .andExpect(jsonPath("$[0].responses").value(11))
-                .andExpect(jsonPath("$[0].insufficientSample").value(false))
-                .andExpect(jsonPath("$[1].courseId").value("COURSE-A"))
-                .andExpect(jsonPath("$[2].courseId").value("COURSE-B"));
+                .andExpect(jsonPath("$[0].insufficient_sample").value(false))
+                .andExpect(jsonPath("$[1].course_id").value("COURSE-A"))
+                .andExpect(jsonPath("$[2].course_id").value("COURSE-B"));
     }
 
     @Test
@@ -309,13 +309,13 @@ class CsatAnonymityPolicyIntegrationTest {
 
         // THEN: consolidated metrics reflect ONLY COURSE-A (6 responses) to prevent deduction of COURSE-B
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].courseId").value("ALL"))
+                .andExpect(jsonPath("$[0].course_id").value("ALL"))
                 .andExpect(jsonPath("$[0].responses").value(6))
-                .andExpect(jsonPath("$[1].courseId").value("COURSE-A"))
+                .andExpect(jsonPath("$[1].course_id").value("COURSE-A"))
                 .andExpect(jsonPath("$[1].responses").value(6))
-                .andExpect(jsonPath("$[2].courseId").value("COURSE-B"))
+                .andExpect(jsonPath("$[2].course_id").value("COURSE-B"))
                 .andExpect(jsonPath("$[2].responses").value(4))
-                .andExpect(jsonPath("$[2].insufficientSample").value(true))
-                .andExpect(jsonPath("$[2].satisfiedPct").value(nullValue()));
+                .andExpect(jsonPath("$[2].insufficient_sample").value(true))
+                .andExpect(jsonPath("$[2].satisfied_pct").value(nullValue()));
     }
 }

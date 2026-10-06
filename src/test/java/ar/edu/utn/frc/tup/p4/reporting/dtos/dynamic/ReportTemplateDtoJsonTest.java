@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReportTemplateDtoJsonTest {
 
     private static final String WITHOUT_OPTIONALS = """
-            {"name": "Weekly", "courseId": "C-1", "config": {"metrics": ["APPROVAL_RATE"]}}""";
+            {"name": "Weekly", "course_id": "C-1", "config": {"metrics": ["APPROVAL_RATE"]}}""";
 
     private final JsonMapper mapper = JsonMapper.builder().build();
 
