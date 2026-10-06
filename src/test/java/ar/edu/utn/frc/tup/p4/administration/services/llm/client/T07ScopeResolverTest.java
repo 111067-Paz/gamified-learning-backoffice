@@ -8,11 +8,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpRequest;
 import org.springframework.mock.http.client.MockClientHttpRequest;
 
 import java.net.URI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests of the scope chosen for each T07 route group (C1, agreed on 2026-10-06).
@@ -154,5 +157,88 @@ class T07ScopeResolverTest {
 
         // THEN
         assertEquals("custom.institutional", scope);
+    }
+
+    @Test
+    @DisplayName("Null scopes fall back to the scopes agreed with T07")
+    void apply_nullScopes_usesTheDefaultScopes() {
+        // GIVEN
+        T07ScopeResolver resolver = new T07ScopeResolver(BASE_PATH, null);
+
+        // WHEN
+        String scope = resolver.apply(request("/api/llm/admin/institutional-calibration/profile"));
+
+        // THEN
+        assertEquals(INSTITUTIONAL, scope);
+    }
+
+    @Test
+    @DisplayName("A null request falls back to the golden-set scope")
+    void apply_nullRequest_returnsGoldenSet() {
+        // GIVEN
+        T07ScopeResolver resolver = new T07ScopeResolver(BASE_PATH, scopes);
+
+        // WHEN
+        String scope = resolver.apply(null);
+
+        // THEN
+        assertEquals(GOLDEN_SET, scope);
+    }
+
+    @Test
+    @DisplayName("A request without URI falls back to the golden-set scope")
+    void apply_requestWithoutUri_returnsGoldenSet() {
+        // GIVEN
+        T07ScopeResolver resolver = new T07ScopeResolver(BASE_PATH, scopes);
+        HttpRequest noUri = mock(HttpRequest.class);
+        when(noUri.getURI()).thenReturn(null);
+
+        // WHEN
+        String scope = resolver.apply(noUri);
+
+        // THEN
+        assertEquals(GOLDEN_SET, scope);
+    }
+
+    @Test
+    @DisplayName("A base path with several trailing slashes resolves the same groups")
+    void apply_basePathWithSeveralTrailingSlashes_returnsTheGroupScope() {
+        // GIVEN
+        T07ScopeResolver resolver = new T07ScopeResolver("/api/llm//", scopes);
+
+        // WHEN
+        String scope = resolver.apply(request("/api/llm/admin/rubric-templates/r-1"));
+
+        // THEN
+        assertEquals(RUBRIC_TEMPLATE, scope);
+    }
+
+    @Test
+    @DisplayName("A group whose scope is blank falls back to the configured golden-set scope")
+    void apply_blankGroupScope_returnsTheGoldenSetScope() {
+        // GIVEN
+        scopes.setModelAssignment("  ");
+        T07ScopeResolver resolver = new T07ScopeResolver(BASE_PATH, scopes);
+
+        // WHEN
+        String scope = resolver.apply(request("/api/llm/model-assignments/TUTOR"));
+
+        // THEN
+        assertEquals(GOLDEN_SET, scope);
+    }
+
+    @Test
+    @DisplayName("With every scope blank it still returns the default golden-set scope, never null")
+    void apply_blankGroupAndGoldenSetScopes_returnsTheDefaultGoldenSetScope() {
+        // GIVEN
+        scopes.setInstitutionalCalibration(null);
+        scopes.setGoldenSet("");
+        T07ScopeResolver resolver = new T07ScopeResolver(BASE_PATH, scopes);
+
+        // WHEN
+        String scope = resolver.apply(request("/api/llm/admin/institutional-calibration/profile"));
+
+        // THEN
+        assertEquals(T07ScopeResolver.DEFAULT_GOLDEN_SET_SCOPE, scope);
     }
 }

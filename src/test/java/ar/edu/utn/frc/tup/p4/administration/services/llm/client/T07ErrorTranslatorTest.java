@@ -236,4 +236,30 @@ public class T07ErrorTranslatorTest {
         assertEquals(HttpStatus.CONFLICT, failure.getStatusCode());
         assertEquals(T07ErrorTranslator.REJECTED_MESSAGE + ": The model candidate is disabled", failure.getReason());
     }
+
+    @Test
+    @DisplayName("describe of a null body marks both fields as none")
+    void describe_nullProblem_returnsNoneForEachField() {
+        // GIVEN
+        String expected = "error=none, request_id=none";
+
+        // WHEN
+        String summary = T07ErrorTranslator.describe(null);
+
+        // THEN
+        assertEquals(expected, summary);
+    }
+
+    @Test
+    @DisplayName("sanitize of a null detail returns an empty text")
+    void sanitize_nullDetail_returnsEmpty() {
+        // GIVEN
+        String detail = null;
+
+        // WHEN
+        String cleaned = T07ErrorTranslator.sanitize(detail);
+
+        // THEN
+        assertEquals("", cleaned);
+    }
 }

@@ -3,8 +3,10 @@ package ar.edu.utn.frc.tup.p4.common.integration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.ClientHttpRequestExecution;
 import org.springframework.mock.http.client.MockClientHttpRequest;
@@ -12,9 +14,12 @@ import org.springframework.mock.http.client.MockClientHttpResponse;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -93,5 +98,54 @@ class ServiceTokenInterceptorTest {
         assertEquals("Bearer tok-new", request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
         verify(tokens, times(1)).invalidate(AUDIENCE, "llm.golden-set.manage");
         verify(execution, times(2)).execute(any(), any());
+    }
+
+    @Test
+    @DisplayName("The constructor rejects a null provider, peer or resolver")
+    void constructor_nullCollaborator_throwsNullPointer() {
+        // GIVEN
+        ServiceTokenProvider tokens = mock(ServiceTokenProvider.class);
+        Function<HttpRequest, String> noResolver = null;
+
+        // WHEN / THEN
+        assertThrows(NullPointerException.class, () -> new ServiceTokenInterceptor(null, AUDIENCE, request -> "s"));
+        assertThrows(NullPointerException.class, () -> new ServiceTokenInterceptor(tokens, null, request -> "s"));
+        assertThrows(NullPointerException.class, () -> new ServiceTokenInterceptor(tokens, AUDIENCE, noResolver));
+    }
+
+    @Test
+    @DisplayName("A blank scope fails with 502 before asking for a token or calling the peer")
+    void intercept_blankScope_throws502WithoutCallingThePeer() throws IOException {
+        // GIVEN
+        ServiceTokenProvider tokens = mock(ServiceTokenProvider.class);
+        ServiceTokenInterceptor interceptor = new ServiceTokenInterceptor(tokens, AUDIENCE, request -> " ");
+        ClientHttpRequestExecution execution = mock(ClientHttpRequestExecution.class);
+        MockClientHttpRequest request = new MockClientHttpRequest(HttpMethod.GET, PROFILE_URI);
+
+        // WHEN
+        Executable call = () -> interceptor.intercept(request, new byte[0], execution);
+
+        // THEN
+        ServiceTokenException failure = assertThrows(ServiceTokenException.class, call);
+        assertEquals(HttpStatus.BAD_GATEWAY, failure.getStatusCode());
+        verify(tokens, never()).tokenFor(anyString(), anyString());
+        verify(execution, never()).execute(any(), any());
+    }
+
+    @Test
+    @DisplayName("A null scope fails with 502 before asking for a token")
+    void intercept_nullScope_throws502() {
+        // GIVEN
+        ServiceTokenProvider tokens = mock(ServiceTokenProvider.class);
+        ServiceTokenInterceptor interceptor = new ServiceTokenInterceptor(tokens, AUDIENCE, request -> null);
+        ClientHttpRequestExecution execution = mock(ClientHttpRequestExecution.class);
+        MockClientHttpRequest request = new MockClientHttpRequest(HttpMethod.GET, PROFILE_URI);
+
+        // WHEN
+        Executable call = () -> interceptor.intercept(request, new byte[0], execution);
+
+        // THEN
+        assertThrows(ServiceTokenException.class, call);
+        verify(tokens, never()).tokenFor(anyString(), anyString());
     }
 }
