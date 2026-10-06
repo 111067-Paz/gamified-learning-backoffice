@@ -65,7 +65,7 @@ class T07LlmCalibrationClientTest {
         gateway = new WireMockServer(options().dynamicPort());
         gateway.start();
         ServiceTokenProvider tokenProvider = mock(ServiceTokenProvider.class);
-        when(tokenProvider.tokenFor("llm-service", "llm.calibration.manage")).thenReturn("tok-1");
+        when(tokenProvider.tokenFor("llm-service", "llm.institutional-calibration.manage")).thenReturn("tok-1");
         T07ClientProperties properties = new T07ClientProperties();
         properties.setRetryBackoffMs(0);
         RestClient restClient = T07RestClientFactory.create(RestClient.builder(), gateway.baseUrl(),

@@ -77,9 +77,20 @@ public class T07ErrorTranslator {
         HttpStatusCode upstream = response.getStatusCode();
         JsonNode problem = readProblem(response);
         HttpStatus status = mapStatus(upstream);
-        log.warn("T07 answered {} (type={}); mapped to {}", upstream.value(),
-                problem.path("type").asText("none"), status.value());
+        log.warn("T07 answered {} ({}); mapped to {}", upstream.value(), describe(problem), status.value());
         return factory.create(status, messageFor(upstream, problem), null);
+    }
+
+    /**
+     * Summarizes a T07 problem for the log: its stable error code and its
+     * request id, since T07 always sends type about:blank (C1).
+     *
+     * @param problem the problem+json body, empty when unreadable
+     * @return the summary, with "none" for each missing field
+     */
+    static String describe(JsonNode problem) {
+        return "error=" + sanitize(problem.path("error").asText("none"))
+                + ", request_id=" + sanitize(problem.path("request_id").asText("none"));
     }
 
     /**

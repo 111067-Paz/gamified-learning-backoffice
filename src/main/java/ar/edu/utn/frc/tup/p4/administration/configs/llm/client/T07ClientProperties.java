@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.p4.administration.configs.llm.client;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -40,9 +42,10 @@ public class T07ClientProperties {
     @NotBlank
     private String audience = "llm-service";
 
-    /** Scope of the service token required by T07 (pending C1). */
-    @NotBlank
-    private String scope = "llm.calibration.manage";
+    /** Scopes of the service token, one per T07 route group (C1, agreed on 2026-10-06). */
+    @Valid
+    @NotNull
+    private Scopes scopes = new Scopes();
 
     /** Connect timeout, in ms. */
     @Positive
@@ -59,4 +62,30 @@ public class T07ClientProperties {
     /** Pause between read attempts, in ms. */
     @Min(0)
     private long retryBackoffMs = DEFAULT_RETRY_BACKOFF_MS;
+
+    /**
+     * Scope of each T07 route group, as llm-service checks them in its
+     * application.yml (C1). A token is requested and cached per scope.
+     */
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    public static class Scopes {
+
+        /** Provider credentials, evaluator models, adapters and course calibrations. */
+        @NotBlank
+        private String goldenSet = "llm.golden-set.manage";
+
+        /** Institutional calibration (/admin/institutional-calibration). */
+        @NotBlank
+        private String institutionalCalibration = "llm.institutional-calibration.manage";
+
+        /** Model assignments per AI function (/model-assignments). */
+        @NotBlank
+        private String modelAssignment = "llm.model-assignment.manage";
+
+        /** Institutional rubric templates (/admin/rubric-templates). */
+        @NotBlank
+        private String rubricTemplate = "llm.rubric-template.manage";
+    }
 }
