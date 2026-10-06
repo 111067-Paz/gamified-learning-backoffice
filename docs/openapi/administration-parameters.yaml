@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Backoffice - Parametros globales (HU01)
-  version: 1.0.0
+  version: 2.0.0
   description: |
     Contrato REST de los parametros globales del Backoffice (Tema 12), HU01 - Modificacion y versionado.
 
@@ -9,6 +9,11 @@ info:
     El formato de `{key}` (`PAR-XX`) esta confirmado por el seed del registro (#229), la longitud minima del
     motivo quedo definida en 10 caracteres, y `GlobalExceptionHandler` mapea `ParameterNotFoundException` (404)
     e `InvalidParameterValueException` (400). Cambios posteriores requieren una nueva version del contrato.
+
+    **Version 2.0.0 (2026-10-05):** los cuerpos JSON pasan a **snake_case** (`value_type`, `updated_at`,
+    `previous_value`, `changed_by`, `changed_at`), segun la convencion de la plataforma `snake-case-wire`
+    (#115). El path (`{key}`), los headers y los valores de los enums no cambian. Es un cambio que rompe a
+    los consumidores que lean los nombres anteriores.
 
     Reglas generales:
     - El Gateway de T01 valida el JWT y propaga el contexto (`X-User-Id`, `X-User-Roles`, `traceparent`,
@@ -195,16 +200,16 @@ paths:
               example:
                 - version: 2
                   value: 4
-                  previousValue: 3
+                  previous_value: 3
                   reason: "Ajuste tras feedback de docentes"
-                  changedBy: "admin-001"
-                  changedAt: "2026-09-20T14:30:00"
+                  changed_by: "admin-001"
+                  changed_at: "2026-09-20T14:30:00"
                 - version: 1
                   value: 3
-                  previousValue: null
+                  previous_value: null
                   reason: "SYSTEM_SEED"
-                  changedBy: "SYSTEM"
-                  changedAt: "2026-09-18T10:00:00"
+                  changed_by: "SYSTEM"
+                  changed_at: "2026-09-18T10:00:00"
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -236,7 +241,7 @@ components:
     ParameterResponse:
       type: object
       description: Estado vigente de un parametro.
-      required: [key, name, description, value, version, status, valueType, consumers]
+      required: [key, name, description, value, version, status, value_type, consumers]
       properties:
         key:
           type: string
@@ -264,7 +269,7 @@ components:
           type: string
           description: Estado del parametro (ACTIVE, DEPRECATED, CANDIDATE).
           example: ACTIVE
-        valueType:
+        value_type:
           type: string
           description: Tipo de dato del parametro (INTEGER, PERCENTAGE, STRING, JSON, ARRAY).
           example: INTEGER
@@ -274,7 +279,7 @@ components:
             type: string
           description: Lista de microservicios consumidores (ej. T03, T05).
           example: ["T03", "T05"]
-        updatedAt:
+        updated_at:
           type: string
           format: date-time
           description: Fecha y hora de la ultima modificacion.
@@ -282,7 +287,7 @@ components:
     ParameterHistoryResponse:
       type: object
       description: Registro de una version historica de un parametro.
-      required: [version, value, reason, changedBy, changedAt]
+      required: [version, value, reason, changed_by, changed_at]
       properties:
         version:
           type: integer
@@ -292,18 +297,18 @@ components:
         value:
           description: Valor asignado en esta version.
           example: 4
-        previousValue:
+        previous_value:
           description: Valor de la version previa inmediata (null en la version inicial).
           example: 3
         reason:
           type: string
           description: Motivo o justificacion documentada del cambio.
           example: "Ajuste tras feedback de docentes"
-        changedBy:
+        changed_by:
           type: string
           description: Identificador del usuario o servicio que realizo el cambio.
           example: "admin-001"
-        changedAt:
+        changed_at:
           type: string
           format: date-time
           description: Fecha y hora en que se registro el cambio.
