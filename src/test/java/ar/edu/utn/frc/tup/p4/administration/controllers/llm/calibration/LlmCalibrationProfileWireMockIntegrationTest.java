@@ -55,6 +55,7 @@ class LlmCalibrationProfileWireMockIntegrationTest {
     private static final String T07_PROFILE_URL = "/api/llm/admin/institutional-calibration/profile";
     private static final String TOKEN_URL = "/api/users/public/auth/token";
     private static final String SERVICE_TOKEN = "it-service-token";
+    private static final String INSTITUTIONAL_SCOPE = "llm.institutional-calibration.manage";
 
     private static final WireMockServer GATEWAY = startGateway();
 
@@ -112,7 +113,7 @@ class LlmCalibrationProfileWireMockIntegrationTest {
 
     @Test
     @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
-    @DisplayName("The call to T07 carries the service token issued for llm-service")
+    @DisplayName("The call to T07 carries the service token issued for llm-service with the institutional scope")
     void getProfile_anyCall_requestsAndSendsTheServiceToken() throws Exception {
         // GIVEN
         GATEWAY.stubFor(get(urlEqualTo(T07_PROFILE_URL)).willReturn(okJson("{}")));
@@ -124,7 +125,8 @@ class LlmCalibrationProfileWireMockIntegrationTest {
         GATEWAY.verify(postRequestedFor(urlEqualTo(TOKEN_URL))
                 .withRequestBody(matchingJsonPath("$.audience", equalTo("llm-service")))
                 .withRequestBody(matchingJsonPath("$.grantType", equalTo("client_credentials")))
-                .withRequestBody(matchingJsonPath("$.clientId", equalTo("backoffice-service"))));
+                .withRequestBody(matchingJsonPath("$.clientId", equalTo("backoffice-service")))
+                .withRequestBody(matchingJsonPath("$.scope", equalTo(INSTITUTIONAL_SCOPE))));
         GATEWAY.verify(getRequestedFor(urlEqualTo(T07_PROFILE_URL))
                 .withHeader("Authorization", equalTo("Bearer " + SERVICE_TOKEN)));
     }
