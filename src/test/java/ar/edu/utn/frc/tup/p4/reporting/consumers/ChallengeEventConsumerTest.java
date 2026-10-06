@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -14,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -34,6 +37,7 @@ class ChallengeEventConsumerTest {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
     private static final String TOPIC = "challenges.events";
+    private static final Set<String> T05_TYPES = Set.of("CHALLENGE_COMPLETED");
     private static final String CONSUMER_NAME = "challenges-results-consumer";
     private static final String VALID_ENVELOPE = "{"
             + "\"eventId\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
@@ -80,7 +84,8 @@ class ChallengeEventConsumerTest {
 
     private ChallengeEventConsumer consumerWithT05(boolean t05Enabled) {
         return new ChallengeEventConsumer(OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher,
-                ingestionRecorder, new PracticeChallengeIngestor(rawEnvelopeIngestor, t05Enabled));
+                ingestionRecorder, new PracticeChallengeIngestor(rawEnvelopeIngestor, t05Enabled, T05_TYPES,
+                        new SimpleMeterRegistry()));
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -104,7 +109,7 @@ class ChallengeEventConsumerTest {
 
         // THEN
         verify(rawEnvelopeIngestor).ingest(record, PracticeChallengeIngestor.SOURCE_TEAM,
-                PracticeChallengeIngestor.CONSUMER_NAME);
+                PracticeChallengeIngestor.CONSUMER_NAME, T05_TYPES);
         verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
     }
 
