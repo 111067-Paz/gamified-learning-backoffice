@@ -101,22 +101,7 @@ public class ChallengeEventConsumer {
             return;
         }
 
-        // The platform envelope (contratos-kafka) always names its producer, and
-        // the engine sent one before 2026-10-04 too: without it the record
-        // cannot be attributed, so it is malformed like one without eventId.
-        if (envelope.producer() == null || envelope.producer().isBlank()) {
-            log.error("Envelope without producer on {} partition={} offset={}",
-                    record.topic(), record.partition(), record.offset());
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(), "envelope sin producer");
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
-            return;
-        }
-
-        // Any other producer on the topic is not ours to count: it is skipped,
-        // not dead-lettered, because the record itself is not malformed.
-        if (!isEngineProducer(envelope.producer())) {
-            log.warn("Skipped challenges.events record of unknown producer '{}' partition={} offset={}",
-                    envelope.producer(), record.partition(), record.offset());
+        if (!acceptsProducer(record, envelope)) {
             return;
         }
 
@@ -140,7 +125,8 @@ public class ChallengeEventConsumer {
         if (EVENT_TYPE_CHALLENGE_COMPLETED.equals(eventType)) {
             handleChallengeCompleted(record, envelope);
         } else if (EVENT_TYPE_CHALLENGE_ABORTED.equals(eventType)) {
-            // Stored like a completed one: the projector counts it as activity without a verdict
+            // Stored like a completed one: the projector counts it as activity
+            // without a verdict
             log.info("Accepted {} eventId={} eventVersion={}", EVENT_TYPE_CHALLENGE_ABORTED, eventId,
                     envelope.eventVersion());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
@@ -148,6 +134,28 @@ public class ChallengeEventConsumer {
             log.warn("Unhandled challenges.events eventType '{}' (eventId={})", eventType, eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         }
+    }
+
+    // The platform envelope (contratos-kafka) always names its producer, and
+    // the engine sent one before 2026-10-04 too: without it the record cannot
+    // be attributed, so it is malformed like one without eventId. Any other
+    // producer on the topic is not ours to count: it is skipped, not
+    // dead-lettered, because the record itself is not malformed.
+    private boolean acceptsProducer(ConsumerRecord<String, String> record, EventEnvelope<JsonNode> envelope) {
+        String producer = envelope.producer();
+        if (producer == null || producer.isBlank()) {
+            log.error("Envelope without producer on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(), "envelope sin producer");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return false;
+        }
+        if (!isEngineProducer(producer)) {
+            log.warn("Skipped challenges.events record of unknown producer '{}' partition={} offset={}",
+                    producer, record.partition(), record.offset());
+            return false;
+        }
+        return true;
     }
 
     /**

@@ -16,14 +16,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
+// The engine publishes camelCase since 2026-10-04 (userId, courseId,
+// challengeId, result.status, result.resolutionTime). Stored events keep the
+// older names, so each list below reads the current name first.
 /**
  * Reads a stored T03 challenge event into an {@link AttemptFact}, in the
  * contract format or a legacy one. It never throws: unreadable values become
- * null and an event without course or student is skipped. The engine publishes
- * camelCase since 2026-10-04 (userId, courseId, challengeId, result.status,
- * result.resolutionTime); stored events keep the older names, so each list
- * reads the current name first. Every place the parser looks at is one of the
- * JSON pointers below.
+ * null and an event without course or student is skipped. Every place the
+ * parser looks at is one of the JSON pointers below.
  */
 @Slf4j
 @Component
