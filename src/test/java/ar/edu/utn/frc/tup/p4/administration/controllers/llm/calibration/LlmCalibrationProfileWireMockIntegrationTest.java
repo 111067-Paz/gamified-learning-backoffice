@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -174,6 +175,54 @@ class LlmCalibrationProfileWireMockIntegrationTest {
                 .andExpect(jsonPath("$.timestamp").exists())
                 .andExpect(jsonPath("$.error").exists())
                 .andExpect(jsonPath("$.message").exists());
+    }
+
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
+    @DisplayName("A 401 of T07 renews the service token once and, if T07 still refuses, answers 502 in ErrorApi")
+    void getProfile_t07Answers401Twice_renewsTheTokenOnceAndReturns502() throws Exception {
+        // GIVEN: a fresh context, so the token is requested and not read from the cache
+        GATEWAY.stubFor(get(urlEqualTo(T07_PROFILE_URL)).willReturn(aResponse().withStatus(401)
+                .withHeader("Content-Type", "application/problem+json")
+                .withBody("{\"type\":\"about:blank\",\"status\":401}")));
+
+        // WHEN
+        mockMvc.perform(asAdmin())
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.status").value(502))
+                .andExpect(jsonPath("$.message").exists());
+
+        // THEN: one token for the first call, one renewed after the 401, and no loop
+        GATEWAY.verify(2, postRequestedFor(urlEqualTo(TOKEN_URL))
+                .withRequestBody(matchingJsonPath("$.scope", equalTo(INSTITUTIONAL_SCOPE))));
+        GATEWAY.verify(2, getRequestedFor(urlEqualTo(T07_PROFILE_URL)));
+    }
+
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
+    @DisplayName("After a 401 the retry carries the renewed token and the ADMIN gets the profile")
+    void getProfile_t07Answers401ThenAcceptsTheNewToken_returnsTheProfile() throws Exception {
+        // GIVEN: the token endpoint hands out an expired token first and a valid one after
+        GATEWAY.stubFor(post(urlEqualTo(TOKEN_URL)).inScenario("renewal")
+                .whenScenarioStateIs(Scenario.STARTED).willSetStateTo("renewed")
+                .willReturn(okJson("{\"access_token\":\"tok-expired\",\"expires_in\":600}")));
+        GATEWAY.stubFor(post(urlEqualTo(TOKEN_URL)).inScenario("renewal")
+                .whenScenarioStateIs("renewed")
+                .willReturn(okJson("{\"access_token\":\"tok-renewed\",\"expires_in\":600}")));
+        GATEWAY.stubFor(get(urlEqualTo(T07_PROFILE_URL)).withHeader("Authorization", equalTo("Bearer tok-expired"))
+                .willReturn(aResponse().withStatus(401)));
+        GATEWAY.stubFor(get(urlEqualTo(T07_PROFILE_URL)).withHeader("Authorization", equalTo("Bearer tok-renewed"))
+                .willReturn(okJson("{\"rubric_version_id\":\"r-1\"}")));
+
+        // WHEN
+        mockMvc.perform(asAdmin())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rubric_version_id").value("r-1"));
+
+        // THEN
+        GATEWAY.verify(2, postRequestedFor(urlEqualTo(TOKEN_URL)));
+        GATEWAY.verify(getRequestedFor(urlEqualTo(T07_PROFILE_URL))
+                .withHeader("Authorization", equalTo("Bearer tok-renewed")));
     }
 
     @Test
