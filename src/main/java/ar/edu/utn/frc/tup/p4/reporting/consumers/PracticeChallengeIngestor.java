@@ -36,7 +36,7 @@ public class PracticeChallengeIngestor {
     static final String CONSUMER_NAME = "practice-challenges-consumer";
 
     /** Counter of the T05 records dropped without being stored, tagged by reason. */
-    static final String DROPPED_METRIC = "backoffice.ingestion.dropped";
+    static final String DROPPED_METRIC = RawEnvelopeIngestor.DROPPED_METRIC;
 
     /** Reason tag of a record dropped while the T05 flag is off. */
     static final String REASON_SOURCE_OFF = "source_off";
@@ -136,7 +136,7 @@ public class PracticeChallengeIngestor {
 
     private static Counter droppedCounter(MeterRegistry meterRegistry, String reason) {
         return Counter.builder(DROPPED_METRIC)
-                .description("T05 records dropped without being stored")
+                .description(RawEnvelopeIngestor.DROPPED_DESCRIPTION)
                 .tag("source", SOURCE_TEAM)
                 .tag("reason", reason)
                 .register(meterRegistry);

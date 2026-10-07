@@ -9,6 +9,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -26,6 +28,15 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class RawEnvelopeIngestor {
 
+    /** Counter of the records dropped without being stored, by team and reason. */
+    static final String DROPPED_METRIC = "backoffice.ingestion.dropped";
+
+    /** Description of {@value #DROPPED_METRIC}, shared by every source. */
+    static final String DROPPED_DESCRIPTION = "Records dropped without being stored";
+
+    /** Reason tag of an unreadable record of a source filtered by type. */
+    static final String REASON_UNREADABLE = "unreadable";
+
     /** Envelope shape, payload kept as raw JSON. */
     private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
 
@@ -40,6 +51,9 @@ public class RawEnvelopeIngestor {
 
     /** Accepted events and per-team counters of the ingestion monitor. */
     private final IngestionRecorder ingestionRecorder;
+
+    /** Registry of the dropped-records counter. */
+    private final MeterRegistry meterRegistry;
 
     /**
      * Validates the envelope, discards duplicates and records the outcome.
@@ -71,7 +85,7 @@ public class RawEnvelopeIngestor {
             log.error("Malformed envelope on {} partition={} offset={}: {}",
                     record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
             rejectUnreadable(record, sourceTeam, null, acceptedEventTypes,
-                    "envelope malformado: " + e.getOriginalMessage());
+                    "malformed envelope: " + e.getOriginalMessage());
             return;
         }
 
@@ -80,7 +94,7 @@ public class RawEnvelopeIngestor {
         if (eventId == null || eventType == null) {
             log.error("Envelope without eventId/eventType on {} partition={} offset={}",
                     record.topic(), record.partition(), record.offset());
-            rejectUnreadable(record, sourceTeam, envelope, acceptedEventTypes, "envelope sin eventId/eventType");
+            rejectUnreadable(record, sourceTeam, envelope, acceptedEventTypes, "envelope without eventId/eventType");
             return;
         }
 
@@ -104,15 +118,22 @@ public class RawEnvelopeIngestor {
     // A source filtered by type shares its topic with types the Backoffice must
     // not keep (llm.events: ATTEMPT_CLOSED carries a student transcript). A
     // record we cannot read may be one of those, and the topic DLT belongs to
-    // its owner and is read by other groups, so it is only logged and dropped:
-    // it is not ours to copy nor to count. A source without filter keeps the
-    // DLT, as before. The envelope is null when it could not be read, and the
-    // reason goes to the DLT header.
+    // its owner and is read by other groups, so it is only logged and dropped.
+    // The drop is still counted in DROPPED_METRIC, metadata only, so a producer
+    // that starts publishing unreadable records shows up in Prometheus. A
+    // source without filter keeps the DLT, as before. The envelope is null when
+    // it could not be read, and the reason goes to the DLT header.
     private void rejectUnreadable(ConsumerRecord<String, String> record, String sourceTeam,
             EventEnvelope<JsonNode> envelope, Set<String> acceptedEventTypes, String reason) {
         if (!acceptedEventTypes.isEmpty()) {
             log.warn("Dropped unreadable {} record partition={} offset={} without dead-lettering: {}",
                     record.topic(), record.partition(), record.offset(), reason);
+            Counter.builder(DROPPED_METRIC)
+                    .description(DROPPED_DESCRIPTION)
+                    .tag("source", sourceTeam)
+                    .tag("reason", REASON_UNREADABLE)
+                    .register(meterRegistry)
+                    .increment();
             return;
         }
         deadLetterPublisher.publish(record.topic(), record.key(), record.value(), reason);

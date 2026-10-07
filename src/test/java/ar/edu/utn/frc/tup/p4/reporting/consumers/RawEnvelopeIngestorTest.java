@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -16,6 +18,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -50,10 +53,13 @@ class RawEnvelopeIngestorTest {
 
     private RawEnvelopeIngestor ingestor;
 
+    private MeterRegistry meterRegistry;
+
     @BeforeEach
     void setUp() {
+        meterRegistry = new SimpleMeterRegistry();
         ingestor = new RawEnvelopeIngestor(
-                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder);
+                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder, meterRegistry);
     }
 
     private static ConsumerRecord<String, String> record(String value) {
@@ -145,6 +151,7 @@ class RawEnvelopeIngestorTest {
 
         // THEN
         verifyNoInteractions(deadLetterPublisher, ingestionRecorder, processedEventRegistry);
+        assertThat(unreadableDrops()).isEqualTo(1.0);
     }
 
     @Test
@@ -155,5 +162,21 @@ class RawEnvelopeIngestorTest {
 
         // THEN
         verifyNoInteractions(deadLetterPublisher, ingestionRecorder, processedEventRegistry);
+        assertThat(unreadableDrops()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("A malformed envelope of a source without filter goes to the DLT and is not counted as dropped")
+    void ingest_malformedEnvelopeWithoutFilter_isNotCountedAsDropped() {
+        // WHEN
+        ingestor.ingest(record(MALFORMED_ENVELOPE), TEAM, CONSUMER_NAME);
+
+        // THEN
+        assertThat(meterRegistry.find(RawEnvelopeIngestor.DROPPED_METRIC).counter()).isNull();
+    }
+
+    private double unreadableDrops() {
+        return meterRegistry.get(RawEnvelopeIngestor.DROPPED_METRIC)
+                .tag("source", TEAM).tag("reason", RawEnvelopeIngestor.REASON_UNREADABLE).counter().count();
     }
 }
