@@ -35,13 +35,16 @@ class LlmCalibrationRunWireMockIntegrationTest extends T07WireMockIntegrationTes
     private static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
     private static final String UUID_PATTERN = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 
-    /** One institutional run as T07 answers it (CalibrationRunResponse, snake_case). */
+    /**
+     * One institutional run as T07 answers it (CalibrationRunResponse, snake_case).
+     * T07 serializes non_null, so the fields without value are left out.
+     */
     private static final String T07_RUN = """
-            {"id":"9b1e2c3a-0000-4000-8000-000000000030","course_id":null,"stage":"PLATFORM",
+            {"id":"9b1e2c3a-0000-4000-8000-000000000030","stage":"PLATFORM",
              "state":"EXPIRED","progress":100,"rubric_version_id":"r-1","golden_set_version_id":"g-1",
-             "model_deployment_id":"d-1","mae_final":4.5,"max_individual_error":9,"reason":null,
+             "model_deployment_id":"d-1","mae_final":4.5,"max_individual_error":9,
              "created_at":"2026-10-06T12:00:00Z","finished_at":"2026-10-06T12:05:00Z",
-             "failure_code":null,"failure_detail":null,"expiration_reason":"TIME_LIMIT_EXCEEDED"}
+             "expiration_reason":"TIME_LIMIT_EXCEEDED"}
             """;
 
     private static MockHttpServletRequestBuilder listAsAdmin() {
