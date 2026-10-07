@@ -6,22 +6,29 @@ import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Default fallback implementation of {@link LlmCalibrationClient}, registered only
- * while no M2M client to T07 exists. Unlike the model client, its read does not
- * answer empty: an empty answer would claim that T07 has no profile, when the
- * truth is that nobody asked T07. It fails with 503 so the screen says so.
+ * while no M2M client to T07 exists. Unlike the model client, its reads do not
+ * answer empty: an empty answer would claim that T07 has no profile or no runs,
+ * when the truth is that nobody asked T07. Every operation fails with 503 so
+ * the screen says so.
  */
 @Slf4j
 @NoArgsConstructor
 public class DefaultLlmCalibrationClient implements LlmCalibrationClient {
 
-    /** Actionable message returned when the fallback client is reached. */
+    /** Actionable message returned when the fallback client is asked for the profile. */
     static final String NOT_CONFIGURED_MESSAGE =
             "The LLM service (T07) client is not configured; the calibration profile cannot be read";
+
+    /** Actionable message returned when the fallback client is asked for the runs. */
+    static final String RUNS_NOT_CONFIGURED_MESSAGE =
+            "The LLM service (T07) client is not configured; the calibration runs cannot be read or started";
 
     /**
      * {@inheritDoc}
@@ -30,5 +37,32 @@ public class DefaultLlmCalibrationClient implements LlmCalibrationClient {
     public Optional<Map<String, Object>> findInstitutionalProfile() {
         log.warn("findInstitutionalProfile rejected: no LLM service client configured");
         throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE, NOT_CONFIGURED_MESSAGE);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public List<Map<String, Object>> findRuns() {
+        log.warn("findRuns rejected: no LLM service client configured");
+        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE, RUNS_NOT_CONFIGURED_MESSAGE);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Map<String, Object> startRun(String idempotencyKey) {
+        log.warn("startRun rejected: no LLM service client configured");
+        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE, RUNS_NOT_CONFIGURED_MESSAGE);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Map<String, Object> findRun(UUID runId) {
+        log.warn("findRun rejected: no LLM service client configured");
+        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE, RUNS_NOT_CONFIGURED_MESSAGE);
     }
 }
