@@ -1,9 +1,10 @@
 # Calibración del evaluador (HU07) — algoritmo, PAR-14 y recalibración
 
 > Tarea: **#286** (documentación) · Historia: **HU07 #29** · Autor: Team Member 07 (Grupo 06, Tema 12).
-> **Cómo se verificó:** lectura del código de T07 (`tpi-llm`, rama `develop` @ `06f7dbc`) y de este
-> repo (`develop`), el 06/10/2026. **No se ejecutó nada contra un T07 levantado**: lo que sigue
-> describe lo que dice el código, no un comportamiento observado en ejecución.
+> **Cómo se verificó:** lectura del código de T07 (`tpi-llm`, rama `develop` @ `df0acd9`) y de este
+> repo (`develop`), el 06/10/2026 y revisado el 07/10/2026. **No se ejecutó nada contra un T07
+> levantado**: lo que sigue describe lo que dice el código, no un comportamiento observado en
+> ejecución.
 
 ## Resumen
 
@@ -58,8 +59,31 @@ Si en el caso 1 el modelo hubiera puesto 70 en `COMPLIANCE`: nota final 77,0, `m
 
 - El `POST` calibra siempre el **modelo candidato** (*calibration target*) que eligió el ADMIN, no
   el modelo activo.
-- Si la corrida aprueba, T07 **activa** ese modelo.
-- Si no aprueba o falla, T07 le **quita la marca de candidato**.
+- **Si la corrida aprueba, T07 activa ese modelo sin intervención del ADMIN.** El ejecutor llama a
+  la activación apenas cierra la corrida (`RealCalibrationExecutor.execute` →
+  `settlePlatformOutcome` → `ProviderCredentialRepository.activate`). Esa activación:
+  - baja a `CANDIDATE` al modelo que estaba `ACTIVE`;
+  - pasa a `ACTIVE` al modelo calibrado solo si es un candidato vigente (`CANDIDATE`, con slot, sin
+    archivar) y **ya respondió en el chat de prueba** (`chat_verified_at`);
+  - **no consulta corridas**: alcanza con la corrida institucional aprobada, no se exige una de
+    curso.
+- **Si no aprueba o falla**, T07 le quita la marca de *calibration target*
+  (`excludeFromCalibrationTarget`); su `evaluator_state` no cambia.
+
+**"Doble evidencia".** `CalibrationRunRepository.doubleEvidence` (una corrida `PLATFORM` y una
+`COURSE`, ambas `PASSED`) existe, pero **no tiene llamadores en el código de producción**: solo lo
+usa un test de integración. El plan de T07 la prevé como condición para activar
+(`plan-calibracion-real-y-activacion-par14.md` §3.2, en estado "Pendiente de implementación"); el
+código de hoy no la aplica, ni en la activación automática ni en la manual
+(`POST …/admin/evaluator-models/{id}/activate`, que llama al mismo `activate` y tampoco mira
+corridas).
+
+**Caso borde: aprueba pero no se activa.** Elegir un modelo para calibrar no exige que haya pasado
+el chat de prueba. Si la corrida aprueba y la activación se rechaza por ese motivo, según el código:
+la corrida queda `PASSED` (el `fail` posterior solo actúa sobre corridas `RUNNING`), el modelo
+pierde la marca de *calibration target* y el que estaba `ACTIVE` ya fue bajado a `CANDIDATE` (no se
+encontró `@Transactional` en ese camino), con lo que **no queda ningún modelo activo**. Es lectura
+de código, sin reproducir (§7).
 
 ## 2. PAR-14 — tolerancia de calibración (lo administra el Backoffice)
 
@@ -108,7 +132,8 @@ mientras que las constantes de T07 son enteras.
 
 **Qué hace falta para cerrarla.** Que T07 lea PAR-14 (lectura por REST e invalidación por el evento
 de cambio) en lugar de las constantes. Es una decisión de contrato con T07 y no se resuelve desde
-este repo. Se está conversando en `tpi-llm#92` y en el PR #102 de este repo.
+este repo. Acordado por escrito el 06/10 (PR #102 de este repo); la diferencia con el código de T07
+está pendiente de repreguntar en `tpi-llm#92`.
 
 ## 3. Estados de una corrida
 
@@ -124,8 +149,8 @@ Valores posibles: `QUEUED`, `RUNNING`, `PASSED`, `FAILED`, `CANCELLED`, `EXPIRED
 
 Valores de `failure_code`: `MALFORMED_MODEL_RESPONSE`, `PROVIDER_RATE_LIMIT`, `PROVIDER_UNAVAILABLE`,
 `PROVIDER_CONNECTION_FAILED`, `CALIBRATION_EXECUTION_FAILED`. Un error técnico no dice nada sobre
-la calidad del modelo. En ambos casos T07 le quita al modelo la marca de candidato (§1), así que
-para reintentar hay que volver a elegirlo.
+la calidad del modelo. En ambos casos T07 le quita al modelo la marca de *calibration target* (§1),
+así que para reintentar hay que volver a elegirlo.
 
 **Cómo leer un `EXPIRED`** — la corrida había aprobado y dejó de ser válida. `expiration_reason`:
 
@@ -140,9 +165,10 @@ vieja.
 
 ## 4. "Reglas de drift": qué existe y qué no
 
-**No existe detección de deriva en T07.** El término no aparece en su código (cero ocurrencias de
-"drift"/"deriva"). Ningún proceso compara el desempeño de un modelo aprobado contra la tolerancia a
-lo largo del tiempo ni conmuta a un modelo de reserva por ese motivo.
+**No existe detección de deriva en T07.** El concepto no aparece en su código (cero ocurrencias de
+"drift"; "deriva" solo como verbo, fuera de la calibración). Ningún proceso compara el desempeño
+de un modelo aprobado contra la tolerancia a lo largo del tiempo ni conmuta a un modelo de reserva
+por ese motivo.
 
 Lo que sí existe:
 
@@ -165,20 +191,30 @@ se puede mostrar es el `state` de la última corrida y, si venció, su `expirati
 
 ## 5. Fachadas del Backoffice
 
-| Fachada | Estado |
+Todas son ADMIN y cuelgan de `/api/backoffice/llm`:
+
+| Fachada | PR |
 |---|---|
-| Perfil institucional: `GET /api/backoffice/llm/golden-set/profile` (ADMIN) | En `develop` |
-| Corridas de calibración (HU06, #3539) | En curso |
-| `GET /api/backoffice/llm/models/active/calibration` (HU07, #4547) | En curso |
+| Perfil institucional: `GET /golden-set/profile` | En `develop` |
+| Corridas de calibración (HU06, #3539): `GET` y `POST /golden-set/runs`, `GET /golden-set/runs/{runId}` | #130, mergeada en `develop` |
+| Estado del modelo activo (HU07, #4547): `GET /models/active/calibration` | #138, mergeada en `develop` |
 
 ## 6. Fuentes
 
-**T07** (`tpi-llm` @ `06f7dbc`, rutas relativas a `app/src/main/`):
+**T07** (`tpi-llm` @ `df0acd9`, rutas relativas a `app/src/main/`):
 
 | Qué | Dónde |
 |---|---|
 | Umbrales fijos | `java/.../llm/domain/CalibrationMetrics.java:14` (`MAX_MAE = 5`), `:17` (`MAX_INDIVIDUAL_ERROR = 10`) |
 | Regla del veredicto | `CalibrationMetrics.java:54-57` y `158-161` |
+| Activación al aprobar una corrida `PLATFORM` | `java/.../llm/application/service/RealCalibrationExecutor.java:128` y `:234-241` |
+| Qué exige y qué hace la activación | `java/.../llm/adapter/out/persistence/ProviderCredentialRepository.java:256-269` |
+| Quita de la marca de *calibration target* | `ProviderCredentialRepository.java:245-250`; se invoca en `RealCalibrationExecutor.java:135` y `:239` |
+| Elección del candidato (no exige chat de prueba) | `ProviderCredentialRepository.java:230-240` |
+| Activación manual | `java/.../llm/adapter/in/web/ProviderCredentialController.java:422-431` |
+| "Doble evidencia" sin llamadores | `java/.../llm/adapter/out/persistence/CalibrationRunRepository.java:670-682`; único uso en `app/src/test/.../it/CalibrationPersistenceIT.java` |
+| `fail` solo sobre corridas `RUNNING` | `CalibrationRunRepository.java:629-637` |
+| Plan de T07 con la doble evidencia | `docs/03-capacidades-de-ia/golden-set-y-calibracion/plan-calibracion-real-y-activacion-par14.md` §3.2 (ruta desde la raíz de `tpi-llm`) |
 | Recalibración | `RecalibrationScheduler`, `RecalibrationTriggerService` |
 | Vencimiento | `CalibrationExpirationService` |
 
@@ -194,12 +230,14 @@ se puede mostrar es el `state` de la última corrida y, si venció, su `expirati
 | Escritura solo ADMIN / lectores | `administration/controllers/ParameterController.java:152-153`; `configs/security/SecurityExpressions.java:11` y `:21-22` |
 | Evento y Outbox | `administration/services/impl/ParameterChangeRecorderImpl.java:45` y `:85-114`; se invoca en `GlobalParameterServiceImpl.java:137` |
 | Fachada del perfil | `administration/controllers/llm/calibration/LlmCalibrationProfileController.java:33-34` |
+| Fachada de corridas | `administration/controllers/llm/calibration/LlmCalibrationRunController.java:41-42`, `:54-55` y `:67-68` |
+| Fachada del modelo activo | `administration/controllers/llm/calibration/LlmActiveCalibrationController.java:32-33` |
 | PAR-15 = `"mensual"` | `src/main/resources/db/migration/V2__global_parameter.sql:34` |
 
 ## 7. Puntos abiertos
 
-1. **¿T07 va a leer PAR-14?** Decisión de contrato pendiente (`tpi-llm#92`, PR #102). Hasta
-   entonces vale la brecha del §2.
+1. **¿T07 va a leer PAR-14?** T07 lo acordó por escrito (PR #102), pero su código usa constantes;
+   falta repreguntar la diferencia en `tpi-llm#92`. Hasta entonces vale la brecha del §2.
 2. **Semántica de `dimension`.** Si T07 adopta PAR-14, confirmar que `dimension` es el error
    individual máximo y no un promedio por dimensión; evaluar renombrar la clave.
 3. **Tipos y rango.** El Backoffice acepta decimales y hasta 100; T07 usa enteros. Acordar el
@@ -215,5 +253,10 @@ se puede mostrar es el `state` de la última corrida y, si venció, su `expirati
    no puede alertar por evento.
 8. **Cómo calcula T07 cada valor de `dimension_errors`.** No se relevó la fórmula; solo que es
    informativo.
-9. **Verificación en ejecución.** Todo lo anterior es lectura de código; falta contrastarlo con un
-   T07 levantado.
+9. **Condición de activación.** El plan de T07 pide doble evidencia (institucional y de curso) y
+   el código activa con la corrida institucional sola (§1). Confirmar con T07 cuál es la regla
+   vigente.
+10. **Corrida aprobada sin activación.** Confirmar con T07 el caso borde del §1 (candidato sin chat
+    de prueba: corrida `PASSED` y ningún modelo `ACTIVE`).
+11. **Verificación en ejecución.** Todo lo anterior es lectura de código; falta contrastarlo con un
+    T07 levantado.
