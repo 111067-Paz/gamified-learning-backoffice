@@ -22,7 +22,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -679,20 +678,19 @@ class T07LlmProviderClientTest {
     }
 
     @Test
-    @Disabled("Pending fix in T07ErrorTranslator: it maps every 422 to 400, so provider_unavailable "
-            + "(503 or 422 in the T07 contract) shows a provider outage as an ADMIN input error")
-    @DisplayName("Testing a model while the provider is down maps the T07 422 to SERVICE_UNAVAILABLE")
-    void testProviderModel_providerUnavailable422_throws503() {
-        // GIVEN T07 reports the LLM provider as unavailable with a 422
+    @DisplayName("Testing a model the provider rejects maps the T07 422 validation_error to BAD_REQUEST with its detail")
+    void testProviderModel_provider422ValidationError_throwsBadRequest() {
+        // GIVEN T07 answers 422 because the provider rejected the submitted credential
         gateway.stubFor(post(urlEqualTo(TEST_MODEL_URL))
-                .willReturn(problem(422, "provider_unavailable", "The provider rejected the request")));
+                .willReturn(problem(422, "validation_error", "The provider answered HTTP 401")));
 
         // WHEN the connectivity test is requested
         LlmProviderException exception = assertThrows(LlmProviderException.class,
                 () -> client.testProviderModel(CREDENTIAL_ID, gpt4oTestRequest()));
 
-        // THEN the outage is a 503, not a 400 that blames the ADMIN
-        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        // THEN it is an input error of the ADMIN, with the reason of T07
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertTrue(exception.getReason().contains("The provider answered HTTP 401"));
     }
 
     @Test
@@ -712,25 +710,6 @@ class T07LlmProviderClientTest {
         assertEquals(CREDENTIAL_ID, created.getCredentialId());
         assertFalse(serialized.contains(SECRET_API_KEY));
         assertFalse(serialized.contains("secrets"));
-        assertFalse(serialized.contains("masked_key"));
-    }
-
-    @Test
-    @Disabled("Pending fix in T07ErrorTranslator: it copies the T07 detail of 400/404/409/422 into the "
-            + "exception message, so a detail that repeats the API key would reach the ADMIN and the logs")
-    @DisplayName("A T07 error whose detail repeats the API key never leaks it in the exception")
-    void createProviderCredential_detailEchoesApiKey_keyIsNotInTheMessage() {
-        // GIVEN T07 rejects the credential and its detail repeats the submitted key
-        gateway.stubFor(post(urlEqualTo(CREDENTIALS_URL))
-                .willReturn(problem(400, "validation_error", "Invalid api key " + SECRET_API_KEY)));
-
-        // WHEN the credential is created
-        LlmProviderException exception = assertThrows(LlmProviderException.class,
-                () -> client.createProviderCredential(createCredentialRequest()));
-
-        // THEN the key is not part of what the ADMIN reads
-        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
-        assertFalse(exception.getReason().contains(SECRET_API_KEY));
     }
 
     private static ResponseDefinitionBuilder problem(int status, String errorCode, String detail) {

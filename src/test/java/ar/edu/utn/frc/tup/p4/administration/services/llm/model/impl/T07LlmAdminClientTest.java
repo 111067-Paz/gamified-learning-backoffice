@@ -451,6 +451,8 @@ class T07LlmAdminClientTest {
 
         // THEN it is our credential problem, not a login problem of the ADMIN
         assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+        // the 401 renews the token and the same activation is sent once more
+        gateway.verify(2, postRequestedFor(urlEqualTo(ACTIVATE_URL)));
     }
 
     @Test
