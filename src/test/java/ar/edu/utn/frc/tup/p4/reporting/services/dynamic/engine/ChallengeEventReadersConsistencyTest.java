@@ -50,7 +50,13 @@ class ChallengeEventReadersConsistencyTest {
 
     private final ChallengeOutcomeParser projectorReader = new ChallengeOutcomeParser(objectMapper);
 
+    /** Engine contract since 2026-10-04: camelCase ids and a nested result. */
     private static String contract(String status) {
+        return "{\"userId\":\"u-1\",\"courseId\":\"c-1\",\"result\":{\"status\":\"" + status + "\"}}";
+    }
+
+    /** Format published until 2026-10-04: snake_case ids, kept in the stored history. */
+    private static String beforeCamelCase(String status) {
         return "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"result\":{\"status\":\"" + status + "\"}}";
     }
 
@@ -64,8 +70,12 @@ class ChallengeEventReadersConsistencyTest {
                 arguments("contract result.status DISAPPROVE", COMPLETED, contract("DISAPPROVE"), "DISAPPROVED"),
                 arguments("contract status in lower case", COMPLETED, contract("approved"), "APPROVED"),
                 arguments("contract status unknown", COMPLETED, contract("PENDING"), "NONE"),
-                arguments("contract without status", COMPLETED, "{\"id_user\":\"u-1\",\"id_course\":\"c-1\"}",
+                arguments("contract without status", COMPLETED, "{\"userId\":\"u-1\",\"courseId\":\"c-1\"}",
                         "NONE"),
+                arguments("until 2026-10-04: snake_case ids", COMPLETED, beforeCamelCase("DISAPPROVE"),
+                        "DISAPPROVED"),
+                arguments("until 2026-10-04: snake_case ids without status", COMPLETED,
+                        "{\"id_user\":\"u-1\",\"id_course\":\"c-1\"}", "NONE"),
                 arguments("legacy resultado APROBADO", COMPLETED, legacy("APROBADO"), "APPROVED"),
                 arguments("legacy resultado DESAPROBADO", COMPLETED, legacy("DESAPROBADO"), "DISAPPROVED"),
                 arguments("legacy resultado REPROBADO", COMPLETED, legacy("REPROBADO"), "DISAPPROVED"),
@@ -73,7 +83,7 @@ class ChallengeEventReadersConsistencyTest {
                         "{\"studentId\":\"u-1\",\"courseId\":\"c-1\",\"result\":{\"status\":\"DISAPPROVE\"}}",
                         "DISAPPROVED"),
                 arguments("both names sent: the contract one wins", COMPLETED,
-                        "{\"id_user\":\"u-1\",\"studentId\":\"u-old\",\"id_course\":\"c-1\",\"courseId\":\"c-old\","
+                        "{\"userId\":\"u-1\",\"id_user\":\"u-old\",\"courseId\":\"c-1\",\"id_course\":\"c-old\","
                                 + "\"result\":{\"status\":\"DISAPPROVE\"},\"resultado\":\"APROBADO\"}",
                         "DISAPPROVED"),
                 arguments("blank result.status: the legacy resultado fills it", COMPLETED,
@@ -122,7 +132,9 @@ class ChallengeEventReadersConsistencyTest {
         "{}",
         "{\"id_user\":\"u-1\",\"result\":{\"status\":\"APPROVED\"}}",
         "{\"id_course\":\"c-1\",\"result\":{\"status\":\"APPROVED\"}}",
-        "{\"id_user\":{\"id\":1},\"id_course\":\"c-1\"}"
+        "{\"id_user\":{\"id\":1},\"id_course\":\"c-1\"}",
+        "{\"userId\":\"u-1\",\"result\":{\"status\":\"APPROVED\"}}",
+        "{\"courseId\":\"c-1\",\"result\":{\"status\":\"APPROVED\"}}"
     })
     @DisplayName("parse - event without a readable course and student: both readers skip it")
     void parse_unattributableEvent_isSkippedByBothReaders(String payload) {

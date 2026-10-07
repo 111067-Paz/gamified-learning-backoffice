@@ -29,14 +29,19 @@ class IngestedEventProjectionQueryTest {
     private static final OffsetDateTime START = OffsetDateTime.of(1970, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
     private static final UUID NIL = new UUID(0L, 0L);
     private static final List<String> TYPES = List.of("CHALLENGE_COMPLETED", "CHALLENGE_ABORTED");
+    private static final String T03 = "T03";
 
     @Autowired
     private IngestedEventRepository repository;
 
     private IngestedEvent save(String eventId, String eventType, OffsetDateTime receivedAt) {
+        return save(eventId, T03, eventType, receivedAt);
+    }
+
+    private IngestedEvent save(String eventId, String sourceTeam, String eventType, OffsetDateTime receivedAt) {
         IngestedEvent event = new IngestedEvent();
         event.setEventId(eventId);
-        event.setSourceTeam("T03");
+        event.setSourceTeam(sourceTeam);
         event.setTopic("challenges.events");
         event.setEventType(eventType);
         event.setProducer("challenges-service");
@@ -63,11 +68,26 @@ class IngestedEventProjectionQueryTest {
         save("e-1", "CHALLENGE_COMPLETED", BASE.plusMinutes(1));
 
         // WHEN
-        List<IngestedEvent> events = repository.findProjectableAfter(TYPES, after(START, NIL), BASE.plusHours(1),
+        List<IngestedEvent> events = repository.findProjectableAfter(T03, TYPES, after(START, NIL), BASE.plusHours(1),
                 PageRequest.of(0, 10));
 
         // THEN
         assertEquals(List.of("e-1", "e-2"), ids(events));
+    }
+
+    @Test
+    @DisplayName("Events of another team with the same type are left out (T05 also publishes on challenges.events)")
+    void findProjectableAfter_otherSourceTeam_isLeftOut() {
+        // GIVEN
+        save("e-t03", "CHALLENGE_COMPLETED", BASE.plusMinutes(1));
+        save("e-t05", "T05", "CHALLENGE_COMPLETED", BASE.plusMinutes(2));
+
+        // WHEN
+        List<IngestedEvent> events = repository.findProjectableAfter(T03, TYPES, after(START, NIL), BASE.plusHours(1),
+                PageRequest.of(0, 10));
+
+        // THEN
+        assertEquals(List.of("e-t03"), ids(events));
     }
 
     @Test
@@ -78,7 +98,8 @@ class IngestedEventProjectionQueryTest {
         save("e-2", "CHALLENGE_COMPLETED", BASE.plusMinutes(2));
 
         // WHEN
-        List<IngestedEvent> events = repository.findProjectableAfter(TYPES, after(projected.getReceivedAt(), projected.getId()),
+        List<IngestedEvent> events = repository.findProjectableAfter(T03, TYPES,
+                after(projected.getReceivedAt(), projected.getId()),
                 BASE.plusHours(1), PageRequest.of(0, 10));
 
         // THEN
@@ -93,11 +114,11 @@ class IngestedEventProjectionQueryTest {
         save("e-b", "CHALLENGE_COMPLETED", BASE);
 
         // WHEN: two pages of one event, the second one after the first
-        List<IngestedEvent> first = repository.findProjectableAfter(TYPES, after(START, NIL), BASE.plusHours(1),
+        List<IngestedEvent> first = repository.findProjectableAfter(T03, TYPES, after(START, NIL), BASE.plusHours(1),
                 PageRequest.of(0, 1));
-        List<IngestedEvent> second = repository.findProjectableAfter(TYPES,
+        List<IngestedEvent> second = repository.findProjectableAfter(T03, TYPES,
                 after(first.get(0).getReceivedAt(), first.get(0).getId()), BASE.plusHours(1), PageRequest.of(0, 1));
-        List<IngestedEvent> third = repository.findProjectableAfter(TYPES,
+        List<IngestedEvent> third = repository.findProjectableAfter(T03, TYPES,
                 after(second.get(0).getReceivedAt(), second.get(0).getId()), BASE.plusHours(1), PageRequest.of(0, 1));
 
         // THEN: the database orders the ids, so only check both were read once
@@ -113,7 +134,7 @@ class IngestedEventProjectionQueryTest {
         save("e-late", "CHALLENGE_COMPLETED", BASE.plusMinutes(10));
 
         // WHEN
-        List<IngestedEvent> events = repository.findProjectableAfter(TYPES, after(START, NIL), BASE.plusMinutes(5),
+        List<IngestedEvent> events = repository.findProjectableAfter(T03, TYPES, after(START, NIL), BASE.plusMinutes(5),
                 PageRequest.of(0, 10));
 
         // THEN

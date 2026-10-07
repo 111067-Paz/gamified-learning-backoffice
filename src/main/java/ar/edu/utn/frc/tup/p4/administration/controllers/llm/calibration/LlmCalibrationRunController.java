@@ -1,0 +1,72 @@
+package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
+
+import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Controller exposing the ADMIN institutional calibration runs by delegating to
+ * the LLM service (T07). No local tables: T07 runs the calibration, computes
+ * the errors and decides the verdict; nothing is calculated or sorted here.
+ */
+@RestController
+@RequestMapping("${app.api.private-path:/api/backoffice}/llm")
+@RequiredArgsConstructor
+public class LlmCalibrationRunController {
+
+    // The bodies are relayed as free objects, so their keys keep the names T07
+    // gave them: there is no DTO here to declare snake_case names on.
+
+    /** Application service of the calibration facade. */
+    private final LlmCalibrationService calibrationService;
+
+    /**
+     * Lists the institutional calibration runs as T07 reports them.
+     *
+     * @return the runs, in the order T07 sent them; an empty array when there
+     *         are none.
+     */
+    @GetMapping("/golden-set/runs")
+    @PreAuthorize(SecurityExpressions.ADMIN)
+    public ResponseEntity<List<Map<String, Object>>> listRuns() {
+        return ResponseEntity.ok(calibrationService.getRuns());
+    }
+
+    /**
+     * Asks T07 to start an institutional calibration run. The request has no
+     * body: T07 chooses the target model.
+     *
+     * @param idempotencyKey optional key of the ADMIN request, generated when missing.
+     * @return 202 Accepted with the answer of T07: the run is not finished yet.
+     */
+    @PostMapping("/golden-set/runs")
+    @PreAuthorize(SecurityExpressions.ADMIN)
+    public ResponseEntity<Map<String, Object>> startRun(
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        return ResponseEntity.accepted().body(calibrationService.startRun(idempotencyKey));
+    }
+
+    /**
+     * Returns one institutional calibration run as T07 reports it.
+     *
+     * @param runId the run id in T07.
+     * @return the run with its errors by dimension.
+     */
+    @GetMapping("/golden-set/runs/{runId}")
+    @PreAuthorize(SecurityExpressions.ADMIN)
+    public ResponseEntity<Map<String, Object>> getRun(@PathVariable("runId") UUID runId) {
+        return ResponseEntity.ok(calibrationService.getRun(runId));
+    }
+}

@@ -2,11 +2,15 @@ package ar.edu.utn.frc.tup.p4.configs;
 
 import ar.edu.utn.frc.tup.p4.administration.controllers.ParameterController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.audit.AdministrativeAuditController;
+import ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration.LlmActiveCalibrationController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration.LlmCalibrationProfileController;
+import ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration.LlmCalibrationRunController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.llm.provider.LlmProviderController;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.calibration.ActiveModelCalibrationDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderCredentialSummaryDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.IdentityAuditClient;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmActiveCalibrationService;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.IngestionReportController;
@@ -163,6 +167,18 @@ class AuthorizationMatrixIntegrationTest {
         // Institutional calibration profile (HU06): ADMIN only, read from T07.
         LLM_CALIBRATION_PROFILE(HttpMethod.GET, LlmCalibrationProfileController.class, "/golden-set/profile", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
+        // Institutional calibration runs (HU06): ADMIN only, relayed from T07.
+        LLM_CALIBRATION_RUNS(HttpMethod.GET, LlmCalibrationRunController.class, "/golden-set/runs", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
+        LLM_CALIBRATION_RUN_START(HttpMethod.POST, LlmCalibrationRunController.class, "/golden-set/runs", null,
+                202, 403, 403, 403, 403, 403, 403, 401),
+        LLM_CALIBRATION_RUN(HttpMethod.GET, LlmCalibrationRunController.class,
+                "/golden-set/runs/9b1e2c3a-0000-4000-8000-000000000030", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
+        // Calibration of the active evaluator model (HU07): ADMIN only.
+        LLM_ACTIVE_CALIBRATION(HttpMethod.GET, LlmActiveCalibrationController.class,
+                "/models/active/calibration", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
         PING(HttpMethod.GET, null, "/ping", null,
                 200, 200, 200, 200, 200, 200, 200, 200),
         PUBLIC_PING(HttpMethod.GET, null, "${app.api.public-path}/ping", null,
@@ -209,6 +225,9 @@ class AuthorizationMatrixIntegrationTest {
     private LlmProviderService llmProviderService;
 
     @MockitoBean
+    private LlmActiveCalibrationService llmActiveCalibrationService;
+
+    @MockitoBean
     private LlmCalibrationService llmCalibrationService;
 
     @MockitoBean
@@ -238,6 +257,9 @@ class AuthorizationMatrixIntegrationTest {
         // A profile that exists answers 200; without one the endpoint answers 204.
         when(llmCalibrationService.getInstitutionalProfile())
                 .thenReturn(Optional.of(Map.of("goldenSetVersionId", "g-1")));
+        // An active model answers 200; without one the endpoint answers 204.
+        when(llmActiveCalibrationService.getActiveModelCalibration())
+                .thenReturn(Optional.of(ActiveModelCalibrationDto.builder().build()));
     }
 
     static Stream<Arguments> matrix() {
@@ -282,8 +304,8 @@ class AuthorizationMatrixIntegrationTest {
         if (expected >= 400) {
             result.andExpect(jsonPath("$.status").value(expected));
             verifyNoInteractions(parameterService, identityAuditClient, ingestionStatsQuery,
-                    ingestedEventQuery, llmProviderService, readContractService, csatKpiService,
-                    reportMetricCatalogService, reportTemplateService);
+                    ingestedEventQuery, llmProviderService, llmCalibrationService, readContractService,
+                    csatKpiService, reportMetricCatalogService, reportTemplateService);
         }
     }
 }
