@@ -55,7 +55,7 @@ class ConsumerIngestionIntegrationTest {
     private static final String CHALLENGES_DLT = CHALLENGES_TOPIC + ".DLT";
 
     /** Producer of the Challenge Engine contract (T03), the value the consumer filters on. */
-    private static final String CHALLENGE_ENGINE_PRODUCER = "THEME-02-CHALLENGE-ENGINE";
+    private static final String CHALLENGE_ENGINE_PRODUCER = "tema-03-challenges-service";
 
     /** Producer of the accounting service (T08). */
     private static final String ACCOUNTING_PRODUCER = "tema-08-accounting-service";

@@ -38,13 +38,13 @@ class ChallengeOutcomeParserTest {
     private static String contractPayload(String status, String completedAt) {
         String statusJson = status == null ? "null" : "\"" + status + "\"";
         return """
-                {"id_user":"u-1","id_course":"c-1","challenge_id":"ch-1",
-                 "result":{"status":%s,"attempt_number":2,"completedAt":"%s"}}
+                {"userId":"u-1","courseId":"c-1","challengeId":"ch-1",
+                 "result":{"status":%s,"attemptNumber":2,"completedAt":"%s"}}
                 """.formatted(statusJson, completedAt);
     }
 
     @Test
-    @DisplayName("Contract format APPROVED: reads id_user, id_course and result.completedAt")
+    @DisplayName("Contract format APPROVED: reads userId, courseId and result.completedAt")
     void parse_contractFormatApproved_returnsApprovedWithCompletedAt() {
         // WHEN
         Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
@@ -235,12 +235,27 @@ class ChallengeOutcomeParserTest {
     }
 
     @Test
+    @DisplayName("Format published until 2026-10-04 (id_user, id_course) is still read from stored events")
+    void parse_snakeCaseIdsBeforeTheMigration_readsSnakeCaseIds() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                """
+                {"id_user":"u-5","id_course":"c-5",
+                 "result":{"status":"DISAPPROVE","completedAt":"2026-10-01T11:50:00Z"}}
+                """));
+
+        // THEN
+        assertEquals(Optional.of(new ChallengeOutcome("c-5", "u-5", ChallengeVerdict.DISAPPROVED,
+                OffsetDateTime.of(2026, 10, 1, 11, 50, 0, 0, ZoneOffset.UTC))), outcome);
+    }
+
+    @Test
     @DisplayName("When both names are sent, the contract one wins")
     void parse_bothNamesPresent_prefersContractNames() {
         // WHEN
         Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
                 """
-                {"id_user":"u-new","studentId":"u-old","id_course":"c-new","courseId":"c-old",
+                {"userId":"u-new","id_user":"u-old","studentId":"u-older","courseId":"c-new","id_course":"c-old",
                  "resultado":"DESAPROBADO","result":{"status":"APPROVED"}}
                 """));
 

@@ -50,7 +50,7 @@ class KafkaDeadLetterPublisherTest {
     @DisplayName("A malformed record is sent to <sourceTopic>.DLT keeping the original key and value")
     void publish_malformedRecord_sendsToDltTopicWithOriginalKeyAndValue() {
         // WHEN
-        deadLetterPublisher.publish("challenges.events", "alu-9843", "{ not a json }", "envelope malformado");
+        deadLetterPublisher.publish("challenges.events", "alu-9843", "{ not a json }", "malformed envelope");
 
         // THEN
         verify(stringKafkaTemplate).send(recordCaptor.capture());
@@ -64,7 +64,7 @@ class KafkaDeadLetterPublisherTest {
     @DisplayName("The DLT record carries the original topic and the rejection reason as headers")
     void publish_malformedRecord_addsOriginalTopicAndReasonHeaders() {
         // WHEN
-        deadLetterPublisher.publish("courses.events", "cur-1", "{}", "envelope sin eventId/eventType");
+        deadLetterPublisher.publish("courses.events", "cur-1", "{}", "envelope without eventId/eventType");
 
         // THEN
         verify(stringKafkaTemplate).send(recordCaptor.capture());
@@ -77,14 +77,14 @@ class KafkaDeadLetterPublisherTest {
         assertThat(new String(originalTopicHeader.value(), StandardCharsets.UTF_8)).isEqualTo("courses.events");
         assertThat(reasonHeader).isNotNull();
         assertThat(new String(reasonHeader.value(), StandardCharsets.UTF_8))
-                .isEqualTo("envelope sin eventId/eventType");
+                .isEqualTo("envelope without eventId/eventType");
     }
 
     @Test
     @DisplayName("A null key is preserved, not replaced with a placeholder")
     void publish_nullKey_isPreserved() {
         // WHEN
-        deadLetterPublisher.publish("challenges.events", null, "{ not a json }", "envelope malformado");
+        deadLetterPublisher.publish("challenges.events", null, "{ not a json }", "malformed envelope");
 
         // THEN
         verify(stringKafkaTemplate).send(recordCaptor.capture());
