@@ -33,7 +33,15 @@ class AttemptFactParserTest {
     /** Envelope timestamp of the event: the instant the fact is dated with. */
     private static final Instant OCCURRED_AT = Instant.parse("2026-09-15T14:00:00Z");
 
-    /** Contract format; result.completedAt is on purpose another instant. */
+    /** Engine contract since 2026-10-04 (camelCase); result.completedAt is on purpose another instant. */
+    private static final String ENGINE_CAMEL_CASE = """
+            {"resources":{"coins":10.00,"xp":240,"addLive":false,"subtractLive":false,"activeItem":[]},
+             "userId":"u-1","courseId":"c-1","challengeId":"ch-1","challengeType":"NORMAL",
+             "result":{"status":"APPROVED","score":90,"completedAt":"2026-09-15T13:58:00Z",
+                       "attemptNumber":2,"resolutionTime":420.0,"closureReason":null}}
+            """;
+
+    /** Format until 2026-10-04; result.completedAt is on purpose another instant. */
     private static final String CONTRACT = """
             {"id_user":"u-1","id_course":"c-1","challenge_id":"ch-1",
              "result":{"status":"APPROVED","score":90,"attempt_number":2,"resolution_time":420,
@@ -56,7 +64,9 @@ class AttemptFactParserTest {
 
     private static Stream<Arguments> supportedFormats() {
         return Stream.of(
-                arguments("contract: snake_case ids and a nested result", CONTRACT),
+                arguments("engine contract since 2026-10-04: camelCase ids and a nested result",
+                        ENGINE_CAMEL_CASE),
+                arguments("until 2026-10-04: snake_case ids and a nested result", CONTRACT),
                 arguments("legacy in Spanish, as the consumer still receives it", LEGACY_SPANISH),
                 arguments("legacy in English, where result is a plain text", LEGACY_ENGLISH),
                 arguments("contract stored twice encoded, as a JSON string",
@@ -96,6 +106,26 @@ class AttemptFactParserTest {
         assertEquals(AttemptFact.Verdict.APPROVED, fact.verdict());
         assertNumber("420", fact.resolutionSeconds());
         assertNumber("240", fact.xp());
+    }
+
+    @Test
+    @DisplayName("parse - the engine's camelCase names win over the ones it used until 2026-10-04")
+    void parse_camelCaseAndSnakeCaseIds_prefersCamelCase() {
+        // GIVEN
+        String payload = """
+                {"userId":"u-new","id_user":"u-old","courseId":"c-new","id_course":"c-old",
+                 "challengeId":"ch-new","challenge_id":"ch-old",
+                 "result":{"status":"APPROVED","resolutionTime":30,"resolution_time":99}}
+                """;
+
+        // WHEN
+        AttemptFact fact = parsed(payload);
+
+        // THEN
+        assertEquals("u-new", fact.studentId());
+        assertEquals("c-new", fact.courseId());
+        assertEquals("ch-new", fact.challengeId());
+        assertNumber("30", fact.resolutionSeconds());
     }
 
     @Test
