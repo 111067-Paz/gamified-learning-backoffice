@@ -66,7 +66,7 @@ public class CourseEventConsumer {
             log.error("Malformed envelope on {} partition={} offset={}: {}",
                     record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope malformado: " + e.getOriginalMessage());
+                    "malformed envelope: " + e.getOriginalMessage());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), null, IngestionOutcome.DEAD_LETTERED);
             return;
         }
@@ -77,7 +77,7 @@ public class CourseEventConsumer {
             log.error("Envelope without eventId/eventType on {} partition={} offset={}",
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope sin eventId/eventType");
+                    "envelope without eventId/eventType");
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
             return;
         }

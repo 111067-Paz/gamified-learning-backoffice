@@ -9,12 +9,16 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
 
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Ingests sources without an agreed payload schema (S7 7.5 and 08-T1: T05,
@@ -25,6 +29,18 @@ import java.util.Set;
 @Component
 @RequiredArgsConstructor
 public class RawEnvelopeIngestor {
+
+    /** Counter of the records dropped without being stored, by team and reason. */
+    static final String DROPPED_METRIC = "backoffice.ingestion.dropped";
+
+    /** Description of {@value #DROPPED_METRIC}, shared by every source. */
+    static final String DROPPED_DESCRIPTION = "Records dropped without being stored";
+
+    /** Reason tag of an unreadable record of a source filtered by type. */
+    static final String REASON_UNREADABLE = "unreadable";
+
+    /** Reason tag of a record whose event type the source does not keep. */
+    static final String REASON_TYPE_NOT_ACCEPTED = "type_not_accepted";
 
     /** Envelope shape, payload kept as raw JSON. */
     private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
@@ -40,6 +56,12 @@ public class RawEnvelopeIngestor {
 
     /** Accepted events and per-team counters of the ingestion monitor. */
     private final IngestionRecorder ingestionRecorder;
+
+    /** Registry of the dropped-records counter. */
+    private final MeterRegistry meterRegistry;
+
+    /** Dropped-records counters already registered, by team and reason. */
+    private final Map<String, Counter> droppedCounters = new ConcurrentHashMap<>();
 
     /**
      * Validates the envelope, discards duplicates and records the outcome.
@@ -68,28 +90,25 @@ public class RawEnvelopeIngestor {
         try {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
-            log.error("Malformed envelope on {} partition={} offset={}: {}",
-                    record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope malformado: " + e.getOriginalMessage());
-            ingestionRecorder.record(sourceTeam, record.topic(), null, IngestionOutcome.DEAD_LETTERED);
+            rejectUnreadable(record, sourceTeam, null, acceptedEventTypes, "malformed envelope",
+                    e.getOriginalMessage());
             return;
         }
 
         String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
-            log.error("Envelope without eventId/eventType on {} partition={} offset={}",
-                    record.topic(), record.partition(), record.offset());
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope sin eventId/eventType");
-            ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            rejectUnreadable(record, sourceTeam, envelope, acceptedEventTypes,
+                    "envelope without eventId/eventType", null);
             return;
         }
 
+        // Counted so that a renamed or new type of the producer shows up in
+        // Prometheus instead of being ignored without a trace.
         if (!acceptedEventTypes.isEmpty() && !acceptedEventTypes.contains(eventType)) {
             log.debug("Ignored {} eventType={} eventId={}: not read by the Backoffice",
                     record.topic(), eventType, eventId);
+            droppedCounter(sourceTeam, REASON_TYPE_NOT_ACCEPTED).increment();
             return;
         }
 
@@ -102,5 +121,52 @@ public class RawEnvelopeIngestor {
         log.info("Stored raw {} eventType={} eventId={} (schema not agreed yet)",
                 record.topic(), eventType, eventId);
         ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.PROCESSED);
+    }
+
+    // A source filtered by type shares its topic with types the Backoffice must
+    // not keep (llm.events: ATTEMPT_CLOSED carries a student transcript). A
+    // record we cannot read may be one of those, and the topic DLT belongs to
+    // its owner and is read by other groups, so it is only logged and dropped.
+    // The drop is still counted in DROPPED_METRIC, metadata only, so a producer
+    // that starts publishing unreadable records shows up in Prometheus. Its log
+    // is a single WARN without the parser detail, which may quote the payload.
+    // A source without filter keeps the ERROR and the DLT, as before. The
+    // envelope is null when it could not be read; detail may be null.
+    private void rejectUnreadable(ConsumerRecord<String, String> record, String sourceTeam,
+            EventEnvelope<JsonNode> envelope, Set<String> acceptedEventTypes, String reason, String detail) {
+        if (!acceptedEventTypes.isEmpty()) {
+            log.warn("Dropped unreadable {} record partition={} offset={} without dead-lettering: {}",
+                    record.topic(), record.partition(), record.offset(), reason);
+            droppedCounter(sourceTeam, REASON_UNREADABLE).increment();
+            return;
+        }
+        String fullReason = detail == null ? reason : reason + ": " + detail;
+        log.error("Dead-lettered {} record partition={} offset={}: {}",
+                record.topic(), record.partition(), record.offset(), fullReason);
+        deadLetterPublisher.publish(record.topic(), record.key(), record.value(), fullReason);
+        ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+    }
+
+    // One registered counter per team and reason, reused for every drop.
+    private Counter droppedCounter(String sourceTeam, String reason) {
+        return droppedCounters.computeIfAbsent(sourceTeam + "/" + reason,
+                key -> droppedCounter(meterRegistry, sourceTeam, reason));
+    }
+
+    // The only place that defines the metric, shared with the T05 ingestion.
+    /**
+     * Registers the dropped-records counter of a team and reason.
+     *
+     * @param meterRegistry registry of the counter
+     * @param sourceTeam team the dropped records belong to, e.g. T07
+     * @param reason why they were dropped
+     * @return the counter, the same one for the same team and reason
+     */
+    static Counter droppedCounter(MeterRegistry meterRegistry, String sourceTeam, String reason) {
+        return Counter.builder(DROPPED_METRIC)
+                .description(DROPPED_DESCRIPTION)
+                .tag("source", sourceTeam)
+                .tag("reason", reason)
+                .register(meterRegistry);
     }
 }
