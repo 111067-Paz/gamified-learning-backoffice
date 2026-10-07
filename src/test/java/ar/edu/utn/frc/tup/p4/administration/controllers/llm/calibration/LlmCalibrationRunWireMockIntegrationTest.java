@@ -1,25 +1,12 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
-import com.github.tomakehurst.wiremock.WireMockServer;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
-import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
@@ -29,35 +16,22 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
-import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
-import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * End-to-end tests of the institutional calibration runs facade (HU06, 06-T5,
  * Taiga #4542): a request with the Gateway headers goes through security, the
- * controller, the service and the real T07 client, against a WireMock that
- * plays the Gateway, the token endpoint and llm-service. The bodies follow the
- * T07 code (CalibrationRunResponse, Page and RunDetail of tpi-llm).
+ * controller, the service and the real T07 client, against the WireMock of
+ * {@link T07WireMockIntegrationTestBase}. The bodies follow the T07 code
+ * (CalibrationRunResponse, Page and RunDetail of tpi-llm).
  */
-@Tag("integration")
-@SpringBootTest(properties = {
-        "app.integration.t07.enabled=true",
-        "app.integration.t07.read-timeout-ms=500",
-        "app.integration.t07.retry-backoff-ms=0",
-        "app.integration.service-client.client-id=backoffice-service",
-        "app.integration.service-client.client-secret=it-secret"
-})
-class LlmCalibrationRunWireMockIntegrationTest {
+class LlmCalibrationRunWireMockIntegrationTest extends T07WireMockIntegrationTestBase {
 
     private static final String FACADE_RUNS_PATH = "/api/backoffice/llm/golden-set/runs";
     private static final String T07_RUNS_URL = "/api/llm/admin/institutional-calibration/runs";
     private static final String RUN_ID = "9b1e2c3a-0000-4000-8000-000000000030";
     private static final String T07_RUN_URL = T07_RUNS_URL + "/" + RUN_ID;
-    private static final String TOKEN_URL = "/api/users/public/auth/token";
-    private static final String SERVICE_TOKEN = "it-service-token";
-    private static final String INSTITUTIONAL_SCOPE = "llm.institutional-calibration.manage";
     private static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
     private static final String UUID_PATTERN = "[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}";
 
@@ -69,44 +43,6 @@ class LlmCalibrationRunWireMockIntegrationTest {
              "created_at":"2026-10-06T12:00:00Z","finished_at":"2026-10-06T12:05:00Z",
              "failure_code":null,"failure_detail":null,"expiration_reason":"MONTHLY_RECALIBRATION"}
             """;
-
-    private static final WireMockServer GATEWAY = startGateway();
-
-    @Autowired
-    private WebApplicationContext webApplicationContext;
-
-    private MockMvc mockMvc;
-
-    private static WireMockServer startGateway() {
-        WireMockServer server = new WireMockServer(options().dynamicPort());
-        server.start();
-        return server;
-    }
-
-    @DynamicPropertySource
-    static void gatewayProperties(DynamicPropertyRegistry registry) {
-        registry.add("app.integration.gateway.base-url", GATEWAY::baseUrl);
-    }
-
-    @AfterAll
-    static void stopGateway() {
-        GATEWAY.stop();
-    }
-
-    @BeforeEach
-    void setUp() {
-        GATEWAY.resetAll();
-        GATEWAY.stubFor(post(urlEqualTo(TOKEN_URL))
-                .willReturn(okJson("{\"access_token\":\"" + SERVICE_TOKEN + "\",\"expires_in\":600}")));
-        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
-    }
-
-    private static MockHttpServletRequestBuilder asAdmin(MockHttpServletRequestBuilder request) {
-        return request
-                .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-admin-1")
-                .header("X-User-Roles", "ADMIN");
-    }
 
     private static MockHttpServletRequestBuilder listAsAdmin() {
         return asAdmin(MockMvcRequestBuilders.get(FACADE_RUNS_PATH));
@@ -267,23 +203,20 @@ class LlmCalibrationRunWireMockIntegrationTest {
                 .andExpect(jsonPath("$.status").value(400));
 
         // THEN
-        GATEWAY.verify(0, anyRequestedFor(anyUrl()));
+        assertT07NeverCalled();
     }
 
     @Test
     @DisplayName("A PROFESSOR cannot start a run: 403 before any call to T07")
     void startRun_professor_returns403WithoutCallingT07() throws Exception {
         // GIVEN
-        MockHttpServletRequestBuilder professor = MockMvcRequestBuilders.post(FACADE_RUNS_PATH)
-                .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-prof-1")
-                .header("X-User-Roles", "PROFESSOR");
+        MockHttpServletRequestBuilder professor = asProfessor(MockMvcRequestBuilders.post(FACADE_RUNS_PATH));
 
         // WHEN
         mockMvc.perform(professor).andExpect(status().isForbidden());
 
         // THEN
-        GATEWAY.verify(0, anyRequestedFor(anyUrl()));
+        assertT07NeverCalled();
     }
 
     @Test
@@ -296,6 +229,6 @@ class LlmCalibrationRunWireMockIntegrationTest {
         mockMvc.perform(anonymous).andExpect(status().isUnauthorized());
 
         // THEN
-        GATEWAY.verify(0, anyRequestedFor(anyUrl()));
+        assertT07NeverCalled();
     }
 }
