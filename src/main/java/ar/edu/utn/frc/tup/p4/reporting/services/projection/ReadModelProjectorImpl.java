@@ -67,6 +67,12 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     /** Source theme of the roster projection. */
     static final String ROSTER_SOURCE_TEAM = "T02";
 
+    // T05 publishes CHALLENGE_COMPLETED on challenges.events too: the event
+    // type alone would mix its attempts into the T03 read model.
+    /** Source team read by each projection. */
+    static final Map<String, String> SOURCE_TEAMS =
+            Map.of(PROJECTOR_NAME, CHALLENGE_SOURCE_TEAM, ROSTER_PROJECTOR_NAME, ROSTER_SOURCE_TEAM);
+
     /** Roster source of the students seen in T03 while T02 does not feed it. */
     static final String DERIVED_ROSTER_SOURCE = "T03_DERIVED";
 
@@ -195,7 +201,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     public Optional<String> skipNextEvent(String projector, OffsetDateTime now) {
         List<String> eventTypes = eventTypesOf(projector);
         ProjectionCheckpoint checkpoint = lockCheckpoint(projector);
-        List<IngestedEvent> events = nextEvents(checkpoint, sourceTeamOf(projector), eventTypes, now, 1);
+        List<IngestedEvent> events = nextEvents(checkpoint, SOURCE_TEAMS.get(projector), eventTypes, now, 1);
         if (events.isEmpty()) {
             return Optional.empty();
         }
@@ -218,7 +224,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         return projectorOf(sourceTeam).flatMap(projector -> {
             ProjectionCheckpoint checkpoint = projectionCheckpointRepository.findById(projector)
                     .orElseGet(() -> ProjectionCheckpoint.initial(projector));
-            return ingestedEventRepository.findProjectableAfter(sourceTeamOf(projector), eventTypesOf(projector),
+            return ingestedEventRepository.findProjectableAfter(SOURCE_TEAMS.get(projector), eventTypesOf(projector),
                     checkpoint, now, PageRequest.of(0, 1)).stream()
                     .findFirst()
                     .map(IngestedEvent::getReceivedAt);
@@ -272,24 +278,6 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         throw new IllegalArgumentException("Unknown projection: " + projector);
     }
 
-    // T05 publishes CHALLENGE_COMPLETED on challenges.events too: the event
-    // type alone would mix its attempts into the T03 read model.
-    /**
-     * Source team read by a projection.
-     *
-     * @param projector the projection name
-     * @return its source team
-     */
-    static String sourceTeamOf(String projector) {
-        if (PROJECTOR_NAME.equals(projector)) {
-            return CHALLENGE_SOURCE_TEAM;
-        }
-        if (ROSTER_PROJECTOR_NAME.equals(projector)) {
-            return ROSTER_SOURCE_TEAM;
-        }
-        throw new IllegalArgumentException("Unknown projection: " + projector);
-    }
-
     // In a read-only transaction this also switches to the read-only RLS role;
     // a writing one keeps the application user and only sets ALL.
     /**
@@ -310,9 +298,9 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
                 .orElseGet(() -> ProjectionCheckpoint.initial(projector));
     }
 
-    // The safety lag leaves out events whose consumer may still be committing.
+    // Next batch of events of the given team and types after a checkpoint. The
+    // safety lag leaves out events whose consumer may still be committing.
     /**
-     * Next batch of events of the given team and types after a checkpoint.
      * @param checkpoint the projection's position
      * @param sourceTeam the team it reads
      * @param eventTypes the event types it reads
@@ -320,7 +308,6 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      * @param batchSize maximum number of events
      * @return the events, oldest first
      */
-    @SuppressWarnings("PMD.CommentSize")
     private List<IngestedEvent> nextEvents(ProjectionCheckpoint checkpoint, String sourceTeam,
             List<String> eventTypes, OffsetDateTime now, int batchSize) {
         OffsetDateTime receivedUntil = now.minus(Duration.ofMillis(properties.getSafetyLagMs()));

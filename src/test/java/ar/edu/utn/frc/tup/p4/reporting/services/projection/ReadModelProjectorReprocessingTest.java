@@ -521,7 +521,7 @@ class ReadModelProjectorReprocessingTest {
                 any(OffsetDateTime.class),
                 eq(PageRequest.of(0, BATCH_SIZE))))
                 .thenAnswer(invocation -> {
-                    final ProjectionCheckpoint cp = invocation.getArgument(1);
+                    final ProjectionCheckpoint cp = invocation.getArgument(2);
                     queriedFromId.set(cp.getLastEventRowId());
                     queriedFromTimestamp.set(cp.getLastReceivedAt());
                     return List.of(nextEvent);

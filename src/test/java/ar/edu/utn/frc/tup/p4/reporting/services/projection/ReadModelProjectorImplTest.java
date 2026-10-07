@@ -727,11 +727,24 @@ class ReadModelProjectorImplTest {
     }
 
     @Test
-    @DisplayName("Each projection reads only its own team; an unknown one is rejected")
-    void sourceTeamOf_projection_isItsTeam() {
+    @DisplayName("Each projection reads only its own team")
+    void sourceTeams_projection_isItsTeam() {
         // WHEN & THEN
-        assertEquals("T03", ReadModelProjectorImpl.sourceTeamOf(ReadModelProjectorImpl.PROJECTOR_NAME));
-        assertEquals("T02", ReadModelProjectorImpl.sourceTeamOf(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME));
-        assertThrows(IllegalArgumentException.class, () -> ReadModelProjectorImpl.sourceTeamOf("other"));
+        assertEquals(Map.of(ReadModelProjectorImpl.PROJECTOR_NAME, "T03",
+                ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME, "T02"), ReadModelProjectorImpl.SOURCE_TEAMS);
+    }
+
+    @Test
+    @DisplayName("Skipping an event of the roster projection reads only T02 events")
+    void skipNextEvent_rosterProjection_readsT02() {
+        // GIVEN
+        when(ingestedEventRepository.findProjectableAfter(any(), any(), any(), any(), any())).thenReturn(List.of());
+
+        // WHEN
+        projector.skipNextEvent(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME, NOW);
+
+        // THEN
+        verify(ingestedEventRepository).findProjectableAfter(eq("T02"),
+                eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES), any(), any(), any());
     }
 }

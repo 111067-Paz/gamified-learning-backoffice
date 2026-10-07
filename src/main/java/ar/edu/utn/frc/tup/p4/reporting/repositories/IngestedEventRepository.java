@@ -41,11 +41,11 @@ public interface IngestedEventRepository extends JpaRepository<IngestedEvent, UU
     // whose consumer transaction may still be committing. The receivedAt >=
     // bound is redundant with the OR, but it is what lets PostgreSQL start the
     // index scan at the checkpoint instead of filtering every older event.
-    // The source team is part of the filter because a topic can carry the same
-    // event type from two teams: practice-service (T05) publishes on
+    // Events of the given team and types received after a checkpoint, oldest
+    // first. The source team is part of the filter because a topic can carry
+    // the same event type from two teams: practice-service (T05) publishes on
     // challenges.events next to the engine (T03).
     /**
-     * Events of the given team and types received after a checkpoint, oldest first.
      * @param sourceTeam team the projection reads, e.g. T03
      * @param eventTypes event types to project
      * @param after checkpoint: last projected receivedAt and row id
@@ -53,7 +53,6 @@ public interface IngestedEventRepository extends JpaRepository<IngestedEvent, UU
      * @param limit page holding the maximum number of events to return
      * @return the events, empty when nothing new arrived
      */
-    @SuppressWarnings("PMD.CommentSize")
     @Query("""
             select e from IngestedEvent e
             where e.sourceTeam = :sourceTeam
