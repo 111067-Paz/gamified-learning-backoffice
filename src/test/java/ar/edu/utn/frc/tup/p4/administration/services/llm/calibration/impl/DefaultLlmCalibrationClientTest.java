@@ -78,4 +78,18 @@ class DefaultLlmCalibrationClientTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
         assertEquals(DefaultLlmCalibrationClient.RUNS_NOT_CONFIGURED_MESSAGE, exception.getReason());
     }
+
+    @Test
+    @DisplayName("Reading the active model fails with 503: empty would claim there is none")
+    void findActiveEvaluatorModel_noClientConfigured_throws503() {
+        // GIVEN the fallback client
+
+        // WHEN
+        LlmCalibrationException exception = assertThrows(LlmCalibrationException.class,
+                client::findActiveEvaluatorModel);
+
+        // THEN
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        assertEquals(DefaultLlmCalibrationClient.MODEL_NOT_CONFIGURED_MESSAGE, exception.getReason());
+    }
 }

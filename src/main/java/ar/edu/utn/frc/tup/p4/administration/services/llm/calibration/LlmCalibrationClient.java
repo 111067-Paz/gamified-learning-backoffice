@@ -6,12 +6,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Outbound client to the institutional calibration endpoints of T07
- * (/api/llm/admin/institutional-calibration/*): the profile and the runs.
- * The Backoffice keeps and computes nothing: it asks T07. Never returns a
- * fake result: failures raise {@code LlmCalibrationException} with 502 (T07
- * refused the service token or answered something unreadable) or 503 (T07
- * unreachable or no client configured).
+ * Outbound client to the institutional calibration of T07: the profile, the
+ * runs (/api/llm/admin/institutional-calibration/*) and the active evaluator
+ * model they point to. The Backoffice keeps and computes nothing: it asks
+ * T07. Never returns a fake result: failures raise
+ * {@code LlmCalibrationException} with 502 (T07 refused the service token or
+ * answered something unreadable) or 503 (unreachable or not configured).
  */
 public interface LlmCalibrationClient {
 
@@ -50,4 +50,12 @@ public interface LlmCalibrationClient {
      * @return the run, never null.
      */
     Map<String, Object> findRun(UUID runId);
+
+    /**
+     * Returns the active evaluator model as T07 sent it, with its snake_case
+     * keys ({@code id} is the deployment the runs point to).
+     *
+     * @return the active model, or empty when T07 has none.
+     */
+    Optional<Map<String, Object>> findActiveEvaluatorModel();
 }
