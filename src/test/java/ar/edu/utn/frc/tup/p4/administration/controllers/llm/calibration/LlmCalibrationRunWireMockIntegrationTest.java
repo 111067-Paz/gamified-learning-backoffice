@@ -41,7 +41,7 @@ class LlmCalibrationRunWireMockIntegrationTest extends T07WireMockIntegrationTes
              "state":"EXPIRED","progress":100,"rubric_version_id":"r-1","golden_set_version_id":"g-1",
              "model_deployment_id":"d-1","mae_final":4.5,"max_individual_error":9,"reason":null,
              "created_at":"2026-10-06T12:00:00Z","finished_at":"2026-10-06T12:05:00Z",
-             "failure_code":null,"failure_detail":null,"expiration_reason":"MONTHLY_RECALIBRATION"}
+             "failure_code":null,"failure_detail":null,"expiration_reason":"TIME_LIMIT_EXCEEDED"}
             """;
 
     private static MockHttpServletRequestBuilder listAsAdmin() {
@@ -68,7 +68,7 @@ class LlmCalibrationRunWireMockIntegrationTest extends T07WireMockIntegrationTes
                 .andExpect(jsonPath("$[0].model_deployment_id").value("d-1"))
                 .andExpect(jsonPath("$[0].mae_final").value(4.5))
                 .andExpect(jsonPath("$[0].max_individual_error").value(9))
-                .andExpect(jsonPath("$[0].expiration_reason").value("MONTHLY_RECALIBRATION"));
+                .andExpect(jsonPath("$[0].expiration_reason").value("TIME_LIMIT_EXCEEDED"));
     }
 
     @Test
