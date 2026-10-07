@@ -57,8 +57,10 @@ Si en el caso 1 el modelo hubiera puesto 70 en `COMPLIANCE`: nota final 77,0, `m
 
 ### Efecto al terminar una corrida institucional (`PLATFORM`)
 
-- El `POST` calibra siempre el **modelo candidato** (*calibration target*) que eligió el ADMIN, no
-  el modelo activo.
+- El `POST` calibra el ***calibration target***: el modelo que eligió el ADMIN o, si no eligió
+  otro desde la última activación, **el propio modelo activo** (la activación deja al modelo
+  activado como target, y `ACTIVE` también se puede elegir). Si no hay target, el `POST` se
+  rechaza.
 - **Si la corrida aprueba, T07 activa ese modelo sin intervención del ADMIN.** El ejecutor llama a
   la activación apenas cierra la corrida (`RealCalibrationExecutor.execute` →
   `settlePlatformOutcome` → `ProviderCredentialRepository.activate`). Esa activación:
@@ -66,15 +68,20 @@ Si en el caso 1 el modelo hubiera puesto 70 en `COMPLIANCE`: nota final 77,0, `m
   - pasa a `ACTIVE` al modelo calibrado solo si es un candidato vigente (`CANDIDATE`, con slot, sin
     archivar) y **ya respondió en el chat de prueba** (`chat_verified_at`);
   - **no consulta corridas**: alcanza con la corrida institucional aprobada, no se exige una de
-    curso.
+    curso;
+  - **no avisa a nadie**: no emite el aviso SSE `active-model` (solo lo dispara la activación
+    manual) ni ningún evento de Kafka.
 - **Si no aprueba o falla**, T07 le quita la marca de *calibration target*
   (`excludeFromCalibrationTarget`); su `evaluator_state` no cambia.
+- **Si el modelo calibrado era el activo:** al aprobar, la misma activación lo baja a `CANDIDATE` y
+  lo vuelve a subir a `ACTIVE`; al no aprobar o fallar, pierde la marca de target y **sigue
+  `ACTIVE`**.
 
 **"Doble evidencia".** `CalibrationRunRepository.doubleEvidence` (una corrida `PLATFORM` y una
 `COURSE`, ambas `PASSED`) existe, pero **no tiene llamadores en el código de producción**: solo lo
 usa un test de integración. El plan de T07 la prevé como condición para activar
-(`plan-calibracion-real-y-activacion-par14.md` §3.2, en estado "Pendiente de implementación"); el
-código de hoy no la aplica, ni en la activación automática ni en la manual
+(`plan-calibracion-real-y-activacion-par14.md`: el plan figura como "Pendiente de implementación"
+y la doble evidencia es su §3.2); el código de hoy no la aplica, ni en la activación automática ni en la manual
 (`POST …/admin/evaluator-models/{id}/activate`, que llama al mismo `activate` y tampoco mira
 corridas).
 
@@ -180,8 +187,12 @@ Lo que sí existe:
 
 Fuera de alcance o solo propuesto:
 
-- Los eventos `MODEL_CHANGED`, `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` figuran en
-  los contratos de T07 como **propuestos**; no tienen publicador.
+- Los eventos `MODEL_CHANGED`, `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE`,
+  `CALIBRATION_ACTIVATED` y `CALIBRATION_SUSPENDED`: T07 acordó publicarlos en `llm.events` (06/10,
+  PR #102); en `df0acd9` todavía **no tienen publicador**, y la activación automática no emite ni
+  el aviso SSE (§1). El acuerdo ubica `MODEL_CHANGED` en la activación manual
+  (`POST /admin/evaluator-models/{id}/activate`): conectado solo ahí, una activación por corrida
+  institucional quedaría sin evento.
 - **PAR-15** (recalibración periódica; en este repo vale `"mensual"`) no tiene referencias en el
   código de T07: la periodicidad mensual está fija en T07.
 - El Backoffice no detecta deriva, no conmuta modelos y no emite eventos de modelos.
@@ -212,6 +223,9 @@ Todas son ADMIN y cuelgan de `/api/backoffice/llm`:
 | Quita de la marca de *calibration target* | `ProviderCredentialRepository.java:245-250`; se invoca en `RealCalibrationExecutor.java:135` y `:239` |
 | Elección del candidato (no exige chat de prueba) | `ProviderCredentialRepository.java:230-240` |
 | Activación manual | `java/.../llm/adapter/in/web/ProviderCredentialController.java:422-431` |
+| El `POST` de corridas toma el *calibration target* | `java/.../llm/adapter/in/web/InstitutionalCalibrationController.java:96-100` (institucional) y `CalibrationRunController.java:84-91` (curso); consulta en `ProviderCredentialRepository.java:201-209` |
+| Aviso SSE `active-model`, solo en la activación manual | `java/.../llm/adapter/in/web/EvaluatorModelEvents.java:36-40`; único llamador en `ProviderCredentialController.java:429` |
+| `MODEL_CHANGED` sin publicador | Únicas apariciones: `java/.../llm/application/service/RecalibrationTriggerService.java:48` y `:52` (`reason` de una corrida) y `resources/db/migration/V2__golden_set_calibration_domain.sql:135`. `CALIBRATION_APPROVED`, `_OUT_OF_TOLERANCE`, `_ACTIVATED` y `_SUSPENDED`: cero apariciones |
 | "Doble evidencia" sin llamadores | `java/.../llm/adapter/out/persistence/CalibrationRunRepository.java:670-682`; único uso en `app/src/test/.../it/CalibrationPersistenceIT.java` |
 | `fail` solo sobre corridas `RUNNING` | `CalibrationRunRepository.java:629-637` |
 | Plan de T07 con la doble evidencia | `docs/03-capacidades-de-ia/golden-set-y-calibracion/plan-calibracion-real-y-activacion-par14.md` §3.2 (ruta desde la raíz de `tpi-llm`) |
@@ -233,6 +247,7 @@ Todas son ADMIN y cuelgan de `/api/backoffice/llm`:
 | Fachada de corridas | `administration/controllers/llm/calibration/LlmCalibrationRunController.java:41-42`, `:54-55` y `:67-68` |
 | Fachada del modelo activo | `administration/controllers/llm/calibration/LlmActiveCalibrationController.java:32-33` |
 | PAR-15 = `"mensual"` | `src/main/resources/db/migration/V2__global_parameter.sql:34` |
+| Eventos acordados con T07 | `docs/Contracts/CONTRATOS_T07_SOLICITUD.md:113-116` |
 
 ## 7. Puntos abiertos
 
@@ -249,8 +264,8 @@ Todas son ADMIN y cuelgan de `/api/backoffice/llm`:
    parámetro queda sin consumidor.
 6. **Disparador `MODEL_CHANGED`.** Sin llamador encontrado en T07: confirmar con T07 si es código
    pendiente de conectar.
-7. **Eventos de calibración.** `CALIBRATION_OUT_OF_TOLERANCE` y afines no se publican; el Backoffice
-   no puede alertar por evento.
+7. **Eventos de calibración.** `CALIBRATION_OUT_OF_TOLERANCE` y afines están acordados (PR #102)
+   pero todavía no se publican; hasta entonces el Backoffice no puede alertar por evento.
 8. **Cómo calcula T07 cada valor de `dimension_errors`.** No se relevó la fórmula; solo que es
    informativo.
 9. **Condición de activación.** El plan de T07 pide doble evidencia (institucional y de curso) y
@@ -258,5 +273,8 @@ Todas son ADMIN y cuelgan de `/api/backoffice/llm`:
    vigente.
 10. **Corrida aprobada sin activación.** Confirmar con T07 el caso borde del §1 (candidato sin chat
     de prueba: corrida `PASSED` y ningún modelo `ACTIVE`).
-11. **Verificación en ejecución.** Todo lo anterior es lectura de código; falta contrastarlo con un
+11. **`MODEL_CHANGED` en la activación automática.** El acuerdo lo ubica en la activación manual;
+    la que dispara una corrida institucional aprobada no pasa por ese endpoint (§1, §4). Confirmar
+    con T07 que el evento salga también de ese camino.
+12. **Verificación en ejecución.** Todo lo anterior es lectura de código; falta contrastarlo con un
     T07 levantado.
