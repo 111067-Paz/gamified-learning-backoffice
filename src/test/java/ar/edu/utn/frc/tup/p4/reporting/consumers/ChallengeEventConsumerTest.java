@@ -193,7 +193,7 @@ class ChallengeEventConsumerTest {
         challengeEventConsumer.onChallengeEvent(record("alu-1", MISSING_PRODUCER));
 
         // THEN
-        verify(deadLetterPublisher).publish(TOPIC, "alu-1", MISSING_PRODUCER, "envelope sin producer");
+        verify(deadLetterPublisher).publish(TOPIC, "alu-1", MISSING_PRODUCER, "envelope without producer");
         verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
         verifyNoInteractions(processedEventRegistry, rawEnvelopeIngestor);
     }

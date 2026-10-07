@@ -34,9 +34,12 @@ public class ChallengeEventConsumer {
     /** eventType of an attempt closed with a verdict. */
     private static final String EVENT_TYPE_CHALLENGE_COMPLETED = "CHALLENGE_COMPLETED";
 
-    /** eventType of an attempt closed without a verdict (cancelled, expired or abandoned). */
+    /** eventType of an attempt closed without a verdict. */
     private static final String EVENT_TYPE_CHALLENGE_ABORTED = "CHALLENGE_ABORTED";
 
+    // An explicit list, not a pattern like the T05 one, so another tema-03-...
+    // service is never counted as the engine. theme-02-challenge-engine goes
+    // away with the legacy names of the parsers, once T03 signs C8.
     /**
      * Producers of the challenge engine (T03), lower case: the current one and
      * the one it used until 2026-10-04.
@@ -89,7 +92,7 @@ public class ChallengeEventConsumer {
             log.error("Malformed envelope on {} partition={} offset={}: {}",
                     record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope malformado: " + e.getOriginalMessage());
+                    "malformed envelope: " + e.getOriginalMessage());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), null, IngestionOutcome.DEAD_LETTERED);
             return;
         }
@@ -111,7 +114,7 @@ public class ChallengeEventConsumer {
             log.error("Envelope without eventId/eventType on {} partition={} offset={}",
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope sin eventId/eventType");
+                    "envelope without eventId/eventType");
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
             return;
         }
@@ -125,8 +128,8 @@ public class ChallengeEventConsumer {
         if (EVENT_TYPE_CHALLENGE_COMPLETED.equals(eventType)) {
             handleChallengeCompleted(record, envelope);
         } else if (EVENT_TYPE_CHALLENGE_ABORTED.equals(eventType)) {
-            // Stored like a completed one: the projector counts it as activity
-            // without a verdict
+            // Cancelled, expired or abandoned. Stored like a completed one: the
+            // projector counts it as activity without a verdict
             log.info("Accepted {} eventId={} eventVersion={}", EVENT_TYPE_CHALLENGE_ABORTED, eventId,
                     envelope.eventVersion());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
@@ -146,13 +149,16 @@ public class ChallengeEventConsumer {
         if (producer == null || producer.isBlank()) {
             log.error("Envelope without producer on {} partition={} offset={}",
                     record.topic(), record.partition(), record.offset());
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(), "envelope sin producer");
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(), "envelope without producer");
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
             return false;
         }
+        // eventType and eventId in the log make a renamed producer easy to spot,
+        // as when the engine changed its own on 2026-10-04
         if (!isEngineProducer(producer)) {
-            log.warn("Skipped challenges.events record of unknown producer '{}' partition={} offset={}",
-                    producer, record.partition(), record.offset());
+            log.warn("Skipped challenges.events record of unknown producer '{}' eventType={} eventId={} "
+                    + "partition={} offset={}", producer, envelope.eventType(), envelope.eventId(),
+                    record.partition(), record.offset());
             return false;
         }
         return true;
@@ -174,15 +180,16 @@ public class ChallengeEventConsumer {
         try {
             ChallengeCompletedPayload payload =
                     objectMapper.treeToValue(envelope.payload(), ChallengeCompletedPayload.class);
-            log.info("Accepted {} eventId={} eventVersion={} courseId={} xpGanada={}",
-                    EVENT_TYPE_CHALLENGE_COMPLETED, eventId, envelope.eventVersion(), payload.courseId(),
-                    payload.xpGanada());
+            // The engine payload no longer carries xpGanada (it moved to
+            // resources.xp), so only the course is logged
+            log.info("Accepted {} eventId={} eventVersion={} courseId={}",
+                    EVENT_TYPE_CHALLENGE_COMPLETED, eventId, envelope.eventVersion(), payload.courseId());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         } catch (JsonProcessingException e) {
             log.error("Malformed payload for {} eventId={}: {}", EVENT_TYPE_CHALLENGE_COMPLETED, eventId,
                     e.getOriginalMessage());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "payload malformado para eventId=" + eventId + ": " + e.getOriginalMessage());
+                    "malformed payload for eventId=" + eventId + ": " + e.getOriginalMessage());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
         }
     }
