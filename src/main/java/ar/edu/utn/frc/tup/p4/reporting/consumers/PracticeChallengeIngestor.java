@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -65,6 +66,12 @@ public class PracticeChallengeIngestor {
     /** Records dropped with the flag on but no agreed event type. */
     private final Counter droppedNoAgreedTypes;
 
+    /** Drops while the flag is off, for the log sampling (not the metric). */
+    private final AtomicLong sourceOffTally = new AtomicLong();
+
+    /** Drops without agreed types, for the log sampling (not the metric). */
+    private final AtomicLong noAgreedTypesTally = new AtomicLong();
+
     // practice-service publishes the students' submissions, so a T05 payload
     // may carry their code. Like llm.events, only the agreed event types are
     // ever stored: with the list empty, turning the flag on stores nothing.
@@ -87,8 +94,9 @@ public class PracticeChallengeIngestor {
                 .map(String::strip)
                 .filter(type -> !type.isEmpty())
                 .collect(Collectors.toUnmodifiableSet());
-        this.droppedSourceOff = droppedCounter(meterRegistry, REASON_SOURCE_OFF);
-        this.droppedNoAgreedTypes = droppedCounter(meterRegistry, REASON_NO_AGREED_TYPES);
+        this.droppedSourceOff = RawEnvelopeIngestor.droppedCounter(meterRegistry, SOURCE_TEAM, REASON_SOURCE_OFF);
+        this.droppedNoAgreedTypes =
+                RawEnvelopeIngestor.droppedCounter(meterRegistry, SOURCE_TEAM, REASON_NO_AGREED_TYPES);
     }
 
     /**
@@ -109,11 +117,11 @@ public class PracticeChallengeIngestor {
      */
     public void ingest(ConsumerRecord<String, String> record) {
         if (!enabled) {
-            drop(record, droppedSourceOff, REASON_SOURCE_OFF);
+            drop(record, droppedSourceOff, sourceOffTally, REASON_SOURCE_OFF);
             return;
         }
         if (acceptedEventTypes.isEmpty()) {
-            drop(record, droppedNoAgreedTypes, REASON_NO_AGREED_TYPES);
+            drop(record, droppedNoAgreedTypes, noAgreedTypesTally, REASON_NO_AGREED_TYPES);
             return;
         }
         rawEnvelopeIngestor.ingest(record, SOURCE_TEAM, CONSUMER_NAME, acceptedEventTypes);
@@ -122,8 +130,10 @@ public class PracticeChallengeIngestor {
     // The counter tells how many records were lost if the flag is turned on
     // late; the log keeps one line per hundred instead of one per record.
     // Counting the drops before this one logs the 1st, the 101st, the 201st...
-    private void drop(ConsumerRecord<String, String> record, Counter counter, String reason) {
-        long droppedBefore = (long) counter.count();
+    // The sampling keeps its own atomic tally: the metric may be disabled (a
+    // no-op counter always reads 0) and its read and increment are not atomic.
+    private void drop(ConsumerRecord<String, String> record, Counter counter, AtomicLong tally, String reason) {
+        long droppedBefore = tally.getAndIncrement();
         counter.increment();
         if (droppedBefore % LOG_EVERY == 0) {
             log.info("Dropped T05 records on {}: {} so far ({}), last partition={} offset={}",
@@ -134,11 +144,4 @@ public class PracticeChallengeIngestor {
         }
     }
 
-    private static Counter droppedCounter(MeterRegistry meterRegistry, String reason) {
-        return Counter.builder(DROPPED_METRIC)
-                .description(RawEnvelopeIngestor.DROPPED_DESCRIPTION)
-                .tag("source", SOURCE_TEAM)
-                .tag("reason", reason)
-                .register(meterRegistry);
-    }
 }

@@ -141,6 +141,7 @@ class RawEnvelopeIngestorTest {
 
         // THEN
         verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
+        assertThat(drops(RawEnvelopeIngestor.REASON_TYPE_NOT_ACCEPTED)).isEqualTo(1.0);
     }
 
     @Test
@@ -176,7 +177,11 @@ class RawEnvelopeIngestorTest {
     }
 
     private double unreadableDrops() {
+        return drops(RawEnvelopeIngestor.REASON_UNREADABLE);
+    }
+
+    private double drops(String reason) {
         return meterRegistry.get(RawEnvelopeIngestor.DROPPED_METRIC)
-                .tag("source", TEAM).tag("reason", RawEnvelopeIngestor.REASON_UNREADABLE).counter().count();
+                .tag("source", TEAM).tag("reason", reason).counter().count();
     }
 }
