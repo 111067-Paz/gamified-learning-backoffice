@@ -521,4 +521,70 @@ public class IdentityAuditClientImplTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, thrown.getStatusCode());
         assertEquals("The identity service is not available", thrown.getReason());
     }
+
+    @Test
+    @DisplayName("findAuditEvents still calls T01 when there is no current request context")
+    public void findAuditEvents_withoutRequestContext_stillCallsT01() {
+        // GIVEN there is no servlet request bound to the thread
+        RequestContextHolder.resetRequestAttributes();
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withSuccess(PAGE_JSON, MediaType.APPLICATION_JSON));
+
+        // WHEN
+        AuditPageDto page = client.findAuditEvents(null);
+
+        // THEN the call succeeds without a propagated Authorization header
+        assertNotNull(page);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("A 4xx with an unreadable body falls back to the generic rejection message")
+    public void findAuditEvents_withUnreadable4xxBody_usesGenericMessage() {
+        // GIVEN T01 rejects with a body that cannot be parsed
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("not-json"));
+
+        // WHEN
+        IdentityServiceException thrown = assertThrows(IdentityServiceException.class,
+                () -> client.findAuditEvents(null));
+
+        // THEN the generic message is used
+        assertEquals(HttpStatus.BAD_REQUEST, thrown.getStatusCode());
+        assertEquals(REJECTED_MESSAGE, thrown.getReason());
+    }
+
+    @Test
+    @DisplayName("findAuditEvents keeps the limit at both the minimum and the maximum boundary")
+    public void findAuditEvents_withBoundaryLimits_sendsThemUnchanged() {
+        // GIVEN the smallest and the largest accepted limits
+        AuditQueryDto minQuery = AuditQueryDto.builder().limit(AuditQueryDto.MIN_LIMIT).build();
+        server.expect(method(HttpMethod.GET))
+                .andExpect(queryParam("limit", String.valueOf(AuditQueryDto.MIN_LIMIT)))
+                .andRespond(withSuccess(PAGE_JSON, MediaType.APPLICATION_JSON));
+        AuditQueryDto maxQuery = AuditQueryDto.builder().limit(AuditQueryDto.MAX_LIMIT).build();
+        server.expect(method(HttpMethod.GET))
+                .andExpect(queryParam("limit", String.valueOf(AuditQueryDto.MAX_LIMIT)))
+                .andRespond(withSuccess(PAGE_JSON, MediaType.APPLICATION_JSON));
+
+        // WHEN both boundaries are queried
+        client.findAuditEvents(minQuery);
+        client.findAuditEvents(maxQuery);
+
+        // THEN both are forwarded untouched
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findAuditEventById rejects a null identifier before calling T01")
+    public void findAuditEventById_withNullId_throwsIllegalArgumentException() {
+        // WHEN the identifier is null
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+                () -> client.findAuditEventById(null));
+
+        // THEN it is rejected before any call
+        assertEquals("The event identifier is required", thrown.getMessage());
+    }
 }

@@ -30,6 +30,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -336,5 +337,33 @@ public class T07RestClientFactoryTest {
         // THEN
         gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL))
                 .withHeader("Authorization", equalTo("Bearer tok-custom")));
+    }
+
+    @Test
+    @DisplayName("A null Gateway base URL is treated as empty and still builds the client")
+    void create_nullGatewayBaseUrl_buildsTheClient() {
+        // GIVEN an absolute base path so the joined base URL stays absolute
+        properties.setBasePath("http://gateway.test/api/llm");
+
+        // WHEN
+        RestClient client = T07RestClientFactory.create(RestClient.builder(), null, properties, tokenProvider);
+
+        // THEN the client is built without a leading slash
+        assertNotNull(client);
+    }
+
+    @Test
+    @DisplayName("An empty base path does not add a path to the Gateway base URL")
+    void create_emptyBasePath_keepsTheGatewayBaseUrl() {
+        // GIVEN the base path is emptied out
+        properties.setBasePath("");
+        gateway.stubFor(get(urlEqualTo(MODELS_PATH)).willReturn(okJson("[]")));
+
+        // WHEN
+        String body = T07RestClientFactory.create(RestClient.builder(), gateway.baseUrl(), properties, tokenProvider)
+                .get().uri(MODELS_PATH).retrieve().body(String.class);
+
+        // THEN the request still resolves under the Gateway base URL
+        assertEquals("[]", body);
     }
 }

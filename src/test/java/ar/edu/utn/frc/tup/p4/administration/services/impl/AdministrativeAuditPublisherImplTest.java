@@ -32,6 +32,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -330,5 +331,46 @@ class AdministrativeAuditPublisherImplTest {
         // THEN
         assertEquals("The audit event cannot be written inside a read-only transaction", ex.getMessage());
         verifyNoInteractions(domainEventOutbox);
+    }
+
+    @Test
+    @DisplayName("publish keeps a null newValue null instead of snapshotting it")
+    void publish_withNullNewValue_keepsItNull() {
+        // GIVEN an event that only carries the old value
+        AdministrativeAuditEventDto event = AdministrativeAuditEventDto.builder()
+                .action("LLM_PROVIDER_CREDENTIAL_DISABLED")
+                .target("LLM_PROVIDER_CREDENTIAL")
+                .targetKey("cred-7")
+                .oldValue(Map.of("status", "ACTIVE"))
+                .actorId("usr-admin-1")
+                .actorRole("ADMIN")
+                .build();
+
+        // WHEN
+        publisher.publish(event);
+
+        // THEN the new value stays null
+        assertNull(capturedPayload().getNewValue());
+        assertEquals(Map.of("status", "ACTIVE"), capturedPayload().getOldValue());
+    }
+
+    @Test
+    @DisplayName("publish keeps a null value inside a snapshot instead of rejecting it")
+    void publish_withNullValueInsideSnapshot_keepsTheNullEntry() {
+        // GIVEN a snapshot with an explicit null value under a non-sensitive key
+        AdministrativeAuditEventDto event = validEvent();
+        Map<String, Object> newValue = new HashMap<>();
+        newValue.put("provider", "anthropic");
+        newValue.put("region", null);
+        event.setNewValue(newValue);
+
+        // WHEN
+        publisher.publish(event);
+
+        // THEN the null entry survives and the caller's map is untouched
+        Map<String, Object> masked = capturedPayload().getNewValue();
+        assertTrue(masked.containsKey("region"));
+        assertNull(masked.get("region"));
+        assertTrue(newValue.containsKey("region"));
     }
 }

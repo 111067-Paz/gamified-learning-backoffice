@@ -9,6 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -230,5 +231,195 @@ class ParameterValueRulesTest {
     void validate_keyWithoutRule_acceptsAnyValue() {
         // WHEN / THEN
         assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-99", "anything"));
+    }
+
+    @Test
+    @DisplayName("ScalarRules rejects a key without a scalar rule when invoked directly")
+    void scalarRules_unsupportedKey_throwsIllegalStateException() {
+        // GIVEN a key that belongs to another rule family
+
+        // WHEN the scalar rule is applied directly
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> ScalarRules.validate("PAR-01", 5));
+
+        // THEN the unsupported key is reported
+        assertEquals("Unsupported scalar parameter: PAR-01", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("ScalarRules enforces every family boundary when invoked directly")
+    void scalarRules_boundaries_areEnforced() {
+        // WHEN / THEN percentage boundaries
+        assertDoesNotThrow(() -> ScalarRules.validate("PAR-04", 0));
+        assertDoesNotThrow(() -> ScalarRules.validate("PAR-04", 100));
+        assertRejected("Value for PAR-04 must be an integer percentage between 0 and 100",
+                () -> ScalarRules.validate("PAR-04", 101));
+        assertRejected("Value for PAR-04 must be an integer percentage between 0 and 100",
+                () -> ScalarRules.validate("PAR-04", -1));
+        assertRejected("Value for PAR-04 must be an integer percentage between 0 and 100",
+                () -> ScalarRules.validate("PAR-04", 50.5));
+
+        // WHEN / THEN positive integer boundaries
+        assertDoesNotThrow(() -> ScalarRules.validate("PAR-13", 1));
+        assertDoesNotThrow(() -> ScalarRules.validate("PAR-13", Integer.MAX_VALUE));
+        assertRejected("Value for PAR-13 must be an integer greater than 0",
+                () -> ScalarRules.validate("PAR-13", 0));
+
+        // WHEN / THEN inclusive range boundaries
+        assertDoesNotThrow(() -> ScalarRules.validate("PAR-20", 1));
+        assertDoesNotThrow(() -> ScalarRules.validate("PAR-20", 168));
+        assertRejected("Value for PAR-20 must be an integer between 1 and 168",
+                () -> ScalarRules.validate("PAR-20", 169));
+        assertRejected("Value for PAR-20 must be an integer between 1 and 168",
+                () -> ScalarRules.validate("PAR-20", 0));
+        assertRejected("Value for PAR-20 must be an integer between 1 and 168",
+                () -> ScalarRules.validate("PAR-20", 12.5));
+
+        // WHEN / THEN non-blank string
+        assertDoesNotThrow(() -> ScalarRules.validate("PAR-15", "OK"));
+        assertRejected("Value for PAR-15 must be a non-blank string",
+                () -> ScalarRules.validate("PAR-15", "  "));
+        assertRejected("Value for PAR-15 must be a non-blank string",
+                () -> ScalarRules.validate("PAR-15", 30));
+    }
+
+    @Test
+    @DisplayName("StructureRules rejects a key without a structure rule when invoked directly")
+    void structureRules_unsupportedKey_throwsIllegalStateException() {
+        // WHEN the structure rule is applied directly to a scalar key
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> StructureRules.validate("PAR-13", 5));
+
+        // THEN the unsupported key is reported
+        assertEquals("Unsupported structured parameter: PAR-13", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("StructureRules enforces list, map and shape boundaries when invoked directly")
+    void structureRules_boundaries_areEnforced() {
+        // WHEN / THEN level curve boundaries
+        assertDoesNotThrow(() -> StructureRules.validate("PAR-09", List.of(1)));
+        assertDoesNotThrow(() -> StructureRules.validate("PAR-09", Map.of("level", 1)));
+        assertRejected("Level curve (PAR-09) cannot be empty",
+                () -> StructureRules.validate("PAR-09", List.of()));
+        assertRejected("Level curve (PAR-09) cannot be empty",
+                () -> StructureRules.validate("PAR-09", Map.of()));
+        assertRejected("Level curve (PAR-09) format must be an array or map of levels",
+                () -> StructureRules.validate("PAR-09", "flat"));
+
+        // WHEN / THEN composite object boundaries
+        assertDoesNotThrow(() -> StructureRules.validate("PAR-01", Map.of("k", 1)));
+        assertRejected("Value structure for PAR-01 cannot be empty",
+                () -> StructureRules.validate("PAR-01", Map.of()));
+        assertRejected("Value format for PAR-01 must be a valid JSON object or map",
+                () -> StructureRules.validate("PAR-01", 1));
+    }
+
+    @Test
+    @DisplayName("ValueRulesSupport rejects a non-numeric scalar")
+    void valueRulesSupport_requireNumericNonNumber_throwsNumericMessage() {
+        // WHEN a text value is read as a number
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> ValueRulesSupport.requireNumeric("PAR-23", "15"));
+
+        // THEN the data type is reported
+        assertEquals("Data type for PAR-23 must be numeric", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("ValueRulesSupport rejects a null, empty or non-map snapshot")
+    void valueRulesSupport_requireObjectOfNumbersInvalidShape_throwsFormatMessage() {
+        // GIVEN the shared expected message
+        String expected = "Value format for PAR-12 must be a non-empty JSON object";
+
+        // WHEN / THEN a null, an empty map and a list are all rejected
+        assertRejected(expected, () -> ValueRulesSupport.requireObjectOfNumbers("PAR-12", null));
+        assertRejected(expected, () -> ValueRulesSupport.requireObjectOfNumbers("PAR-12", Map.of()));
+        assertRejected(expected, () -> ValueRulesSupport.requireObjectOfNumbers("PAR-12", List.of(1)));
+    }
+
+    @Test
+    @DisplayName("ValueRulesSupport rejects a snapshot whose key is not a String")
+    void valueRulesSupport_nonStringKey_throwsStringKeyMessage() {
+        // GIVEN a map keyed by a number
+        Map<Object, Object> withNonStringKey = new HashMap<>();
+        withNonStringKey.put(1, 2);
+
+        // WHEN the fields are read
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> ValueRulesSupport.requireObjectOfNumbers("PAR-12", withNonStringKey));
+
+        // THEN the key type is reported
+        assertEquals("Value keys for PAR-12 must be strings", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("ValueRulesSupport rejects a non-numeric field value")
+    void valueRulesSupport_nonNumericField_throwsNumericFieldMessage() {
+        // GIVEN a map with a text value
+        Map<String, Object> value = new HashMap<>();
+        value.put("initialLives", "3");
+
+        // WHEN the fields are read
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> ValueRulesSupport.requireObjectOfNumbers("PAR-12", value));
+
+        // THEN the field type is reported
+        assertEquals("Value fields for PAR-12 must be numeric", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("ValueRulesSupport rejects a missing required field")
+    void valueRulesSupport_requireFieldMissing_throwsMissingFieldMessage() {
+        // GIVEN a field map without the requested field
+        Map<String, Number> fields = Map.of("dimension", 10);
+
+        // WHEN the average field is read
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> ValueRulesSupport.requireField("PAR-14", fields, "average"));
+
+        // THEN the missing field is reported
+        assertEquals("Value for PAR-14 is missing field 'average'", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("LivesRules enforces the zero and int-max boundaries when invoked directly")
+    void livesRules_boundaries_areEnforced() {
+        // GIVEN the shared expected message
+        String expected = "Value for PAR-12 must satisfy 0 <= initialLives <= maxLives (integers)";
+
+        // WHEN / THEN accepted and rejected boundaries
+        assertDoesNotThrow(() -> LivesRules.validate("PAR-12",
+                Map.of("initialLives", 0, "maxLives", Integer.MAX_VALUE)));
+        assertRejected(expected, () -> LivesRules.validate("PAR-12",
+                Map.of("initialLives", 0, "maxLives", (long) Integer.MAX_VALUE + 1)));
+        assertRejected(expected, () -> LivesRules.validate("PAR-12",
+                Map.of("initialLives", (long) Integer.MAX_VALUE + 1, "maxLives", (long) Integer.MAX_VALUE + 1)));
+        assertRejected(expected, () -> LivesRules.validate("PAR-12",
+                Map.of("initialLives", -1, "maxLives", Integer.MAX_VALUE)));
+        assertRejected(expected, () -> LivesRules.validate("PAR-12",
+                Map.of("initialLives", 0, "maxLives", -1)));
+        assertRejected(expected, () -> LivesRules.validate("PAR-12",
+                Map.of("initialLives", 3.5, "maxLives", 4)));
+        assertRejected(expected, () -> LivesRules.validate("PAR-12",
+                Map.of("initialLives", 0, "maxLives", 4.5)));
+        assertRejected(expected, () -> LivesRules.validate("PAR-12",
+                Map.of("initialLives", 5, "maxLives", 4)));
+    }
+
+    @Test
+    @DisplayName("Par14ToleranceRules enforces the average and dimension boundaries when invoked directly")
+    void par14ToleranceRules_boundaries_areEnforced() {
+        // GIVEN the shared expected message
+        String expected = "Value for PAR-14 must satisfy 0 < average <= dimension <= 100";
+
+        // WHEN / THEN accepted and rejected boundaries
+        assertDoesNotThrow(() -> Par14ToleranceRules.validate("PAR-14", Map.of("average", 1, "dimension", 100)));
+        assertRejected(expected, () -> Par14ToleranceRules.validate("PAR-14", Map.of("average", 5, "dimension", 0)));
+        assertRejected(expected, () -> Par14ToleranceRules.validate("PAR-14", Map.of("average", 5, "dimension", -1)));
+        assertRejected(expected, () -> Par14ToleranceRules.validate("PAR-14", Map.of("average", 0, "dimension", 0)));
+        assertRejected(expected, () -> Par14ToleranceRules.validate("PAR-14",
+                Map.of("average", 100.5, "dimension", 100.5)));
+        assertRejected(expected, () -> Par14ToleranceRules.validate("PAR-14", Map.of("average", 101, "dimension", 101)));
     }
 }

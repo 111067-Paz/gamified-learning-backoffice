@@ -32,6 +32,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -564,5 +565,95 @@ class GlobalParameterServiceImplTest {
         InvalidParameterValueException ex23High = assertThrows(InvalidParameterValueException.class,
                 () -> globalParameterService.update("PAR-23", new UpdateParameterRequestDto(121, "Above max"), "k", "admin"));
         assertEquals("Value for PAR-23 must be an integer between 1 and 120", ex23High.getMessage());
+    }
+
+    @Test
+    @DisplayName("update with a composite value snapshots both the old and the new map")
+    void update_compositeValue_snapshotsBothMaps() {
+        // GIVEN a PAR-12 lives parameter updated with another map
+        String key = "PAR-12";
+        GlobalParameter param12 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(Map.of("initialLives", 3, "maxLives", 3))
+                .version(1)
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(Map.of("initialLives", 5, "maxLives", 5))
+                .reason("Lives rebalanced")
+                .build();
+        when(idempotencyKeyGuard.findCached("idem-map")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param12));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> {
+            GlobalParameter parameter = invocation.getArgument(0);
+            parameter.setVersion(2);
+            return parameter;
+        });
+
+        // WHEN
+        globalParameterService.update(key, request, "idem-map", "admin");
+
+        // THEN both composite snapshots keep every entry
+        ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
+                ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        AdministrativeAuditEventDto capturedAudit = auditCaptor.getValue();
+        assertEquals(Map.of("initialLives", 3, "maxLives", 3), capturedAudit.getOldValue());
+        assertEquals(Map.of("initialLives", 5, "maxLives", 5), capturedAudit.getNewValue());
+    }
+
+    @Test
+    @DisplayName("update with a null previous value snapshots a null old value")
+    void update_nullPreviousValue_snapshotsNullOldValue() {
+        // GIVEN a parameter whose current value is null
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key)
+                .value(null)
+                .version(1)
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(5)
+                .reason("Initial value")
+                .build();
+        when(idempotencyKeyGuard.findCached("idem-null")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.update(key, request, "idem-null", "admin");
+
+        // THEN the old value is null and the new one is the scalar snapshot
+        ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
+                ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        assertNull(auditCaptor.getValue().getOldValue());
+        assertEquals(Map.of("value", 5), auditCaptor.getValue().getNewValue());
+    }
+
+    @Test
+    @DisplayName("update tolerates a saved value that came back null and snapshots an empty map")
+    void update_savedValueNull_snapshotsEmptyMap() {
+        // GIVEN the repository returns an entity whose value is null after the flush
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder().paramKey(key).value(3).version(1).build();
+        GlobalParameter flushedWithoutValue = GlobalParameter.builder().paramKey(key).value(null).version(2).build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(5)
+                .reason("Defensive snapshot")
+                .build();
+        when(idempotencyKeyGuard.findCached("idem-empty")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenReturn(flushedWithoutValue);
+
+        // WHEN
+        globalParameterService.update(key, request, "idem-empty", "admin");
+
+        // THEN the null new value is snapshotted as an empty map
+        ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
+                ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        assertEquals(Map.of("value", 3), auditCaptor.getValue().getOldValue());
+        assertNotNull(auditCaptor.getValue().getNewValue());
+        assertTrue(auditCaptor.getValue().getNewValue().isEmpty());
     }
 }

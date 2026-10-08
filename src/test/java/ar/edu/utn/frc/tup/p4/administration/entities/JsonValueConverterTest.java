@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -69,5 +70,30 @@ class JsonValueConverterTest {
 
         // THEN an IllegalArgumentException is raised
         assertThrows(IllegalArgumentException.class, parse);
+    }
+
+    @Test
+    @DisplayName("a value Jackson cannot serialize is rejected with the serialization message")
+    void convertToDatabaseColumn_nonSerializableValue_throwsIllegalArgumentException() {
+        // GIVEN a bare Object, which Jackson refuses to serialize by default
+
+        // WHEN it is written to the database column
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> converter.convertToDatabaseColumn(new Object()));
+
+        // THEN the serialization failure is reported
+        assertEquals("Cannot serialize the parameter value", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("every supported shape round-trips: text, boolean and list")
+    void convertToDatabaseColumn_supportedShapes_roundTrip() {
+        // WHEN / THEN text
+        assertEquals("ACTIVE", converter.convertToEntityAttribute(converter.convertToDatabaseColumn("ACTIVE")));
+        // WHEN / THEN boolean
+        assertEquals(true, converter.convertToEntityAttribute(converter.convertToDatabaseColumn(true)));
+        // WHEN / THEN list
+        assertEquals(List.of(1, 2), converter.convertToEntityAttribute(
+                converter.convertToDatabaseColumn(List.of(1, 2))));
     }
 }

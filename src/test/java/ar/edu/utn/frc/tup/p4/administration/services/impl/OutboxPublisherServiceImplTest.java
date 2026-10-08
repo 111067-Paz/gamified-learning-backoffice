@@ -514,4 +514,26 @@ class OutboxPublisherServiceImplTest {
         assertThat(newerOfKey.getStatus()).isEqualTo(OutboxStatus.PENDING);
         verify(outboxMessageRepository, never()).save(newerOfKey);
     }
+
+    @Test
+    @DisplayName("An interrupted DLT send restores the interrupt flag and keeps the row PENDING")
+    void publishPendingMessages_dltSendInterrupted_restoresTheInterruptFlagAndKeepsTheRowPending() {
+        // GIVEN the row exhausted its retries and the DLT send never completes
+        OutboxMessage message = pendingMessage(PARAM_KEY);
+        message.setRetryCount(MAX_RETRIES - 1);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message));
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(rejected());
+        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenReturn(new CompletableFuture<>());
+        Thread.currentThread().interrupt();
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN the interrupt is restored and the row stays PENDING
+        assertThat(Thread.interrupted()).isTrue();
+        assertThat(message.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        verify(outboxMessageRepository, never()).save(any(OutboxMessage.class));
+    }
 }

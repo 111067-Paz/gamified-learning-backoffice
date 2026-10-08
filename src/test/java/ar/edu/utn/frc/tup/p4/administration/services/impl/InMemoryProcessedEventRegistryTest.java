@@ -100,4 +100,43 @@ class InMemoryProcessedEventRegistryTest {
         assertThat(accepted).isTrue();
         assertThat(registry.processedCount()).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("An event without a version is accepted and skips the version tracking")
+    void shouldProcess_nullVersion_acceptsWithoutRecordingVersion() {
+        // GIVEN a known parameter key with a recorded version
+
+        // WHEN an event of the same parameter carries no version
+        boolean accepted = registry.shouldProcess("evt-null-version", "xp_base_dificultad", null);
+
+        // THEN it is accepted and not discarded by the version check
+        assertThat(accepted).isTrue();
+        assertThat(registry.processedCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A null version is accepted even when the parameter already recorded a version")
+    void shouldProcess_nullVersionWithRecordedParameter_accepts() {
+        // GIVEN
+        registry.shouldProcess("evt-1", "xp_base_dificultad", 5);
+
+        // WHEN
+        boolean accepted = registry.shouldProcess("evt-2", "xp_base_dificultad", null);
+
+        // THEN
+        assertThat(accepted).isTrue();
+    }
+
+    @Test
+    @DisplayName("A negative version older than the recorded one is discarded")
+    void shouldProcess_negativeVersion_discardsIt() {
+        // GIVEN
+        registry.shouldProcess("evt-1", "xp_base_dificultad", 1);
+
+        // WHEN
+        boolean accepted = registry.shouldProcess("evt-2", "xp_base_dificultad", -1);
+
+        // THEN
+        assertThat(accepted).isFalse();
+    }
 }
