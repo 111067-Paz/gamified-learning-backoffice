@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.http.Fault;
 import java.time.Instant;
 import java.util.List;
@@ -25,6 +26,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClient;
 
@@ -37,10 +40,12 @@ import static com.github.tomakehurst.wiremock.client.WireMock.noContent;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -58,6 +63,12 @@ class T07LlmProviderClientTest {
 
     private static final String ADMIN = "/api/llm/admin";
     private static final UUID CREDENTIAL_ID = UUID.fromString("9b1e2c3a-0000-4000-8000-000000000020");
+    private static final String CREDENTIALS_URL = ADMIN + "/provider-credentials";
+    private static final String DISCOVER_MODELS_URL = CREDENTIALS_URL + "/" + CREDENTIAL_ID + "/discover-models";
+    private static final String TEST_MODEL_URL = CREDENTIALS_URL + "/" + CREDENTIAL_ID + "/test-model";
+    private static final String SECRET_API_KEY = "sk-secret-12345";
+    private static final String CREDENTIAL_DISABLED_DETAIL = "The provider credential is disabled";
+    private static final String CREDENTIAL_NOT_FOUND_DETAIL = "Provider credential not found";
 
     private static final String PROVIDER_SNAKE_JSON = """
             {
@@ -132,10 +143,10 @@ class T07LlmProviderClientTest {
             """;
 
     private WireMockServer gateway;
+    private ObjectMapper objectMapper;
     private T07LlmProviderClient client;
     private RestClient restClient;
     private T07ErrorTranslator translator;
-    private ObjectMapper objectMapper;
 
     @BeforeEach
     void setUp() {
@@ -652,5 +663,174 @@ class T07LlmProviderClientTest {
         // THEN the default mapper parses the response through the aliases
         assertEquals(1, providers.size());
         assertEquals("openai", providers.get(0).getProviderKey());
+    }
+
+    @Test
+    @DisplayName("Discovering models with a disabled credential maps the T07 409 to CONFLICT with its detail")
+    void discoverProviderModels_credentialNotActive_throwsConflictWithDetail() {
+        // GIVEN T07 answers 409 because the credential is disabled
+        gateway.stubFor(post(urlEqualTo(DISCOVER_MODELS_URL))
+                .willReturn(problem(409, "provider_credential_not_active", CREDENTIAL_DISABLED_DETAIL)));
+
+        // WHEN the discovery is requested
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.discoverProviderModels(CREDENTIAL_ID));
+
+        // THEN the conflict reaches the ADMIN with the reason of T07
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertTrue(exception.getReason().contains(CREDENTIAL_DISABLED_DETAIL));
+    }
+
+    @Test
+    @DisplayName("Testing a model with a disabled credential maps the T07 409 to CONFLICT with its detail")
+    void testProviderModel_credentialNotActive_throwsConflictWithDetail() {
+        // GIVEN T07 answers 409 because the credential is disabled
+        gateway.stubFor(post(urlEqualTo(TEST_MODEL_URL))
+                .willReturn(problem(409, "provider_credential_not_active", CREDENTIAL_DISABLED_DETAIL)));
+
+        // WHEN the connectivity test is requested
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.testProviderModel(CREDENTIAL_ID, gpt4oTestRequest()));
+
+        // THEN the conflict reaches the ADMIN with the reason of T07
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertTrue(exception.getReason().contains(CREDENTIAL_DISABLED_DETAIL));
+    }
+
+    @Test
+    @DisplayName("Discovering models of an unknown credential maps the T07 404 to NOT_FOUND")
+    void discoverProviderModels_unknownCredential_throwsNotFound() {
+        // GIVEN T07 does not know the credential
+        gateway.stubFor(post(urlEqualTo(DISCOVER_MODELS_URL))
+                .willReturn(problem(404, "not_found", CREDENTIAL_NOT_FOUND_DETAIL)));
+
+        // WHEN the discovery is requested
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.discoverProviderModels(CREDENTIAL_ID));
+
+        // THEN the ADMIN gets a 404 with the reason of T07
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertTrue(exception.getReason().contains(CREDENTIAL_NOT_FOUND_DETAIL));
+    }
+
+    @Test
+    @DisplayName("Testing a model of an unknown credential maps the T07 404 to NOT_FOUND")
+    void testProviderModel_unknownCredential_throwsNotFound() {
+        // GIVEN T07 does not know the credential
+        gateway.stubFor(post(urlEqualTo(TEST_MODEL_URL))
+                .willReturn(problem(404, "not_found", CREDENTIAL_NOT_FOUND_DETAIL)));
+
+        // WHEN the connectivity test is requested
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.testProviderModel(CREDENTIAL_ID, gpt4oTestRequest()));
+
+        // THEN the ADMIN gets a 404 with the reason of T07
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertTrue(exception.getReason().contains(CREDENTIAL_NOT_FOUND_DETAIL));
+    }
+
+    @ParameterizedTest(name = "T07 answers {0}")
+    @ValueSource(ints = {400, 422})
+    @DisplayName("Creating a credential that T07 rejects as invalid maps to BAD_REQUEST")
+    void createProviderCredential_validationError_throwsBadRequest(int upstreamStatus) {
+        // GIVEN T07 rejects the body with a validation_error
+        gateway.stubFor(post(urlEqualTo(CREDENTIALS_URL))
+                .willReturn(problem(upstreamStatus, "validation_error", "display_name is invalid")));
+
+        // WHEN the credential is created
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.createProviderCredential(createCredentialRequest()));
+
+        // THEN both 400 and 422 reach the ADMIN as a 400
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertTrue(exception.getReason().contains("display_name is invalid"));
+    }
+
+    @Test
+    @DisplayName("Creating a credential while T07 is unavailable maps to 503 and is not retried")
+    void createProviderCredential_t07Down_throws503WithoutRetry() {
+        // GIVEN T07 answers 503
+        gateway.stubFor(post(urlEqualTo(CREDENTIALS_URL))
+                .willReturn(aResponse().withStatus(503)));
+
+        // WHEN the credential is created
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.createProviderCredential(createCredentialRequest()));
+
+        // THEN the ADMIN gets a 503 and the write reached T07 exactly once
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        gateway.verify(1, postRequestedFor(urlEqualTo(CREDENTIALS_URL)));
+    }
+
+    @Test
+    @DisplayName("Testing a model while the provider is down maps the T07 503 to SERVICE_UNAVAILABLE")
+    void testProviderModel_providerUnavailable503_throws503() {
+        // GIVEN T07 reports the LLM provider as unavailable with a 503
+        gateway.stubFor(post(urlEqualTo(TEST_MODEL_URL))
+                .willReturn(problem(503, "provider_unavailable", "The provider did not answer")));
+
+        // WHEN the connectivity test is requested
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.testProviderModel(CREDENTIAL_ID, gpt4oTestRequest()));
+
+        // THEN the ADMIN is told to try again later
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Testing a model the provider rejects maps the T07 422 validation_error to BAD_REQUEST with its detail")
+    void testProviderModel_provider422ValidationError_throwsBadRequest() {
+        // GIVEN T07 answers 422 because the provider rejected the submitted credential
+        gateway.stubFor(post(urlEqualTo(TEST_MODEL_URL))
+                .willReturn(problem(422, "validation_error", "The provider answered HTTP 401")));
+
+        // WHEN the connectivity test is requested
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.testProviderModel(CREDENTIAL_ID, gpt4oTestRequest()));
+
+        // THEN it is an input error of the ADMIN, with the reason of T07
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertTrue(exception.getReason().contains("The provider answered HTTP 401"));
+    }
+
+    @Test
+    @DisplayName("A credential answer that echoes secret fields never exposes the API key")
+    void createProviderCredential_t07EchoesSecrets_apiKeyIsNotExposed() throws Exception {
+        // GIVEN T07 answers the credential plus a secrets block and a masked key
+        String echoedBody = CREDENTIAL_SNAKE_JSON.replaceFirst("\\}\\s*$",
+                ", \"secrets\": {\"apiKey\": \"" + SECRET_API_KEY + "\"}, \"masked_key\": \"sk-****2345\"}");
+        gateway.stubFor(post(urlEqualTo(CREDENTIALS_URL))
+                .willReturn(okJson(echoedBody)));
+
+        // WHEN the credential is created
+        ProviderCredentialSummaryDto created = client.createProviderCredential(createCredentialRequest());
+
+        // THEN the returned DTO, once serialized for the frontend, carries no key material
+        String serialized = objectMapper.writeValueAsString(created);
+        assertEquals(CREDENTIAL_ID, created.getCredentialId());
+        assertFalse(serialized.contains(SECRET_API_KEY));
+        assertFalse(serialized.contains("secrets"));
+    }
+
+    private static ResponseDefinitionBuilder problem(int status, String errorCode, String detail) {
+        return aResponse()
+                .withStatus(status)
+                .withHeader("Content-Type", "application/problem+json")
+                .withBody("{\"type\":\"about:blank\",\"title\":\"T07 problem\",\"status\":" + status
+                        + ",\"error\":\"" + errorCode + "\",\"detail\":\"" + detail + "\"}");
+    }
+
+    private static CreateProviderCredentialRequestDto createCredentialRequest() {
+        return CreateProviderCredentialRequestDto.builder()
+                .providerKey("openai")
+                .displayName("Prod OpenAI Key")
+                .secrets(Map.of("apiKey", SECRET_API_KEY))
+                .build();
+    }
+
+    private static TestModelRequestDto gpt4oTestRequest() {
+        return TestModelRequestDto.builder()
+                .modelId("gpt-4o")
+                .build();
     }
 }

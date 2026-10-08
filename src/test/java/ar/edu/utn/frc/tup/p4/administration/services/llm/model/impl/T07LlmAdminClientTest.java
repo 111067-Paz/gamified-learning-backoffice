@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07RestClientFac
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.http.Fault;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +36,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.notMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,7 +50,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Tests of the real {@link T07LlmAdminClient} against a WireMock Gateway
- * (contract §2.3): the five operations answer what T07 answers and upstream
+ * (contract Â§2.3): the five operations answer what T07 answers and upstream
  * errors map to {@link LlmModelException}.
  */
 @Tag("unit")
@@ -62,6 +64,12 @@ class T07LlmAdminClientTest {
 
     /** Credential id used in the deploy stub. */
     private static final UUID CREDENTIAL_ID = UUID.fromString("9b1e2c3a-0000-4000-8000-000000000020");
+
+    /** Activate endpoint of the model used in the stubs. */
+    private static final String ACTIVATE_URL = ADMIN + "/evaluator-models/" + MODEL_ID + "/activate";
+
+    /** Deploy endpoint of the credential used in the stubs. */
+    private static final String DEPLOY_URL = ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/deployments";
 
     /** Evaluator model as T07 answers. */
     private static final String MODEL_JSON = """
@@ -381,5 +389,152 @@ class T07LlmAdminClientTest {
         // THEN only the readable model is listed
         assertEquals(1, models.size());
         assertEquals(MODEL_ID, models.get(0).getId());
+    }
+
+    @Test
+    @DisplayName("Activating a model sends the Backoffice service token as Bearer")
+    void activateModel_t07Accepts_sendsTheServiceToken() {
+        // GIVEN T07 accepts the activation
+        gateway.stubFor(post(urlEqualTo(ACTIVATE_URL))
+                .willReturn(okJson(MODEL_JSON)));
+
+        // WHEN the model is activated
+        client.activateModel(MODEL_ID);
+
+        // THEN the single call carried the token of the Backoffice
+        gateway.verify(1, postRequestedFor(urlEqualTo(ACTIVATE_URL))
+                .withHeader("Authorization", equalTo("Bearer tok-1")));
+    }
+
+    @Test
+    @DisplayName("Activating a model while T07 answers 503 maps to SERVICE_UNAVAILABLE and is not retried")
+    void activateModel_t07Down_throws503WithoutRetry() {
+        // GIVEN T07 answers 503
+        gateway.stubFor(post(urlEqualTo(ACTIVATE_URL))
+                .willReturn(aResponse().withStatus(503)));
+
+        // WHEN the activation is attempted
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.activateModel(MODEL_ID));
+
+        // THEN the ADMIN gets a 503 and the activation reached T07 exactly once
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        gateway.verify(1, postRequestedFor(urlEqualTo(ACTIVATE_URL)));
+    }
+
+    @Test
+    @DisplayName("Activating a model when the connection to T07 is reset maps to 503 and is not retried")
+    void activateModel_connectionReset_throws503WithoutRetry() {
+        // GIVEN the connection to T07 is reset during the activation
+        gateway.stubFor(post(urlEqualTo(ACTIVATE_URL))
+                .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+        // WHEN the activation is attempted
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.activateModel(MODEL_ID));
+
+        // THEN the unreachable T07 answers 503 and no second activation was sent
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+        gateway.verify(1, postRequestedFor(urlEqualTo(ACTIVATE_URL)));
+    }
+
+    @Test
+    @DisplayName("Activating an unknown model maps the T07 404 to NOT_FOUND, not to an empty result")
+    void activateModel_unknownModel_throwsNotFound() {
+        // GIVEN T07 does not know the model
+        gateway.stubFor(post(urlEqualTo(ACTIVATE_URL))
+                .willReturn(problem(404, "not_found", "Model not found")));
+
+        // WHEN the activation is attempted
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.activateModel(MODEL_ID));
+
+        // THEN the ADMIN gets a 404 with the reason of T07
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertTrue(exception.getReason().contains("Model not found"));
+    }
+
+    @Test
+    @DisplayName("Activating a disabled model maps the T07 409 deployment_disabled to CONFLICT with its detail")
+    void activateModel_deploymentDisabled_throwsConflictWithDetail() {
+        // GIVEN T07 rejects the activation because the deployment is disabled
+        gateway.stubFor(post(urlEqualTo(ACTIVATE_URL))
+                .willReturn(problem(409, "deployment_disabled", "The deployment is disabled")));
+
+        // WHEN the activation is attempted
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.activateModel(MODEL_ID));
+
+        // THEN the conflict reaches the ADMIN with the reason of T07
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertTrue(exception.getReason().contains("The deployment is disabled"));
+    }
+
+    @Test
+    @DisplayName("Activating a model when T07 refuses the service token maps to BAD_GATEWAY")
+    void activateModel_t07RejectsCredentials_throws502() {
+        // GIVEN T07 refuses the service token of the Backoffice
+        gateway.stubFor(post(urlEqualTo(ACTIVATE_URL))
+                .willReturn(aResponse().withStatus(401)));
+
+        // WHEN the activation is attempted
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.activateModel(MODEL_ID));
+
+        // THEN it is our credential problem, not a login problem of the ADMIN
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+        // the 401 renews the token and the same activation is sent once more
+        gateway.verify(2, postRequestedFor(urlEqualTo(ACTIVATE_URL)));
+    }
+
+    @Test
+    @DisplayName("Deploying a model with a disabled credential maps the T07 409 to CONFLICT with its detail")
+    void deployModel_credentialNotActive_throwsConflictWithDetail() {
+        // GIVEN T07 rejects the deployment because the credential is disabled
+        gateway.stubFor(post(urlEqualTo(DEPLOY_URL))
+                .willReturn(problem(409, "provider_credential_not_active", "The credential is disabled")));
+
+        // WHEN the deployment is requested
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.deployModel(deployRequest()));
+
+        // THEN the conflict reaches the ADMIN with the reason of T07
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        assertTrue(exception.getReason().contains("The credential is disabled"));
+    }
+
+    @Test
+    @DisplayName("Deploying a model with an unknown credential maps the T07 404 to NOT_FOUND")
+    void deployModel_unknownCredential_throwsNotFound() {
+        // GIVEN T07 does not know the credential
+        gateway.stubFor(post(urlEqualTo(DEPLOY_URL))
+                .willReturn(problem(404, "not_found", "Credential not found")));
+
+        // WHEN the deployment is requested
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.deployModel(deployRequest()));
+
+        // THEN the ADMIN gets a 404 with the reason of T07
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        assertTrue(exception.getReason().contains("Credential not found"));
+    }
+
+    private static ResponseDefinitionBuilder problem(int status, String errorCode, String detail) {
+        return aResponse()
+                .withStatus(status)
+                .withHeader("Content-Type", "application/problem+json")
+                .withBody("{\"type\":\"about:blank\",\"title\":\"T07 problem\",\"status\":" + status
+                        + ",\"error\":\"" + errorCode + "\",\"detail\":\"" + detail + "\"}");
+    }
+
+    private static DeployModelRequestDto deployRequest() {
+        return DeployModelRequestDto.builder()
+                .credentialId(CREDENTIAL_ID)
+                .modelName("gpt-4o-mini")
+                .modelVersion("2024-07-18")
+                .function(LlmFunction.EVALUATOR)
+                .temperature(new BigDecimal("0.2"))
+                .maxTokens(800)
+                .build();
     }
 }
