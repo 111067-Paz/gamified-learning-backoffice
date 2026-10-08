@@ -74,6 +74,11 @@ class ChallengeEventConsumerTest {
             + "\"payload\":\"not-an-object\"}";
     private static final String NON_UUID_EVENT_ID = "{\"eventId\":\"evt-1\",\"eventType\":\"CHALLENGE_COMPLETED\","
             + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:20:00Z\",\"payload\":{}}";
+    private static final String MISSING_EVENT_TYPE = "{\"eventId\":\"4b1e2c3d-0008-4a5b-8c6d-000000000008\","
+            + "\"producer\":\"tema-03-challenges-service\",\"payload\":{}}";
+    private static final String BLANK_PRODUCER = "{\"eventId\":\"4b1e2c3d-0009-4a5b-8c6d-000000000009\","
+            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"eventVersion\":1,\"timestamp\":\"2026-10-04T15:20:00Z\","
+            + "\"producer\":\"   \",\"payload\":{\"userId\":\"alu-1\",\"courseId\":\"cur-1\"}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
@@ -199,6 +204,31 @@ class ChallengeEventConsumerTest {
 
         // THEN
         verify(deadLetterPublisher).publish(TOPIC, "alu-1", MISSING_PRODUCER, "envelope without producer");
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verifyNoInteractions(processedEventRegistry, rawEnvelopeIngestor);
+    }
+
+    @Test
+    @DisplayName("An envelope without eventType is sent to the DLT, never reaches the registry")
+    void onChallengeEvent_missingEventType_sendsToDlt() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", MISSING_EVENT_TYPE));
+
+        // THEN
+        verify(deadLetterPublisher).publish(TOPIC, "alu-1", MISSING_EVENT_TYPE,
+                "envelope without eventId/eventType");
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verifyNoInteractions(processedEventRegistry, rawEnvelopeIngestor);
+    }
+
+    @Test
+    @DisplayName("A blank producer cannot be attributed: sent to the DLT, never reaches the registry")
+    void onChallengeEvent_blankProducer_sendsToDlt() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", BLANK_PRODUCER));
+
+        // THEN
+        verify(deadLetterPublisher).publish(TOPIC, "alu-1", BLANK_PRODUCER, "envelope without producer");
         verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
         verifyNoInteractions(processedEventRegistry, rawEnvelopeIngestor);
     }
@@ -387,5 +417,24 @@ class ChallengeEventConsumerTest {
         // WHEN / THEN
         assertThatThrownBy(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD)))
                 .isInstanceOf(DeadLetterPublishException.class);
+    }
+
+    @Test
+    @DisplayName("A blank producer is not the engine")
+    void isEngineProducer_blank_returnsFalse() {
+        assertThat(ChallengeEventConsumer.isEngineProducer("   ")).isFalse();
+    }
+
+    @Test
+    @DisplayName("An engine producer written in upper case with blanks is still handled as T03")
+    void onChallengeEvent_engineProducerWithSpacesAndCase_staysT03() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", envelopeFrom("  TEMA-03-CHALLENGES-SERVICE  ")));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
     }
 }

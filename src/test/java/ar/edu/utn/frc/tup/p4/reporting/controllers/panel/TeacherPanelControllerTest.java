@@ -23,6 +23,8 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
+import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -39,12 +41,15 @@ class TeacherPanelControllerTest {
     @Mock
     private TeacherPanelService teacherPanelService;
 
+    private TeacherPanelController teacherPanelController;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
+        teacherPanelController = new TeacherPanelController(teacherPanelService);
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new TeacherPanelController(teacherPanelService))
+                .standaloneSetup(teacherPanelController)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -117,5 +122,46 @@ class TeacherPanelControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.error").value("Forbidden"));
+    }
+
+    @Test
+    @DisplayName("getTeacherPanel with a null courseId throws IllegalArgumentException")
+    void getTeacherPanel_nullCourseId_throwsIllegalArgumentException() {
+        // GIVEN / WHEN / THEN
+        assertThrows(IllegalArgumentException.class, () -> teacherPanelController.getTeacherPanel(null));
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/courses/{courseId}/teacher with no attempts serializes a null rate")
+    void getTeacherPanel_nullApprovalRate_serializesNull() throws Exception {
+        // GIVEN
+        TeacherPanelResponseDto responseDto = TeacherPanelResponseDto.builder()
+                .courseId(COURSE_ID)
+                .students(List.of())
+                .riskDistribution(Map.of(RiskLevel.GREEN, 0L, RiskLevel.YELLOW, 0L, RiskLevel.RED, 0L))
+                .courseApprovalRate(null)
+                .build();
+        when(teacherPanelService.getTeacherPanel(COURSE_ID)).thenReturn(responseDto);
+
+        // WHEN / THEN
+        mockMvc.perform(get("/api/backoffice/reports/courses/{courseId}/teacher", COURSE_ID)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.course_approval_rate").value(nullValue()))
+                .andExpect(jsonPath("$.students").isEmpty());
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/courses/{courseId}/teacher maps an unexpected error to 500")
+    void getTeacherPanel_unexpectedError_returns500() throws Exception {
+        // GIVEN
+        when(teacherPanelService.getTeacherPanel(COURSE_ID))
+                .thenThrow(new RuntimeException("boom"));
+
+        // WHEN / THEN
+        mockMvc.perform(get("/api/backoffice/reports/courses/{courseId}/teacher", COURSE_ID)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.status").value(500));
     }
 }

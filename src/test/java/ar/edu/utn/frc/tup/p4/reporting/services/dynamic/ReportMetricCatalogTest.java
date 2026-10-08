@@ -272,4 +272,36 @@ class ReportMetricCatalogTest {
         // THEN
         assertThrows(NullPointerException.class, describing);
     }
+
+    @Test
+    @DisplayName("A metric awaiting its contract gets a note naming the source theme")
+    void describeAll_awaitingContract_noteNamesTheSourceTeam() {
+        // GIVEN: no contract is known
+        Map<String, ContractStatus> contracts = Map.of();
+
+        // WHEN
+        ReportMetricInfoDto info = byMetric(contracts).get(ReportMetric.ACTIVE_STUDENTS);
+
+        // THEN
+        assertEquals(MetricAvailability.AWAITING_CONTRACT, info.getAvailability());
+        assertNotNull(info.getNote());
+        assertTrue(info.getNote().contains("T03"), "The waiting note must name the source theme");
+    }
+
+    @Test
+    @DisplayName("Describing the catalog twice with the same contracts is stable")
+    void describeAll_calledTwice_isStable() {
+        // GIVEN
+        Map<String, ContractStatus> contracts = Map.of("T03", ContractStatus.AGREED,
+                "T02", ContractStatus.AGREED, "T10", ContractStatus.PENDING);
+
+        // WHEN
+        List<String> first = ReportMetricCatalog.describeAll(contracts).stream()
+                .map(info -> info.getMetric() + ":" + info.getAvailability()).toList();
+        List<String> second = ReportMetricCatalog.describeAll(contracts).stream()
+                .map(info -> info.getMetric() + ":" + info.getAvailability()).toList();
+
+        // THEN
+        assertEquals(first, second);
+    }
 }

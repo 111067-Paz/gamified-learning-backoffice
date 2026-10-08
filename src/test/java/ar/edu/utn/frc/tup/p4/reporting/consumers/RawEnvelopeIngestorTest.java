@@ -41,6 +41,7 @@ class RawEnvelopeIngestorTest {
             + "\"payload\":{\"studentId\":\"alu-1\",\"balance\":120}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
     private static final String MISSING_EVENT_ID = "{\"eventType\":\"BALANCE_CHANGED\",\"payload\":{}}";
+    private static final String MISSING_EVENT_TYPE = "{\"eventId\":\"" + EVENT_ID + "\",\"payload\":{}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
@@ -120,6 +121,18 @@ class RawEnvelopeIngestorTest {
     }
 
     @Test
+    @DisplayName("An envelope without eventType goes to the DLT and never reaches the deduplication")
+    void ingest_missingEventType_sendsToDltAndRecordsDeadLettered() {
+        // WHEN
+        ingestor.ingest(record(MISSING_EVENT_TYPE), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MISSING_EVENT_TYPE), anyString());
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
     @DisplayName("An accepted event type is deduplicated and recorded as processed")
     void ingest_acceptedEventType_recordsProcessed() {
         // GIVEN
@@ -174,6 +187,33 @@ class RawEnvelopeIngestorTest {
 
         // THEN
         assertThat(meterRegistry.find(RawEnvelopeIngestor.DROPPED_METRIC).counter()).isNull();
+    }
+
+    @Test
+    @DisplayName("An empty accepted-type set behaves like no filter and processes the event")
+    void ingest_emptyAcceptedTypeSet_treatsAsNoFilter() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, Set.of());
+
+        // THEN
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("An envelope without a payload is still processed")
+    void ingest_envelopeWithoutPayload_stillProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        String withoutPayload = "{\"eventId\":\"" + EVENT_ID + "\",\"eventType\":\"BALANCE_CHANGED\"}";
+
+        // WHEN
+        ingestor.ingest(record(withoutPayload), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
     }
 
     private double unreadableDrops() {

@@ -111,11 +111,105 @@ class MinimumSampleProviderImplTest {
     }
 
     @Test
+    @DisplayName("getMinimumSample: missing parameter row returns default 5")
+    void getMinimumSample_nullParameter_returnsDefault() {
+        // GIVEN
+        when(globalParameterService.findByKey(MinimumSampleProviderImpl.MINIMUM_SAMPLE_PARAMETER_KEY))
+                .thenReturn(null);
+
+        // WHEN
+        final int sample = provider.getMinimumSample();
+
+        // THEN
+        assertEquals(MinimumSampleProviderImpl.DEFAULT_MINIMUM_SAMPLE, sample);
+    }
+
+    @Test
+    @DisplayName("getMinimumSample: zero numeric string returns default 5")
+    void getMinimumSample_zeroNumericString_returnsDefault() {
+        // GIVEN
+        final ParameterResponseDto dto = new ParameterResponseDto();
+        dto.setValue("0");
+        when(globalParameterService.findByKey(MinimumSampleProviderImpl.MINIMUM_SAMPLE_PARAMETER_KEY))
+                .thenReturn(dto);
+
+        // WHEN
+        final int sample = provider.getMinimumSample();
+
+        // THEN
+        assertEquals(MinimumSampleProviderImpl.DEFAULT_MINIMUM_SAMPLE, sample);
+    }
+
+    @Test
     @DisplayName("getMinimumSample: unexpected runtime exception returns default 5")
     void getMinimumSample_unexpectedException_returnsDefault() {
         // GIVEN
         when(globalParameterService.findByKey(MinimumSampleProviderImpl.MINIMUM_SAMPLE_PARAMETER_KEY))
                 .thenThrow(new RuntimeException("Database error"));
+
+        // WHEN
+        final int sample = provider.getMinimumSample();
+
+        // THEN
+        assertEquals(MinimumSampleProviderImpl.DEFAULT_MINIMUM_SAMPLE, sample);
+    }
+
+    @Test
+    @DisplayName("getMinimumSample: a numeric string with surrounding whitespace is parsed")
+    void getMinimumSample_numericStringWithWhitespace_returnsValue() {
+        // GIVEN
+        final ParameterResponseDto dto = new ParameterResponseDto();
+        dto.setValue("  15  ");
+        when(globalParameterService.findByKey(MinimumSampleProviderImpl.MINIMUM_SAMPLE_PARAMETER_KEY))
+                .thenReturn(dto);
+
+        // WHEN
+        final int sample = provider.getMinimumSample();
+
+        // THEN
+        assertEquals(15, sample);
+    }
+
+    @Test
+    @DisplayName("getMinimumSample: a negative number returns default 5")
+    void getMinimumSample_negativeNumber_returnsDefault() {
+        // GIVEN
+        final ParameterResponseDto dto = new ParameterResponseDto();
+        dto.setValue(-3);
+        when(globalParameterService.findByKey(MinimumSampleProviderImpl.MINIMUM_SAMPLE_PARAMETER_KEY))
+                .thenReturn(dto);
+
+        // WHEN
+        final int sample = provider.getMinimumSample();
+
+        // THEN
+        assertEquals(MinimumSampleProviderImpl.DEFAULT_MINIMUM_SAMPLE, sample);
+    }
+
+    @Test
+    @DisplayName("getMinimumSample: a decimal string is not an integer and returns default 5")
+    void getMinimumSample_decimalString_returnsDefault() {
+        // GIVEN
+        final ParameterResponseDto dto = new ParameterResponseDto();
+        dto.setValue("5.5");
+        when(globalParameterService.findByKey(MinimumSampleProviderImpl.MINIMUM_SAMPLE_PARAMETER_KEY))
+                .thenReturn(dto);
+
+        // WHEN
+        final int sample = provider.getMinimumSample();
+
+        // THEN
+        assertEquals(MinimumSampleProviderImpl.DEFAULT_MINIMUM_SAMPLE, sample);
+    }
+
+    @Test
+    @DisplayName("getMinimumSample: an empty string returns default 5")
+    void getMinimumSample_emptyString_returnsDefault() {
+        // GIVEN
+        final ParameterResponseDto dto = new ParameterResponseDto();
+        dto.setValue("");
+        when(globalParameterService.findByKey(MinimumSampleProviderImpl.MINIMUM_SAMPLE_PARAMETER_KEY))
+                .thenReturn(dto);
 
         // WHEN
         final int sample = provider.getMinimumSample();

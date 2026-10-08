@@ -252,6 +252,84 @@ class ReportTemplateServiceImplTest {
         verifyNoInteractions(courseGuard, reportTemplateRepository);
     }
 
+    @Test
+    @DisplayName("A null owner is rejected before the request is even looked at")
+    void create_nullOwner_isRejected() {
+        // GIVEN
+        ReportTemplateDto request = request("C-1", "C-1");
+
+        // WHEN
+        Executable creating = () -> service.create(null, request);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, creating);
+        verifyNoInteractions(courseGuard, reportTemplateRepository);
+    }
+
+    @Test
+    @DisplayName("A null template name is rejected")
+    void create_nullName_isRejected() {
+        // GIVEN
+        ReportTemplateDto request = request("C-1", "C-1");
+        request.setName(null);
+
+        // WHEN
+        Executable creating = () -> service.create(OWNER, request);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, creating);
+        verifyNoInteractions(courseGuard, reportTemplateRepository);
+    }
+
+    @Test
+    @DisplayName("A blank template name is rejected")
+    void create_blankName_isRejected() {
+        // GIVEN
+        ReportTemplateDto request = request("C-1", "C-1");
+        request.setName("   ");
+
+        // WHEN
+        Executable creating = () -> service.create(OWNER, request);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, creating);
+        verifyNoInteractions(courseGuard, reportTemplateRepository);
+    }
+
+    @Test
+    @DisplayName("A missing configuration is rejected")
+    void create_nullConfig_isRejected() {
+        // GIVEN
+        ReportTemplateDto request = ReportTemplateDto.builder()
+                .name("Weekly approval").courseId("C-1").config(null).build();
+
+        // WHEN
+        Executable creating = () -> service.create(OWNER, request);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, creating);
+        verifyNoInteractions(courseGuard, reportTemplateRepository);
+    }
+
+    @Test
+    @DisplayName("A configuration with null lists is stored with empty lists")
+    void create_configWithNullLists_defaultsToEmpty() {
+        // GIVEN
+        givenSaveAssignsId(11L);
+        ReportConfigDto config = ReportConfigDto.builder().courseId("C-1")
+                .metrics(null).groupBy(null).riskLevels(null).build();
+        ReportTemplateDto request = ReportTemplateDto.builder()
+                .name("Weekly approval").courseId("C-1").config(config).build();
+
+        // WHEN
+        ReportTemplateDto created = service.create(OWNER, request);
+
+        // THEN
+        assertEquals(List.of(), created.getConfig().getMetrics());
+        assertEquals(List.of(), created.getConfig().getGroupBy());
+        assertEquals(List.of(), created.getConfig().getRiskLevels());
+    }
+
     // --------------------------------------------------------------- list
 
     @Test
@@ -425,5 +503,64 @@ class ReportTemplateServiceImplTest {
         ResponseStatusException error = assertThrows(ResponseStatusException.class, marking);
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
         verify(reportTemplateRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("The list of an owner without templates is empty")
+    void list_noTemplates_returnsEmptyList() {
+        // GIVEN
+        when(reportTemplateRepository.findByOwnerIdOrderByFavoriteDescNameAscIdAsc(OWNER))
+                .thenReturn(List.of());
+
+        // WHEN
+        List<ReportTemplateDto> templates = service.list(OWNER);
+
+        // THEN
+        assertTrue(templates.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Marking a favorite as false clears the flag")
+    void setFavorite_false_clearsTheFlag() {
+        // GIVEN
+        ReportTemplate existing = stored(7L, OWNER, "C-1");
+        existing.setFavorite(true);
+        when(reportTemplateRepository.findByIdAndOwnerId(7L, OWNER)).thenReturn(Optional.of(existing));
+        when(reportTemplateRepository.save(existing)).thenReturn(existing);
+
+        // WHEN
+        ReportTemplateDto updated = service.updateFavorite(OWNER, 7L, false);
+
+        // THEN
+        assertFalse(updated.isFavorite());
+    }
+
+    @Test
+    @DisplayName("A blank course only in the configuration is rejected")
+    void create_blankConfigCourse_isRejected() {
+        // GIVEN
+        ReportTemplateDto request = request("C-1", "   ");
+
+        // WHEN
+        Executable creating = () -> service.create(OWNER, request);
+
+        // THEN
+        assertThrows(IllegalArgumentException.class, creating);
+        verifyNoInteractions(courseGuard, reportTemplateRepository);
+    }
+
+    @Test
+    @DisplayName("A template course with surrounding whitespace is trimmed")
+    void create_templateCourseWithWhitespace_isTrimmed() {
+        // GIVEN
+        givenSaveAssignsId(12L);
+
+        // WHEN
+        ReportTemplateDto created = service.create(OWNER, request("  C-1  ", null));
+
+        // THEN
+        verify(courseGuard).authorize("C-1");
+        assertEquals("C-1", created.getCourseId());
+        assertEquals("C-1", created.getConfig().getCourseId());
     }
 }

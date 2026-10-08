@@ -543,6 +543,214 @@ class AlertEvaluatorServiceImplTest {
         verify(alertSystemEvaluator).evaluateAll();
     }
 
+    @Test
+    @DisplayName("evaluateIndicator: global threshold with null requested course is skipped")
+    void evaluateIndicator_globalThresholdNullRequestedCourse_skipsEvaluation() {
+        // GIVEN
+        final AlertThreshold global = buildThreshold(
+                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, null,
+                null, BigDecimal.valueOf(20), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull()).thenReturn(List.of(global));
+
+        // WHEN
+        final List<AlertResponseDto> results = alertEvaluatorService.evaluateIndicator(
+                AlertIndicator.FAILURE_RATE, null, BigDecimal.valueOf(30));
+
+        // THEN
+        assertNotNull(results);
+        assertTrue(results.isEmpty());
+        verify(alertRepository, never()).save(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("evaluateIndicator: global threshold resolves the requested course and evaluates")
+    void evaluateIndicator_globalThresholdWithRequestedCourse_evaluates() {
+        // GIVEN
+        final AlertThreshold global = buildThreshold(
+                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, null,
+                null, BigDecimal.valueOf(20), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull()).thenReturn(List.of(global));
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(any(), eq("C-9"), eq(AlertStatus.ACTIVE)))
+                .thenReturn(Optional.empty());
+
+        final Alert alert = new Alert();
+        alert.setId(UUID.randomUUID());
+        alert.setThreshold(global);
+        alert.setStatus(AlertStatus.ACTIVE);
+        when(alertRepository.save(any(Alert.class))).thenReturn(alert);
+
+        // WHEN
+        final List<AlertResponseDto> results = alertEvaluatorService.evaluateIndicator(
+                AlertIndicator.FAILURE_RATE, "  C-9  ", BigDecimal.valueOf(30));
+
+        // THEN
+        assertNotNull(results);
+        assertEquals(1, results.size());
+        verify(reportScopeResolver).resolve("  C-9  ");
+    }
+
+    @Test
+    @DisplayName("evaluateIndicator: course threshold with null requested course is skipped")
+    void evaluateIndicator_courseThresholdNullRequestedCourse_skipsEvaluation() {
+        // GIVEN
+        final AlertThreshold scoped = buildThreshold(
+                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, COURSE_ID,
+                null, BigDecimal.valueOf(20), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull()).thenReturn(List.of(scoped));
+
+        // WHEN
+        final List<AlertResponseDto> results = alertEvaluatorService.evaluateIndicator(
+                AlertIndicator.FAILURE_RATE, null, BigDecimal.valueOf(30));
+
+        // THEN
+        assertTrue(results.isEmpty());
+        verify(alertRepository, never()).save(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("evaluateIndicator: course threshold mismatch is skipped")
+    void evaluateIndicator_courseThresholdMismatch_skipsEvaluation() {
+        // GIVEN
+        final AlertThreshold scoped = buildThreshold(
+                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, COURSE_ID,
+                null, BigDecimal.valueOf(20), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull()).thenReturn(List.of(scoped));
+
+        // WHEN
+        final List<AlertResponseDto> results = alertEvaluatorService.evaluateIndicator(
+                AlertIndicator.FAILURE_RATE, "OTHER-COURSE", BigDecimal.valueOf(30));
+
+        // THEN
+        assertTrue(results.isEmpty());
+        verify(alertRepository, never()).save(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("getAlerts: repository returns null maps to empty list")
+    void getAlerts_repositoryReturnsNull_returnsEmptyList() {
+        // GIVEN
+        when(alertRepository.findAllByOrderByTriggeredAtDesc()).thenReturn(null);
+
+        // WHEN
+        final List<AlertResponseDto> results = alertEvaluatorService.getAlerts(null, null);
+
+        // THEN
+        assertNotNull(results);
+        assertTrue(results.isEmpty());
+    }
+
+    @Test
+    @DisplayName("scheduledEvaluation: non-empty results are logged and evaluation still delegated")
+    void scheduledEvaluation_nonEmptyResults_delegatesAndLogs() {
+        // GIVEN
+        final AlertResponseDto dto = new AlertResponseDto();
+        dto.setId(UUID.randomUUID());
+        when(alertSystemEvaluator.evaluateAll()).thenReturn(List.of(dto));
+
+        // WHEN
+        alertEvaluatorService.scheduledEvaluation();
+
+        // THEN
+        verify(alertSystemEvaluator).evaluateAll();
+    }
+
+    @Test
+    @DisplayName("evaluateThreshold: enabled threshold with null courseId evaluates against null course")
+    void evaluateThreshold_enabledNullCourseId_evaluatesAgainstNullCourse() {
+        // GIVEN
+        final UUID thresholdId = UUID.randomUUID();
+        final AlertThreshold threshold = buildThreshold(
+                thresholdId, AlertIndicator.FAILURE_RATE, null,
+                null, BigDecimal.valueOf(20), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(thresholdId)).thenReturn(Optional.of(threshold));
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(thresholdId, null, AlertStatus.ACTIVE))
+                .thenReturn(Optional.empty());
+        final Alert saved = new Alert();
+        saved.setId(UUID.randomUUID());
+        saved.setThreshold(threshold);
+        saved.setStatus(AlertStatus.ACTIVE);
+        when(alertRepository.save(any(Alert.class))).thenReturn(saved);
+
+        // WHEN
+        final Optional<AlertResponseDto> result =
+                alertEvaluatorService.evaluateThreshold(thresholdId, BigDecimal.valueOf(30));
+
+        // THEN
+        assertTrue(result.isPresent());
+        verify(alertRepository).findByThresholdIdAndCourseIdAndStatus(thresholdId, null, AlertStatus.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("evaluateIndicator: requested course matches threshold course ignoring case")
+    void evaluateIndicator_courseDiffersOnlyInCase_evaluates() {
+        // GIVEN
+        final AlertThreshold scoped = buildThreshold(
+                UUID.randomUUID(), AlertIndicator.FAILURE_RATE, COURSE_ID,
+                null, BigDecimal.valueOf(20), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull()).thenReturn(List.of(scoped));
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                scoped.getId(), COURSE_ID, AlertStatus.ACTIVE)).thenReturn(Optional.empty());
+
+        final Alert alert = new Alert();
+        alert.setId(UUID.randomUUID());
+        alert.setThreshold(scoped);
+        alert.setStatus(AlertStatus.ACTIVE);
+        when(alertRepository.save(any(Alert.class))).thenReturn(alert);
+
+        // WHEN
+        final List<AlertResponseDto> results = alertEvaluatorService.evaluateIndicator(
+                AlertIndicator.FAILURE_RATE, COURSE_ID.toLowerCase(), BigDecimal.valueOf(30));
+
+        // THEN
+        assertEquals(1, results.size());
+        verify(reportScopeResolver).resolve(COURSE_ID.toLowerCase());
+    }
+
+    @Test
+    @DisplayName("getAlerts: blank course is ignored and filters by status only")
+    void getAlerts_blankCourse_filtersByStatusOnly() {
+        // GIVEN
+        when(alertRepository.findByStatusOrderByTriggeredAtDesc(AlertStatus.ACTIVE))
+                .thenReturn(List.of(new Alert()));
+
+        // WHEN
+        final List<AlertResponseDto> results = alertEvaluatorService.getAlerts(AlertStatus.ACTIVE, "   ");
+
+        // THEN
+        assertEquals(1, results.size());
+        verify(alertRepository).findByStatusOrderByTriggeredAtDesc(AlertStatus.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("resolveAlert: active alert with null details uses the default resolution message")
+    void resolveAlert_activeAlertNullDetails_setsDefaultMessage() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setStatus(AlertStatus.ACTIVE);
+        alert.setCourseId(COURSE_ID);
+        alert.setDetails(null);
+
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+        when(alertRepository.save(alert)).thenReturn(alert);
+
+        // WHEN
+        final AlertResponseDto result = alertEvaluatorService.resolveAlert(alertId);
+
+        // THEN
+        assertNotNull(result);
+        assertEquals("Alert resolved manually by administrator", alert.getDetails());
+        assertEquals(AlertStatus.RESOLVED, result.getStatus());
+    }
+
     private static AlertThreshold buildThreshold(final UUID id, final AlertIndicator indicator,
                                                  final String courseId, final BigDecimal minValue,
                                                  final BigDecimal maxValue, final boolean enabled,

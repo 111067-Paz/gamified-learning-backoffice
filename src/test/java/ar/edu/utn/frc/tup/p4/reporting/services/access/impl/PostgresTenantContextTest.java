@@ -106,6 +106,25 @@ class PostgresTenantContextTest {
     }
 
     @Test
+    @DisplayName("A read-only transaction without a role only sets the course")
+    void apply_readOnlyWithoutRole_setsOnlyTheCourse() {
+        // GIVEN a read-only transaction but no RLS role configured
+        properties.setRlsRole(" ");
+        TransactionSynchronizationManager.setActualTransactionActive(true);
+        TransactionSynchronizationManager.setCurrentTransactionReadOnly(true);
+        when(entityManager.createNativeQuery(PostgresTenantContext.COURSE_SQL)).thenReturn(query);
+        when(query.setParameter(anyInt(), any())).thenReturn(query);
+
+        // WHEN
+        tenantContext.apply(ReportScope.ofCourse("CURS-2W2"));
+
+        // THEN
+        verify(query).setParameter(1, "CURS-2W2");
+        verify(query).getSingleResult();
+        verify(entityManager, never()).createNativeQuery(PostgresTenantContext.COURSE_AND_ROLE_SQL);
+    }
+
+    @Test
     @DisplayName("A transaction that also writes only sets the course: the read-only role would block its writes")
     void apply_writeTransaction_setsOnlyTheCourse() {
         // GIVEN: e.g. the HU09 export request, which saves its job in the same transaction
@@ -167,5 +186,33 @@ class PostgresTenantContextTest {
 
         // WHEN / THEN
         assertFalse(adapter.isMember("CURS-2W2", "prof-1"));
+    }
+
+    @Test
+    @DisplayName("A read-only transaction with a role uses the course-and-role SQL")
+    void apply_readOnlyWithRole_usesCourseAndRoleSql() {
+        // GIVEN
+        givenTransactionAndQuery();
+
+        // WHEN
+        tenantContext.apply(ReportScope.all());
+
+        // THEN
+        verify(entityManager).createNativeQuery(PostgresTenantContext.COURSE_AND_ROLE_SQL);
+        verify(entityManager, never()).createNativeQuery(PostgresTenantContext.COURSE_SQL);
+    }
+
+    @Test
+    @DisplayName("A role with surrounding whitespace is trimmed before it is set")
+    void apply_roleWithWhitespace_isTrimmed() {
+        // GIVEN
+        properties.setRlsRole("  backoffice_rls  ");
+        givenTransactionAndQuery();
+
+        // WHEN
+        tenantContext.apply(ReportScope.ofCourse("CURS-2W2"));
+
+        // THEN
+        verify(query).setParameter(2, "backoffice_rls");
     }
 }

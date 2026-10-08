@@ -243,4 +243,145 @@ class AlertEvaluationEngineTest {
         assertTrue(result.getDetails().contains("Alert resolved manually by administrator"));
         verify(alertRepository).save(alert);
     }
+
+    @Test
+    @DisplayName("resolveManually: active alert with null details uses the default resolution message")
+    void resolveManually_activeAlertWithNullDetails_setsDefaultMessage() {
+        // GIVEN
+        final Alert alert = new Alert();
+        alert.setStatus(AlertStatus.ACTIVE);
+        alert.setDetails(null);
+
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        final Alert result = engine.resolveManually(alert);
+
+        // THEN
+        assertEquals(AlertStatus.RESOLVED, result.getStatus());
+        assertEquals("Alert resolved manually by administrator", result.getDetails());
+        verify(alertRepository).save(alert);
+    }
+
+    @Test
+    @DisplayName("findAlerts: blank course is ignored and filters by status only")
+    void findAlerts_blankCourse_filtersByStatusOnly() {
+        // GIVEN
+        when(alertRepository.findByStatusOrderByTriggeredAtDesc(AlertStatus.ACTIVE))
+                .thenReturn(List.of(new Alert()));
+
+        // WHEN
+        final List<Alert> results = engine.findAlerts(AlertStatus.ACTIVE, "   ");
+
+        // THEN
+        assertEquals(1, results.size());
+        verify(alertRepository).findByStatusOrderByTriggeredAtDesc(AlertStatus.ACTIVE);
+    }
+
+    @Test
+    @DisplayName("evaluate: threshold without boundaries is never breached and returns empty")
+    void evaluate_noBoundaries_returnsEmpty() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setIndicator(AlertIndicator.CSAT_SATISFACTION);
+        threshold.setMinValue(null);
+        threshold.setMaxValue(null);
+
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                threshold.getId(), "C-1", AlertStatus.ACTIVE))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.valueOf(50));
+
+        // THEN
+        assertFalse(result.isPresent());
+        verify(alertRepository, never()).save(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("evaluate: value above maximum with no active alert creates a new active alert")
+    void evaluate_aboveMaxNoActive_createsActiveAlert() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setIndicator(AlertIndicator.DROPOUT_RATE);
+        threshold.setMaxValue(BigDecimal.valueOf(15));
+
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                threshold.getId(), "C-1", AlertStatus.ACTIVE))
+                .thenReturn(Optional.empty());
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.valueOf(16));
+
+        // THEN
+        assertTrue(result.isPresent());
+        assertEquals(AlertStatus.ACTIVE, result.get().getStatus());
+        assertEquals("C-1", result.get().getCourseId());
+        verify(alertRepository).save(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("evaluate: min-only threshold below minimum with no active alert creates a new alert")
+    void evaluate_minOnlyBelowMinNoActive_createsActiveAlert() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setIndicator(AlertIndicator.CSAT_SATISFACTION);
+        threshold.setMinValue(BigDecimal.valueOf(70));
+
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                threshold.getId(), "C-1", AlertStatus.ACTIVE))
+                .thenReturn(Optional.empty());
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.ZERO);
+
+        // THEN
+        assertTrue(result.isPresent());
+        assertEquals(AlertStatus.ACTIVE, result.get().getStatus());
+        assertEquals(BigDecimal.ZERO, result.get().getCurrentValue());
+    }
+
+    @Test
+    @DisplayName("resolveManually: active alert with empty details uses the default resolution message")
+    void resolveManually_activeAlertWithEmptyDetails_setsDefaultMessage() {
+        // GIVEN
+        final Alert alert = new Alert();
+        alert.setStatus(AlertStatus.ACTIVE);
+        alert.setDetails("");
+
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        final Alert result = engine.resolveManually(alert);
+
+        // THEN
+        assertEquals(AlertStatus.RESOLVED, result.getStatus());
+        assertEquals("Alert resolved manually by administrator", result.getDetails());
+        verify(alertRepository).save(alert);
+    }
+
+    @Test
+    @DisplayName("resolveManually: non-empty whitespace details are appended, not replaced")
+    void resolveManually_activeAlertWithWhitespaceDetails_appendsReason() {
+        // GIVEN
+        final Alert alert = new Alert();
+        alert.setStatus(AlertStatus.ACTIVE);
+        alert.setDetails("   ");
+
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        final Alert result = engine.resolveManually(alert);
+
+        // THEN
+        assertEquals(AlertStatus.RESOLVED, result.getStatus());
+        assertEquals("    | Alert resolved manually by administrator", result.getDetails());
+        assertTrue(result.getDetails().contains("Alert resolved manually by administrator"));
+    }
 }

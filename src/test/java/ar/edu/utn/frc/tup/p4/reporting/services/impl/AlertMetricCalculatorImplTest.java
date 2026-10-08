@@ -295,4 +295,205 @@ class AlertMetricCalculatorImplTest {
         assertTrue(courses.contains("CS-102"));
         assertTrue(courses.contains("CS-103"));
     }
+
+    @Test
+    @DisplayName("computeMetric: a null cohort summary makes every repository-backed indicator return null")
+    void computeMetric_nullCohortSummary_returnsNull() {
+        // GIVEN
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(null);
+
+        // WHEN
+        final BigDecimal highRisk = calculator.computeMetric(AlertIndicator.HIGH_RISK_STUDENTS_RATE, COURSE_ID);
+        final BigDecimal failure = calculator.computeMetric(AlertIndicator.FAILURE_RATE, COURSE_ID);
+        final BigDecimal inactivity = calculator.computeMetric(AlertIndicator.INACTIVITY_DAYS, COURSE_ID);
+        final BigDecimal dropout = calculator.computeMetric(AlertIndicator.DROPOUT_RATE, COURSE_ID);
+
+        // THEN
+        assertNull(highRisk);
+        assertNull(failure);
+        assertNull(inactivity);
+        assertNull(dropout);
+    }
+
+    @Test
+    @DisplayName("computeMetric: FAILURE_RATE ignores summaries with null attempts and failed counts")
+    void computeMetric_failureRateNullCounts_returnsZero() {
+        // GIVEN
+        final StudentActivitySummaryDto withNulls = StudentActivitySummaryDto.builder()
+                .studentId("S1").attempts(null).failed(null).build();
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(withNulls));
+
+        // WHEN
+        final BigDecimal rate = calculator.computeMetric(AlertIndicator.FAILURE_RATE, COURSE_ID);
+
+        // THEN
+        assertNotNull(rate);
+        assertEquals(new BigDecimal("0.00"), rate);
+    }
+
+    @Test
+    @DisplayName("computeMetric: INACTIVITY_DAYS keeps the maximum when a later summary is more recent")
+    void computeMetric_inactivityDaysLaterMoreRecent_keepsMaximum() {
+        // GIVEN
+        final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        final StudentActivitySummaryDto older = StudentActivitySummaryDto.builder()
+                .studentId("S1").lastActivityAt(now.minusDays(12)).build();
+        final StudentActivitySummaryDto newer = StudentActivitySummaryDto.builder()
+                .studentId("S2").lastActivityAt(now.minusDays(3)).build();
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(older, newer));
+
+        // WHEN
+        final BigDecimal days = calculator.computeMetric(AlertIndicator.INACTIVITY_DAYS, COURSE_ID);
+
+        // THEN
+        assertNotNull(days);
+        assertEquals(new BigDecimal("12.00"), days);
+    }
+
+    @Test
+    @DisplayName("computeMetric: DROPOUT_RATE counts summaries with null attempts as dropped")
+    void computeMetric_dropoutRateNullAttempts_countsAsDropped() {
+        // GIVEN
+        final StudentActivitySummaryDto withoutAttempts = StudentActivitySummaryDto.builder()
+                .studentId("S1").attempts(null).build();
+        final StudentActivitySummaryDto withAttempts = StudentActivitySummaryDto.builder()
+                .studentId("S2").attempts(5).build();
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(withoutAttempts, withAttempts));
+
+        // WHEN
+        final BigDecimal rate = calculator.computeMetric(AlertIndicator.DROPOUT_RATE, COURSE_ID);
+
+        // THEN
+        assertNotNull(rate);
+        assertEquals(new BigDecimal("50.00"), rate);
+    }
+
+    @Test
+    @DisplayName("computeMetric: an empty cohort summary makes the repository-backed indicators return null")
+    void computeMetric_emptyCohortSummary_returnsNull() {
+        // GIVEN
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of());
+
+        // WHEN
+        final BigDecimal failure = calculator.computeMetric(AlertIndicator.FAILURE_RATE, COURSE_ID);
+        final BigDecimal inactivity = calculator.computeMetric(AlertIndicator.INACTIVITY_DAYS, COURSE_ID);
+        final BigDecimal dropout = calculator.computeMetric(AlertIndicator.DROPOUT_RATE, COURSE_ID);
+
+        // THEN
+        assertNull(failure);
+        assertNull(inactivity);
+        assertNull(dropout);
+    }
+
+    @Test
+    @DisplayName("getAvailableCourses: null answers from both repositories yield an empty list")
+    void getAvailableCourses_nullRepositories_returnsEmptyList() {
+        // GIVEN
+        when(studentActivitySummaryRepository.findDistinctCourseIds()).thenReturn(null);
+        when(cohortRosterRepository.findDistinctCourseIds()).thenReturn(null);
+
+        // WHEN
+        final List<String> courses = calculator.getAvailableCourses();
+
+        // THEN
+        assertNotNull(courses);
+        assertTrue(courses.isEmpty());
+    }
+
+    @Test
+    @DisplayName("computeMetric: HIGH_RISK_STUDENTS_RATE with every student red returns 100.00")
+    void computeMetric_highRiskAllRed_returnsHundred() {
+        // GIVEN
+        final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
+                .studentId("S1").riskLevel(RiskLevel.RED).build();
+        final StudentActivitySummaryDto s2 = StudentActivitySummaryDto.builder()
+                .studentId("S2").riskLevel(RiskLevel.RED).build();
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1, s2));
+
+        // WHEN
+        final BigDecimal rate = calculator.computeMetric(AlertIndicator.HIGH_RISK_STUDENTS_RATE, COURSE_ID);
+
+        // THEN
+        assertNotNull(rate);
+        assertEquals(new BigDecimal("100.00"), rate);
+    }
+
+    @Test
+    @DisplayName("computeMetric: FAILURE_RATE rounds half up to two decimals (1 of 3 -> 33.33)")
+    void computeMetric_failureRateFraction_roundsHalfUp() {
+        // GIVEN
+        final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
+                .studentId("S1").attempts(3).failed(1).build();
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1));
+
+        // WHEN
+        final BigDecimal rate = calculator.computeMetric(AlertIndicator.FAILURE_RATE, COURSE_ID);
+
+        // THEN
+        assertNotNull(rate);
+        assertEquals(new BigDecimal("33.33"), rate);
+    }
+
+    @Test
+    @DisplayName("computeMetric: DROPOUT_RATE with every student at zero attempts returns 100.00")
+    void computeMetric_dropoutAllZeroAttempts_returnsHundred() {
+        // GIVEN
+        final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
+                .studentId("S1").attempts(0).build();
+        final StudentActivitySummaryDto s2 = StudentActivitySummaryDto.builder()
+                .studentId("S2").attempts(0).build();
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1, s2));
+
+        // WHEN
+        final BigDecimal rate = calculator.computeMetric(AlertIndicator.DROPOUT_RATE, COURSE_ID);
+
+        // THEN
+        assertNotNull(rate);
+        assertEquals(new BigDecimal("100.00"), rate);
+    }
+
+    @Test
+    @DisplayName("computeMetric: INACTIVITY_DAYS with a future activity timestamp returns zero")
+    void computeMetric_inactivityFutureTimestamp_returnsZero() {
+        // GIVEN
+        final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
+                .studentId("S1").lastActivityAt(now.plusDays(3)).build();
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1));
+
+        // WHEN
+        final BigDecimal days = calculator.computeMetric(AlertIndicator.INACTIVITY_DAYS, COURSE_ID);
+
+        // THEN
+        assertNotNull(days);
+        assertEquals(new BigDecimal("0.00"), days);
+    }
+
+    @Test
+    @DisplayName("getAvailableCourses: a null activity answer still keeps the roster courses")
+    void getAvailableCourses_nullActivityNonNullRoster_returnsRosterCourses() {
+        // GIVEN
+        when(studentActivitySummaryRepository.findDistinctCourseIds()).thenReturn(null);
+        when(cohortRosterRepository.findDistinctCourseIds()).thenReturn(List.of("CS-900"));
+
+        // WHEN
+        final List<String> courses = calculator.getAvailableCourses();
+
+        // THEN
+        assertNotNull(courses);
+        assertEquals(1, courses.size());
+        assertEquals("CS-900", courses.get(0));
+    }
+
+    @Test
+    @DisplayName("computeMetric: three-arg overload with null indicator returns null")
+    void computeMetric_threeArgNullIndicator_returnsNull() {
+        // GIVEN
+
+        // WHEN
+        final BigDecimal result = calculator.computeMetric(null, COURSE_ID, 5);
+
+        // THEN
+        assertNull(result);
+    }
 }

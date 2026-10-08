@@ -42,6 +42,7 @@ class CourseEventConsumerTest {
             + "\"payload\":{\"courseId\":\"cur-2026-2w2\",\"satisfaccionGeneral\":4.5}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
     private static final String MISSING_EVENT_TYPE = "{\"eventId\":\"4b1e2c3d-0004-4a5b-8c6d-000000000004\",\"payload\":{}}";
+    private static final String MISSING_EVENT_ID = "{\"eventType\":\"ROSTER_UPDATED\",\"payload\":{}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
@@ -113,6 +114,15 @@ class CourseEventConsumerTest {
     }
 
     @Test
+    @DisplayName("An envelope missing eventId is logged, sent to the DLT and never reaches the registry")
+    void onCourseEvent_missingEventId_doesNotReachTheRegistry() {
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(record(null, MISSING_EVENT_ID)))
+                .doesNotThrowAnyException();
+        verifyNoInteractions(processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MISSING_EVENT_ID), anyString());
+    }
+
+    @Test
     @DisplayName("A valid event is never sent to the DLT")
     void onCourseEvent_validEvent_neverSendsToDlt() {
         when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
@@ -165,5 +175,26 @@ class CourseEventConsumerTest {
 
         // THEN
         verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+
+    @Test
+    @DisplayName("An envelope missing eventId is recorded as dead-lettered")
+    void onCourseEvent_missingEventId_recordsDeadLettered() {
+        // WHEN
+        courseEventConsumer.onCourseEvent(record(null, MISSING_EVENT_ID));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+
+    @Test
+    @DisplayName("A malformed envelope keeps the Kafka key when it is forwarded to the DLT")
+    void onCourseEvent_malformedEnvelopeWithKey_keepsTheKeyOnDlt() {
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", MALFORMED_ENVELOPE));
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(MALFORMED_ENVELOPE), anyString());
+        verifyNoInteractions(processedEventRegistry);
     }
 }

@@ -482,4 +482,37 @@ class ReportRunServiceImplTest {
         assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, thrown.getStatusCode());
         verifyNoInteractions(runner);
     }
+
+    @Test
+    @DisplayName("run - first page of size one returns exactly the first row")
+    void run_firstPageSizeOne_returnsFirstRow() {
+        // GIVEN
+        List<ReportRowDto> rows = rows(5);
+        when(runner.run(any(), eq(COURSE))).thenReturn(rows);
+        ReportRunRequestDto request = ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
+                .page(0).size(1).build();
+
+        // WHEN
+        ReportRunResponseDto response = service.run(request);
+
+        // THEN
+        assertEquals(rows.subList(0, 1), response.getRows());
+        assertEquals(5L, response.getTotalElements());
+    }
+
+    @Test
+    @DisplayName("run - a page size of zero returns no rows but keeps the real total")
+    void run_zeroSize_returnsEmptyRowsWithRealTotal() {
+        // GIVEN
+        when(runner.run(any(), eq(COURSE))).thenReturn(rows(5));
+        ReportRunRequestDto request = ReportRunRequestDto.builder().config(config(ACTIVE_STUDENTS))
+                .page(0).size(0).build();
+
+        // WHEN
+        ReportRunResponseDto response = service.run(request);
+
+        // THEN
+        assertEquals(List.of(), response.getRows());
+        assertEquals(5L, response.getTotalElements());
+    }
 }

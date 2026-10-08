@@ -250,11 +250,61 @@ class DataFreshnessProviderImplTest {
     }
 
     @Test
+    @DisplayName("Duplicate stats rows for the same team keep the first one")
+    void freshnessOf_duplicateStatsRows_keepsTheFirst() {
+        // GIVEN: two rows for the same team, the newest one first
+        givenStats(stats("T03", 1L, THRESHOLD), stats("T03", 30L, THRESHOLD));
+
+        // WHEN
+        DataFreshnessDto freshness = provider.freshnessOf(List.of("T03"));
+
+        // THEN: the first row wins, so the report stays fresh
+        assertFalse(freshness.isStale());
+        assertEquals(1, freshness.getSources().size());
+        assertEquals(FreshnessStatus.FRESH, freshness.getSources().get(0).getStatus());
+    }
+
+    @Test
     @DisplayName("A report that declares no source is a programming error")
     void freshnessOf_noSources_throwsIllegalArgument() {
         assertThrows(IllegalArgumentException.class, () -> provider.freshnessOf(null));
         assertThrows(IllegalArgumentException.class, () -> provider.freshnessOf(List.of()));
         assertThrows(IllegalArgumentException.class, () -> provider.freshnessOf(List.of("  ")));
         verifyNoInteractions(ingestionStatsQuery);
+    }
+
+    @Test
+    @DisplayName("A single null team is a programming error too")
+    void freshnessOf_onlyNullTeam_throwsIllegalArgument() {
+        // GIVEN: a collection whose only element is null
+        final List<String> teams = Arrays.asList((String) null);
+
+        // WHEN / THEN
+        assertThrows(IllegalArgumentException.class, () -> provider.freshnessOf(teams));
+        verifyNoInteractions(ingestionStatsQuery);
+    }
+
+    @Test
+    @DisplayName("A row with a last event but no elapsed minutes still reports its status")
+    void freshnessOf_rowWithLastEventButNoMinutes_reportsStatus() {
+        // GIVEN: the aggregated row has not computed the minutes yet
+        final SourceIngestionStatsDto row = SourceIngestionStatsDto.builder()
+                .sourceTeam("T03")
+                .lastEventAt(NOW.minusMinutes(2))
+                .minutesSinceLastEvent(null)
+                .stale(false)
+                .thresholdMinutes(THRESHOLD)
+                .build();
+        givenStats(row);
+
+        // WHEN
+        DataFreshnessDto freshness = provider.freshnessOf(List.of("T03"));
+
+        // THEN
+        assertFalse(freshness.isStale());
+        assertEquals(NOW.minusMinutes(2), freshness.getAsOf());
+        SourceFreshnessDto t03 = freshness.getSources().get(0);
+        assertEquals(FreshnessStatus.FRESH, t03.getStatus());
+        assertNull(t03.getMinutesSinceLastEvent());
     }
 }

@@ -334,6 +334,18 @@ class ReadModelProjectorImplTest {
     }
 
     @Test
+    @DisplayName("An event with a course id longer than the V19 column does not fit")
+    void fitsColumns_courseIdTooLong_returnsFalse() {
+        // GIVEN
+        String longCourseId = "x".repeat(ReadModelProjectorImpl.MAX_ID_LENGTH + 1);
+        IngestedEvent event = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED, "{}", 1);
+
+        // WHEN / THEN
+        assertFalse(ReadModelProjectorImpl.fitsColumns(longCourseId, "u-1", event));
+        assertTrue(ReadModelProjectorImpl.fitsColumns("c-1", "u-1", event));
+    }
+
+    @Test
     @DisplayName("Unreadable events are skipped without failing the batch")
     void projectChallengeBatch_unreadablePayload_skipsIt() {
         // GIVEN
@@ -746,5 +758,57 @@ class ReadModelProjectorImplTest {
         // THEN
         verify(ingestedEventRepository).findProjectableAfter(eq("T02"),
                 eq(ReadModelProjectorImpl.ROSTER_EVENT_TYPES), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("countVerdict: NONE leaves the counters unchanged (activity only)")
+    void countVerdict_none_leavesCountersUnchanged() {
+        // GIVEN
+        StudentActivitySummary summary = new StudentActivitySummary();
+
+        // WHEN
+        ReadModelProjectorImpl.countVerdict(summary, ChallengeVerdict.NONE);
+
+        // THEN
+        assertEquals(0, summary.getAttempts());
+        assertEquals(0, summary.getPassed());
+        assertEquals(0, summary.getFailed());
+    }
+
+    @Test
+    @DisplayName("countVerdict: APPROVED adds one attempt and one pass")
+    void countVerdict_approved_incrementsAttemptsAndPassed() {
+        // GIVEN
+        StudentActivitySummary summary = new StudentActivitySummary();
+
+        // WHEN
+        ReadModelProjectorImpl.countVerdict(summary, ChallengeVerdict.APPROVED);
+
+        // THEN
+        assertEquals(1, summary.getAttempts());
+        assertEquals(1, summary.getPassed());
+        assertEquals(0, summary.getFailed());
+    }
+
+    @Test
+    @DisplayName("countVerdict: DISAPPROVED adds one attempt and one failure")
+    void countVerdict_disapproved_incrementsAttemptsAndFailed() {
+        // GIVEN
+        StudentActivitySummary summary = new StudentActivitySummary();
+
+        // WHEN
+        ReadModelProjectorImpl.countVerdict(summary, ChallengeVerdict.DISAPPROVED);
+
+        // THEN
+        assertEquals(1, summary.getAttempts());
+        assertEquals(0, summary.getPassed());
+        assertEquals(1, summary.getFailed());
+    }
+
+    @Test
+    @DisplayName("eventTypesOf: an unknown projection is rejected")
+    void eventTypesOf_unknownProjector_throwsIllegalArgument() {
+        // WHEN / THEN
+        assertThrows(IllegalArgumentException.class, () -> ReadModelProjectorImpl.eventTypesOf("nope"));
     }
 }

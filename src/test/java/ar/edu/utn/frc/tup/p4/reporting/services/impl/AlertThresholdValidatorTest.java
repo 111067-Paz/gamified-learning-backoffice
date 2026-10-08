@@ -11,6 +11,7 @@ import org.junit.jupiter.api.function.Executable;
 
 import java.math.BigDecimal;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -283,5 +284,182 @@ class AlertThresholdValidatorTest {
 
         // THEN
         assertEquals("COURSE-101", sanitized);
+    }
+
+    @Test
+    @DisplayName("validateUpdate: matching courseId and null indicator is accepted")
+    void validateUpdate_matchingCourseId_doesNotThrow() {
+        // GIVEN
+        final AlertThreshold existing = new AlertThreshold();
+        existing.setIndicator(AlertIndicator.CSAT_SATISFACTION);
+        existing.setCourseId("COURSE-A");
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .courseId("COURSE-A")
+                .build();
+
+        // WHEN
+        final Executable call = () -> validator.validateUpdate(existing, request, "COURSE-A");
+
+        // THEN
+        assertDoesNotThrow(call);
+    }
+
+    @Test
+    @DisplayName("validateUpdate: null courseId is ignored and does not throw")
+    void validateUpdate_nullCourseId_doesNotThrow() {
+        // GIVEN
+        final AlertThreshold existing = new AlertThreshold();
+        existing.setIndicator(AlertIndicator.CSAT_SATISFACTION);
+        existing.setCourseId("COURSE-A");
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder().build();
+
+        // WHEN
+        final Executable call = () -> validator.validateUpdate(existing, request, null);
+
+        // THEN
+        assertDoesNotThrow(call);
+    }
+
+    @Test
+    @DisplayName("validateUpdate: identical non-null indicator and courseId does not throw")
+    void validateUpdate_sameIndicatorAndCourseId_doesNotThrow() {
+        // GIVEN
+        final AlertThreshold existing = new AlertThreshold();
+        existing.setIndicator(AlertIndicator.CSAT_SATISFACTION);
+        existing.setCourseId("COURSE-A");
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.CSAT_SATISFACTION)
+                .courseId("COURSE-A")
+                .build();
+
+        // WHEN
+        final Executable call = () -> validator.validateUpdate(existing, request, "COURSE-A");
+
+        // THEN
+        assertDoesNotThrow(call);
+    }
+
+    @Test
+    @DisplayName("validateRequest: positive maxValue without minValue does not throw")
+    void validateRequest_maxOnlyPositive_doesNotThrow() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.CSAT_SATISFACTION)
+                .maxValue(BigDecimal.valueOf(90))
+                .build();
+
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
+        assertDoesNotThrow(call);
+    }
+
+    @Test
+    @DisplayName("validateRequest: positive minValue without maxValue does not throw")
+    void validateRequest_minOnlyPositive_doesNotThrow() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.CSAT_SATISFACTION)
+                .minValue(BigDecimal.valueOf(10))
+                .build();
+
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
+        assertDoesNotThrow(call);
+    }
+
+    @Test
+    @DisplayName("sanitizeCourseId: exactly 64 characters is accepted (upper length boundary)")
+    void sanitizeCourseId_exactlyMaxLength_returnsSame() {
+        // GIVEN
+        final String courseId = "A".repeat(64);
+
+        // WHEN
+        final String sanitized = validator.sanitizeCourseId(courseId);
+
+        // THEN
+        assertEquals(courseId, sanitized);
+    }
+
+    @Test
+    @DisplayName("sanitizeCourseId: mixed-case ALL marker is rejected case-insensitively")
+    void sanitizeCourseId_mixedCaseAllMarker_throwsException() {
+        // GIVEN
+        final String mixedCase = "AlL";
+
+        // WHEN
+        final Executable call = () -> validator.sanitizeCourseId(mixedCase);
+
+        // THEN
+        final IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, call);
+        assertEquals("Course ID cannot be the reserved scope marker 'ALL'", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("sanitizeCourseId: a tab-only string is treated as blank and returns null")
+    void sanitizeCourseId_tabOnly_returnsNull() {
+        // GIVEN
+        final String tabOnly = "\t";
+
+        // WHEN
+        final String sanitized = validator.sanitizeCourseId(tabOnly);
+
+        // THEN
+        assertNull(sanitized);
+    }
+
+    @Test
+    @DisplayName("validateRequest: min equal to max is accepted (closed boundary)")
+    void validateRequest_minEqualsMax_doesNotThrow() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .minValue(BigDecimal.valueOf(50))
+                .maxValue(BigDecimal.valueOf(50))
+                .build();
+
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
+        assertDoesNotThrow(call);
+    }
+
+    @Test
+    @DisplayName("validateRequest: both boundaries at zero are accepted")
+    void validateRequest_bothZero_doesNotThrow() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.DROPOUT_RATE)
+                .minValue(BigDecimal.ZERO)
+                .maxValue(BigDecimal.ZERO)
+                .build();
+
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
+        assertDoesNotThrow(call);
+    }
+
+    @Test
+    @DisplayName("validateRequest: negative min is reported before a negative max")
+    void validateRequest_bothNegative_reportsMinimumFirst() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .minValue(BigDecimal.valueOf(-1))
+                .maxValue(BigDecimal.valueOf(-2))
+                .build();
+
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
+        final IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, call);
+        assertEquals("Minimum value cannot be negative", ex.getMessage());
     }
 }

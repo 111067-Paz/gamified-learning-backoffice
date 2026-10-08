@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -358,5 +359,162 @@ class StudentRiskRecomputationServiceImplTest {
         assertThrows(IllegalArgumentException.class, () -> service.recomputeStudentRisk(COURSE_ID, "  ", FIXED_NOW));
         assertThrows(IllegalArgumentException.class, () -> service.recomputeCourseRisk(null, FIXED_NOW));
         assertThrows(IllegalArgumentException.class, () -> service.recomputeCourseRisk("   ", FIXED_NOW));
+    }
+
+    @Test
+    @DisplayName("recomputeStudentRisk - Given null now, uses the current instant without error")
+    void recomputeStudentRisk_nullNow_usesCurrentInstant() {
+        // GIVEN
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), any()))
+                .thenReturn(RiskEvaluationResult.builder().riskLevel(RiskLevel.GREEN).build());
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        StudentActivitySummaryDto result = service.recomputeStudentRisk(COURSE_ID, STUDENT_ID, null);
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+    }
+
+    @Test
+    @DisplayName("recomputeCourseRisk - Given null now, uses the current instant without error")
+    void recomputeCourseRisk_nullNow_usesCurrentInstant() {
+        // GIVEN
+        when(cohortRosterRepository.findByCourseId(COURSE_ID)).thenReturn(List.of());
+        when(studentActivitySummaryRepository.findByCourseId(COURSE_ID)).thenReturn(List.of());
+
+        // WHEN
+        List<StudentActivitySummaryDto> results = service.recomputeCourseRisk(COURSE_ID, null);
+
+        // THEN
+        assertNotNull(results);
+        assertTrue(results.isEmpty());
+    }
+
+    @Test
+    @DisplayName("recomputeStudentRisk - Given a RED transition with null counters, emits an event with zero failure rate")
+    void recomputeStudentRisk_redTransitionWithNullCounters_emitsZeroRates() {
+        // GIVEN
+        StudentActivitySummary existing = new StudentActivitySummary(
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), 10, 2, 8, 0,
+                RiskLevel.GREEN, null, FIXED_NOW.minusDays(15), null);
+
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.of(existing));
+        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
+                .thenReturn(RiskEvaluationResult.builder()
+                        .riskLevel(RiskLevel.RED)
+                        .riskFactors(List.of("INACTIVITY_GT_10_DAYS"))
+                        .build());
+        when(academicRiskClassifier.calculateInactivity(any(), eq(FIXED_NOW)))
+                .thenReturn(Duration.ofDays(20));
+
+        StudentActivitySummary savedSummary = new StudentActivitySummary(
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), null, 0, null, 0,
+                RiskLevel.RED, "INACTIVITY_GT_10_DAYS", FIXED_NOW, RiskLevel.GREEN);
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenReturn(savedSummary);
+
+        // WHEN
+        service.recomputeStudentRisk(COURSE_ID, STUDENT_ID, FIXED_NOW);
+
+        // THEN
+        ArgumentCaptor<OutboxEventRequestDto> outboxCaptor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
+        verify(domainEventOutbox).append(outboxCaptor.capture());
+        StudentAtHighRiskEventPayload payload =
+                (StudentAtHighRiskEventPayload) outboxCaptor.getValue().getPayload();
+        assertEquals(0.0, payload.getFailedAttemptsRate());
+        assertEquals(20L, payload.getInactivityDays());
+    }
+
+    @Test
+    @DisplayName("recomputeStudentRisk - Surrounding whitespace in the ids is trimmed before querying repositories")
+    void recomputeStudentRisk_whitespaceIds_queriesWithTrimmedIds() {
+        // GIVEN
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
+                .thenReturn(RiskEvaluationResult.builder().riskLevel(RiskLevel.GREEN).build());
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        service.recomputeStudentRisk("  " + COURSE_ID + "  ", "  " + STUDENT_ID + "  ", FIXED_NOW);
+
+        // THEN
+        verify(studentActivitySummaryRepository).findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID);
+        verify(cohortRosterRepository).findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID);
+    }
+
+    @Test
+    @DisplayName("recomputeCourseRisk - A student present in both roster and summaries is recomputed only once")
+    void recomputeCourseRisk_overlappingStudents_areDeduplicated() {
+        // GIVEN
+        CohortRoster roster = new CohortRoster(COURSE_ID, "student-1", FIXED_NOW.minusDays(20), "T02_SYNC");
+        StudentActivitySummary summary1 = new StudentActivitySummary(
+                COURSE_ID, "student-1", FIXED_NOW, 5, 4, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+        StudentActivitySummary summary2 = new StudentActivitySummary(
+                COURSE_ID, "student-2", FIXED_NOW, 5, 4, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+
+        when(cohortRosterRepository.findByCourseId(COURSE_ID)).thenReturn(List.of(roster));
+        when(studentActivitySummaryRepository.findByCourseId(COURSE_ID))
+                .thenReturn(List.of(summary1, summary2));
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(eq(COURSE_ID), any()))
+                .thenReturn(Optional.empty());
+        when(cohortRosterRepository.findByCourseIdAndStudentId(eq(COURSE_ID), any()))
+                .thenReturn(Optional.empty());
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
+                .thenReturn(RiskEvaluationResult.builder().riskLevel(RiskLevel.GREEN).build());
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        List<StudentActivitySummaryDto> results = service.recomputeCourseRisk(COURSE_ID, FIXED_NOW);
+
+        // THEN
+        assertEquals(2, results.size());
+        verify(studentActivitySummaryRepository, times(2)).save(any(StudentActivitySummary.class));
+    }
+
+    @Test
+    @DisplayName("recomputeStudentRisk - Failed attempts rate is rounded to two decimals (1 of 3 -> 0.33)")
+    void recomputeStudentRisk_failedRateRounding_roundsToTwoDecimals() {
+        // GIVEN
+        StudentActivitySummary existing = new StudentActivitySummary(
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(3), 3, 2, 1, 0,
+                RiskLevel.GREEN, null, FIXED_NOW.minusDays(1), null);
+        when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.of(existing));
+        when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
+                .thenReturn(Optional.empty());
+        when(academicRiskClassifier.classify(any(), eq(riskProperties), eq(FIXED_NOW)))
+                .thenReturn(RiskEvaluationResult.builder()
+                        .riskLevel(RiskLevel.RED)
+                        .riskFactors(List.of("FAILURE_RATE_GT_60"))
+                        .build());
+        when(academicRiskClassifier.calculateInactivity(any(), eq(FIXED_NOW)))
+                .thenReturn(Duration.ofDays(3));
+        when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        service.recomputeStudentRisk(COURSE_ID, STUDENT_ID, FIXED_NOW);
+
+        // THEN
+        ArgumentCaptor<OutboxEventRequestDto> outboxCaptor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
+        verify(domainEventOutbox).append(outboxCaptor.capture());
+        StudentAtHighRiskEventPayload payload =
+                (StudentAtHighRiskEventPayload) outboxCaptor.getValue().getPayload();
+        assertEquals(0.33, payload.getFailedAttemptsRate());
     }
 }
