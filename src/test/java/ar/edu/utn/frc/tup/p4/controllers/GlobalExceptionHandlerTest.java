@@ -18,12 +18,15 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -44,6 +47,7 @@ import java.util.NoSuchElementException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -503,5 +507,122 @@ public class GlobalExceptionHandlerTest {
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "The request body is missing or malformed");
+    }
+
+    @Test
+    @DisplayName("handleValidationExceptions joins several field errors with a semicolon")
+    public void handleValidationExceptions_multipleFieldErrors_joinsWithSemicolon() {
+        // GIVEN
+        MethodArgumentNotValidException ex = mock(MethodArgumentNotValidException.class);
+        BindingResult bindingResult = mock(BindingResult.class);
+        when(ex.getBindingResult()).thenReturn(bindingResult);
+        when(bindingResult.getFieldErrors()).thenReturn(List.of(
+                new FieldError("objectName", "key", "key is required"),
+                new FieldError("objectName", "value", "value is required")));
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleValidationExceptions(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.BAD_REQUEST, "key is required; value is required");
+    }
+
+    @Test
+    @DisplayName("handleBadRequestExceptions returns 400 with a null message when the exception carries none")
+    public void handleBadRequestExceptions_withoutMessage_returnsNullMessage() {
+        // GIVEN
+        IllegalArgumentException ex = new IllegalArgumentException();
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleBadRequestExceptions(ex);
+
+        // THEN
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertNotNull(response.getBody());
+        assertNull(response.getBody().getMessage());
+    }
+
+    @Test
+    @DisplayName("handleProtocolException answers a defensive 404 when the exception is not an ErrorResponse")
+    public void handleProtocolException_notErrorResponse_fallsBackToNotFound() {
+        // GIVEN
+        // Spring only routes the four protocol errors here, all ErrorResponse;
+        // this direct call pins the defensive default of the method.
+        IllegalStateException ex = new IllegalStateException("not a protocol error");
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleProtocolException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.NOT_FOUND, "Resource not found");
+        assertNull(response.getHeaders().getFirst(HttpHeaders.ALLOW));
+    }
+
+    @Test
+    @DisplayName("handleProtocolException falls back to 400 when the protocol status cannot be resolved")
+    public void handleProtocolException_unresolvableStatus_fallsBackToBadRequest() {
+        // GIVEN
+        UnknownStatusErrorResponse ex = new UnknownStatusErrorResponse();
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleProtocolException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.BAD_REQUEST, "Resource not found");
+    }
+
+    @Test
+    @DisplayName("handleBackofficeException falls back to 500 when the status cannot be resolved")
+    public void handleBackofficeException_unresolvableStatus_fallsBackToInternalServerError() {
+        // GIVEN
+        UnknownStatusBackofficeException ex =
+                new UnknownStatusBackofficeException("The gateway answered 599");
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.INTERNAL_SERVER_ERROR, "The gateway answered 599");
+    }
+
+    @Test
+    @DisplayName("handleResponseStatusException falls back to 500 when the status cannot be resolved")
+    public void handleResponseStatusException_unresolvableStatus_fallsBackToInternalServerError() {
+        // GIVEN
+        ResponseStatusException ex =
+                new ResponseStatusException(HttpStatusCode.valueOf(599), "Unknown status");
+
+        // WHEN
+        ResponseEntity<ErrorApi> response = exceptionHandler.handleResponseStatusException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.INTERNAL_SERVER_ERROR, "Unknown status");
+    }
+
+    /** ErrorResponse with a non-standard status code HttpStatus cannot resolve. */
+    private static final class UnknownStatusErrorResponse extends RuntimeException implements ErrorResponse {
+
+        @Override
+        public HttpStatusCode getStatusCode() {
+            return HttpStatusCode.valueOf(599);
+        }
+
+        @Override
+        public ProblemDetail getBody() {
+            return null;
+        }
+    }
+
+    /** Backoffice exception with a non-standard status code HttpStatus cannot resolve. */
+    private static final class UnknownStatusBackofficeException extends BackofficeException {
+
+        UnknownStatusBackofficeException(String message) {
+            super(HttpStatus.BAD_REQUEST, message);
+        }
+
+        @Override
+        public HttpStatusCode getStatusCode() {
+            return HttpStatusCode.valueOf(599);
+        }
     }
 }

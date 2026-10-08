@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.common.integration;
 
 import ar.edu.utn.frc.tup.p4.configs.ServiceClientProperties;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
@@ -32,6 +34,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests of the client_credentials token provider against a WireMock Gateway (04-T1).
@@ -67,8 +72,12 @@ public class ClientCredentialsTokenProviderTest {
     }
 
     private ClientCredentialsTokenProvider newProvider() {
+        return newProvider(new ObjectMapper());
+    }
+
+    private ClientCredentialsTokenProvider newProvider(ObjectMapper mapper) {
         RestClient gatewayClient = RestClient.builder().baseUrl(gateway.baseUrl()).build();
-        return new ClientCredentialsTokenProvider(gatewayClient, properties, new ObjectMapper(), clock);
+        return new ClientCredentialsTokenProvider(gatewayClient, properties, mapper, clock);
     }
 
     private void stubToken(String body) {
@@ -273,6 +282,199 @@ public class ClientCredentialsTokenProviderTest {
         // THEN
         assertTrue(withBoth);
         assertFalse(withoutId);
+    }
+
+    @Test
+    @DisplayName("tokenFor renews exactly at the renewal instant")
+    void tokenFor_exactlyAtRenewalInstant_requestsNewToken() {
+        // GIVEN
+        stubToken("{\"access_token\":\"tok-1\",\"expires_in\":600}");
+        provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE);
+        clock.advance(Duration.ofSeconds(570));
+
+        // WHEN
+        provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE);
+
+        // THEN
+        gateway.verify(2, postRequestedFor(urlEqualTo(TOKEN_PATH)));
+    }
+
+    @Test
+    @DisplayName("tokenFor treats a non-numeric expiry as the default lifetime")
+    void tokenFor_expiresInNotNumeric_usesDefaultLifetime() {
+        // GIVEN
+        stubToken("{\"access_token\":\"tok-1\",\"expires_in\":\"soon\"}");
+        provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE);
+        clock.advance(Duration.ofSeconds(20));
+
+        // WHEN
+        String token = provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE);
+
+        // THEN
+        assertEquals("tok-1", token);
+        gateway.verify(1, postRequestedFor(urlEqualTo(TOKEN_PATH)));
+    }
+
+    @Test
+    @DisplayName("tokenFor treats a zero expiry as the default lifetime")
+    void tokenFor_expiresInZero_usesDefaultLifetime() {
+        // GIVEN
+        stubToken("{\"access_token\":\"tok-1\",\"expires_in\":0}");
+        provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE);
+        clock.advance(Duration.ofSeconds(20));
+
+        // WHEN
+        String token = provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE);
+
+        // THEN
+        assertEquals("tok-1", token);
+        gateway.verify(1, postRequestedFor(urlEqualTo(TOKEN_PATH)));
+    }
+
+    @Test
+    @DisplayName("tokenFor treats a negative expiry as the default lifetime")
+    void tokenFor_expiresInNegative_usesDefaultLifetime() {
+        // GIVEN
+        stubToken("{\"access_token\":\"tok-1\",\"expires_in\":-5}");
+        provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE);
+        clock.advance(Duration.ofSeconds(20));
+
+        // WHEN
+        String token = provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE);
+
+        // THEN
+        assertEquals("tok-1", token);
+        gateway.verify(1, postRequestedFor(urlEqualTo(TOKEN_PATH)));
+    }
+
+    @Test
+    @DisplayName("tokenFor clamps the renewal instant to now when the skew exceeds the lifetime")
+    void tokenFor_skewExceedsLifetime_renewsAfterTheLifetime() {
+        // GIVEN
+        properties.setExpirySkewSeconds(30);
+        stubToken("{\"access_token\":\"tok-1\",\"expires_in\":10}");
+        provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE);
+        clock.advance(Duration.ofSeconds(10));
+
+        // WHEN
+        provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE);
+
+        // THEN
+        gateway.verify(2, postRequestedFor(urlEqualTo(TOKEN_PATH)));
+    }
+
+    @Test
+    @DisplayName("tokenFor maps a 200 without a body to 502")
+    void tokenFor_responseWithoutBody_throwsBadGateway() {
+        // GIVEN
+        gateway.stubFor(post(urlEqualTo(TOKEN_PATH)).willReturn(aResponse().withStatus(200)));
+
+        // WHEN
+        ServiceTokenException failure = assertThrows(ServiceTokenException.class,
+                () -> provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE));
+
+        // THEN
+        assertEquals(HttpStatus.BAD_GATEWAY, failure.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("tokenFor ignores a numeric access_token and maps it to 502")
+    void tokenFor_numericAccessToken_throwsBadGateway() {
+        // GIVEN
+        stubToken("{\"access_token\":123,\"expires_in\":600}");
+
+        // WHEN
+        ServiceTokenException failure = assertThrows(ServiceTokenException.class,
+                () -> provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE));
+
+        // THEN
+        assertEquals(HttpStatus.BAD_GATEWAY, failure.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("tokenFor ignores a blank access_token and maps it to 502")
+    void tokenFor_blankAccessToken_throwsBadGateway() {
+        // GIVEN
+        stubToken("{\"access_token\":\"   \",\"expires_in\":600}");
+
+        // WHEN
+        ServiceTokenException failure = assertThrows(ServiceTokenException.class,
+                () -> provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE));
+
+        // THEN
+        assertEquals(HttpStatus.BAD_GATEWAY, failure.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("tokenFor accepts a null audience and scope and still requests a token")
+    void tokenFor_nullAudienceAndScope_requestsToken() {
+        // GIVEN
+        stubToken("{\"access_token\":\"tok-null\",\"expires_in\":600}");
+
+        // WHEN
+        String token = provider.tokenFor(null, null);
+
+        // THEN
+        assertEquals("tok-null", token);
+        gateway.verify(1, postRequestedFor(urlEqualTo(TOKEN_PATH)));
+    }
+
+    @Test
+    @DisplayName("tokenFor wraps a failed request serialization in an IllegalStateException")
+    void tokenFor_serializationFails_throwsIllegalState() throws JsonProcessingException {
+        // GIVEN
+        ObjectMapper failingMapper = mock(ObjectMapper.class);
+        when(failingMapper.writeValueAsString(any())).thenThrow(new JsonMappingException("boom"));
+        ClientCredentialsTokenProvider failingProvider = newProvider(failingMapper);
+
+        // WHEN
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> failingProvider.tokenFor(LLM_AUDIENCE, LLM_SCOPE));
+
+        // THEN
+        assertEquals("Cannot serialize the token request", failure.getMessage());
+        assertTrue(failure.getCause() instanceof JsonProcessingException);
+    }
+
+    @Test
+    @DisplayName("invalidate of a key that is not cached does not break the next call")
+    void invalidate_uncachedKey_isNoOp() {
+        // GIVEN
+        stubToken("{\"access_token\":\"tok-1\",\"expires_in\":600}");
+
+        // WHEN
+        provider.invalidate(LLM_AUDIENCE, LLM_SCOPE);
+        String token = provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE);
+
+        // THEN
+        assertEquals("tok-1", token);
+        gateway.verify(1, postRequestedFor(urlEqualTo(TOKEN_PATH)));
+    }
+
+    @Test
+    @DisplayName("isProvisioned is false when the client id is null")
+    void isProvisioned_nullClientId_isFalse() {
+        // GIVEN
+        properties.setClientId(null);
+
+        // WHEN
+        boolean provisioned = provider.isProvisioned();
+
+        // THEN
+        assertFalse(provisioned);
+    }
+
+    @Test
+    @DisplayName("isProvisioned is false when the secret is null")
+    void isProvisioned_nullSecret_isFalse() {
+        // GIVEN
+        properties.setClientSecret(null);
+
+        // WHEN
+        boolean provisioned = provider.isProvisioned();
+
+        // THEN
+        assertFalse(provisioned);
     }
 
     /** Clock the tests move forward to expire cached tokens. */
