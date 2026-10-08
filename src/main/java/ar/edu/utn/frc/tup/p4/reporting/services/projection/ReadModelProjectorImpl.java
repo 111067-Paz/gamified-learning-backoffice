@@ -67,6 +67,12 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     /** Source theme of the roster projection. */
     static final String ROSTER_SOURCE_TEAM = "T02";
 
+    // T05 publishes CHALLENGE_COMPLETED on challenges.events too: the event
+    // type alone would mix its attempts into the T03 read model.
+    /** Source team read by each projection. */
+    static final Map<String, String> SOURCE_TEAMS =
+            Map.of(PROJECTOR_NAME, CHALLENGE_SOURCE_TEAM, ROSTER_PROJECTOR_NAME, ROSTER_SOURCE_TEAM);
+
     /** Roster source of the students seen in T03 while T02 does not feed it. */
     static final String DERIVED_ROSTER_SOURCE = "T03_DERIVED";
 
@@ -111,7 +117,8 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     public ProjectionBatchResult projectChallengeBatch(OffsetDateTime now, int batchSize) {
         applyPlatformScope();
         ProjectionCheckpoint checkpoint = lockCheckpoint(PROJECTOR_NAME);
-        List<IngestedEvent> events = nextEvents(checkpoint, CHALLENGE_EVENT_TYPES, now, batchSize);
+        List<IngestedEvent> events =
+                nextEvents(checkpoint, CHALLENGE_SOURCE_TEAM, CHALLENGE_EVENT_TYPES, now, batchSize);
         if (events.isEmpty()) {
             return ProjectionBatchResult.EMPTY;
         }
@@ -141,7 +148,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     public ProjectionBatchResult projectRosterBatch(OffsetDateTime now, int batchSize) {
         applyPlatformScope();
         ProjectionCheckpoint checkpoint = lockCheckpoint(ROSTER_PROJECTOR_NAME);
-        List<IngestedEvent> events = nextEvents(checkpoint, ROSTER_EVENT_TYPES, now, batchSize);
+        List<IngestedEvent> events = nextEvents(checkpoint, ROSTER_SOURCE_TEAM, ROSTER_EVENT_TYPES, now, batchSize);
         for (IngestedEvent event : events) {
             rosterEnrollmentParser.parse(event)
                     .filter(enrollment -> fitsColumns(enrollment.courseId(), enrollment.studentId(), event))
@@ -194,7 +201,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     public Optional<String> skipNextEvent(String projector, OffsetDateTime now) {
         List<String> eventTypes = eventTypesOf(projector);
         ProjectionCheckpoint checkpoint = lockCheckpoint(projector);
-        List<IngestedEvent> events = nextEvents(checkpoint, eventTypes, now, 1);
+        List<IngestedEvent> events = nextEvents(checkpoint, SOURCE_TEAMS.get(projector), eventTypes, now, 1);
         if (events.isEmpty()) {
             return Optional.empty();
         }
@@ -217,8 +224,8 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         return projectorOf(sourceTeam).flatMap(projector -> {
             ProjectionCheckpoint checkpoint = projectionCheckpointRepository.findById(projector)
                     .orElseGet(() -> ProjectionCheckpoint.initial(projector));
-            return ingestedEventRepository.findProjectableAfter(eventTypesOf(projector), checkpoint, now,
-                    PageRequest.of(0, 1)).stream()
+            return ingestedEventRepository.findProjectableAfter(SOURCE_TEAMS.get(projector), eventTypesOf(projector),
+                    checkpoint, now, PageRequest.of(0, 1)).stream()
                     .findFirst()
                     .map(IngestedEvent::getReceivedAt);
         });
@@ -291,19 +298,20 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
                 .orElseGet(() -> ProjectionCheckpoint.initial(projector));
     }
 
-    // The safety lag leaves out events whose consumer may still be committing.
+    // Next batch of events of the given team and types after a checkpoint. The
+    // safety lag leaves out events whose consumer may still be committing.
     /**
-     * Next batch of events of the given types after a checkpoint.
      * @param checkpoint the projection's position
+     * @param sourceTeam the team it reads
      * @param eventTypes the event types it reads
      * @param now instant of the run
      * @param batchSize maximum number of events
      * @return the events, oldest first
      */
-    private List<IngestedEvent> nextEvents(ProjectionCheckpoint checkpoint, List<String> eventTypes,
-            OffsetDateTime now, int batchSize) {
+    private List<IngestedEvent> nextEvents(ProjectionCheckpoint checkpoint, String sourceTeam,
+            List<String> eventTypes, OffsetDateTime now, int batchSize) {
         OffsetDateTime receivedUntil = now.minus(Duration.ofMillis(properties.getSafetyLagMs()));
-        return ingestedEventRepository.findProjectableAfter(eventTypes, checkpoint, receivedUntil,
+        return ingestedEventRepository.findProjectableAfter(sourceTeam, eventTypes, checkpoint, receivedUntil,
                 PageRequest.of(0, batchSize));
     }
 

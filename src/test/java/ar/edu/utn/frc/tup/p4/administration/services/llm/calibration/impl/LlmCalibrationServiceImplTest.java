@@ -12,8 +12,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -22,8 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 /**
- * The service has no rules of its own: the calibration profile belongs to T07,
- * so it only hands the client's answer on, errors included.
+ * The service has no rules of its own: the calibration profile and the runs
+ * belong to T07, so it only hands the client's answer on, errors included.
  */
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
@@ -77,5 +79,77 @@ class LlmCalibrationServiceImplTest {
         // THEN
         LlmCalibrationException exception = assertThrows(LlmCalibrationException.class, reading);
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("The runs of T07 are returned untouched, in the order T07 sent them")
+    void getRuns_clientAnswers_returnsTheSameList() {
+        // GIVEN
+        List<Map<String, Object>> runs = List.of(Map.of("run_id", "r-2"), Map.of("run_id", "r-1"));
+        when(client.findRuns()).thenReturn(runs);
+
+        // WHEN
+        List<Map<String, Object>> found = service.getRuns();
+
+        // THEN
+        assertSame(runs, found);
+    }
+
+    @Test
+    @DisplayName("Starting a run hands the Idempotency-Key on and returns the answer of T07 untouched")
+    void startRun_clientAnswers_returnsTheSameAnswer() {
+        // GIVEN
+        Map<String, Object> accepted = Map.of("run_id", "r-1");
+        when(client.startRun("key-1")).thenReturn(accepted);
+
+        // WHEN
+        Map<String, Object> started = service.startRun("key-1");
+
+        // THEN
+        assertSame(accepted, started);
+    }
+
+    @Test
+    @DisplayName("Starting a run without an Idempotency-Key invents none")
+    void startRun_noIdempotencyKey_passesNullOn() {
+        // GIVEN
+        Map<String, Object> accepted = Map.of();
+        when(client.startRun(null)).thenReturn(accepted);
+
+        // WHEN
+        Map<String, Object> started = service.startRun(null);
+
+        // THEN
+        assertSame(accepted, started);
+    }
+
+    @Test
+    @DisplayName("The detail of a run is returned untouched")
+    void getRun_clientAnswers_returnsTheSameRun() {
+        // GIVEN
+        UUID runId = UUID.randomUUID();
+        Map<String, Object> run = Map.of("run_id", runId.toString());
+        when(client.findRun(runId)).thenReturn(run);
+
+        // WHEN
+        Map<String, Object> found = service.getRun(runId);
+
+        // THEN
+        assertSame(run, found);
+    }
+
+    @Test
+    @DisplayName("A run T07 does not know reaches the caller as its 404")
+    void getRun_clientFails_propagatesTheException() {
+        // GIVEN
+        UUID runId = UUID.randomUUID();
+        when(client.findRun(runId)).thenThrow(new LlmCalibrationException(HttpStatus.NOT_FOUND, "Run not found"));
+
+        // WHEN
+        Executable reading = () -> service.getRun(runId);
+
+        // THEN
+        LlmCalibrationException exception = assertThrows(LlmCalibrationException.class, reading);
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
     }
 }

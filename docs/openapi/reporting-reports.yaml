@@ -16,6 +16,9 @@ info:
     - A PROFESSOR only reads the courses they teach (403 otherwise). `ALL` scope is reserved to ADMIN.
     - There is no teacher dimension and no ranking between teachers or courses (D-06).
     - Errors use the `ErrorApi` DTO: `{timestamp, status, error, message}`.
+    - JSON bodies use **snake_case** names (`course_id`, `group_by`, `as_of`), as the platform
+      convention `snake-case-wire` asks (#115). Path and query parameters, headers and enum values
+      keep their case: `{courseId}` and `WEEKLY_ACTIVITY` do not change.
   x-contract-status: skeleton
 servers:
   - url: http://localhost:8080
@@ -73,8 +76,8 @@ paths:
       operationId: getPlatformKpis
       summary: Platform KPIs, consolidated
       description: >-
-        Role: `ADMIN` only. The first entry is the consolidated, with `courseId` `ALL` (no real course
-        can have that id); then one entry per course, sorted by `courseId` and never ranked. Each course
+        Role: `ADMIN` only. The first entry is the consolidated, with `course_id` `ALL` (no real course
+        can have that id); then one entry per course, sorted by `course_id` and never ranked. Each course
         follows the same visibility rules as the course view, and the consolidated adds only the courses
         whose values are shown. Every entry carries the same `freshness`.
       responses:
@@ -137,7 +140,7 @@ paths:
       description: >-
         Roles: `ADMIN`, `PROFESSOR`. The caller becomes the owner and the `id` of the request is ignored. A
         PROFESSOR can only save on a course they teach and cannot save a template of the platform (no
-        course). The `courseId` of the template and the one of its configuration must be the same when both
+        course). The `course_id` of the template and the one of its configuration must be the same when both
         are sent. Metrics and dimensions are a closed list: an unknown one answers 400.
       requestBody:
         required: true
@@ -234,10 +237,40 @@ paths:
       operationId: runReport
       summary: Run a dynamic report
       description: |
-        Roles: `ADMIN`, `PROFESSOR`. Send either `templateId` or `config`, never both.
+        Roles: `ADMIN`, `PROFESSOR`. Send either `template_id` or `config`, never both. Also served
+        under the alias `/api/reports/run`.
+
+        **Scope.** `course_id` null means the whole platform and is for `ADMIN` only. A `PROFESSOR` must
+        name a course they teach; any other course, and the platform, answer 403. The course of a saved
+        template is authorized again every time it runs.
+
+        **Period.** `from` and `to` are optional and inclusive, as days of `America/Argentina/Cordoba`.
+        Without dates the period is the last 30 days up to today; with only `to`, the 30 days that end
+        on it; with only `from`, from that day up to today. A period over 180 days answers 422.
+
+        **Rows.** One row per group, ordered by the dimensions of `group_by` in the order given (risk
+        levels by urgency, the rest by their text), never by a metric. A value without data is `null`.
+
+        **Metrics.** A metric that cannot be computed today (the catalog does not offer it, or the
+        engine has no source for it yet) comes back in `unavailable_metrics` and gets no column: it is
+        missing from `metrics` and from `values`. The metric x dimension matrix is still checked on
+        every requested metric, executable or not: a dimension a metric does not admit, or a missing
+        required one (`RISK_DISTRIBUTION` needs `RISK_LEVEL`), answers 400.
+
+        **Limits.** A run that covers more than 20000 attempts answers 422: narrow the period or the
+        course.
+
+        **Freshness.** The executable metrics read their students and risk levels from the read model,
+        so `freshness` is the one of the read model (as in the teacher panel): it is stale when the
+        sources stop publishing and also when the projection falls behind. A run where no metric is
+        executable reads nothing and answers the ingestion freshness of the themes it asked for.
+
+        **Paging.** `page` and `size` are optional: a body without them uses the defaults of the
+        schema (0 and 50).
+
         An unknown metric or dimension, a negative page, a size outside 1 to 100, a config without
-        metrics, a period that ends before it starts, or sending both or neither of `templateId` and `config`
-        answers 400. The period is optional; its maximum length is still to be agreed with the engine owner.
+        metrics, a blank `course_id`, a period that ends before it starts, or sending both or neither of
+        `template_id` and `config` answers 400.
       requestBody:
         required: true
         content:
@@ -255,6 +288,16 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          description: >-
+            `template_id` names a template that does not exist or belongs to someone else. The answer is
+            the same in both cases, also for an ADMIN.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorApi'
+        '422':
+          $ref: '#/components/responses/UnprocessableReport'
 components:
   parameters:
     CourseId:
@@ -289,6 +332,14 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorApi'
+    UnprocessableReport:
+      description: >-
+        The request is well formed but the report cannot run: its period covers more than 180 days, it
+        covers more than 20000 attempts, or the saved template is no longer a valid report.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorApi'
   schemas:
     ErrorApi:
       type: object
@@ -303,17 +354,17 @@ components:
     SourceFreshness:
       type: object
       properties:
-        sourceTeam: { type: string, example: T03 }
+        source_team: { type: string, example: T03 }
         status: { $ref: '#/components/schemas/FreshnessStatus' }
-        lastEventAt: { type: string, format: date-time, nullable: true }
-        minutesSinceLastEvent: { type: integer, format: int64, nullable: true }
+        last_event_at: { type: string, format: date-time, nullable: true }
+        minutes_since_last_event: { type: integer, format: int64, nullable: true }
     DataFreshness:
       type: object
       description: Freshness of the data behind a report, computed at read time against PAR-23.
       properties:
-        asOf: { type: string, format: date-time, nullable: true }
+        as_of: { type: string, format: date-time, nullable: true }
         stale: { type: boolean }
-        thresholdMinutes: { type: integer }
+        threshold_minutes: { type: integer }
         sources:
           type: array
           items: { $ref: '#/components/schemas/SourceFreshness' }
@@ -351,22 +402,22 @@ components:
       type: object
       properties:
         metric: { $ref: '#/components/schemas/ReportMetric' }
-        sourceTeam: { type: string, description: 'Theme that supplies the data, e.g. T03. T12 is this Backoffice.' }
+        source_team: { type: string, description: 'Theme that supplies the data, e.g. T03. T12 is this Backoffice.' }
         availability: { $ref: '#/components/schemas/MetricAvailability' }
         note: { type: string, nullable: true, description: Caveat for the user, or null when there is none. }
     ReportConfig:
       type: object
       required: [metrics]
       properties:
-        courseId: { type: string, nullable: true }
+        course_id: { type: string, nullable: true }
         metrics:
           type: array
           minItems: 1
           items: { $ref: '#/components/schemas/ReportMetric' }
-        groupBy:
+        group_by:
           type: array
           items: { $ref: '#/components/schemas/ReportDimension' }
-        riskLevels:
+        risk_levels:
           type: array
           items: { $ref: '#/components/schemas/RiskLevel' }
         from: { type: string, format: date }
@@ -377,7 +428,7 @@ components:
       properties:
         id: { type: integer, format: int64, nullable: true, readOnly: true }
         name: { type: string, minLength: 1, maxLength: 100 }
-        courseId: { type: string, nullable: true, maxLength: 64, description: 'Null for a template of the platform (ADMIN only).' }
+        course_id: { type: string, nullable: true, maxLength: 64, description: 'Null for a template of the platform (ADMIN only).' }
         config: { $ref: '#/components/schemas/ReportConfig' }
         favorite: { type: boolean, default: false, description: 'Omitted means false.' }
     ReportTemplateFavoriteRequest:
@@ -387,15 +438,15 @@ components:
         favorite: { type: boolean }
     ReportRunRequest:
       type: object
-      description: Exactly one of `templateId` or `config` must be sent.
+      description: Exactly one of `template_id` or `config` must be sent.
       oneOf:
-        - required: [templateId]
+        - required: [template_id]
         - required: [config]
       properties:
-        templateId: { type: integer, format: int64 }
+        template_id: { type: integer, format: int64 }
         config: { $ref: '#/components/schemas/ReportConfig' }
-        page: { type: integer, minimum: 0, default: 0, description: Zero-based page. }
-        size: { type: integer, minimum: 1, maximum: 100, default: 50, description: Rows per page. }
+        page: { type: integer, minimum: 0, default: 0, description: 'Zero-based page.' }
+        size: { type: integer, minimum: 1, maximum: 100, default: 50, description: 'Rows per page.' }
     ReportRow:
       type: object
       properties:
@@ -404,56 +455,57 @@ components:
           additionalProperties: { type: string }
         values:
           type: object
-          additionalProperties: { type: number }
+          description: One entry per executable metric; null when the group has no data for it.
+          additionalProperties: { type: number, nullable: true }
     ReportRunResponse:
       type: object
       properties:
         metrics:
           type: array
           items: { $ref: '#/components/schemas/ReportMetric' }
-        groupBy:
+        group_by:
           type: array
           items: { $ref: '#/components/schemas/ReportDimension' }
         rows:
           type: array
           items: { $ref: '#/components/schemas/ReportRow' }
-        unavailableMetrics:
+        unavailable_metrics:
           type: array
           items: { $ref: '#/components/schemas/ReportMetric' }
         page: { type: integer }
         size: { type: integer }
-        totalElements: { type: integer, format: int64 }
+        total_elements: { type: integer, format: int64 }
         freshness: { $ref: '#/components/schemas/DataFreshness' }
     StudentActivitySummary:
       type: object
       properties:
-        courseId: { type: string }
-        studentId: { type: string }
-        lastActivityAt: { type: string, format: date-time }
+        course_id: { type: string }
+        student_id: { type: string }
+        last_activity_at: { type: string, format: date-time }
         attempts: { type: integer }
         passed: { type: integer }
         failed: { type: integer }
-        livesExhausted: { type: integer }
-        riskLevel: { $ref: '#/components/schemas/RiskLevel' }
-        riskFactors: { type: string }
-        riskComputedAt: { type: string, format: date-time }
-        previousRiskLevel: { $ref: '#/components/schemas/RiskLevel' }
+        lives_exhausted: { type: integer }
+        risk_level: { $ref: '#/components/schemas/RiskLevel' }
+        risk_factors: { type: string }
+        risk_computed_at: { type: string, format: date-time }
+        previous_risk_level: { $ref: '#/components/schemas/RiskLevel' }
     TeacherPanelResponse:
       type: object
       properties:
-        courseId: { type: string }
+        course_id: { type: string }
         students:
           type: array
           items: { $ref: '#/components/schemas/StudentActivitySummary' }
-        riskDistribution:
+        risk_distribution:
           type: object
           additionalProperties: { type: integer, format: int64 }
-        courseApprovalRate: { type: number, nullable: true }
+        course_approval_rate: { type: number, nullable: true }
         freshness: { $ref: '#/components/schemas/DataFreshness' }
     CsatKpi:
       type: object
       properties:
-        courseId: { type: string }
+        course_id: { type: string }
         distribution:
           type: object
           additionalProperties: { type: integer, format: int64 }
@@ -463,10 +515,10 @@ components:
           format: int64
           nullable: true
           description: Null while the values are hidden, never zero (RF-ENC-13).
-        satisfiedPct: { type: number, nullable: true }
-        detractorPct: { type: number, nullable: true }
-        insufficientSample: { type: boolean, description: 'Fewer answers than PAR-18.' }
-        availableAfterCourseClose:
+        satisfied_pct: { type: number, nullable: true }
+        detractor_pct: { type: number, nullable: true }
+        insufficient_sample: { type: boolean, description: 'Fewer answers than PAR-18.' }
+        available_after_course_close:
           type: boolean
           description: Enough answers, but the survey has not closed yet. The name is frozen; it is the survey closing that counts.
         freshness: { $ref: '#/components/schemas/DataFreshness' }
