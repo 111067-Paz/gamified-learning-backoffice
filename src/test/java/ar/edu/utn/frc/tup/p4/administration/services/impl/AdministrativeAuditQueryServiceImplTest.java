@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -14,6 +15,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -43,6 +45,9 @@ class AdministrativeAuditQueryServiceImplTest {
 
     @Mock
     private GlobalParameterHistoryRepository historyRepository;
+
+    @Spy
+    private AuditEntryMapper auditEntryMapper = new AuditEntryMapper();
 
     @InjectMocks
     private AdministrativeAuditQueryServiceImpl service;
@@ -77,49 +82,23 @@ class AdministrativeAuditQueryServiceImplTest {
     }
 
     @Test
-    @DisplayName("findAuditEvents maps every field of a history row to a PARAMETER_CHANGED entry")
-    void findAuditEvents_withOneRow_mapsEveryField() {
+    @DisplayName("findAuditEvents maps each history row through the audit entry mapper")
+    void findAuditEvents_withOneRow_mapsTheRowThroughTheMapper() {
         // GIVEN
-        givenHistory(List.of(row()), 1);
+        GlobalParameterHistory row = row();
+        givenHistory(List.of(row), 1);
 
         // WHEN
         AuditPageDto page = service.findAuditEvents(AuditQueryDto.builder().build());
 
         // THEN
+        verify(auditEntryMapper).toEntry(row);
         assertThat(page.getItems()).hasSize(1);
         AuditEntryDto entry = page.getItems().get(0);
         assertThat(entry.getEventId()).isEqualTo(ROW_ID.toString());
         assertThat(entry.getEventType()).isEqualTo("PARAMETER_CHANGED");
-        assertThat(entry.getOccurredAt()).isEqualTo("2026-10-06T15:30:00Z");
-        assertThat(entry.getActorId()).isEqualTo("usr-admin-1");
-        assertThat(entry.getRole()).isNull();
-        assertThat(entry.getCorrelationId()).isNull();
-        assertThat(entry.getSource()).isEqualTo("backoffice-service");
-        assertThat(entry.getPayload())
-                .containsEntry("resource", "PAR-13")
-                .containsEntry("version", 3)
-                .containsEntry("reason", "Meeting adjustment")
-                .containsEntry("value", Map.of("max", 5));
         assertThat(page.getTotal()).isEqualTo(1L);
         assertThat(page.getNextOffset()).isNull();
-    }
-
-    @Test
-    @DisplayName("findAuditEvents keeps nulls of a row without id or date instead of failing")
-    void findAuditEvents_rowWithoutIdOrDate_keepsNulls() {
-        // GIVEN
-        GlobalParameterHistory incomplete = row();
-        incomplete.setId(null);
-        incomplete.setUpdatedAt(null);
-        givenHistory(List.of(incomplete), 1);
-
-        // WHEN
-        AuditPageDto page = service.findAuditEvents(null);
-
-        // THEN
-        AuditEntryDto entry = page.getItems().get(0);
-        assertThat(entry.getEventId()).isNull();
-        assertThat(entry.getOccurredAt()).isNull();
     }
 
     @Test

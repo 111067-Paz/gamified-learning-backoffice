@@ -25,9 +25,11 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TimeZone;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -203,6 +205,37 @@ class GlobalParameterServiceImplTest {
         assertEquals(Map.of("value", 3), capturedAudit.getOldValue());
         assertEquals(Map.of("value", 5), capturedAudit.getNewValue());
         verify(idempotencyKeyGuard).remember(idempotencyKey, key, result);
+    }
+
+    @Test
+    @DisplayName("update writes the change instant in UTC even when the JVM runs in another zone")
+    void update_jvmInAnotherZone_writesUpdatedAtInUtc() {
+        // GIVEN a JVM three hours behind UTC, like a developer machine in Argentina
+        TimeZone original = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("America/Argentina/Buenos_Aires"));
+        try {
+            when(idempotencyKeyGuard.findCached("uuid-idem-utc")).thenReturn(Optional.empty());
+            when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+            when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+            LocalDateTime before = LocalDateTime.now(ZoneOffset.UTC);
+
+            // WHEN
+            globalParameterService.update("PAR-13",
+                    UpdateParameterRequestDto.builder().value(5).reason("UTC check").build(),
+                    "uuid-idem-utc", "USR-ADMIN-10");
+
+            // THEN
+            LocalDateTime after = LocalDateTime.now(ZoneOffset.UTC);
+            ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
+            verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+            LocalDateTime written = historyCaptor.getValue().getUpdatedAt();
+            assertTrue(!written.isBefore(before) && !written.isAfter(after),
+                    "updated_at " + written + " is not between " + before + " and " + after + " (UTC)");
+            assertEquals(written, sampleParameter.getUpdatedAt());
+        } finally {
+            TimeZone.setDefault(original);
+        }
     }
 
     @Test

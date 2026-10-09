@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -118,7 +119,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
         parameter.setValue(request.getValue());
         parameter.setUpdatedBy(actorId);
-        parameter.setUpdatedAt(LocalDateTime.now());
+        // UTC, as the container runs: GET /audit reads this instant as UTC (FX-03).
+        parameter.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
 
         // Flush so Hibernate bumps @Version before building history and outbox.
         GlobalParameter saved = globalParameterRepository.saveAndFlush(parameter);

@@ -1,10 +1,11 @@
-package ar.edu.utn.frc.tup.p4.administration.repositories;
+package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
-import ar.edu.utn.frc.tup.p4.administration.services.impl.AdministrativeAuditQueryServiceImpl;
+import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -19,13 +20,13 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Runs the administrative audit filters against a real JPA repository (FX-03):
+ * Runs the administrative audit service against a real JPA repository (FX-03):
  * the specifications, the newest-first order and the offset/limit window.
  */
 @DataJpaTest
 @Tag("unit")
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
-class AdministrativeAuditQueryRepositoryTest {
+class AdministrativeAuditQueryServiceIntegrationTest {
 
     private static final LocalDateTime BASE = LocalDateTime.of(2026, 10, 1, 12, 0, 0);
 
@@ -33,13 +34,13 @@ class AdministrativeAuditQueryRepositoryTest {
 
     private AdministrativeAuditQueryServiceImpl service;
 
-    AdministrativeAuditQueryRepositoryTest(GlobalParameterHistoryRepository repository) {
+    AdministrativeAuditQueryServiceIntegrationTest(GlobalParameterHistoryRepository repository) {
         this.repository = repository;
     }
 
     @BeforeEach
     void setUp() {
-        service = new AdministrativeAuditQueryServiceImpl(repository);
+        service = new AdministrativeAuditQueryServiceImpl(repository, new AuditEntryMapper());
         save("PAR-01", 1, "SYSTEM_SEED", BASE);
         save("PAR-13", 1, "SYSTEM_SEED", BASE.plusMinutes(1));
         save("PAR-13", 2, "usr-admin-1", BASE.plusDays(1));

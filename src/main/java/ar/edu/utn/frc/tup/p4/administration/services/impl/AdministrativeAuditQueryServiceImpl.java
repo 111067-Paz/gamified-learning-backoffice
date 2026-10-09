@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OffsetLimitRequest;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
@@ -20,21 +21,16 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Serves GET /audit from the global parameter history (FX-03). Every row of
  * the history is one PARAMETER_CHANGED action, seeds included. Instants are
- * read as UTC, the zone the service runs in.
+ * read as UTC, the zone the history is written in.
  */
 @Service
 @RequiredArgsConstructor
 public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQueryService {
-
-    /** Name of this service as the source of its audit entries. */
-    public static final String SOURCE = "backoffice-service";
 
     /** Page size when the query does not set one. */
     static final int DEFAULT_LIMIT = 50;
@@ -45,6 +41,9 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
 
     /** History of every version of the global parameters. */
     private final GlobalParameterHistoryRepository historyRepository;
+
+    /** Maps each history row to its audit entry. */
+    private final AuditEntryMapper auditEntryMapper;
 
     /**
      * Reads one page of the administrative audit, newest first.
@@ -65,7 +64,7 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
         int offset = normalizeOffset(effectiveQuery.getOffset());
         Page<GlobalParameterHistory> page = historyRepository.findAll(
                 filtersOf(effectiveQuery), new OffsetLimitRequest(offset, limit, NEWEST_FIRST));
-        List<AuditEntryDto> items = page.getContent().stream().map(this::toEntry).toList();
+        List<AuditEntryDto> items = page.getContent().stream().map(auditEntryMapper::toEntry).toList();
         long nextOffset = (long) offset + items.size();
         return AuditPageDto.builder()
                 .items(items)
@@ -99,29 +98,6 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
             filters.add((root, criteria, builder) -> builder.lessThanOrEqualTo(root.get("updatedAt"), to));
         }
         return Specification.allOf(filters);
-    }
-
-    /**
-     * Maps one history row to the audit entry the front reads.
-     *
-     * @param row version of a global parameter
-     * @return the PARAMETER_CHANGED entry of that version
-     */
-    private AuditEntryDto toEntry(GlobalParameterHistory row) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("resource", row.getParamKey());
-        payload.put("version", row.getVersion());
-        payload.put("reason", row.getReason());
-        payload.put("value", row.getValue());
-        return AuditEntryDto.builder()
-                .eventId(row.getId() == null ? null : row.getId().toString())
-                .eventType(AuditActions.PARAMETER_CHANGED)
-                .occurredAt(row.getUpdatedAt() == null
-                        ? null : row.getUpdatedAt().toInstant(ZoneOffset.UTC).toString())
-                .actorId(row.getUpdatedBy())
-                .source(SOURCE)
-                .payload(payload)
-                .build();
     }
 
     /**
