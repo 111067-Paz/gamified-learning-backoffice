@@ -13,11 +13,13 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterReposito
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -117,7 +119,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
         parameter.setValue(request.getValue());
         parameter.setUpdatedBy(actorId);
-        parameter.setUpdatedAt(LocalDateTime.now());
+        // UTC, as the container runs: GET /audit reads this instant as UTC (FX-03).
+        parameter.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
 
         // Flush so Hibernate bumps @Version before building history and outbox.
         GlobalParameter saved = globalParameterRepository.saveAndFlush(parameter);
@@ -152,7 +155,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      */
     private void publishAuditEvent(GlobalParameter saved, Object previousValue, String actorId) {
         AdministrativeAuditEventDto auditPayload = AdministrativeAuditEventDto.builder()
-                .action("PARAMETER_CHANGED")
+                .action(AuditActions.PARAMETER_CHANGED)
                 .target("GlobalParameter")
                 .targetKey(saved.getParamKey())
                 .oldValue(previousValue == null ? null : toSnapshot(previousValue))

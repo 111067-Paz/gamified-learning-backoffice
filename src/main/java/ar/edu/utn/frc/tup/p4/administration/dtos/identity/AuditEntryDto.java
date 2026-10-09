@@ -15,6 +15,7 @@ import java.util.Map;
  * Refleja el envelope acordado para los eventos que el Backoffice emite
  * hacia audit.events. Ignora propiedades desconocidas para tolerar
  * cambios de forma del lado de T01 sin romper la lectura.
+ * Since FX-03 GET /audit fills it from the Backoffice's own parameter history.
  */
 @Data
 @Builder

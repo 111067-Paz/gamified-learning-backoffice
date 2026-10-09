@@ -8,6 +8,9 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
  * Lectura del historial de auditoria delegado en el Tema 01.
  * El Backoffice no persiste auditoria: la emite por Kafka y la consulta
  * por REST a traves del Gateway.
+ * Not wired to GET /audit since FX-03: T01 exposes GET /api/users/admin/audit
+ * (its own records, ADMIN session only), not this contract. Kept for a second
+ * stage, once T01 offers a service scope to read the audit.
  */
 public interface IdentityAuditClient {
 
