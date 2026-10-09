@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Set;
 
 // llm.events is the single topic of the LLM domain (Skill Hub
-// llm-service-kafka-contract v14): it also carries ATTEMPT_CLOSED from
+// llm-service-kafka-contract v15): it also carries ATTEMPT_CLOSED from
 // practice-service, with the whole student transcript, and MESSAGE_UNBLOCKED
 // for the chat. The contract asks consumers to keep only the scores.
 /**

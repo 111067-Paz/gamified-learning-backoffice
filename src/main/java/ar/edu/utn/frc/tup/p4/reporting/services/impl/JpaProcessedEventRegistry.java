@@ -10,10 +10,11 @@ import org.springframework.transaction.annotation.Transactional;
 // Replaces the temporary InMemoryProcessedEventRegistry now that
 // reporting.processed_event exists (US-08 T1).
 //
-// Only implements eventId-based dedup, the same scope the in-memory registry
-// had. The version-ordering check (aggregate_key/event_version, second rule
-// of US-02's CA) is out of scope here and still has no owner (see
-// docs/Contracts/CONTRATOS_LECTURA_US08.md §5).
+// Dedup by eventId only, on purpose. The version-ordering rule of US-02 belongs
+// to the global parameters (payload.version per paramKey); here the envelope
+// eventVersion is always 1 and the events are independent facts, so ordering
+// them would drop real attempts. Keeping the latest T07 score per attemptId is
+// a projection concern (docs/Contracts/CONTRATOS_LECTURA_US08.md §3).
 /**
  * JPA-backed idempotency registry for the ingestion consumers (US-08 T1/T3).
  *

@@ -355,6 +355,39 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /api/backoffice/llm/models/active/calibration:
+    get:
+      tags: [LLM Models]
+      operationId: getActiveModelCalibration
+      summary: Obtener el estado de calibración del modelo evaluador activo
+      description: |
+        Retorna la corrida de calibración más reciente del modelo evaluador activo (HU07), tal como la informa
+        T07, junto con la tolerancia PAR-14 vigente que administra el Backoffice.
+        El veredicto es el `state` de T07: el Backoffice no lo recalcula contra PAR-14.
+        `run` es `null` si el modelo activo nunca se calibró.
+        Si T07 no tiene un modelo activo devuelve `204 No Content` (estado válido). Con el cliente de T07 apagado
+        (`app.integration.t07.enabled=false`) responde `503 Service Unavailable`.
+        Requiere rol `ADMIN`.
+      responses:
+        '200':
+          description: Estado de calibración del modelo activo.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveModelCalibration'
+        '204':
+          description: No hay ningún modelo activo actualmente configurado.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
   /api/backoffice/llm/models/{id}/activate:
     post:
       tags: [LLM Models]
@@ -664,6 +697,72 @@ components:
           type: integer
           description: Tokens máximos configurados por llamada.
           example: 4096
+
+    ActiveModelCalibration:
+      type: object
+      description: Estado de calibración del modelo evaluador activo (HU07).
+      required: [run, tolerance]
+      properties:
+        model_id:
+          type: string
+          nullable: true
+          description: Nombre del modelo en el proveedor (`model_id` de T07), no el UUID del despliegue.
+          example: claude-sonnet
+        run:
+          allOf:
+            - $ref: '#/components/schemas/CalibrationRunSummary'
+          nullable: true
+          description: Corrida más reciente del modelo activo; `null` si nunca se calibró.
+        tolerance:
+          $ref: '#/components/schemas/CalibrationTolerance'
+
+    CalibrationRunSummary:
+      type: object
+      description: |
+        Resumen de una corrida de calibración institucional de T07. T07 omite los campos que no tiene, por lo
+        que cualquiera puede llegar en `null`.
+      properties:
+        run_id:
+          type: string
+          nullable: true
+          description: Identificador de la corrida en T07.
+          example: 9b1e2c3a-0000-4000-8000-000000000030
+        state:
+          type: string
+          nullable: true
+          description: |
+            Estado tal como lo informa T07: `QUEUED`, `RUNNING`, `PASSED`, `FAILED`, `CANCELLED` o `EXPIRED`
+            (pasó y luego venció). Se traslada sin validar, por lo que T07 puede sumar estados.
+          example: PASSED
+        mae_final:
+          type: number
+          nullable: true
+          description: Error absoluto medio; `null` mientras corre o si falló por un error técnico.
+          example: 3.25
+        max_individual_error:
+          type: number
+          nullable: true
+          description: Mayor error de un caso individual; `null` mientras corre o si falló por un error técnico.
+          example: 8
+        finished_at:
+          type: string
+          nullable: true
+          description: Instante de finalización tal como lo envía T07; `null` mientras corre.
+          example: '2026-10-05T12:00:00Z'
+
+    CalibrationTolerance:
+      type: object
+      description: Tolerancia PAR-14 vigente, en puntos de 0 a 100.
+      required: [average, dimension]
+      properties:
+        average:
+          type: number
+          description: Mayor error promedio aceptado.
+          example: 5
+        dimension:
+          type: number
+          description: Mayor error aceptado para un caso individual.
+          example: 10
 
     ErrorApi:
       type: object

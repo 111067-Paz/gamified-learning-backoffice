@@ -5,20 +5,20 @@ import lombok.NoArgsConstructor;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * Verificacion de origen de las peticiones del Gateway (US-03 T1).
- * Defensa en profundidad sobre el aislamiento de red: si el Gateway
- * envia un secreto compartido, el borde exige que coincida antes de
- * confiar en los headers de identidad. El mecanismo definitivo esta
- * pendiente de acordar con T01.
+ * Origin check of the requests from the Gateway (US-03 T1). T01 confirmed
+ * on 2026-10-06 that the Gateway sends no shared secret, signed header or
+ * mTLS: trust relies on network isolation (Docker networks and the
+ * per-group Tailscale ACL), so the secret stays empty on the platform. A
+ * non-empty secret turns the check on as defense in depth.
  */
 @Data
 @NoArgsConstructor
 @ConfigurationProperties(prefix = "app.security.gateway")
 public class GatewayTrustProperties {
 
-    /** Header que transporta el secreto compartido del Gateway. */
+    /** Header that carries the shared secret when the check is on. */
     private String headerName = "X-Gateway-Auth";
 
-    /** Secreto compartido; vacio desactiva la verificacion. */
+    /** Shared secret; empty, as T01 decided, turns the check off. */
     private String sharedSecret = "";
 }

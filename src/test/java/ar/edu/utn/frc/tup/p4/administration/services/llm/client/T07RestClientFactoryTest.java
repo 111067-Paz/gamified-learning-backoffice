@@ -39,19 +39,26 @@ import static org.mockito.Mockito.when;
 
 /**
  * Tests of the RestClient to T07 against a WireMock Gateway (04-T1): base path
- * /api/llm, service token, X-Request-Id, retry of reads only and timeouts.
+ * /api/llm, service token with the scope of each route group (C1), X-Request-Id,
+ * retry of reads only and timeouts.
  */
 @Tag("unit")
 public class T07RestClientFactoryTest {
 
     private static final String AUDIENCE = "llm-service";
-    private static final String SCOPE = "llm.calibration.manage";
+    private static final String SCOPE = "llm.golden-set.manage";
+    private static final String INSTITUTIONAL_SCOPE = "llm.institutional-calibration.manage";
+    private static final String ASSIGNMENT_SCOPE = "llm.model-assignment.manage";
     private static final String MODELS_PATH = "/admin/evaluator-models";
     private static final String MODELS_URL = "/api/llm" + MODELS_PATH;
     private static final String ACTIVATE_PATH = MODELS_PATH + "/m-1/activate";
     private static final String ACTIVATE_URL = "/api/llm" + ACTIVATE_PATH;
     private static final String CALIBRATIONS_PATH = "/courses/CURS-2W2/calibrations";
     private static final String CALIBRATIONS_URL = "/api/llm" + CALIBRATIONS_PATH;
+    private static final String PROFILE_PATH = "/admin/institutional-calibration/profile";
+    private static final String PROFILE_URL = "/api/llm" + PROFILE_PATH;
+    private static final String ASSIGNMENT_PATH = "/model-assignments/TUTOR";
+    private static final String ASSIGNMENT_URL = "/api/llm" + ASSIGNMENT_PATH;
     private static final String REQUEST_ID_PATTERN = "[A-Za-z0-9._-]{1,64}";
 
     private WireMockServer gateway;
@@ -271,5 +278,63 @@ public class T07RestClientFactoryTest {
         // THEN
         assertEquals("[]", body);
         gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL)));
+    }
+    @Test
+    @DisplayName("Each route group is called with the token of its own scope")
+    void get_routesOfDifferentGroups_sendTheTokenOfEachScope() {
+        // GIVEN
+        when(tokenProvider.tokenFor(AUDIENCE, INSTITUTIONAL_SCOPE)).thenReturn("tok-inst");
+        when(tokenProvider.tokenFor(AUDIENCE, ASSIGNMENT_SCOPE)).thenReturn("tok-assign");
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(okJson("[]")));
+        gateway.stubFor(get(urlEqualTo(PROFILE_URL)).willReturn(okJson("{}")));
+        gateway.stubFor(get(urlEqualTo(ASSIGNMENT_URL)).willReturn(okJson("{}")));
+        RestClient client = newClient();
+
+        // WHEN
+        client.get().uri(MODELS_PATH).retrieve().toBodilessEntity();
+        client.get().uri(PROFILE_PATH).retrieve().toBodilessEntity();
+        client.get().uri(ASSIGNMENT_PATH).retrieve().toBodilessEntity();
+
+        // THEN
+        gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL)).withHeader("Authorization", equalTo("Bearer tok-1")));
+        gateway.verify(getRequestedFor(urlEqualTo(PROFILE_URL))
+                .withHeader("Authorization", equalTo("Bearer tok-inst")));
+        gateway.verify(getRequestedFor(urlEqualTo(ASSIGNMENT_URL))
+                .withHeader("Authorization", equalTo("Bearer tok-assign")));
+    }
+
+    @Test
+    @DisplayName("A 401 on one route group renews only the token of that scope")
+    void get_peerRejectsInstitutionalToken_renewsOnlyThatScope() {
+        // GIVEN
+        when(tokenProvider.tokenFor(AUDIENCE, INSTITUTIONAL_SCOPE)).thenReturn("tok-old", "tok-new");
+        gateway.stubFor(get(urlEqualTo(PROFILE_URL)).withHeader("Authorization", equalTo("Bearer tok-old"))
+                .willReturn(aResponse().withStatus(401)));
+        gateway.stubFor(get(urlEqualTo(PROFILE_URL)).withHeader("Authorization", equalTo("Bearer tok-new"))
+                .willReturn(okJson("{}")));
+
+        // WHEN
+        String body = newClient().get().uri(PROFILE_PATH).retrieve().body(String.class);
+
+        // THEN
+        assertEquals("{}", body);
+        verify(tokenProvider).invalidate(AUDIENCE, INSTITUTIONAL_SCOPE);
+        verify(tokenProvider, never()).invalidate(AUDIENCE, SCOPE);
+    }
+
+    @Test
+    @DisplayName("A configured scope replaces the default of its route group")
+    void get_configuredGoldenSetScope_requestsTheConfiguredScope() {
+        // GIVEN
+        properties.getScopes().setGoldenSet("custom.golden-set");
+        when(tokenProvider.tokenFor(AUDIENCE, "custom.golden-set")).thenReturn("tok-custom");
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(okJson("[]")));
+
+        // WHEN
+        newClient().get().uri(MODELS_PATH).retrieve().toBodilessEntity();
+
+        // THEN
+        gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL))
+                .withHeader("Authorization", equalTo("Bearer tok-custom")));
     }
 }
