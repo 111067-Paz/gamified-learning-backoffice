@@ -6,11 +6,15 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,6 +38,20 @@ class ParameterValueRulesTest {
     private static void assertRejected(String expectedMessage, Executable call) {
         InvalidParameterValueException ex = assertThrows(InvalidParameterValueException.class, call);
         assertEquals(expectedMessage, ex.getMessage());
+    }
+
+    /**
+     * Asserts the rule accepts the value, or rejects it with exactly this message.
+     *
+     * @param expectedMessage message the rule must produce; null means it must be accepted
+     * @param call validation under test
+     */
+    private static void assertOutcome(String expectedMessage, Executable call) {
+        if (expectedMessage == null) {
+            assertDoesNotThrow(call);
+        } else {
+            assertRejected(expectedMessage, call);
+        }
     }
 
     @Test
@@ -230,5 +248,185 @@ class ParameterValueRulesTest {
     void validate_keyWithoutRule_acceptsAnyValue() {
         // WHEN / THEN
         assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-99", "anything"));
+    }
+
+    @Test
+    @DisplayName("ScalarRules rejects a key without a scalar rule when invoked directly")
+    void scalarRules_unsupportedKey_throwsIllegalStateException() {
+        // GIVEN a key that belongs to another rule family
+
+        // WHEN the scalar rule is applied directly
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> ScalarRules.validate("PAR-01", 5));
+
+        // THEN the unsupported key is reported
+        assertEquals("Unsupported scalar parameter: PAR-01", exception.getMessage());
+    }
+
+    @ParameterizedTest(name = "ScalarRules {0} on {1} -> {2}")
+    @MethodSource("scalarBoundaryCases")
+    @DisplayName("ScalarRules enforces every family boundary when invoked directly")
+    void scalarRules_boundaries_areEnforced(String key, Object value, String expectedMessage) {
+        // WHEN / THEN
+        assertOutcome(expectedMessage, () -> ScalarRules.validate(key, value));
+    }
+
+    private static Stream<Arguments> scalarBoundaryCases() {
+        return Stream.of(
+                Arguments.of("PAR-04", 0, null),
+                Arguments.of("PAR-04", 100, null),
+                Arguments.of("PAR-04", 101, "Value for PAR-04 must be an integer percentage between 0 and 100"),
+                Arguments.of("PAR-04", -1, "Value for PAR-04 must be an integer percentage between 0 and 100"),
+                Arguments.of("PAR-04", 50.5, "Value for PAR-04 must be an integer percentage between 0 and 100"),
+                Arguments.of("PAR-13", 1, null),
+                Arguments.of("PAR-13", Integer.MAX_VALUE, null),
+                Arguments.of("PAR-13", 0, "Value for PAR-13 must be an integer greater than 0"),
+                Arguments.of("PAR-20", 1, null),
+                Arguments.of("PAR-20", 168, null),
+                Arguments.of("PAR-20", 169, "Value for PAR-20 must be an integer between 1 and 168"),
+                Arguments.of("PAR-20", 0, "Value for PAR-20 must be an integer between 1 and 168"),
+                Arguments.of("PAR-20", 12.5, "Value for PAR-20 must be an integer between 1 and 168"),
+                Arguments.of("PAR-15", "OK", null),
+                Arguments.of("PAR-15", "  ", "Value for PAR-15 must be a non-blank string"),
+                Arguments.of("PAR-15", 30, "Value for PAR-15 must be a non-blank string"));
+    }
+
+    @Test
+    @DisplayName("StructureRules rejects a key without a structure rule when invoked directly")
+    void structureRules_unsupportedKey_throwsIllegalStateException() {
+        // WHEN the structure rule is applied directly to a scalar key
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> StructureRules.validate("PAR-13", 5));
+
+        // THEN the unsupported key is reported
+        assertEquals("Unsupported structured parameter: PAR-13", exception.getMessage());
+    }
+
+    @ParameterizedTest(name = "StructureRules {0} on {1} -> {2}")
+    @MethodSource("structureBoundaryCases")
+    @DisplayName("StructureRules enforces list, map and shape boundaries when invoked directly")
+    void structureRules_boundaries_areEnforced(String key, Object value, String expectedMessage) {
+        // WHEN / THEN
+        assertOutcome(expectedMessage, () -> StructureRules.validate(key, value));
+    }
+
+    private static Stream<Arguments> structureBoundaryCases() {
+        return Stream.of(
+                Arguments.of("PAR-09", List.of(1), null),
+                Arguments.of("PAR-09", Map.of("level", 1), null),
+                Arguments.of("PAR-09", List.of(), "Level curve (PAR-09) cannot be empty"),
+                Arguments.of("PAR-09", Map.of(), "Level curve (PAR-09) cannot be empty"),
+                Arguments.of("PAR-09", "flat", "Level curve (PAR-09) format must be an array or map of levels"),
+                Arguments.of("PAR-01", Map.of("k", 1), null),
+                Arguments.of("PAR-01", Map.of(), "Value structure for PAR-01 cannot be empty"),
+                Arguments.of("PAR-01", 1, "Value format for PAR-01 must be a valid JSON object or map"));
+    }
+
+    @Test
+    @DisplayName("ValueRulesSupport rejects a non-numeric scalar")
+    void valueRulesSupport_requireNumericNonNumber_throwsNumericMessage() {
+        // WHEN a text value is read as a number
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> ValueRulesSupport.requireNumeric("PAR-23", "15"));
+
+        // THEN the data type is reported
+        assertEquals("Data type for PAR-23 must be numeric", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("ValueRulesSupport rejects a null, empty or non-map snapshot")
+    void valueRulesSupport_requireObjectOfNumbersInvalidShape_throwsFormatMessage() {
+        // GIVEN the shared expected message
+        String expected = "Value format for PAR-12 must be a non-empty JSON object";
+
+        // WHEN / THEN a null, an empty map and a list are all rejected
+        assertRejected(expected, () -> ValueRulesSupport.requireObjectOfNumbers("PAR-12", null));
+        assertRejected(expected, () -> ValueRulesSupport.requireObjectOfNumbers("PAR-12", Map.of()));
+        assertRejected(expected, () -> ValueRulesSupport.requireObjectOfNumbers("PAR-12", List.of(1)));
+    }
+
+    @Test
+    @DisplayName("ValueRulesSupport rejects a snapshot whose key is not a String")
+    void valueRulesSupport_nonStringKey_throwsStringKeyMessage() {
+        // GIVEN a map keyed by a number
+        Map<Object, Object> withNonStringKey = new HashMap<>();
+        withNonStringKey.put(1, 2);
+
+        // WHEN the fields are read
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> ValueRulesSupport.requireObjectOfNumbers("PAR-12", withNonStringKey));
+
+        // THEN the key type is reported
+        assertEquals("Value keys for PAR-12 must be strings", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("ValueRulesSupport rejects a non-numeric field value")
+    void valueRulesSupport_nonNumericField_throwsNumericFieldMessage() {
+        // GIVEN a map with a text value
+        Map<String, Object> value = new HashMap<>();
+        value.put("initialLives", "3");
+
+        // WHEN the fields are read
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> ValueRulesSupport.requireObjectOfNumbers("PAR-12", value));
+
+        // THEN the field type is reported
+        assertEquals("Value fields for PAR-12 must be numeric", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("ValueRulesSupport rejects a missing required field")
+    void valueRulesSupport_requireFieldMissing_throwsMissingFieldMessage() {
+        // GIVEN a field map without the requested field
+        Map<String, Number> fields = Map.of("dimension", 10);
+
+        // WHEN the average field is read
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> ValueRulesSupport.requireField("PAR-14", fields, "average"));
+
+        // THEN the missing field is reported
+        assertEquals("Value for PAR-14 is missing field 'average'", exception.getMessage());
+    }
+
+    @ParameterizedTest(name = "LivesRules on {0} -> {1}")
+    @MethodSource("livesBoundaryCases")
+    @DisplayName("LivesRules enforces the zero and int-max boundaries when invoked directly")
+    void livesRules_boundaries_areEnforced(Object value, String expectedMessage) {
+        // WHEN / THEN
+        assertOutcome(expectedMessage, () -> LivesRules.validate("PAR-12", value));
+    }
+
+    private static Stream<Arguments> livesBoundaryCases() {
+        String expected = "Value for PAR-12 must satisfy 0 <= initialLives <= maxLives (integers)";
+        return Stream.of(
+                Arguments.of(Map.of("initialLives", 0, "maxLives", Integer.MAX_VALUE), null),
+                Arguments.of(Map.of("initialLives", 0, "maxLives", (long) Integer.MAX_VALUE + 1), expected),
+                Arguments.of(Map.of("initialLives", (long) Integer.MAX_VALUE + 1,
+                        "maxLives", (long) Integer.MAX_VALUE + 1), expected),
+                Arguments.of(Map.of("initialLives", -1, "maxLives", Integer.MAX_VALUE), expected),
+                Arguments.of(Map.of("initialLives", 0, "maxLives", -1), expected),
+                Arguments.of(Map.of("initialLives", 3.5, "maxLives", 4), expected),
+                Arguments.of(Map.of("initialLives", 0, "maxLives", 4.5), expected),
+                Arguments.of(Map.of("initialLives", 5, "maxLives", 4), expected));
+    }
+
+    @ParameterizedTest(name = "Par14ToleranceRules on {0} -> {1}")
+    @MethodSource("par14BoundaryCases")
+    @DisplayName("Par14ToleranceRules enforces the average and dimension boundaries when invoked directly")
+    void par14ToleranceRules_boundaries_areEnforced(Object value, String expectedMessage) {
+        // WHEN / THEN
+        assertOutcome(expectedMessage, () -> Par14ToleranceRules.validate("PAR-14", value));
+    }
+
+    private static Stream<Arguments> par14BoundaryCases() {
+        String expected = "Value for PAR-14 must satisfy 0 < average <= dimension <= 100";
+        return Stream.of(
+                Arguments.of(Map.of("average", 1, "dimension", 100), null),
+                Arguments.of(Map.of("average", 5, "dimension", 0), expected),
+                Arguments.of(Map.of("average", 5, "dimension", -1), expected),
+                Arguments.of(Map.of("average", 0, "dimension", 0), expected),
+                Arguments.of(Map.of("average", 100.5, "dimension", 100.5), expected),
+                Arguments.of(Map.of("average", 101, "dimension", 101), expected));
     }
 }

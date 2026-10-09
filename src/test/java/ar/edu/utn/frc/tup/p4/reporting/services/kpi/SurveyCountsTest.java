@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.kpi;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -11,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * Specification of the survey aggregate received from T02: counts only, never
  * an individual answer (RF-ENC-04).
  */
+@Tag("unit")
 class SurveyCountsTest {
 
     @Test
@@ -61,5 +63,39 @@ class SurveyCountsTest {
 
         // THEN
         assertThrows(IllegalArgumentException.class, negativeAbstentions);
+    }
+
+    @Test
+    @DisplayName("All counts at zero yield zero answers")
+    void responses_allZeroCounts_returnsZero() {
+        // GIVEN
+        SurveyCounts survey = new SurveyCounts(0, 0, 0, 0, 0, 0, false);
+
+        // WHEN
+        int responses = survey.responses();
+
+        // THEN
+        assertEquals(0, responses);
+    }
+
+    @Test
+    @DisplayName("A negative count in the middle stars is rejected with a clear message")
+    void constructor_negativeMiddleStarCount_isRejectedWithMessage() {
+        // GIVEN: a negative count in the two, three and four star buckets
+        // WHEN
+        Executable negativeTwoStars = () -> new SurveyCounts(0, -1, 0, 0, 0, 0, true);
+        Executable negativeThreeStars = () -> new SurveyCounts(0, 0, -1, 0, 0, 0, true);
+        Executable negativeFourStars = () -> new SurveyCounts(0, 0, 0, -1, 0, 0, true);
+
+        // THEN
+        final IllegalArgumentException twoStarsError =
+                assertThrows(IllegalArgumentException.class, negativeTwoStars);
+        assertEquals("Survey counts cannot be negative", twoStarsError.getMessage());
+        final IllegalArgumentException threeStarsError =
+                assertThrows(IllegalArgumentException.class, negativeThreeStars);
+        assertEquals("Survey counts cannot be negative", threeStarsError.getMessage());
+        final IllegalArgumentException fourStarsError =
+                assertThrows(IllegalArgumentException.class, negativeFourStars);
+        assertEquals("Survey counts cannot be negative", fourStarsError.getMessage());
     }
 }

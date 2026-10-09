@@ -360,6 +360,38 @@ class T07LlmAdminClientTest {
     }
 
     @Test
+    @DisplayName("An active model without a function maps to a 502, not an NPE")
+    void activateModel_nullFunction_throws502() {
+        // GIVEN T07 answers a model whose function is null
+        String nullFunction = MODEL_JSON.replace("\"EVALUATOR\"", "null");
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/evaluator-models/" + MODEL_ID + "/activate"))
+                .willReturn(okJson(nullFunction)));
+
+        // WHEN
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.activateModel(MODEL_ID));
+
+        // THEN the unreadable model is a 502
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("A model with a null status is skipped in the catalog, not fatal")
+    void listEvaluatorModels_nullStatus_skipsTheModel() {
+        // GIVEN one of the two models has a null status
+        String nullStatus = MODEL_JSON.replace("\"ACTIVE\"", "null");
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/evaluator-models"))
+                .willReturn(okJson("[" + MODEL_JSON + "," + nullStatus + "]")));
+
+        // WHEN
+        List<LlmModelDto> models = client.listEvaluatorModels();
+
+        // THEN only the readable model is listed
+        assertEquals(1, models.size());
+        assertEquals(MODEL_ID, models.get(0).getId());
+    }
+
+    @Test
     @DisplayName("Activating a model sends the Backoffice service token as Bearer")
     void activateModel_t07Accepts_sendsTheServiceToken() {
         // GIVEN T07 accepts the activation

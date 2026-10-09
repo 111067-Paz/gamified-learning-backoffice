@@ -145,6 +145,8 @@ class T07LlmProviderClientTest {
     private WireMockServer gateway;
     private ObjectMapper objectMapper;
     private T07LlmProviderClient client;
+    private RestClient restClient;
+    private T07ErrorTranslator translator;
 
     @BeforeEach
     void setUp() {
@@ -154,12 +156,13 @@ class T07LlmProviderClientTest {
         when(tokenProvider.tokenFor("llm-service", "llm.golden-set.manage")).thenReturn("tok-1");
         T07ClientProperties properties = new T07ClientProperties();
         properties.setRetryBackoffMs(0);
-        RestClient restClient = T07RestClientFactory.create(RestClient.builder(), gateway.baseUrl(),
+        restClient = T07RestClientFactory.create(RestClient.builder(), gateway.baseUrl(),
                 properties, tokenProvider);
 
         objectMapper = new ObjectMapper();
         objectMapper.registerModule(new JavaTimeModule());
-        client = new T07LlmProviderClient(restClient, new T07ErrorTranslator(objectMapper), objectMapper);
+        translator = new T07ErrorTranslator(objectMapper);
+        client = new T07LlmProviderClient(restClient, translator, objectMapper);
     }
 
     @AfterEach
@@ -563,6 +566,103 @@ class T07LlmProviderClientTest {
                 () -> client.listInstalledProviders());
 
         assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Listing installed providers with a blank body answers an empty list")
+    void listInstalledProviders_blankBody_returnsEmptyList() {
+        // GIVEN T07 answers a whitespace-only body
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(ok("   ")));
+
+        // WHEN
+        List<ProviderSummaryDto> providers = client.listInstalledProviders();
+
+        // THEN the blank body is treated as no items
+        assertNotNull(providers);
+        assertTrue(providers.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Listing installed providers with a non-array items field throws 502 BAD_GATEWAY")
+    void listInstalledProviders_itemsNotAnArray_throws502() {
+        // GIVEN T07 answers an object whose items field is a scalar
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(okJson("{\"items\": 5}")));
+
+        // WHEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.listInstalledProviders());
+
+        // THEN the unreadable wrapper is a 502
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Creating provider credential with an empty body throws 502 BAD_GATEWAY")
+    void createProviderCredential_emptyBody_throws502() {
+        // GIVEN T07 answers 200 without a body
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials"))
+                .willReturn(ok()));
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey("openai")
+                .displayName("Prod OpenAI Key")
+                .build();
+
+        // WHEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.createProviderCredential(request));
+
+        // THEN an unreadable answer is a 502
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("Testing provider model with an empty body throws 502 BAD_GATEWAY")
+    void testProviderModel_emptyBody_throws502() {
+        // GIVEN T07 answers 200 without a body
+        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/test-model"))
+                .willReturn(ok()));
+        TestModelRequestDto request = TestModelRequestDto.builder().modelId("gpt-4o").build();
+
+        // WHEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class,
+                () -> client.testProviderModel(CREDENTIAL_ID, request));
+
+        // THEN an unreadable answer is a 502
+        assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("The three-argument constructor falls back to a default mapper when given null")
+    void constructor_nullMapper_usesDefaultMapper() {
+        // GIVEN the client is built with a null ObjectMapper
+        T07LlmProviderClient nullMapperClient = new T07LlmProviderClient(restClient, translator, null);
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(okJson("{\"items\": [" + PROVIDER_SNAKE_JSON + "]}")));
+
+        // WHEN
+        List<ProviderSummaryDto> providers = nullMapperClient.listInstalledProviders();
+
+        // THEN the default mapper parses the response
+        assertEquals(1, providers.size());
+        assertEquals("openai", providers.get(0).getProviderKey());
+    }
+
+    @Test
+    @DisplayName("The two-argument constructor builds its own default mapper")
+    void constructor_twoArguments_buildsDefaultMapper() {
+        // GIVEN the client is built with the two-argument constructor
+        T07LlmProviderClient twoArgClient = new T07LlmProviderClient(restClient, translator);
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(okJson("{\"items\": [" + PROVIDER_CAMEL_JSON + "]}")));
+
+        // WHEN
+        List<ProviderSummaryDto> providers = twoArgClient.listInstalledProviders();
+
+        // THEN the default mapper parses the response through the aliases
+        assertEquals(1, providers.size());
+        assertEquals("openai", providers.get(0).getProviderKey());
     }
 
     @Test

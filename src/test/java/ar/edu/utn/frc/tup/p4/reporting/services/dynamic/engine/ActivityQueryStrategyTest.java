@@ -283,4 +283,37 @@ class ActivityQueryStrategyTest {
         assertNotNull(transactional);
         assertEquals(Propagation.MANDATORY, transactional.propagation());
     }
+
+    @Test
+    @DisplayName("execute - exactly the maximum number of matched attempts is allowed")
+    void execute_matchedFactsExactlyAtCap_doesNotThrow() {
+        // GIVEN: the cap is two and exactly two attempts match
+        properties.setMaxFacts(2);
+        when(studentRepository.findByCourseId("c-a")).thenReturn(List.of(student("c-a", "s-1", RiskLevel.GREEN)));
+        givenEvents(attempt("c-a", "s-1"), attempt("c-a", "s-1"));
+
+        // WHEN
+        List<ReportRowDto> rows = strategy.execute(plan(List.of(WEEKLY_ACTIVITY), List.of()),
+                ReportScope.ofCourse("c-a"));
+
+        // THEN
+        assertValue("2", rows.get(0), WEEKLY_ACTIVITY);
+    }
+
+    @Test
+    @DisplayName("execute - a zero cap rejects the very first matched attempt")
+    void execute_maxFactsZeroWithOneMatch_throws() {
+        // GIVEN
+        properties.setMaxFacts(0);
+        when(studentRepository.findByCourseId("c-a")).thenReturn(List.of(student("c-a", "s-1", RiskLevel.GREEN)));
+        givenEvents(attempt("c-a", "s-1"));
+
+        // WHEN
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> strategy.execute(plan(List.of(WEEKLY_ACTIVITY), List.of()), ReportScope.ofCourse("c-a")));
+
+        // THEN
+        assertEquals("The report covers more than 0 attempts; narrow its period or its course",
+                thrown.getReason());
+    }
 }

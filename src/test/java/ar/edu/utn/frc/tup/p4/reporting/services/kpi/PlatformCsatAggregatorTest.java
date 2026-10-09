@@ -207,4 +207,52 @@ class PlatformCsatAggregatorTest {
         assertThrows(IllegalArgumentException.class, withCourses);
         assertThrows(IllegalArgumentException.class, withoutCourses);
     }
+
+    @Test
+    @DisplayName("A closed course with exactly PAR-18 answers is AVAILABLE (lower boundary)")
+    void aggregate_exactlyMinimumResponses_isAvailable() {
+        // GIVEN: 5 responses, exactly the minimum
+        List<CourseSurveyCounts> courses = List.of(course("C-1", 0, 0, 0, 5, 0, 0, true));
+
+        // WHEN
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
+
+        // THEN
+        CsatKpiResult kpi = breakdownOf(result, "C-1").kpi();
+        assertEquals(KpiStatus.AVAILABLE, kpi.status());
+        assertEquals(5, kpi.responses());
+        assertEquals(KpiStatus.AVAILABLE, result.consolidated().status());
+        assertEquals("100.0", kpi.satisfactionPercent().toPlainString());
+    }
+
+    @Test
+    @DisplayName("A closed course with zero answers is insufficient and adds nothing to the consolidated")
+    void aggregate_zeroResponsesCourse_isInsufficient() {
+        // GIVEN
+        List<CourseSurveyCounts> courses = List.of(course("C-1", 0, 0, 0, 0, 0, 7, true));
+
+        // WHEN
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
+
+        // THEN
+        CsatKpiResult kpi = breakdownOf(result, "C-1").kpi();
+        assertEquals(KpiStatus.INSUFFICIENT_SAMPLE, kpi.status());
+        assertEquals(0, kpi.responses());
+        assertEquals(0, result.consolidated().responses());
+        assertNull(result.consolidated().satisfactionPercent());
+    }
+
+    @Test
+    @DisplayName("With minResponses equal to one a single closed answer is AVAILABLE")
+    void aggregate_singleResponseWithMinimumOne_isAvailable() {
+        // GIVEN
+        List<CourseSurveyCounts> courses = List.of(course("C-1", 0, 0, 0, 0, 1, 0, true));
+
+        // WHEN
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, 1);
+
+        // THEN
+        assertEquals(KpiStatus.AVAILABLE, result.consolidated().status());
+        assertEquals(1, result.consolidated().responses());
+    }
 }

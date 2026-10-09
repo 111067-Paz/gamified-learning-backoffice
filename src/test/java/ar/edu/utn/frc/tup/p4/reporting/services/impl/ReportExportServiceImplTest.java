@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -284,6 +285,185 @@ class ReportExportServiceImplTest {
         // THEN
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("downloadExport throws 404 NOT_FOUND when the job does not exist")
+    void downloadExport_notFound_throwsNotFound() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        UUID jobId = UUID.randomUUID();
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.empty());
+
+        // WHEN
+        Executable action = () -> reportExportService.downloadExport(jobId);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("downloadExport throws 400 BAD_REQUEST when a COMPLETED job has no file content")
+    void downloadExport_completedWithoutContent_throwsBadRequest() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = createMockJob(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
+        job.setFileContent(null);
+
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+
+        // WHEN
+        Executable action = () -> reportExportService.downloadExport(jobId);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("requestExport without resolver denies a non-admin requesting the platform")
+    void requestExport_withoutResolver_nonAdminPlatform_throwsAccessDenied() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
+                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard());
+        ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
+
+        // WHEN
+        Executable action = () -> serviceWithoutResolver.requestExport(request);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+    }
+
+    @Test
+    @DisplayName("requestExport without resolver lets an admin request the platform")
+    void requestExport_withoutResolver_adminPlatform_success() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
+                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard());
+        ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        ExportJobResponseDto response = serviceWithoutResolver.requestExport(request);
+
+        // THEN
+        assertNotNull(response);
+        assertEquals(ExportStatus.PENDING, response.getStatus());
+        verify(asyncProcessor).processExportAsync(any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("requestExport without resolver lets a non-admin request a scoped course")
+    void requestExport_withoutResolver_nonAdminWithCourse_success() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
+                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard());
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.DYNAMIC_METRICS).courseId(COURSE_ID).build();
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        ExportJobResponseDto response = serviceWithoutResolver.requestExport(request);
+
+        // THEN
+        assertNotNull(response);
+        assertEquals(COURSE_ID, response.getCourseId());
+        verify(asyncProcessor).processExportAsync(any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("getExportJob marks an expired non-expired job as EXPIRED and answers EXPIRED")
+    void getExportJob_expiredNotYetExpired_marksExpiredAndReturnsExpired() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        UUID jobId = UUID.randomUUID();
+        ExportJobSummaryProjection projection = createMockProjection(jobId, USER_PROF, ExportStatus.COMPLETED, -1);
+        when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.of(projection));
+
+        // WHEN
+        ExportJobResponseDto response = reportExportService.getExportJob(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.EXPIRED, response.getStatus());
+        verify(exportJobRepository).updateStatus(jobId, ExportStatus.EXPIRED);
+    }
+
+    @Test
+    @DisplayName("getExportJob does not update a job already marked EXPIRED")
+    void getExportJob_expiredAlreadyExpired_doesNotUpdate() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        UUID jobId = UUID.randomUUID();
+        ExportJobSummaryProjection projection = createMockProjection(jobId, USER_PROF, ExportStatus.EXPIRED, -1);
+        when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.of(projection));
+
+        // WHEN
+        ExportJobResponseDto response = reportExportService.getExportJob(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.EXPIRED, response.getStatus());
+        verify(exportJobRepository, never()).updateStatus(any(UUID.class), any(ExportStatus.class));
+    }
+
+    @Test
+    @DisplayName("requestExport with a null format defaults the job to CSV")
+    void requestExport_nullFormat_defaultsToCsv() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.DYNAMIC_METRICS)
+                .format(null)
+                .build();
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        ExportJobResponseDto response = reportExportService.requestExport(request);
+
+        // THEN
+        assertEquals(ExportFormat.CSV, response.getFormat());
+    }
+
+    @Test
+    @DisplayName("requestExport for COHORT_SUMMARY with a blank courseId fails with 400 Bad Request")
+    void requestExport_blankCourseForCohortSummary_throwsBadRequest() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.COHORT_SUMMARY)
+                .courseId("   ")
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("requestExport trims surrounding whitespace from the courseId")
+    void requestExport_courseIdWithWhitespace_isTrimmed() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.COHORT_SUMMARY)
+                .courseId("  " + COURSE_ID + "  ")
+                .build();
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        ExportJobResponseDto response = reportExportService.requestExport(request);
+
+        // THEN
+        assertEquals(COURSE_ID, response.getCourseId());
+        verify(reportScopeResolver).resolve(COURSE_ID);
     }
 
     private void setAuth(String username, String role) {

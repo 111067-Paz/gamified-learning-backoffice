@@ -64,6 +64,24 @@ class CohortReadModelEntityTest {
     }
 
     @Test
+    @DisplayName("CohortRoster - prePersist defaults a blank source and keeps an explicit one")
+    void cohortRoster_prePersist_sourceBranches() {
+        // GIVEN
+        CohortRoster blankSource = new CohortRoster(COURSE_ID, STUDENT_ID, NOW, "   ");
+        CohortRoster explicitSource = new CohortRoster(COURSE_ID, STUDENT_ID, NOW, "T02_SYNC");
+
+        // WHEN
+        blankSource.prePersist();
+        explicitSource.prePersist();
+
+        // THEN
+        assertEquals("T02_SYNC", blankSource.getSource());
+        assertEquals(NOW, blankSource.getEnrolledAt());
+        assertEquals("T02_SYNC", explicitSource.getSource());
+        assertEquals(NOW, explicitSource.getEnrolledAt());
+    }
+
+    @Test
     @DisplayName("StudentActivitySummary - getters, setters and prePersist default behavior")
     void studentActivitySummary_gettersSettersAndPrePersist() {
         // GIVEN

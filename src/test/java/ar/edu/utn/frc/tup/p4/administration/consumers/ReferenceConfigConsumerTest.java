@@ -14,6 +14,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -29,6 +30,11 @@ class ReferenceConfigConsumerTest {
             + "\"timestamp\":\"2026-09-19T14:30:00Z\",\"producer\":\"tema-12-backoffice-service\","
             + "\"payload\":{\"paramKey\":\"xp_base_dificultad\",\"version\":2}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
+    private static final String ENVELOPE_WITHOUT_VERSION = "{"
+            + "\"eventId\":\"evt-2\",\"eventType\":\"GLOBAL-CONFIGURATION-CHANGED\","
+            + "\"eventVersion\":1,"
+            + "\"timestamp\":\"2026-09-19T14:30:00Z\",\"producer\":\"tema-12-backoffice-service\","
+            + "\"payload\":{\"paramKey\":\"xp_base_dificultad\"}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
@@ -80,6 +86,20 @@ class ReferenceConfigConsumerTest {
     }
 
     @Test
+    @DisplayName("A payload without a version is evaluated with a null version")
+    void onConfigurationChanged_payloadWithoutVersion_usesNullVersion() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(eq("evt-2"), eq("xp_base_dificultad"), isNull()))
+                .thenReturn(true);
+
+        // WHEN
+        referenceConfigConsumer.onConfigurationChanged(record("xp_base_dificultad", ENVELOPE_WITHOUT_VERSION));
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess("evt-2", "xp_base_dificultad", null);
+    }
+
+    @Test
     @DisplayName("A malformed envelope is forwarded to the DLT and never reaches the registry")
     void onConfigurationChanged_malformedEnvelope_forwardsToDltAndNeverReachesTheRegistry() {
         // GIVEN
@@ -91,5 +111,31 @@ class ReferenceConfigConsumerTest {
         // THEN
         verifyNoInteractions(processedEventRegistry);
         verify(kafkaTemplate).send(DLT_TOPIC, null, MALFORMED_ENVELOPE);
+    }
+
+    @Test
+    @DisplayName("An envelope without eventId is evaluated with a null event id")
+    void onConfigurationChanged_envelopeWithoutEventId_evaluatesWithNullId() {
+        // GIVEN: no eventId, the parameter still comes from the payload
+        String withoutEventId = "{\"eventType\":\"GLOBAL-CONFIGURATION-CHANGED\","
+                + "\"payload\":{\"paramKey\":\"xp_base_dificultad\",\"version\":2}}";
+        when(processedEventRegistry.shouldProcess(isNull(), eq("xp_base_dificultad"), eq(2))).thenReturn(true);
+
+        // WHEN
+        referenceConfigConsumer.onConfigurationChanged(record(null, withoutEventId));
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess(null, "xp_base_dificultad", 2);
+    }
+
+    @Test
+    @DisplayName("A malformed envelope keeps the Kafka key when it is forwarded to the DLT")
+    void onConfigurationChanged_malformedEnvelopeWithKey_keepsTheKeyOnDlt() {
+        // WHEN
+        referenceConfigConsumer.onConfigurationChanged(record("xp_base_dificultad", MALFORMED_ENVELOPE));
+
+        // THEN
+        verify(kafkaTemplate).send(DLT_TOPIC, "xp_base_dificultad", MALFORMED_ENVELOPE);
+        verifyNoInteractions(processedEventRegistry);
     }
 }

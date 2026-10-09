@@ -494,4 +494,204 @@ class AcademicRiskClassifierTest {
                 .build();
         assertEquals("FACTOR_A,FACTOR_B", multiple.getJoinedRiskFactors());
     }
+
+    @Test
+    @DisplayName("Null attempts are treated as zero and produce GREEN insufficient sample")
+    void evaluate_nullAttempts_returnsGreenInsufficientSample() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(null)
+                .passed(0)
+                .failed(0)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INSUFFICIENT_SAMPLE));
+    }
+
+    @Test
+    @DisplayName("Below min attempts with yellow inactivity adds INSUFFICIENT_SAMPLE to the factors")
+    void evaluate_insufficientSampleWithYellowInactivity_addsInsufficientSampleFactor() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(1)
+                .passed(0)
+                .failed(1)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(5))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INACTIVITY_YELLOW));
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INSUFFICIENT_SAMPLE));
+    }
+
+    @Test
+    @DisplayName("Lives exhausted enabled but zero does not trigger RED")
+    void evaluate_livesExhaustedEnabledButZero_doesNotTriggerRed() {
+        // GIVEN
+        properties.setLivesExhaustedEnabled(true);
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(5)
+                .passed(5)
+                .failed(0)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_APPROVAL_RATE_GREEN));
+    }
+
+    @Test
+    @DisplayName("Future last activity yields zero inactivity")
+    void calculateInactivity_futureActivity_returnsZero() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(0)
+                .passed(0)
+                .failed(0)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.plusDays(1))
+                .build();
+
+        // WHEN
+        Duration inactivity = classifier.calculateInactivity(metrics, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(Duration.ZERO, inactivity);
+    }
+
+    @Test
+    @DisplayName("Zero min attempts treats zero attempts as evaluable and keeps rates at zero")
+    void evaluate_zeroMinAttemptsAndZeroAttempts_keepsRatesAtZero() {
+        // GIVEN
+        properties.setMinAttempts(0);
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(0)
+                .passed(0)
+                .failed(0)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_MODERATE_GAP));
+    }
+
+    @Test
+    @DisplayName("calculateInactivity: last activity exactly at now yields zero inactivity")
+    void calculateInactivity_activityEqualsNow_returnsZero() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .lastActivityAt(REFERENCE_NOW)
+                .build();
+
+        // WHEN
+        Duration inactivity = classifier.calculateInactivity(metrics, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(Duration.ZERO, inactivity);
+    }
+
+    @Test
+    @DisplayName("Null livesExhausted is treated as zero and does not trigger RED when enabled")
+    void evaluate_livesExhaustedNull_treatedAsZero() {
+        // GIVEN
+        properties.setLivesExhaustedEnabled(true);
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(5)
+                .passed(5)
+                .failed(0)
+                .livesExhausted(null)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_APPROVAL_RATE_GREEN));
+    }
+
+    @Test
+    @DisplayName("Failed count above attempts yields a failure rate over 100% and RED")
+    void evaluate_failedGreaterThanAttempts_returnsRed() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(3)
+                .passed(0)
+                .failed(5)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_FAILURE_RATE_RED));
+    }
+
+    @Test
+    @DisplayName("Customized failure rate boundaries move the RED threshold")
+    void evaluate_customFailureRateBoundaries_movesRedThreshold() {
+        // GIVEN
+        properties.setYellowFailureRate(10.0);
+        properties.setRedFailureRate(20.0);
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(10)
+                .passed(7)
+                .failed(3)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.RED, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_FAILURE_RATE_RED));
+    }
+
+    @Test
+    @DisplayName("Null passed and failed are treated as zero at min attempts and yield YELLOW")
+    void evaluate_nullPassedAndFailed_treatedAsZero() {
+        // GIVEN
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(3)
+                .passed(null)
+                .failed(null)
+                .livesExhausted(null)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN
+        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_MODERATE_GAP));
+    }
 }

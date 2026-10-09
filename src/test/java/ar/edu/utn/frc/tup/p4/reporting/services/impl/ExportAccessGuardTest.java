@@ -4,7 +4,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -18,12 +21,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 @Tag("unit")
+@ExtendWith(MockitoExtension.class)
 @DisplayName("Unit tests for ExportAccessGuard")
 class ExportAccessGuardTest {
 
     private final ExportAccessGuard guard = new ExportAccessGuard();
+
+    @Mock
+    private Authentication authentication;
 
     @AfterEach
     void tearDown() {
@@ -107,6 +115,19 @@ class ExportAccessGuardTest {
     }
 
     @Test
+    @DisplayName("isAdmin is false when the caller has no authorities")
+    void isAdmin_nullAuthorities_returnsFalse() {
+        // GIVEN
+        when(authentication.getAuthorities()).thenReturn(null);
+
+        // WHEN
+        boolean result = guard.isAdmin(authentication);
+
+        // THEN
+        assertFalse(result);
+    }
+
+    @Test
     @DisplayName("checkJobAccess lets the requester of the job through")
     void checkJobAccess_requester_passes() {
         // GIVEN
@@ -143,5 +164,44 @@ class ExportAccessGuardTest {
 
         // THEN
         assertThrows(AccessDeniedException.class, action);
+    }
+
+    @Test
+    @DisplayName("isAdmin matches the admin authority ignoring case")
+    void isAdmin_lowercaseRoleAuthority_returnsTrue() {
+        // GIVEN
+        Authentication lowercase = caller("usr-1", "role_admin");
+
+        // WHEN
+        boolean result = guard.isAdmin(lowercase);
+
+        // THEN
+        assertTrue(result);
+    }
+
+    @Test
+    @DisplayName("isAdmin is false for a caller with an empty authority list")
+    void isAdmin_emptyAuthorities_returnsFalse() {
+        // GIVEN
+        Authentication noAuthorities = new UsernamePasswordAuthenticationToken("usr-1", null, List.of());
+
+        // WHEN
+        boolean result = guard.isAdmin(noAuthorities);
+
+        // THEN
+        assertFalse(result);
+    }
+
+    @Test
+    @DisplayName("checkJobAccess lets an admin through even with a null requester id")
+    void checkJobAccess_adminNullRequester_passes() {
+        // GIVEN
+        Authentication admin = caller("usr-admin", "ROLE_ADMIN");
+
+        // WHEN
+        Executable action = () -> guard.checkJobAccess(null, admin);
+
+        // THEN
+        assertDoesNotThrow(action);
     }
 }

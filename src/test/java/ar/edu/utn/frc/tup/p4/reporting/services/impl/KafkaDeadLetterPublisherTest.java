@@ -17,6 +17,7 @@ import org.springframework.kafka.support.SendResult;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -117,5 +118,53 @@ class KafkaDeadLetterPublisherTest {
         assertThatThrownBy(() -> deadLetterPublisher.publish("courses.events", "k", "{}", "motivo"))
                 .isInstanceOf(DeadLetterPublishException.class)
                 .hasCauseInstanceOf(TimeoutException.class);
+    }
+
+    @Test
+    @DisplayName("A null value is preserved, not replaced with a placeholder")
+    void publish_nullValue_isPreserved() {
+        // WHEN
+        deadLetterPublisher.publish("challenges.events", "k", null, "motivo");
+
+        // THEN
+        verify(stringKafkaTemplate).send(recordCaptor.capture());
+        assertThat(recordCaptor.getValue().value()).isNull();
+    }
+
+    @Test
+    @DisplayName("An empty reason still travels as a reason header")
+    void publish_emptyReason_stillAddsReasonHeader() {
+        // WHEN
+        deadLetterPublisher.publish("challenges.events", "k", "{}", "");
+
+        // THEN
+        verify(stringKafkaTemplate).send(recordCaptor.capture());
+        Header reasonHeader = recordCaptor.getValue().headers().lastHeader("x-dlt-reason");
+        assertThat(reasonHeader).isNotNull();
+        assertThat(new String(reasonHeader.value(), StandardCharsets.UTF_8)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("An interrupted wait restores the interrupt flag and throws")
+    void publish_interruptedWhileWaiting_restoresFlagAndThrows() {
+        // GIVEN
+        CompletableFuture<SendResult<String, String>> interrupted = new CompletableFuture<>() {
+            @Override
+            public SendResult<String, String> get(long timeout, TimeUnit unit)
+                    throws InterruptedException {
+                throw new InterruptedException("interrupted");
+            }
+        };
+        when(stringKafkaTemplate.send(any(ProducerRecord.class))).thenReturn(interrupted);
+
+        try {
+            // WHEN / THEN
+            assertThatThrownBy(() -> deadLetterPublisher.publish("challenges.events", "k", "{}", "motivo"))
+                    .isInstanceOf(DeadLetterPublishException.class)
+                    .hasCauseInstanceOf(InterruptedException.class);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
     }
 }

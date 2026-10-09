@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -47,12 +48,15 @@ class CsatKpiControllerTest {
     @Mock
     private CsatKpiService csatKpiService;
 
+    private CsatKpiController csatKpiController;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
+        csatKpiController = new CsatKpiController(csatKpiService);
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new CsatKpiController(csatKpiService))
+                .standaloneSetup(csatKpiController)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -175,5 +179,49 @@ class CsatKpiControllerTest {
         // THEN
         result.andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    @DisplayName("getCourseKpis with a null course id throws IllegalArgumentException")
+    void getCourseKpis_nullCourseId_throwsIllegalArgumentException() {
+        // GIVEN / WHEN / THEN
+        assertThrows(IllegalArgumentException.class, () -> csatKpiController.getCourseKpis(null));
+    }
+
+    @Test
+    @DisplayName("GET /courses/{courseId}/kpis hides the values while the survey is still open")
+    void getCourseKpis_surveyStillOpen_returns200WithHiddenValues() throws Exception {
+        // GIVEN
+        final CsatKpiDto open = CsatKpiDto.builder()
+                .courseId(COURSE_ID)
+                .responses(10L)
+                .availableAfterCourseClose(true)
+                .build();
+        when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(open);
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(get(COURSE_URL, COURSE_ID).accept(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.responses").value(10))
+                .andExpect(jsonPath("$.available_after_course_close").value(true))
+                .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
+                .andExpect(jsonPath("$.distribution").isEmpty());
+    }
+
+    @Test
+    @DisplayName("GET /platform with no data answers 200 with an empty array")
+    void getPlatformKpis_emptyList_returns200EmptyArray() throws Exception {
+        // GIVEN
+        when(csatKpiService.getPlatformKpis()).thenReturn(List.of());
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(get(PLATFORM_URL).accept(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        verify(csatKpiService).getPlatformKpis();
     }
 }

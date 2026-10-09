@@ -11,6 +11,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ChallengeOutcomeParserTest {
@@ -186,6 +187,38 @@ class ChallengeOutcomeParserTest {
     }
 
     @Test
+    @DisplayName("Without a completedAt nor an envelope instant the outcome keeps a null instant")
+    void parse_noCompletedAtNorOccurredAt_keepsNullInstant() {
+        // GIVEN
+        IngestedEvent withoutInstant = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"courseId\":\"c-1\",\"userId\":\"u-1\"}");
+        withoutInstant.setOccurredAt(null);
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(withoutInstant);
+
+        // THEN
+        assertTrue(outcome.isPresent());
+        assertNull(outcome.orElseThrow().completedAt());
+    }
+
+    @Test
+    @DisplayName("Without a receipt instant the completedAt is kept as sent")
+    void parse_nullReceivedAt_keepsCompletedAt() {
+        // GIVEN
+        IngestedEvent withoutReceipt = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"courseId\":\"c-1\",\"userId\":\"u-1\"}");
+        withoutReceipt.setReceivedAt(null);
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(withoutReceipt);
+
+        // THEN
+        assertTrue(outcome.isPresent());
+        assertEquals(OCCURRED_AT, outcome.orElseThrow().completedAt());
+    }
+
+    @Test
     @DisplayName("Without a student the event cannot be attributed and is skipped")
     void parse_missingStudent_returnsEmpty() {
         // WHEN
@@ -270,5 +303,38 @@ class ChallengeOutcomeParserTest {
         assertTrue(parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED, "{ not json")).isEmpty());
         assertTrue(parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED, null)).isEmpty());
         assertTrue(parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED, "\"text\"")).isEmpty());
+    }
+
+    @Test
+    @DisplayName("A lowercase status under the contract result is still normalized to a verdict")
+    void parse_lowercaseApprovedUnderContract_isApproved() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("approved", "2026-10-01T11:50:00Z")));
+
+        // THEN
+        assertEquals(ChallengeVerdict.APPROVED, outcome.orElseThrow().verdict());
+    }
+
+    @Test
+    @DisplayName("A completedAt exactly at the receipt instant is kept as sent")
+    void parse_completedAtExactlyAtReceipt_isKept() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("APPROVED", RECEIVED_AT.toString())));
+
+        // THEN
+        assertEquals(RECEIVED_AT, outcome.orElseThrow().completedAt());
+    }
+
+    @Test
+    @DisplayName("A null contract courseId falls back to the legacy id_course name")
+    void parse_nullContractCourse_fallsBackToLegacyName() {
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"courseId\":null,\"id_course\":\"c-legacy\",\"userId\":\"u-1\",\"resultado\":\"APROBADO\"}"));
+
+        // THEN
+        assertEquals("c-legacy", outcome.orElseThrow().courseId());
     }
 }

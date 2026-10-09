@@ -68,11 +68,55 @@ class RosterEnrollmentParserTest {
     }
 
     @Test
+    @DisplayName("A missing course with a present student is skipped")
+    void parse_missingCourse_returnsEmpty() {
+        // WHEN
+        Optional<RosterEnrollment> enrollment = parser.parse(event("{\"studentId\":\"u-1\"}"));
+
+        // THEN
+        assertTrue(enrollment.isEmpty());
+    }
+
+    @Test
     @DisplayName("Missing ids or unreadable payloads are skipped without failing")
     void parse_badPayloads_returnEmpty() {
         assertTrue(parser.parse(event("{\"courseId\":\"c-1\"}")).isEmpty());
         assertTrue(parser.parse(event("{ not json")).isEmpty());
         assertTrue(parser.parse(event(null)).isEmpty());
         assertTrue(parser.parse(event("[1,2]")).isEmpty());
+    }
+
+    @Test
+    @DisplayName("An enrolled_at snake_case timestamp is read instead of the envelope")
+    void parse_snakeCaseEnrolledAt_readsIt() {
+        // WHEN
+        Optional<RosterEnrollment> enrollment = parser.parse(event(
+                "{\"id_course\":\"c-1\",\"id_user\":\"u-1\",\"enrolled_at\":\"2026-09-20T08:00:00Z\"}"));
+
+        // THEN
+        assertEquals(Optional.of(new RosterEnrollment("c-1", "u-1",
+                OffsetDateTime.of(2026, 9, 20, 8, 0, 0, 0, ZoneOffset.UTC))), enrollment);
+    }
+
+    @Test
+    @DisplayName("A DROPPED change is treated as an unenrollment and skipped")
+    void parse_droppedChange_returnsEmpty() {
+        // WHEN
+        Optional<RosterEnrollment> enrollment = parser.parse(event(
+                "{\"courseId\":\"c-1\",\"studentId\":\"u-1\",\"change\":\"DROPPED\"}"));
+
+        // THEN
+        assertTrue(enrollment.isEmpty());
+    }
+
+    @Test
+    @DisplayName("A blank change field is ignored and the enrollment is projected")
+    void parse_blankChange_isIgnored() {
+        // WHEN
+        Optional<RosterEnrollment> enrollment = parser.parse(event(
+                "{\"courseId\":\"c-1\",\"studentId\":\"u-1\",\"change\":\"   \"}"));
+
+        // THEN
+        assertEquals(Optional.of(new RosterEnrollment("c-1", "u-1", OCCURRED_AT)), enrollment);
     }
 }

@@ -12,6 +12,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.mock.http.client.MockClientHttpResponse;
 import org.springframework.web.client.ResourceAccessException;
 
@@ -24,6 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests of the mapping of T07 problem+json answers to the client exceptions (04-T1).
@@ -261,5 +264,21 @@ public class T07ErrorTranslatorTest {
 
         // THEN
         assertEquals("", cleaned);
+    }
+
+    @Test
+    @DisplayName("fromResponse swallows a body stream that cannot be read and answers the generic message")
+    void fromResponse_unreadableBodyStream_returnsGenericMessage() throws IOException {
+        // GIVEN a T07 answer whose body stream throws while reading
+        ClientHttpResponse response = mock(ClientHttpResponse.class);
+        when(response.getStatusCode()).thenReturn(HttpStatusCode.valueOf(400));
+        when(response.getBody()).thenThrow(new IOException("broken stream"));
+
+        // WHEN
+        LlmProviderException failure = translator.fromResponse(response, LlmProviderException::new);
+
+        // THEN the unreadable body is treated as an empty object
+        assertEquals(HttpStatus.BAD_REQUEST, failure.getStatusCode());
+        assertEquals(T07ErrorTranslator.REJECTED_MESSAGE, failure.getReason());
     }
 }

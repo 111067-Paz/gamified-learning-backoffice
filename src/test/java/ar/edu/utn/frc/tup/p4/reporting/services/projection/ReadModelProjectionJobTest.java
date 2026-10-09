@@ -184,6 +184,23 @@ class ReadModelProjectionJobTest {
     }
 
     @Test
+    @DisplayName("A failure while skipping the bad event is logged and never propagated")
+    void run_skipFails_doesNotPropagate() {
+        // GIVEN
+        when(readModelProjector.projectChallengeBatch(any(), anyInt())).thenThrow(DB_DOWN);
+        when(readModelProjector.skipNextEvent(any(), any())).thenThrow(DB_DOWN);
+
+        // WHEN / THEN: three failing full batches start isolation, three failing single
+        // batches then reach the skip, which fails too
+        assertDoesNotThrow(() -> {
+            for (int run = 0; run < 6; run++) {
+                job.run();
+            }
+        });
+        verify(readModelProjector).skipNextEvent(any(), any());
+    }
+
+    @Test
     @DisplayName("After skipping the failing event the projection goes back to full batches")
     void run_afterSkip_returnsToFullBatches() {
         // GIVEN
@@ -321,6 +338,33 @@ class ReadModelProjectionJobTest {
 
         // WHEN / THEN
         assertDoesNotThrow(job::refreshRisk);
+        verify(readModelProjector, never()).recomputeCourseRisk(any(), any());
+    }
+
+    @Test
+    @DisplayName("A zero per-run batch limit projects nothing and lets the backlog defer the risk")
+    void run_zeroBatchLimit_projectsNothingAndDefersRisk() {
+        // GIVEN
+        properties.setMaxBatchesPerRun(0);
+
+        // WHEN
+        job.run();
+
+        // THEN
+        verify(readModelProjector, never()).projectChallengeBatch(any(), anyInt());
+        verify(readModelProjector, never()).recomputeStudentRisk(any(), anyBoolean(), any());
+    }
+
+    @Test
+    @DisplayName("The periodic refresh with no courses in the read model does nothing")
+    void refreshRisk_noCourses_doesNothing() {
+        // GIVEN
+        when(readModelProjector.coursesWithReadModel()).thenReturn(List.of());
+
+        // WHEN
+        job.refreshRisk();
+
+        // THEN
         verify(readModelProjector, never()).recomputeCourseRisk(any(), any());
     }
 }

@@ -89,6 +89,17 @@ class ReportScopeGuardTest {
     }
 
     @Test
+    @DisplayName("callerId - an unauthenticated token is rejected")
+    void callerId_unauthenticatedToken_throwsAccessDenied() {
+        // GIVEN
+        SecurityContextHolder.getContext().setAuthentication(
+                UsernamePasswordAuthenticationToken.unauthenticated("usr-1", null));
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> guard.callerId());
+    }
+
+    @Test
     @DisplayName("callerId - the caller is the user the Gateway authenticated")
     void callerId_authenticatedUser_returnsItsId() {
         // GIVEN
@@ -99,5 +110,19 @@ class ReportScopeGuardTest {
 
         // THEN
         assertEquals("prof-7", callerId);
+    }
+
+    @Test
+    @DisplayName("resolve - a blank course is delegated to the resolver untouched")
+    void resolve_blankCourse_delegatesAsIs() {
+        // GIVEN
+        when(resolver.resolve("   ")).thenReturn(ReportScope.all());
+
+        // WHEN
+        ReportScope scope = guard.resolve("   ");
+
+        // THEN
+        assertEquals(ReportScope.all(), scope);
+        verify(resolver).resolve("   ");
     }
 }
