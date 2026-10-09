@@ -6,3 +6,4 @@ backoffice-service:
   needs:
   - llm.golden-set.manage
   - llm.institutional-calibration.manage
+  - course.enrollment.read

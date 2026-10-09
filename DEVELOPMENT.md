@@ -247,6 +247,26 @@ Si el rol está configurado pero el usuario no lo tiene concedido, cada reporte 
 
 Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida; en los tests con H2 está apagada), `reporting.access.rls-role` (`REPORTING_RLS_ROLE`, por defecto `backoffice_rls`) y `reporting.access.t02-membership-enabled` (`REPORTING_T02_MEMBERSHIP_ENABLED`, apagada hasta que cierre el contrato C3 con T02).
 
+### Pertenencia docente con T02 (Cursos)
+
+Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.access.t02-membership-enabled=false` (por defecto) responde `FailClosedTeacherMembershipAdapter` y el PROFESOR recibe 403; solo el ADMIN lee. Con `true` responde `T02TeacherMembershipAdapter`, que consulta a T02 (Cursos) por el Gateway:
+
+`GET /api/course/course-cohorts/{id}/membership?user_id={uuid}` con el token de servicio del Backoffice (audience `course-service`, scope `course.enrollment.read`).
+
+- **Es miembro** solo si T02 responde `200` con `can_read = true` y un `role` que esté en `teacher-roles` (por defecto `PROFESSOR` y `PROFESSOR_READ_ONLY`). Un alumno (`STUDENT`) no lo es. El estado de la cohorte no cuenta: un PROFESOR sigue leyendo una cohorte `ARCHIVED`.
+- **Falla cerrada:** un `403`, un `404`, un `5xx`, un timeout, un cuerpo ilegible o un token que no se pudo obtener dan `false` (el PROFESOR recibe 403, nunca 500). Un `id` que no sea un UUID canónico se rechaza sin llamar a T02. Solo se reintentan las lecturas (una vez ante 502, 503 o 504).
+- **Para activarlo** hacen falta tres cosas fuera del código: (1) que `backoffice-service` pida `course.enrollment.read` en sus `needs` del registro de la plataforma (`tpi-integration.yml` ya lo declara), (2) que `app.integration.service-client.client-id` y `client-secret` estén provisionados (si faltan, el arranque falla con el flag en `true`) y (3) que el T02 desplegado sea la rama `develop`: en `main` el endpoint no acepta `user_id`.
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Enciende el adaptador real |
+| `T02_BASE_PATH` | `/api/course` | Ruta base de T02 detrás del Gateway |
+| `T02_AUDIENCE` | `course-service` | Audience del token de servicio |
+| `T02_MEMBERSHIP_SCOPE` | `course.enrollment.read` | Scope del token |
+| `T02_TEACHER_ROLES` | `PROFESSOR,PROFESSOR_READ_ONLY` | Roles de cohorte que cuentan como docente |
+| `T02_CONNECT_TIMEOUT_MS` / `T02_READ_TIMEOUT_MS` | `2000` / `2500` | Timeouts de la consulta |
+| `T02_MAX_READ_ATTEMPTS` / `T02_RETRY_BACKOFF_MS` | `2` / `200` | Intentos de una lectura y pausa entre ellos |
+
 ---
 
 ## 🚨 Alertas Internas Configurables (HU14, V23)
