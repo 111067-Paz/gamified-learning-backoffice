@@ -419,19 +419,19 @@ class AlertMetricCalculatorImplTest {
     }
 
     @Test
-    @DisplayName("computeMetric: FAILURE_RATE rounds half up to two decimals (1 of 3 -> 33.33)")
+    @DisplayName("computeMetric: FAILURE_RATE rounds half up to two decimals (1 of 800 -> 0.13, not HALF_EVEN 0.12)")
     void computeMetric_failureRateFraction_roundsHalfUp() {
-        // GIVEN
+        // GIVEN exactly one failure among 800 attempts -> 0.125 %
         final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
-                .studentId("S1").attempts(3).failed(1).build();
+                .studentId("S1").attempts(800).failed(1).build();
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1));
 
         // WHEN
         final BigDecimal rate = calculator.computeMetric(AlertIndicator.FAILURE_RATE, COURSE_ID);
 
-        // THEN
+        // THEN only HALF_UP yields 0.13; HALF_EVEN would yield 0.12
         assertNotNull(rate);
-        assertEquals(new BigDecimal("33.33"), rate);
+        assertEquals(new BigDecimal("0.13"), rate);
     }
 
     @Test

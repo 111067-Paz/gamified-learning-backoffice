@@ -406,15 +406,17 @@ public class ClientCredentialsTokenProviderTest {
     }
 
     @Test
-    @DisplayName("tokenFor accepts a null audience and scope and still requests a token")
-    void tokenFor_nullAudienceAndScope_requestsToken() {
+    @DisplayName("tokenFor does not validate a null audience yet, although the T01 contract requires it")
+    void tokenFor_nullAudienceAndScope_doesNotValidateAudience() {
         // GIVEN
+        // Caveat: the provider currently forwards a null audience/scope to the
+        // token endpoint instead of rejecting it; T01 requires a mandatory audience.
         stubToken("{\"access_token\":\"tok-null\",\"expires_in\":600}");
 
         // WHEN
         String token = provider.tokenFor(null, null);
 
-        // THEN
+        // THEN the request is still sent and the token is returned
         assertEquals("tok-null", token);
         gateway.verify(1, postRequestedFor(urlEqualTo(TOKEN_PATH)));
     }

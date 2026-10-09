@@ -106,7 +106,7 @@ class GlobalParameterMapperTest {
     }
 
     @Test
-    @DisplayName("toDto_consumersWithBlankSegments_filtersThemOut")
+    @DisplayName("toDto drops the consumer segments left blank between commas")
     void toDto_consumersWithBlankSegments_filtersThemOut() {
         // GIVEN a consumer list with empty segments between commas
         GlobalParameter entity = GlobalParameter.builder()

@@ -559,15 +559,19 @@ public class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("handleProtocolException falls back to 400 when the protocol status cannot be resolved")
-    public void handleProtocolException_unresolvableStatus_fallsBackToBadRequest() {
+    @DisplayName("handleProtocolException falls back to a 400 that keeps the generic upstream message "
+            + "(incoherent status and message)")
+    public void handleProtocolException_unresolvableStatus_fallsBackToBadRequestWithInheritedMessage() {
         // GIVEN
+        // Caveat: when the status cannot be resolved the method answers BAD_REQUEST
+        // but the body still carries the generic "Resource not found" message, so the
+        // 400 does not encode a coherent message.
         UnknownStatusErrorResponse ex = new UnknownStatusErrorResponse();
 
         // WHEN
         ResponseEntity<ErrorApi> response = exceptionHandler.handleProtocolException(ex);
 
-        // THEN
+        // THEN the fallback status is 400 while the message keeps the upstream text
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Resource not found");
     }
 

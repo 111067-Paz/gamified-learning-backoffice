@@ -50,7 +50,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Tests of the real {@link T07LlmAdminClient} against a WireMock Gateway
- * (contract Â§2.3): the five operations answer what T07 answers and upstream
+ * (contract §2.3): the five operations answer what T07 answers and upstream
  * errors map to {@link LlmModelException}.
  */
 @Tag("unit")

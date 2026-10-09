@@ -367,9 +367,12 @@ class AlertEvaluationEngineTest {
     }
 
     @Test
-    @DisplayName("resolveManually: non-empty whitespace details are appended, not replaced")
-    void resolveManually_activeAlertWithWhitespaceDetails_appendsReason() {
+    @DisplayName("resolveManually: whitespace-only details are kept and the reason is appended "
+            + "(blank is not treated as empty)")
+    void resolveManually_whitespaceDetails_keepsTheBlanksAsIs() {
         // GIVEN
+        // Caveat: only "" and null are treated as empty; a whitespace-only "   "
+        // takes the non-empty branch, so the reason is appended to the blanks.
         final Alert alert = new Alert();
         alert.setStatus(AlertStatus.ACTIVE);
         alert.setDetails("   ");
@@ -379,7 +382,7 @@ class AlertEvaluationEngineTest {
         // WHEN
         final Alert result = engine.resolveManually(alert);
 
-        // THEN
+        // THEN the current behaviour keeps the leading blanks before the separator
         assertEquals(AlertStatus.RESOLVED, result.getStatus());
         assertEquals("    | Alert resolved manually by administrator", result.getDetails());
         assertTrue(result.getDetails().contains("Alert resolved manually by administrator"));

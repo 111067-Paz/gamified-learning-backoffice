@@ -187,13 +187,13 @@ class IdempotencyKeyGuardTest {
     @DisplayName("findCached wraps an unreadable cached body into an IllegalStateException")
     void findCached_unreadableBody_throwsIllegalStateException() throws Exception {
         // GIVEN a live key whose cached body cannot be parsed
-        IdempotencyKey entrada = IdempotencyKey.builder()
+        IdempotencyKey input = IdempotencyKey.builder()
                 .id("uuid-idem-bad")
                 .paramKey("PAR-13")
                 .responseBody("{not-json")
                 .createdAt(LocalDateTime.now().minusHours(1))
                 .build();
-        when(idempotencyKeyRepository.findById("uuid-idem-bad")).thenReturn(Optional.of(entrada));
+        when(idempotencyKeyRepository.findById("uuid-idem-bad")).thenReturn(Optional.of(input));
         doThrow(new JsonProcessingException("boom") {
         }).when(objectMapper).readValue(anyString(), eq(ParameterResponseDto.class));
 

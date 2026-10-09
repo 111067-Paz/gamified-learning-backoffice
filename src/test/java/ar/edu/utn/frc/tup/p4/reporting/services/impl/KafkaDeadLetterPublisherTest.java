@@ -17,6 +17,7 @@ import org.springframework.kafka.support.SendResult;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -149,7 +150,7 @@ class KafkaDeadLetterPublisherTest {
         // GIVEN
         CompletableFuture<SendResult<String, String>> interrupted = new CompletableFuture<>() {
             @Override
-            public SendResult<String, String> get(long timeout, java.util.concurrent.TimeUnit unit)
+            public SendResult<String, String> get(long timeout, TimeUnit unit)
                     throws InterruptedException {
                 throw new InterruptedException("interrupted");
             }

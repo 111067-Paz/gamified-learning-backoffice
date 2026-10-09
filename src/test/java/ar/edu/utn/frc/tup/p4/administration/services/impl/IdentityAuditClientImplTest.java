@@ -528,6 +528,7 @@ public class IdentityAuditClientImplTest {
         // GIVEN there is no servlet request bound to the thread
         RequestContextHolder.resetRequestAttributes();
         server.expect(method(HttpMethod.GET))
+                .andExpect(headerDoesNotExist(HttpHeaders.AUTHORIZATION))
                 .andRespond(withSuccess(PAGE_JSON, MediaType.APPLICATION_JSON));
 
         // WHEN

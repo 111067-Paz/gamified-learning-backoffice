@@ -340,16 +340,20 @@ public class T07RestClientFactoryTest {
     }
 
     @Test
-    @DisplayName("A null Gateway base URL is treated as empty and still builds the client")
+    @DisplayName("A null Gateway base URL is treated as empty and the absolute base path resolves the request")
     void create_nullGatewayBaseUrl_buildsTheClient() {
         // GIVEN an absolute base path so the joined base URL stays absolute
-        properties.setBasePath("http://gateway.test/api/llm");
+        properties.setBasePath(gateway.baseUrl() + "/api/llm");
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(okJson("[]")));
 
         // WHEN
         RestClient client = T07RestClientFactory.create(RestClient.builder(), null, properties, tokenProvider);
+        String body = client.get().uri(MODELS_PATH).retrieve().body(String.class);
 
-        // THEN the client is built without a leading slash
+        // THEN the client is built and the call targets the host of the absolute base path
         assertNotNull(client);
+        assertEquals("[]", body);
+        gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL)));
     }
 
     @Test

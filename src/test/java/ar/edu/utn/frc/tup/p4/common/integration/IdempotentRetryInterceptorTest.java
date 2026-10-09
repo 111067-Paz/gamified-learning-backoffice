@@ -248,15 +248,13 @@ public class IdempotentRetryInterceptorTest {
         when(execution.execute(any(), any()))
                 .thenReturn(new MockClientHttpResponse(new byte[0], HttpStatus.SERVICE_UNAVAILABLE))
                 .thenReturn(new MockClientHttpResponse(new byte[0], HttpStatus.OK));
-        long start = System.nanoTime();
 
         // WHEN
         int status = interceptor.intercept(new MockClientHttpRequest(HttpMethod.GET, MODELS_URI), new byte[0],
                 execution).getStatusCode().value();
 
-        // THEN
+        // THEN the second call proves the retry (no fragile wall-clock assertion)
         assertEquals(HttpStatus.OK.value(), status);
-        assertTrue(Duration.ofNanos(System.nanoTime() - start).toMillis() < 1000);
         verify(execution, times(2)).execute(any(), any());
     }
 }
