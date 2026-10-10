@@ -201,7 +201,8 @@ public class T07RestClientFactoryTest {
         // WHEN
         newClient().get().uri(MODELS_PATH).retrieve().toBodilessEntity();
 
-        // THEN both attempts carry the ADMIN
+        // THEN
+        // both attempts carry the ADMIN
         gateway.verify(2, getRequestedFor(urlEqualTo(MODELS_URL))
                 .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
     }
@@ -220,7 +221,10 @@ public class T07RestClientFactoryTest {
         // WHEN
         newClient().get().uri(MODELS_PATH).retrieve().toBodilessEntity();
 
-        // THEN the call with the renewed token carries the same ADMIN
+        // THEN
+        // the call with the expired token and its repetition with the renewed one carry the same ADMIN
+        gateway.verify(2, getRequestedFor(urlEqualTo(MODELS_URL))
+                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
         gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL))
                 .withHeader("Authorization", equalTo("Bearer tok-new"))
                 .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));

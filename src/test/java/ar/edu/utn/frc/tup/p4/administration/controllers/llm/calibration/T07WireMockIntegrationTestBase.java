@@ -77,8 +77,8 @@ abstract class T07WireMockIntegrationTestBase {
     /** MockMvc over the full context, with the Spring Security filter chain. */
     protected MockMvc mockMvc;
 
-    /** True when the test sends calls that must not carry the ADMIN as delegated user. */
-    private boolean undelegatedCallsExpected;
+    /** Delegated user every call to llm-service must carry; null when none may carry one. */
+    private String expectedDelegatedUser;
 
     private static WireMockServer startGateway() {
         WireMockServer server = new WireMockServer(options().dynamicPort());
@@ -98,28 +98,35 @@ abstract class T07WireMockIntegrationTestBase {
         GATEWAY.stubFor(post(urlEqualTo(TOKEN_URL))
                 .willReturn(okJson("{\"access_token\":\"" + SERVICE_TOKEN + "\",\"expires_in\":600}")));
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
-        undelegatedCallsExpected = false;
+        expectedDelegatedUser = ADMIN_ID;
     }
 
     /**
      * Checks that every call that reached llm-service, retries and calls with a
-     * renewed token included, carried the ADMIN as X-Delegated-User.
+     * renewed token included, carried the expected X-Delegated-User (the ADMIN
+     * unless the test says otherwise), or none when no delegated user is expected.
      */
     @AfterEach
-    void assertEveryT07CallCarriesTheAdmin() {
-        if (undelegatedCallsExpected) {
-            return;
-        }
+    void assertEveryT07CallCarriesTheExpectedDelegatedUser() {
         List<LoggedRequest> t07Calls = GATEWAY.findAll(anyRequestedFor(urlPathMatching(T07_PATHS)));
         for (LoggedRequest call : t07Calls) {
-            assertEquals(ADMIN_ID, call.getHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER),
+            assertEquals(expectedDelegatedUser, call.getHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER),
                     "X-Delegated-User of " + call.getMethod() + " " + call.getUrl());
         }
     }
 
-    /** Lets the test send calls to llm-service without the ADMIN as delegated user. */
+    /**
+     * Sets the delegated user the calls of this test must carry.
+     *
+     * @param userId the expected X-Delegated-User
+     */
+    protected void expectDelegatedUser(String userId) {
+        expectedDelegatedUser = userId;
+    }
+
+    /** Requires that no call of this test to llm-service carries X-Delegated-User. */
     protected void expectUndelegatedCalls() {
-        undelegatedCallsExpected = true;
+        expectedDelegatedUser = null;
     }
 
     /**
