@@ -1,14 +1,18 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 
+import ar.edu.utn.frc.tup.p4.reporting.entities.ChallengeOutcomeStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortRoster;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProjectionCheckpoint;
 import ar.edu.utn.frc.tup.p4.reporting.entities.StudentActivitySummary;
+import ar.edu.utn.frc.tup.p4.reporting.entities.StudentChallengeId;
+import ar.edu.utn.frc.tup.p4.reporting.entities.StudentChallengeOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CohortRosterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProjectionCheckpointRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentActivitySummaryRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentChallengeOutcomeRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.StudentRiskRecomputationService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -17,6 +21,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
@@ -25,6 +31,7 @@ import org.springframework.data.domain.PageRequest;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -32,6 +39,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -70,6 +78,9 @@ class ReadModelProjectorImplTest {
     @Mock
     private TenantContext tenantContext;
 
+    @Mock
+    private StudentChallengeOutcomeRepository studentChallengeOutcomeRepository;
+
     private ReadModelProjectionProperties properties;
 
     private ReadModelProjectorImpl projector;
@@ -86,7 +97,8 @@ class ReadModelProjectorImplTest {
         projector = new ReadModelProjectorImpl(ingestedEventRepository, projectionCheckpointRepository,
                 studentActivitySummaryRepository, cohortRosterRepository,
                 new ChallengeOutcomeParser(objectMapper), new RosterEnrollmentParser(objectMapper),
-                studentRiskRecomputationService, properties, tenantContext);
+                studentRiskRecomputationService, properties, tenantContext,
+                new ChallengeSettler(studentChallengeOutcomeRepository));
         checkpoint = ProjectionCheckpoint.initial(ReadModelProjectorImpl.PROJECTOR_NAME);
         rosterCheckpoint = ProjectionCheckpoint.initial(ReadModelProjectorImpl.ROSTER_PROJECTOR_NAME);
     }
@@ -170,6 +182,163 @@ class ReadModelProjectorImplTest {
         assertEquals(NOW.minusMinutes(3), summary.getLastActivityAt());
         assertEquals(new ProjectionBatchResult(2, Map.of(KEY, true), false), result);
         verifyNoInteractions(studentRiskRecomputationService);
+    }
+
+    /** A closed attempt in the engine's camelCase format, with its challenge data. */
+    private static IngestedEvent attempt(String challengeId, String type, String status, boolean lastAttempt,
+            int minutesAgo) {
+        return event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"userId\":\"u-1\",\"courseId\":\"c-1\",\"challengeId\":\"" + challengeId + "\","
+                        + "\"challengeType\":\"" + type + "\",\"result\":{\"status\":\"" + status + "\","
+                        + "\"lastAttempt\":" + lastAttempt + ",\"completedAt\":\""
+                        + NOW.minusMinutes(minutesAgo) + "\"}}",
+                minutesAgo);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<StudentChallengeOutcome> savedOutcomes() {
+        ArgumentCaptor<Iterable<StudentChallengeOutcome>> captor = ArgumentCaptor.forClass(Iterable.class);
+        verify(studentChallengeOutcomeRepository).saveAll(captor.capture());
+        List<StudentChallengeOutcome> outcomes = new ArrayList<>();
+        captor.getValue().forEach(outcomes::add);
+        return outcomes;
+    }
+
+    @Test
+    @DisplayName("Two failures and a pass on one challenge: three attempts, one challenge passed and none failed")
+    void projectChallengeBatch_retriesEndingInPass_countsOnePassedChallenge() {
+        // GIVEN: 1 attempt plus 2 retries, the third one passes (PRD RF-DES-07)
+        givenChallengeEvents(attempt("ch-1", "NORMAL", "DISAPPROVE", false, 9),
+                attempt("ch-1", "NORMAL", "DISAPPROVE", false, 6),
+                attempt("ch-1", "NORMAL", "APPROVED", true, 3));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN: the attempt counters stay per attempt, the challenge ones per challenge
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(3, summary.getAttempts());
+        assertEquals(2, summary.getFailed());
+        assertEquals(1, summary.getChallengesPassed());
+        assertEquals(0, summary.getChallengesFailed());
+        List<StudentChallengeOutcome> outcomes = savedOutcomes();
+        assertEquals(1, outcomes.size());
+        assertEquals(ChallengeOutcomeStatus.APPROVED, outcomes.get(0).getStatus());
+        assertEquals(NOW.minusMinutes(3), outcomes.get(0).getDecidedAt());
+    }
+
+    @Test
+    @DisplayName("A failed last attempt fails the challenge; a failure with attempts left keeps it open")
+    void projectChallengeBatch_lastAttemptFailure_failsOnlyThatChallenge() {
+        // GIVEN
+        givenChallengeEvents(attempt("ch-1", "NORMAL", "DISAPPROVE", true, 9),
+                attempt("ch-2", "NORMAL", "DISAPPROVE", false, 6));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(0, summary.getChallengesPassed());
+        assertEquals(1, summary.getChallengesFailed());
+        List<StudentChallengeOutcome> outcomes = savedOutcomes();
+        assertEquals(1, outcomes.size());
+        assertEquals("ch-1", outcomes.get(0).getChallengeId());
+        assertEquals(ChallengeOutcomeStatus.FAILED, outcomes.get(0).getStatus());
+    }
+
+    @Test
+    @DisplayName("A pass on a challenge stored as failed moves it from failed to passed")
+    void projectChallengeBatch_passAfterStoredFailure_movesTheChallenge() {
+        // GIVEN: a previous batch failed ch-1 for good
+        StudentActivitySummary existing = new StudentActivitySummary();
+        existing.setCourseId("c-1");
+        existing.setStudentId("u-1");
+        existing.setChallengesFailed(1);
+        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", "ch-1",
+                ChallengeOutcomeStatus.FAILED, NOW.minusDays(2));
+        givenChallengeEvents(attempt("ch-1", "NORMAL", "APPROVED", false, 3));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.of(existing));
+        when(studentChallengeOutcomeRepository.findById(new StudentChallengeId("c-1", "u-1", "ch-1")))
+                .thenReturn(Optional.of(stored));
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(1, summary.getChallengesPassed());
+        assertEquals(0, summary.getChallengesFailed());
+        assertEquals(List.of(stored), savedOutcomes());
+        assertEquals(ChallengeOutcomeStatus.APPROVED, stored.getStatus());
+        assertEquals(NOW.minusMinutes(3), stored.getDecidedAt());
+    }
+
+    @Test
+    @DisplayName("A challenge already passed is never counted twice")
+    void projectChallengeBatch_passOnStoredPass_countsNothingNew() {
+        // GIVEN
+        StudentActivitySummary existing = new StudentActivitySummary();
+        existing.setCourseId("c-1");
+        existing.setStudentId("u-1");
+        existing.setChallengesPassed(1);
+        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", "ch-1",
+                ChallengeOutcomeStatus.APPROVED, NOW.minusDays(2));
+        givenChallengeEvents(attempt("ch-1", "NORMAL", "APPROVED", false, 3),
+                attempt("ch-1", "NORMAL", "DISAPPROVE", true, 1));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.of(existing));
+        when(studentChallengeOutcomeRepository.findById(new StudentChallengeId("c-1", "u-1", "ch-1")))
+                .thenReturn(Optional.of(stored));
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(1, summary.getChallengesPassed());
+        assertEquals(0, summary.getChallengesFailed());
+        assertEquals(List.of(), savedOutcomes());
+        assertEquals(ChallengeOutcomeStatus.APPROVED, stored.getStatus());
+    }
+
+    @ParameterizedTest(name = "challengeType {0}")
+    @ValueSource(strings = {"LIVES", "LLM"})
+    @DisplayName("Challenges without a limit of attempts are activity only, never settled")
+    void projectChallengeBatch_unlimitedChallengeType_isNeverSettled(String type) {
+        // GIVEN
+        givenChallengeEvents(attempt("ch-1", type, "APPROVED", false, 6),
+                attempt("ch-2", type, "DISAPPROVE", true, 3));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(2, summary.getAttempts());
+        assertEquals(0, summary.getChallengesPassed());
+        assertEquals(0, summary.getChallengesFailed());
+        assertEquals(List.of(), savedOutcomes());
+        verify(studentChallengeOutcomeRepository, never()).findById(any());
+    }
+
+    @Test
+    @DisplayName("settlementOf: no challenge id, or one longer than the column, settles nothing")
+    void settlementOf_unidentifiableChallenge_isNull() {
+        // GIVEN
+        ChallengeOutcome withoutId = new ChallengeOutcome("c-1", "u-1", null, "NORMAL", true,
+                ChallengeVerdict.APPROVED, NOW);
+        ChallengeOutcome tooLong = new ChallengeOutcome("c-1", "u-1", "x".repeat(65), "NORMAL", true,
+                ChallengeVerdict.APPROVED, NOW);
+        ChallengeOutcome legacyType = new ChallengeOutcome("c-1", "u-1", "ch-1", null, false,
+                ChallengeVerdict.APPROVED, NOW);
+
+        // WHEN / THEN: a missing type counts as NORMAL
+        assertNull(ChallengeSettler.settlementOf(withoutId));
+        assertNull(ChallengeSettler.settlementOf(tooLong));
+        assertEquals(ChallengeOutcomeStatus.APPROVED, ChallengeSettler.settlementOf(legacyType));
     }
 
     @Test

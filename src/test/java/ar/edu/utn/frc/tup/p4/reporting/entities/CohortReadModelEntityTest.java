@@ -112,7 +112,7 @@ class CohortReadModelEntityTest {
 
         // Full constructor
         StudentActivitySummary full = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, NOW, 5, 4, 1, 1, RiskLevel.YELLOW, "FAILURE_RATE", NOW, RiskLevel.GREEN
+                COURSE_ID, STUDENT_ID, NOW, 5, 4, 1, 4, 1, 1, RiskLevel.YELLOW, "FAILURE_RATE", NOW, RiskLevel.GREEN
         );
         assertEquals(5, full.getAttempts());
         assertEquals(4, full.getPassed());

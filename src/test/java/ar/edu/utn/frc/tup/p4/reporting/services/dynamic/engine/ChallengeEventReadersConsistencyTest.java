@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -123,6 +124,40 @@ class ChallengeEventReadersConsistencyTest {
         assertEquals(outcome.courseId(), fact.courseId());
         assertEquals("u-1", fact.studentId());
         assertEquals(outcome.studentId(), fact.studentId());
+    }
+
+    // Columns: result members and challenge members, then the expected
+    // challenge id, type and last attempt. Both readers settle challenges
+    // (the report rates and the read model), so they must read them alike.
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "\"lastAttempt\":true     | \"challengeId\":\"ch-1\",\"challengeType\":\"normal\"  | ch-1 | NORMAL | true",
+        "\"last_attempt\":true    | \"challenge_id\":\"ch-1\",\"challenge_type\":\"LLM\"   | ch-1 | LLM    | true",
+        "\"lastAttempt\":\"FALSE\" | \"desafioId\":\"ch-1\"                                | ch-1 |        | false",
+        "\"attemptNumber\":3,\"maxAttempts\":3     | \"challengeId\":\"ch-1\"              | ch-1 |        | true",
+        "\"attempt_number\":2,\"max_attempts\":3   | \"id_challenge\":\"ch-1\"             | ch-1 |        | false",
+        "\"lastAttempt\":\"maybe\",\"attemptNumber\":1,\"maxAttempts\":1 | \"challengeId\":\"ch-1\" | ch-1 | | true",
+        "\"attemptNumber\":-3,\"maxAttempts\":3    | \"challengeId\":\"ch-1\"              | ch-1 |        | false",
+        "\"status\":\"DISAPPROVE\" | \"challengeType\":\"\"                                |      |        | false"
+    })
+    @DisplayName("parse - both readers give the same challenge id, type and last attempt")
+    void parse_challengeData_isReadAlikeByBothReaders(String resultMembers, String challengeMembers,
+            String challengeId, String challengeType, boolean lastAttempt) {
+        // GIVEN
+        String payload = "{\"userId\":\"u-1\",\"courseId\":\"c-1\"," + challengeMembers
+                + ",\"result\":{" + resultMembers + "}}";
+
+        // WHEN
+        AttemptFact fact = readByTheEngine(COMPLETED, payload).orElseThrow();
+        ChallengeOutcome outcome = readByTheProjector(COMPLETED, payload).orElseThrow();
+
+        // THEN
+        assertEquals(challengeId, fact.challengeId());
+        assertEquals(challengeId, outcome.challengeId());
+        assertEquals(challengeType, fact.challengeType());
+        assertEquals(challengeType, outcome.challengeType());
+        assertEquals(lastAttempt, fact.lastAttempt());
+        assertEquals(lastAttempt, outcome.lastAttempt());
     }
 
     @ParameterizedTest

@@ -51,7 +51,10 @@ public class RiskProperties {
     /** Approval rate percentage to qualify for GREEN risk level. */
     private double greenApprovalRate = DEFAULT_GREEN_APPROVAL_RATE;
 
-    /** Minimum challenge attempts to evaluate rates. */
+    /**
+     * Minimum settled challenges (passed, or failed with no attempts left) to
+     * evaluate the rates. The name keeps the reporting.risk.min-attempts key.
+     */
     private int minAttempts = DEFAULT_MIN_ATTEMPTS;
 
     /** Flag to enable evaluation of lives exhausted. */

@@ -34,8 +34,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(5)
-                .passed(4)
-                .failed(1)
+                .challengesPassed(4)
+                .challengesFailed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(10).minusHours(1))
                 .build();
@@ -54,8 +54,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(5)
-                .passed(4)
-                .failed(1)
+                .challengesPassed(4)
+                .challengesFailed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(5))
                 .build();
@@ -74,8 +74,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(5)
-                .passed(4)
-                .failed(1)
+                .challengesPassed(4)
+                .challengesFailed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(10))
                 .build();
@@ -94,8 +94,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(5)
-                .passed(4)
-                .failed(1)
+                .challengesPassed(4)
+                .challengesFailed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(4))
                 .build();
@@ -114,8 +114,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(100)
-                .passed(39)
-                .failed(61)
+                .challengesPassed(39)
+                .challengesFailed(61)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -134,8 +134,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(100)
-                .passed(40)
-                .failed(60)
+                .challengesPassed(40)
+                .challengesFailed(60)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -154,8 +154,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(100)
-                .passed(60)
-                .failed(40)
+                .challengesPassed(60)
+                .challengesFailed(40)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -174,8 +174,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(100)
-                .passed(61)
-                .failed(39)
+                .challengesPassed(61)
+                .challengesFailed(39)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -194,8 +194,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(100)
-                .passed(70)
-                .failed(30)
+                .challengesPassed(70)
+                .challengesFailed(30)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -214,8 +214,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(100)
-                .passed(69)
-                .failed(31)
+                .challengesPassed(69)
+                .challengesFailed(31)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -234,8 +234,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(3)
-                .passed(2)
-                .failed(1)
+                .challengesPassed(2)
+                .challengesFailed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(2))
                 .build();
@@ -254,8 +254,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(2)
-                .passed(0)
-                .failed(2)
+                .challengesPassed(0)
+                .challengesFailed(2)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -274,8 +274,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(1)
-                .passed(0)
-                .failed(1)
+                .challengesPassed(0)
+                .challengesFailed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -294,8 +294,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(3)
-                .passed(1)
-                .failed(2)
+                .challengesPassed(1)
+                .challengesFailed(2)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -314,8 +314,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(10)
-                .passed(9)
-                .failed(1)
+                .challengesPassed(9)
+                .challengesFailed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(14))
                 .build();
@@ -334,8 +334,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(5)
-                .passed(2)
-                .failed(3)
+                .challengesPassed(2)
+                .challengesFailed(3)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(14))
                 .build();
@@ -354,8 +354,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(5)
-                .passed(4)
-                .failed(1)
+                .challengesPassed(4)
+                .challengesFailed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(7))
                 .build();
@@ -374,8 +374,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(5)
-                .passed(4)
-                .failed(1)
+                .challengesPassed(4)
+                .challengesFailed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -395,8 +395,8 @@ class AcademicRiskClassifierTest {
         properties.setLivesExhaustedEnabled(true);
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(5)
-                .passed(5)
-                .failed(0)
+                .challengesPassed(5)
+                .challengesFailed(0)
                 .livesExhausted(2)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -416,8 +416,8 @@ class AcademicRiskClassifierTest {
         properties.setLivesExhaustedEnabled(false);
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(5)
-                .passed(5)
-                .failed(0)
+                .challengesPassed(5)
+                .challengesFailed(0)
                 .livesExhausted(2)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -435,8 +435,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(0)
-                .passed(0)
-                .failed(0)
+                .challengesPassed(0)
+                .challengesFailed(0)
                 .livesExhausted(0)
                 .lastActivityAt(null)
                 .enrolledAt(REFERENCE_NOW.minusDays(15))
@@ -501,8 +501,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(null)
-                .passed(0)
-                .failed(0)
+                .challengesPassed(0)
+                .challengesFailed(0)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -521,8 +521,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(1)
-                .passed(0)
-                .failed(1)
+                .challengesPassed(0)
+                .challengesFailed(1)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(5))
                 .build();
@@ -543,8 +543,8 @@ class AcademicRiskClassifierTest {
         properties.setLivesExhaustedEnabled(true);
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(5)
-                .passed(5)
-                .failed(0)
+                .challengesPassed(5)
+                .challengesFailed(0)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -563,8 +563,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(0)
-                .passed(0)
-                .failed(0)
+                .challengesPassed(0)
+                .challengesFailed(0)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.plusDays(1))
                 .build();
@@ -583,8 +583,8 @@ class AcademicRiskClassifierTest {
         properties.setMinAttempts(0);
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(0)
-                .passed(0)
-                .failed(0)
+                .challengesPassed(0)
+                .challengesFailed(0)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -619,8 +619,8 @@ class AcademicRiskClassifierTest {
         properties.setLivesExhaustedEnabled(true);
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(5)
-                .passed(5)
-                .failed(0)
+                .challengesPassed(5)
+                .challengesFailed(0)
                 .livesExhausted(null)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -639,8 +639,8 @@ class AcademicRiskClassifierTest {
         // GIVEN
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(3)
-                .passed(0)
-                .failed(5)
+                .challengesPassed(0)
+                .challengesFailed(5)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -661,8 +661,8 @@ class AcademicRiskClassifierTest {
         properties.setRedFailureRate(20.0);
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(10)
-                .passed(7)
-                .failed(3)
+                .challengesPassed(7)
+                .challengesFailed(3)
                 .livesExhausted(0)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -676,13 +676,13 @@ class AcademicRiskClassifierTest {
     }
 
     @Test
-    @DisplayName("Null passed and failed are treated as zero at min attempts and yield YELLOW")
-    void evaluate_nullPassedAndFailed_treatedAsZero() {
-        // GIVEN
+    @DisplayName("Null challenge counters are no settled challenge: the sample is insufficient, whatever the attempts")
+    void evaluate_nullChallengeCounters_insufficientSample() {
+        // GIVEN: three attempts, but no challenge settled yet
         StudentRiskMetrics metrics = StudentRiskMetrics.builder()
                 .attempts(3)
-                .passed(null)
-                .failed(null)
+                .challengesPassed(null)
+                .challengesFailed(null)
                 .livesExhausted(null)
                 .lastActivityAt(REFERENCE_NOW.minusDays(1))
                 .build();
@@ -691,7 +691,29 @@ class AcademicRiskClassifierTest {
         RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
 
         // THEN
-        assertEquals(RiskLevel.YELLOW, result.getRiskLevel());
-        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_MODERATE_GAP));
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_INSUFFICIENT_SAMPLE));
+    }
+
+    @Test
+    @DisplayName("Failed attempts that ended in a pass do not count: the rates are over settled challenges")
+    void evaluate_retriesEndingInPasses_returnsGreen() {
+        // GIVEN: 9 attempts, 6 of them failed, but every challenge ended passed
+        StudentRiskMetrics metrics = StudentRiskMetrics.builder()
+                .attempts(9)
+                .passed(3)
+                .failed(6)
+                .challengesPassed(3)
+                .challengesFailed(0)
+                .livesExhausted(0)
+                .lastActivityAt(REFERENCE_NOW.minusDays(1))
+                .build();
+
+        // WHEN
+        RiskEvaluationResult result = classifier.classify(metrics, properties, REFERENCE_NOW);
+
+        // THEN: per attempt it would be 67 % failure and RED
+        assertEquals(RiskLevel.GREEN, result.getRiskLevel());
+        assertTrue(result.getRiskFactors().contains(AcademicRiskClassifier.FACTOR_APPROVAL_RATE_GREEN));
     }
 }

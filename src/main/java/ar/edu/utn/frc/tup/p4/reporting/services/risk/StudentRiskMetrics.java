@@ -21,11 +21,17 @@ public class StudentRiskMetrics {
     /** Total challenge attempts submitted by the student. */
     private Integer attempts;
 
-    /** Total challenges passed by the student. */
+    /** Attempts of the student that passed. */
     private Integer passed;
 
-    /** Total challenges failed by the student. */
+    /** Attempts of the student that failed. */
     private Integer failed;
+
+    /** Challenges the student passed: the base of the approval rate. */
+    private Integer challengesPassed;
+
+    /** Challenges failed with no attempts left: the base of the failure rate. */
+    private Integer challengesFailed;
 
     /** Total times student lives were exhausted. */
     private Integer livesExhausted;

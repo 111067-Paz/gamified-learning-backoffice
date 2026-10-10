@@ -55,13 +55,21 @@ public class StudentActivitySummary {
     @Column(name = "attempts", nullable = false)
     private Integer attempts = 0;
 
-    /** Total challenges passed by the student. */
+    /** Attempts of the student that passed. */
     @Column(name = "passed", nullable = false)
     private Integer passed = 0;
 
-    /** Total challenges failed by the student. */
+    /** Attempts of the student that failed. */
     @Column(name = "failed", nullable = false)
     private Integer failed = 0;
+
+    /** Challenges the student passed (V30): what the approval rate counts. */
+    @Column(name = "challenges_passed", nullable = false)
+    private Integer challengesPassed = 0;
+
+    /** Challenges failed with no attempts left (V30): what the failure rate counts. */
+    @Column(name = "challenges_failed", nullable = false)
+    private Integer challengesFailed = 0;
 
     /** Total times student lives were exhausted (from T08 bank events). */
     @Column(name = "lives_exhausted", nullable = false)
@@ -104,6 +112,12 @@ public class StudentActivitySummary {
         }
         if (failed == null) {
             failed = 0;
+        }
+        if (challengesPassed == null) {
+            challengesPassed = 0;
+        }
+        if (challengesFailed == null) {
+            challengesFailed = 0;
         }
         if (livesExhausted == null) {
             livesExhausted = 0;
