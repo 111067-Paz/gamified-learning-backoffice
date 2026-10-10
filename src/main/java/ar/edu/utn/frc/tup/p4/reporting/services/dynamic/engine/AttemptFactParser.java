@@ -49,6 +49,25 @@ public class AttemptFactParser {
     private static final List<String> CHALLENGE_PATHS =
             List.of("/challengeId", "/challenge_id", "/id_challenge", "/desafioId");
 
+    /** Challenge type (NORMAL, LIVES or LLM): contract name, then the legacy one. */
+    private static final List<String> CHALLENGE_TYPE_PATHS = List.of("/challengeType", "/challenge_type");
+
+    /** Flag of the last allowed attempt: contract name, then the legacy one. */
+    private static final List<String> LAST_ATTEMPT_PATHS = List.of("/result/lastAttempt", "/result/last_attempt");
+
+    /** Text spelling of true, compared ignoring case. */
+    private static final String TRUE_TEXT = "true";
+
+    /** Text spelling of false, compared ignoring case. */
+    private static final String FALSE_TEXT = "false";
+
+    /** Number of the attempt for its challenge, read when lastAttempt is missing. */
+    private static final List<String> ATTEMPT_NUMBER_PATHS =
+            List.of("/result/attemptNumber", "/result/attempt_number");
+
+    /** Attempts the challenge allows, read when lastAttempt is missing. */
+    private static final List<String> MAX_ATTEMPTS_PATHS = List.of("/result/maxAttempts", "/result/max_attempts");
+
     /** Status: contract name, legacy name, then result as a plain text. */
     private static final List<String> STATUS_PATHS = List.of("/result/status", "/resultado", "/result");
 
@@ -92,8 +111,10 @@ public class AttemptFactParser {
                 .courseId(courseId)
                 .studentId(studentId)
                 .challengeId(first(root, CHALLENGE_PATHS, AttemptFactParser::text))
+                .challengeType(upperCase(first(root, CHALLENGE_TYPE_PATHS, AttemptFactParser::text)))
                 .occurredAt(occurredAt)
                 .verdict(verdictOf(eventType, first(root, STATUS_PATHS, AttemptFactParser::text)))
+                .lastAttempt(lastAttemptOf(root))
                 .resolutionSeconds(first(root, RESOLUTION_PATHS, AttemptFactParser::number))
                 .xp(first(root, XP_PATHS, AttemptFactParser::number))
                 .build());
@@ -145,6 +166,36 @@ public class AttemptFactParser {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    // A JSON boolean or a text spelling one; null otherwise.
+    private static Boolean bool(JsonNode node) {
+        if (node.isBoolean()) {
+            return node.booleanValue();
+        }
+        String text = text(node);
+        if (TRUE_TEXT.equalsIgnoreCase(text)) {
+            return Boolean.TRUE;
+        }
+        return FALSE_TEXT.equalsIgnoreCase(text) ? Boolean.FALSE : null;
+    }
+
+    private static String upperCase(String text) {
+        return text == null ? null : text.toUpperCase(Locale.ROOT);
+    }
+
+    // The flag decides when the engine sends it. Without it, the attempt is
+    // the last one when its number reaches the allowed ones; with neither,
+    // the challenge is still open.
+    private static boolean lastAttemptOf(JsonNode root) {
+        Boolean flag = first(root, LAST_ATTEMPT_PATHS, AttemptFactParser::bool);
+        if (flag != null) {
+            return flag;
+        }
+        BigDecimal attemptNumber = first(root, ATTEMPT_NUMBER_PATHS, AttemptFactParser::number);
+        BigDecimal maxAttempts = first(root, MAX_ATTEMPTS_PATHS, AttemptFactParser::number);
+        return attemptNumber != null && maxAttempts != null && maxAttempts.signum() > 0
+                && attemptNumber.compareTo(maxAttempts) >= 0;
     }
 
     // An aborted attempt or an unknown status is activity without verdict.

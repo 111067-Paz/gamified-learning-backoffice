@@ -14,10 +14,13 @@ public enum ReportMetric {
     /** Challenge activity per week (T03). */
     WEEKLY_ACTIVITY,
 
-    /** Challenge approval rate (T03). */
+    /** Resolution pace, KPI-07: challenges passed per active student per week (T03). */
+    RESOLUTION_PACE,
+
+    /** Share of the settled challenges that were passed (T03). */
     APPROVAL_RATE,
 
-    /** Challenge failure rate (T03). */
+    /** Share of the settled challenges failed with no attempts left (T03). */
     FAILURE_RATE,
 
     /** Average challenge resolution time (T03). */

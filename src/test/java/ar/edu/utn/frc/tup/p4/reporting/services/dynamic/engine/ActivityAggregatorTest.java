@@ -28,6 +28,7 @@ import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.APPROVAL
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.AVG_RESOLUTION_TIME;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.CSAT_SATISFIED_PCT;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.FAILURE_RATE;
+import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.RESOLUTION_PACE;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.RISK_DISTRIBUTION;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.WEEKLY_ACTIVITY;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.XP_EARNED;
@@ -99,14 +100,17 @@ class ActivityAggregatorTest {
     @Test
     @DisplayName("aggregate - without grouping there is one total row with every activity metric")
     void aggregate_noGroupBy_returnsSingleTotalRowWithEveryMetric() {
-        // GIVEN: s-1 passes twice and fails once (no time, no XP); s-2 aborts
+        // GIVEN: s-1 passes ch-1 and ch-2 and fails the last attempt of ch-3
+        // (no time, no XP); s-2 aborts
         List<ReportMetric> metrics = List.of(XP_EARNED, ACTIVE_STUDENTS, WEEKLY_ACTIVITY, APPROVAL_RATE, FAILURE_RATE,
                 AVG_RESOLUTION_TIME);
         List<StudentSnapshot> students = List.of(student("c-a", "s-1", GREEN), student("c-a", "s-2", RED));
         Stream<AttemptFact> facts = Stream.of(
                 attempt("c-a", "s-1", MID_SEPTEMBER).resolutionSeconds(new BigDecimal("300")).xp(new BigDecimal("100")).build(),
-                attempt("c-a", "s-1", MID_SEPTEMBER).resolutionSeconds(new BigDecimal("501")).xp(new BigDecimal("150")).build(),
-                attempt("c-a", "s-1", MID_SEPTEMBER).verdict(Verdict.DISAPPROVED).build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).challengeId("ch-2").resolutionSeconds(new BigDecimal("501"))
+                        .xp(new BigDecimal("150")).build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).challengeId("ch-3").verdict(Verdict.DISAPPROVED).lastAttempt(true)
+                        .build(),
                 attempt("c-a", "s-2", MID_SEPTEMBER).verdict(Verdict.NONE).build());
 
         // WHEN
@@ -121,6 +125,196 @@ class ActivityAggregatorTest {
         assertColumn(rows, FAILURE_RATE, "33.33");
         assertColumn(rows, AVG_RESOLUTION_TIME, "400.5");
         assertColumn(rows, XP_EARNED, "250");
+    }
+
+    @Test
+    @DisplayName("aggregate - two failures and a pass on the same challenge: the challenge is approved")
+    void aggregate_failuresThenPassOnSameChallenge_countsOneApprovedChallenge() {
+        // GIVEN: 1 attempt plus 2 retries, the third one passes (PRD RF-DES-07)
+        List<ReportMetric> metrics = List.of(WEEKLY_ACTIVITY, APPROVAL_RATE, FAILURE_RATE);
+        List<StudentSnapshot> students = List.of(student("c-a", "s-1", GREEN));
+        Stream<AttemptFact> facts = Stream.of(
+                attempt("c-a", "s-1", MID_SEPTEMBER).verdict(Verdict.DISAPPROVED).build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).verdict(Verdict.DISAPPROVED).build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).lastAttempt(true).build());
+
+        // WHEN
+        List<ReportRowDto> rows = aggregator.aggregate(plan(metrics, List.of()), students, facts);
+
+        // THEN
+        assertColumn(rows, WEEKLY_ACTIVITY, "3");
+        assertColumn(rows, APPROVAL_RATE, "100");
+        assertColumn(rows, FAILURE_RATE, "0");
+    }
+
+    @Test
+    @DisplayName("aggregate - a failure with attempts left keeps the challenge open, outside the rates")
+    void aggregate_failureWithAttemptsLeft_isNotAFailedChallenge() {
+        // GIVEN: ch-1 failed for good, ch-2 failed with retries left, ch-3 passed
+        List<ReportMetric> metrics = List.of(APPROVAL_RATE, FAILURE_RATE);
+        List<StudentSnapshot> students = List.of(student("c-a", "s-1", GREEN));
+        Stream<AttemptFact> facts = Stream.of(
+                attempt("c-a", "s-1", MID_SEPTEMBER).verdict(Verdict.DISAPPROVED).lastAttempt(true).build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).challengeId("ch-2").verdict(Verdict.DISAPPROVED).build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).challengeId("ch-3").build());
+
+        // WHEN
+        List<ReportRowDto> rows = aggregator.aggregate(plan(metrics, List.of()), students, facts);
+
+        // THEN
+        assertColumn(rows, APPROVAL_RATE, "50");
+        assertColumn(rows, FAILURE_RATE, "50");
+    }
+
+    @Test
+    @DisplayName("aggregate - only open challenges: the rates are null, never zero")
+    void aggregate_onlyOpenChallenges_ratesAreNull() {
+        // GIVEN
+        List<ReportMetric> metrics = List.of(APPROVAL_RATE, FAILURE_RATE);
+        List<StudentSnapshot> students = List.of(student("c-a", "s-1", GREEN));
+        Stream<AttemptFact> facts = Stream.of(
+                attempt("c-a", "s-1", MID_SEPTEMBER).verdict(Verdict.DISAPPROVED).build());
+
+        // WHEN
+        List<ReportRowDto> rows = aggregator.aggregate(plan(metrics, List.of()), students, facts);
+
+        // THEN
+        assertNull(rows.get(0).getValues().get(APPROVAL_RATE));
+        assertNull(rows.get(0).getValues().get(FAILURE_RATE));
+    }
+
+    @Test
+    @DisplayName("aggregate - a challenge failed for good and passed later counts once, as approved")
+    void aggregate_failedThenApproved_passWins() {
+        // GIVEN: the pass comes first in the stream, the order is not guaranteed
+        List<ReportMetric> metrics = List.of(APPROVAL_RATE, FAILURE_RATE);
+        List<StudentSnapshot> students = List.of(student("c-a", "s-1", GREEN));
+        Stream<AttemptFact> facts = Stream.of(
+                attempt("c-a", "s-1", "2026-09-20T15:00:00Z").build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).verdict(Verdict.DISAPPROVED).lastAttempt(true).build());
+
+        // WHEN
+        List<ReportRowDto> rows = aggregator.aggregate(plan(metrics, List.of()), students, facts);
+
+        // THEN
+        assertColumn(rows, APPROVAL_RATE, "100");
+        assertColumn(rows, FAILURE_RATE, "0");
+    }
+
+    @Test
+    @DisplayName("aggregate - the same challenge of two students counts once per student")
+    void aggregate_sameChallengeTwoStudents_countsEachStudent() {
+        // GIVEN
+        List<ReportMetric> metrics = List.of(APPROVAL_RATE, FAILURE_RATE);
+        List<StudentSnapshot> students = List.of(student("c-a", "s-1", GREEN), student("c-a", "s-2", GREEN));
+        Stream<AttemptFact> facts = Stream.of(
+                attempt("c-a", "s-1", MID_SEPTEMBER).build(),
+                attempt("c-a", "s-2", MID_SEPTEMBER).verdict(Verdict.DISAPPROVED).lastAttempt(true).build());
+
+        // WHEN
+        List<ReportRowDto> rows = aggregator.aggregate(plan(metrics, List.of()), students, facts);
+
+        // THEN
+        assertColumn(rows, APPROVAL_RATE, "50");
+        assertColumn(rows, FAILURE_RATE, "50");
+    }
+
+    @ParameterizedTest(name = "challengeType {0}")
+    @CsvSource({"LIVES", "LLM"})
+    @DisplayName("aggregate - challenges without a limit of attempts stay out of the rates, not of the activity")
+    void aggregate_unlimitedChallengeType_isOutsideTheRates(String challengeType) {
+        // GIVEN: ch-1 is NORMAL and passed; ch-2 has no limit and its failure is never final
+        List<ReportMetric> metrics = List.of(WEEKLY_ACTIVITY, APPROVAL_RATE, FAILURE_RATE);
+        List<StudentSnapshot> students = List.of(student("c-a", "s-1", GREEN));
+        Stream<AttemptFact> facts = Stream.of(
+                attempt("c-a", "s-1", MID_SEPTEMBER).challengeType("NORMAL").build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).challengeId("ch-2").challengeType(challengeType)
+                        .verdict(Verdict.DISAPPROVED).lastAttempt(true).build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).challengeId("ch-3").challengeType(challengeType).build());
+
+        // WHEN
+        List<ReportRowDto> rows = aggregator.aggregate(plan(metrics, List.of()), students, facts);
+
+        // THEN
+        assertColumn(rows, WEEKLY_ACTIVITY, "3");
+        assertColumn(rows, APPROVAL_RATE, "100");
+        assertColumn(rows, FAILURE_RATE, "0");
+    }
+
+    @Test
+    @DisplayName("aggregate - an attempt without challenge id counts as activity, not in the rates")
+    void aggregate_attemptWithoutChallengeId_isOutsideTheRates() {
+        // GIVEN
+        List<ReportMetric> metrics = List.of(WEEKLY_ACTIVITY, APPROVAL_RATE, FAILURE_RATE);
+        List<StudentSnapshot> students = List.of(student("c-a", "s-1", GREEN));
+        Stream<AttemptFact> facts = Stream.of(
+                attempt("c-a", "s-1", MID_SEPTEMBER).build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).challengeId(null).verdict(Verdict.DISAPPROVED).lastAttempt(true)
+                        .build());
+
+        // WHEN
+        List<ReportRowDto> rows = aggregator.aggregate(plan(metrics, List.of()), students, facts);
+
+        // THEN
+        assertColumn(rows, WEEKLY_ACTIVITY, "2");
+        assertColumn(rows, APPROVAL_RATE, "100");
+        assertColumn(rows, FAILURE_RATE, "0");
+    }
+
+    @Test
+    @DisplayName("aggregate - resolution pace is the challenges passed per active student per week (KPI-07)")
+    void aggregate_resolutionPace_dividesPassedChallengesByActiveStudentWeeks() {
+        // GIVEN: week of 09-07: s-1 passes ch-1 and ch-2, s-2 only fails;
+        // week of 09-14: s-1 only fails
+        List<StudentSnapshot> students = List.of(student("c-a", "s-1", GREEN), student("c-a", "s-2", GREEN));
+        List<AttemptFact> facts = List.of(
+                attempt("c-a", "s-1", MID_SEPTEMBER).build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).challengeId("ch-2").build(),
+                attempt("c-a", "s-2", MID_SEPTEMBER).verdict(Verdict.DISAPPROVED).build(),
+                attempt("c-a", "s-1", "2026-09-16T15:00:00Z").challengeId("ch-3").verdict(Verdict.DISAPPROVED).build());
+
+        // WHEN
+        List<ReportRowDto> total = aggregator.aggregate(plan(List.of(RESOLUTION_PACE), List.of()), students,
+                facts.stream());
+        List<ReportRowDto> byWeek = aggregator.aggregate(plan(List.of(RESOLUTION_PACE), List.of(WEEK)), students,
+                facts.stream());
+
+        // THEN: 2 passed over 3 active student-weeks; 2 over 2, then 0 over 1
+        assertColumn(total, RESOLUTION_PACE, "0.67");
+        assertEquals(List.of("2026-09-07", "2026-09-14"), column(byWeek, WEEK));
+        assertColumn(byWeek, RESOLUTION_PACE, "1", "0");
+    }
+
+    @Test
+    @DisplayName("aggregate - the pace counts each challenge once and LLM ones too, never a life recovery")
+    void aggregate_resolutionPace_countsDistinctChallengesButLifeRecovery() {
+        // GIVEN: one student, one week: ch-1 passed twice, an LLM and a LIVES challenge passed
+        List<StudentSnapshot> students = List.of(student("c-a", "s-1", GREEN));
+        Stream<AttemptFact> facts = Stream.of(
+                attempt("c-a", "s-1", MID_SEPTEMBER).build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).challengeId("ch-2").challengeType("LLM").build(),
+                attempt("c-a", "s-1", MID_SEPTEMBER).challengeId("ch-3").challengeType("LIVES").build());
+
+        // WHEN
+        List<ReportRowDto> rows = aggregator.aggregate(plan(List.of(RESOLUTION_PACE), List.of()), students, facts);
+
+        // THEN
+        assertColumn(rows, RESOLUTION_PACE, "2");
+    }
+
+    @Test
+    @DisplayName("aggregate - without active students the pace is null, never zero")
+    void aggregate_resolutionPaceWithoutActivity_isNull() {
+        // GIVEN
+        List<StudentSnapshot> students = List.of(student("c-a", "s-1", GREEN));
+
+        // WHEN
+        List<ReportRowDto> rows = aggregator.aggregate(plan(List.of(RESOLUTION_PACE), List.of()), students,
+                Stream.of());
+
+        // THEN
+        assertNull(rows.get(0).getValues().get(RESOLUTION_PACE));
     }
 
     @Test
