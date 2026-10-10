@@ -54,6 +54,7 @@ public final class ReportMetricCatalog {
     static {
         define(ReportMetric.ACTIVE_STUDENTS, CHALLENGES_TEAM, Rule.CONTRACT, null);
         define(ReportMetric.WEEKLY_ACTIVITY, CHALLENGES_TEAM, Rule.CONTRACT, null);
+        define(ReportMetric.RESOLUTION_PACE, CHALLENGES_TEAM, Rule.CONTRACT, null);
         define(ReportMetric.APPROVAL_RATE, CHALLENGES_TEAM, Rule.CONTRACT, null);
         define(ReportMetric.FAILURE_RATE, CHALLENGES_TEAM, Rule.CONTRACT, null);
         define(ReportMetric.AVG_RESOLUTION_TIME, CHALLENGES_TEAM, Rule.CONTRACT, null);

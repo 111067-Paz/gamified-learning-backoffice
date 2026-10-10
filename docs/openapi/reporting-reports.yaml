@@ -379,6 +379,7 @@ components:
       enum:
         - ACTIVE_STUDENTS
         - WEEKLY_ACTIVITY
+        - RESOLUTION_PACE
         - APPROVAL_RATE
         - FAILURE_RATE
         - AVG_RESOLUTION_TIME

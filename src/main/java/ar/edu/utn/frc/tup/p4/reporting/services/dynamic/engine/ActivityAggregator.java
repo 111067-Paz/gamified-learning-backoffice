@@ -96,22 +96,26 @@ public final class ActivityAggregator {
             return;
         }
         List<String> key = plan.groupBy().stream().map(dimension -> factValue(dimension, plan, student, fact)).toList();
-        groupOf(groups, key).addAttempt(student, fact);
+        groupOf(groups, key).addAttempt(student, fact, weekOf(plan, fact));
     }
 
     private static String studentValue(ReportDimension dimension, StudentSnapshot student) {
         return dimension == ReportDimension.RISK_LEVEL ? student.riskLevel().name() : student.courseId();
     }
 
-    // WEEK is the ISO Monday of the attempt in the zone of the period.
     private static String factValue(ReportDimension dimension, ReportPlan plan, StudentSnapshot student,
                                     AttemptFact fact) {
         return switch (dimension) {
-            case WEEK -> fact.occurredAt().atZone(plan.period().zone()).toLocalDate()
-                    .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString();
+            case WEEK -> weekOf(plan, fact);
             case CHALLENGE -> fact.challengeId() == null ? UNKNOWN_CHALLENGE : fact.challengeId();
             default -> studentValue(dimension, student);
         };
+    }
+
+    // The ISO Monday of the attempt in the zone of the period.
+    private static String weekOf(ReportPlan plan, AttemptFact fact) {
+        return fact.occurredAt().atZone(plan.period().zone()).toLocalDate()
+                .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString();
     }
 
     // Fixed order, dimension by dimension: risk levels by urgency; weeks,
