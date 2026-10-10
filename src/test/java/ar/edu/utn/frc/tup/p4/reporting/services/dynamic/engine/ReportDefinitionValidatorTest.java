@@ -65,6 +65,7 @@ class ReportDefinitionValidatorTest {
         Map<ReportMetric, Set<ReportDimension>> matrix = new EnumMap<>(ReportMetric.class);
         matrix.put(ACTIVE_STUDENTS, ALL);
         matrix.put(ReportMetric.WEEKLY_ACTIVITY, ALL);
+        matrix.put(ReportMetric.RESOLUTION_PACE, EnumSet.of(WEEK, RISK_LEVEL, COURSE));
         matrix.put(APPROVAL_RATE, ALL);
         matrix.put(ReportMetric.FAILURE_RATE, ALL);
         matrix.put(ReportMetric.AVG_RESOLUTION_TIME, ALL);
@@ -274,14 +275,14 @@ class ReportDefinitionValidatorTest {
     }
 
     @Test
-    @DisplayName("allowedMatrix - the hand-written table has 38 allowed and 22 forbidden pairs")
+    @DisplayName("allowedMatrix - the hand-written table has 41 allowed and 23 forbidden pairs")
     void allowedMatrix_handWrittenTable_coversEveryPair() {
         // GIVEN / WHEN
         long allowed = allowedCombinations().count();
         long forbidden = forbiddenCombinations().count();
 
         // THEN
-        assertEquals(38, allowed);
-        assertEquals(22, forbidden);
+        assertEquals(41, allowed);
+        assertEquals(23, forbidden);
     }
 }

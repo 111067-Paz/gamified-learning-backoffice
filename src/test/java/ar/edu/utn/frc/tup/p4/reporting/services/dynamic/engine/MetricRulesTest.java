@@ -32,6 +32,7 @@ class MetricRulesTest {
     @CsvSource({
         "ACTIVE_STUDENTS,     ACTIVITY,    T03, WEEK+CHALLENGE+RISK_LEVEL+COURSE,           , true",
         "WEEKLY_ACTIVITY,     ACTIVITY,    T03, WEEK+CHALLENGE+RISK_LEVEL+COURSE,           , true",
+        "RESOLUTION_PACE,     ACTIVITY,    T03, WEEK+RISK_LEVEL+COURSE,                     , true",
         "APPROVAL_RATE,       ACTIVITY,    T03, WEEK+CHALLENGE+RISK_LEVEL+COURSE,           , true",
         "FAILURE_RATE,        ACTIVITY,    T03, WEEK+CHALLENGE+RISK_LEVEL+COURSE,           , true",
         "AVG_RESOLUTION_TIME, ACTIVITY,    T03, WEEK+CHALLENGE+RISK_LEVEL+COURSE,           , true",

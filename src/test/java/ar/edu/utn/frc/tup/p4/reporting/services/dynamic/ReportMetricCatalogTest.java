@@ -36,8 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReportMetricCatalogTest {
 
     private static final Set<ReportMetric> T03_METRICS = EnumSet.of(ReportMetric.ACTIVE_STUDENTS,
-            ReportMetric.WEEKLY_ACTIVITY, ReportMetric.APPROVAL_RATE, ReportMetric.FAILURE_RATE,
-            ReportMetric.AVG_RESOLUTION_TIME, ReportMetric.XP_EARNED);
+            ReportMetric.WEEKLY_ACTIVITY, ReportMetric.RESOLUTION_PACE, ReportMetric.APPROVAL_RATE,
+            ReportMetric.FAILURE_RATE, ReportMetric.AVG_RESOLUTION_TIME, ReportMetric.XP_EARNED);
 
     private static final Set<ReportMetric> SURVEY_METRICS = EnumSet.of(ReportMetric.CSAT_SATISFIED_PCT,
             ReportMetric.CSAT_DETRACTOR_PCT, ReportMetric.SURVEY_RESPONSES, ReportMetric.SURVEY_ABSTENTIONS);
@@ -83,8 +83,8 @@ class ReportMetricCatalogTest {
     }
 
     @ParameterizedTest(name = "{0} with the T03 contract AGREED")
-    @EnumSource(value = ReportMetric.class, names = {"ACTIVE_STUDENTS", "WEEKLY_ACTIVITY", "APPROVAL_RATE",
-            "FAILURE_RATE", "AVG_RESOLUTION_TIME", "XP_EARNED"})
+    @EnumSource(value = ReportMetric.class, names = {"ACTIVE_STUDENTS", "WEEKLY_ACTIVITY", "RESOLUTION_PACE",
+            "APPROVAL_RATE", "FAILURE_RATE", "AVG_RESOLUTION_TIME", "XP_EARNED"})
     @DisplayName("A T03 metric is available once the T03 contract is agreed")
     void describeAll_t03MetricWithAgreedContract_isAvailable(ReportMetric metric) {
         // GIVEN

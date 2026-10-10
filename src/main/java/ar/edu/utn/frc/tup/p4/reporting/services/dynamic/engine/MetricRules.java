@@ -95,6 +95,9 @@ public final class MetricRules {
         Set<ReportDimension> onlyRiskLevel = dimensions(ReportDimension.RISK_LEVEL);
         Set<ReportDimension> riskLevelAndCourse = dimensions(ReportDimension.RISK_LEVEL, ReportDimension.COURSE);
         Set<ReportDimension> weekAndCourse = dimensions(ReportDimension.WEEK, ReportDimension.COURSE);
+        // A pace per challenge would divide by the students of one challenge only.
+        Set<ReportDimension> allButChallenge =
+                dimensions(ReportDimension.WEEK, ReportDimension.RISK_LEVEL, ReportDimension.COURSE);
         Set<ReportDimension> every = dimensions(ReportDimension.WEEK, ReportDimension.CHALLENGE,
                 ReportDimension.RISK_LEVEL, ReportDimension.COURSE);
 
@@ -105,6 +108,8 @@ public final class MetricRules {
         Map<ReportMetric, Rule> rules = new EnumMap<>(ReportMetric.class);
         rules.put(ReportMetric.ACTIVE_STUDENTS, challengeActivity);
         rules.put(ReportMetric.WEEKLY_ACTIVITY, challengeActivity);
+        rules.put(ReportMetric.RESOLUTION_PACE,
+                new Rule(Family.ACTIVITY, CHALLENGES_TEAM, allButChallenge, none, true));
         rules.put(ReportMetric.APPROVAL_RATE, challengeActivity);
         rules.put(ReportMetric.FAILURE_RATE, challengeActivity);
         rules.put(ReportMetric.AVG_RESOLUTION_TIME, challengeActivity);
