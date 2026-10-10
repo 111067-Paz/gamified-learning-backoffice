@@ -121,7 +121,7 @@ class DelegatedUserInterceptorTest {
     }
 
     @ParameterizedTest(name = "principal \"{0}\"")
-    @ValueSource(strings = {"course-service", "anonymousUser", "   ", "3f2c1a9e-7b4d-4e8a"})
+    @ValueSource(strings = {"course-service", "anonymousUser", "   ", "3f2c1a9e-7b4d-4e8a", "1-2-3-4-5"})
     @DisplayName("A principal that is not a user id is never delegated")
     void intercept_principalIsNotAUserId_sendsNoHeader(String principal) throws IOException {
         // GIVEN a service, whose principal is its service id, or a malformed id

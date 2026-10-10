@@ -49,7 +49,9 @@ public final class DelegatedUserInterceptor implements ClientHttpRequestIntercep
         }
         String name = authentication.getName().trim();
         try {
-            return Optional.of(UUID.fromString(name).toString());
+            // fromString also takes short forms (1-2-3-4-5); keep the canonical one
+            String userId = UUID.fromString(name).toString();
+            return userId.equalsIgnoreCase(name) ? Optional.of(userId) : Optional.empty();
         } catch (IllegalArgumentException notAUserId) {
             return Optional.empty();
         }
