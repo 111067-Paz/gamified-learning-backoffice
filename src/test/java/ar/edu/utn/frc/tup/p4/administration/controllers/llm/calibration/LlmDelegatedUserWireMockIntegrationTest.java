@@ -3,10 +3,12 @@ package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.client.DelegatedUserInterceptor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
@@ -22,8 +24,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * controller, the service and the real T07 client.
  */
 class LlmDelegatedUserWireMockIntegrationTest extends T07WireMockIntegrationTestBase {
-
-    private static final String ADMIN_ID = "3f2c1a9e-7b4d-4e8a-9c21-5d6f0a1b2c3d";
 
     private static final String PROFILE_PATH = "/api/backoffice/llm/golden-set/profile";
 
@@ -73,17 +73,24 @@ class LlmDelegatedUserWireMockIntegrationTest extends T07WireMockIntegrationTest
     }
 
     @Test
-    @DisplayName("An id that is not a UUID is not delegated: T07 would reject it")
-    void getProfile_adminWithNonUuidId_sendsNoDelegatedUser() throws Exception {
+    @DisplayName("An id that is not a UUID is not delegated: T07 refuses the call and the ADMIN gets 502")
+    void getProfile_adminWithNonUuidId_sendsNoDelegatedUserAndReturns502() throws Exception {
         // GIVEN
-        GATEWAY.stubFor(get(urlEqualTo(T07_PROFILE_URL)).willReturn(okJson("{}")));
+        // T07 answers 403 to a call without a delegated user, as its contract says
+        GATEWAY.stubFor(get(urlEqualTo(T07_PROFILE_URL))
+                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, absent())
+                .willReturn(aResponse().withStatus(403).withHeader("Content-Type", "application/problem+json")
+                        .withBody("{\"type\":\"about:blank\",\"status\":403,\"error\":\"forbidden\","
+                                + "\"detail\":\"Identidad delegada ausente\"}")));
+        expectUndelegatedCalls();
 
         // WHEN
-        mockMvc.perform(asAdminWithId(MockMvcRequestBuilders.get(PROFILE_PATH), "usr-admin-1"))
-                .andExpect(status().isOk());
+        ResultActions result = mockMvc.perform(
+                asAdminWithId(MockMvcRequestBuilders.get(PROFILE_PATH), "usr-admin-1"));
 
         // THEN
-        GATEWAY.verify(getRequestedFor(urlEqualTo(T07_PROFILE_URL))
+        result.andExpect(status().isBadGateway());
+        GATEWAY.verify(1, getRequestedFor(urlEqualTo(T07_PROFILE_URL))
                 .withoutHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER));
     }
 }

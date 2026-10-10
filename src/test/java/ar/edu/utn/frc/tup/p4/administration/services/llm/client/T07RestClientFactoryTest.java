@@ -188,6 +188,49 @@ public class T07RestClientFactoryTest {
     }
 
     @Test
+    @DisplayName("A read retried after a 503 carries X-Delegated-User on every attempt")
+    void get_firstAttemptUnavailable_retriesWithTheDelegatedUser() {
+        // GIVEN
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).inScenario("busy")
+                .whenScenarioStateIs(Scenario.STARTED).willSetStateTo("recovered")
+                .willReturn(aResponse().withStatus(503)));
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).inScenario("busy")
+                .whenScenarioStateIs("recovered").willReturn(okJson("[]")));
+        signInAsAdmin();
+
+        // WHEN
+        newClient().get().uri(MODELS_PATH).retrieve().toBodilessEntity();
+
+        // THEN
+        // both attempts carry the ADMIN
+        gateway.verify(2, getRequestedFor(urlEqualTo(MODELS_URL))
+                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
+    }
+
+    @Test
+    @DisplayName("A call repeated with a renewed token after a 401 keeps X-Delegated-User")
+    void get_peerRejectsExpiredToken_repeatsWithTheDelegatedUser() {
+        // GIVEN
+        when(tokenProvider.tokenFor(AUDIENCE, SCOPE)).thenReturn("tok-old", "tok-new");
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).withHeader("Authorization", equalTo("Bearer tok-old"))
+                .willReturn(aResponse().withStatus(401)));
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).withHeader("Authorization", equalTo("Bearer tok-new"))
+                .willReturn(okJson("[]")));
+        signInAsAdmin();
+
+        // WHEN
+        newClient().get().uri(MODELS_PATH).retrieve().toBodilessEntity();
+
+        // THEN
+        // the call with the expired token and its repetition with the renewed one carry the same ADMIN
+        gateway.verify(2, getRequestedFor(urlEqualTo(MODELS_URL))
+                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
+        gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL))
+                .withHeader("Authorization", equalTo("Bearer tok-new"))
+                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
+    }
+
+    @Test
     @DisplayName("A read answered 503 is retried once and succeeds")
     void get_firstAttemptUnavailable_retriesAndSucceeds() {
         // GIVEN
