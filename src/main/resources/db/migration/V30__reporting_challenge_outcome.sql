@@ -23,9 +23,7 @@ CREATE TABLE IF NOT EXISTS reporting.student_challenge_outcome (
     CONSTRAINT ck_challenge_outcome_course_not_scope_marker CHECK (course_id <> 'ALL'),
     CONSTRAINT ck_challenge_outcome_status CHECK (status IN ('APPROVED', 'FAILED'))
 );
-
-CREATE INDEX IF NOT EXISTS idx_challenge_outcome_course_id
-    ON reporting.student_challenge_outcome (course_id);
+-- No index on course_id alone: the primary key starts with it.
 
 -- Same policy as V20: a transaction sees only the course it sets in
 -- app.current_course, or every course with ALL. FORCE covers the owner too.
@@ -46,11 +44,17 @@ ALTER TABLE reporting.student_activity_summary
 -- Reprocessing: the stored events are never purged, so the projector rebuilds
 -- every counter from the first one under the new rule. The counters go back to
 -- zero and the checkpoint to its V26 seed; the risk is recomputed once the
--- projection catches up. Nothing is deleted: the rows and the derived roster
--- stay, and last_activity_at is the same maximum after the replay.
+-- projection catches up. The summaries and the derived roster stay, and
+-- last_activity_at is the same maximum after the replay.
 -- The policy of V20 hides every row without app.current_course, even from the
--- owner, so the update sets the platform scope for this transaction first.
+-- owner, so the statements set the platform scope for this transaction first.
 SELECT set_config('app.current_course', 'ALL', true);
+
+-- student_challenge_outcome is derived data the replay rebuilds. If the table
+-- already existed with rows (CREATE TABLE IF NOT EXISTS keeps them), a stored
+-- APPROVED would stop the replay from counting that challenge again, and
+-- challenges_passed would stay short. Emptying it keeps the replay exact.
+DELETE FROM reporting.student_challenge_outcome;
 
 UPDATE reporting.student_activity_summary
 SET attempts = 0, passed = 0, failed = 0, challenges_passed = 0, challenges_failed = 0;
