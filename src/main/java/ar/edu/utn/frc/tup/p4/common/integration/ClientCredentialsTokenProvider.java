@@ -119,7 +119,8 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
     }
 
     /**
-     * Serializes the client_credentials request body.
+     * Serializes the client_credentials request body in snake_case, the wire
+     * format users-service 2.x requires.
      *
      * @param audience service the token is issued for
      * @param scope operation the token allows
@@ -127,9 +128,9 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
      */
     private String tokenRequest(String audience, String scope) {
         Map<String, String> body = new LinkedHashMap<>();
-        body.put("clientId", properties.getClientId());
-        body.put("clientSecret", properties.getClientSecret());
-        body.put("grantType", GRANT_TYPE);
+        body.put("client_id", properties.getClientId());
+        body.put("client_secret", properties.getClientSecret());
+        body.put("grant_type", GRANT_TYPE);
         body.put("scope", scope);
         body.put("audience", audience);
         try {

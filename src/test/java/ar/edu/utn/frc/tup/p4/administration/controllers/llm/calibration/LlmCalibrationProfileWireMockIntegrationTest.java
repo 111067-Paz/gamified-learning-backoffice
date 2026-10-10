@@ -65,8 +65,8 @@ class LlmCalibrationProfileWireMockIntegrationTest extends T07WireMockIntegratio
         // THEN
         GATEWAY.verify(postRequestedFor(urlEqualTo(TOKEN_URL))
                 .withRequestBody(matchingJsonPath("$.audience", equalTo("llm-service")))
-                .withRequestBody(matchingJsonPath("$.grantType", equalTo("client_credentials")))
-                .withRequestBody(matchingJsonPath("$.clientId", equalTo("backoffice-service")))
+                .withRequestBody(matchingJsonPath("$.grant_type", equalTo("client_credentials")))
+                .withRequestBody(matchingJsonPath("$.client_id", equalTo("backoffice-service")))
                 .withRequestBody(matchingJsonPath("$.scope", equalTo(INSTITUTIONAL_SCOPE))));
         GATEWAY.verify(getRequestedFor(urlEqualTo(T07_PROFILE_URL))
                 .withHeader("Authorization", equalTo("Bearer " + SERVICE_TOKEN)));
