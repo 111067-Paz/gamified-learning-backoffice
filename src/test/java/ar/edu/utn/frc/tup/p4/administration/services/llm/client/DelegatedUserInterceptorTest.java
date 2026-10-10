@@ -13,6 +13,7 @@ import org.springframework.http.client.ClientHttpRequestExecution;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -147,6 +148,23 @@ class DelegatedUserInterceptorTest {
 
         // THEN
         assertFalse(headers.containsHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER));
+    }
+
+    @Test
+    @DisplayName("An authentication without a name is never delegated")
+    void intercept_authenticationWithoutName_sendsNoHeader() throws IOException {
+        // GIVEN an authenticated token whose name is null
+        Authentication nameless = mock(Authentication.class);
+        when(nameless.isAuthenticated()).thenReturn(true);
+        when(nameless.getName()).thenReturn(null);
+        SecurityContextHolder.getContext().setAuthentication(nameless);
+
+        // WHEN
+        interceptor.intercept(request, BODY, execution);
+
+        // THEN
+        assertFalse(headers.containsHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER));
+        verify(execution).execute(request, BODY);
     }
 
     @Test

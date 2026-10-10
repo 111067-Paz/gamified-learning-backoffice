@@ -23,8 +23,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class LlmDelegatedUserWireMockIntegrationTest extends T07WireMockIntegrationTestBase {
 
-    private static final String ADMIN_ID = "3f2c1a9e-7b4d-4e8a-9c21-5d6f0a1b2c3d";
-
     private static final String PROFILE_PATH = "/api/backoffice/llm/golden-set/profile";
 
     private static final String RUNS_PATH = "/api/backoffice/llm/golden-set/runs";
@@ -77,6 +75,7 @@ class LlmDelegatedUserWireMockIntegrationTest extends T07WireMockIntegrationTest
     void getProfile_adminWithNonUuidId_sendsNoDelegatedUser() throws Exception {
         // GIVEN
         GATEWAY.stubFor(get(urlEqualTo(T07_PROFILE_URL)).willReturn(okJson("{}")));
+        expectUndelegatedCalls();
 
         // WHEN
         mockMvc.perform(asAdminWithId(MockMvcRequestBuilders.get(PROFILE_PATH), "usr-admin-1"))

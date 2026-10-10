@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
+import ar.edu.utn.frc.tup.p4.administration.services.llm.client.DelegatedUserInterceptor;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,18 +15,24 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.util.List;
+
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 
 /**
  * Shared scaffolding of the end-to-end tests of the T07 facades (HU06 and HU07,
  * 06-T5): the full Spring context with the real T07 client switched on, and one
- * WireMock that plays the Gateway, the token endpoint and llm-service. Every
+ * WireMock that plays the Gateway, the token endpoint and llm-service. After
+ * each test, every call that reached llm-service must carry the ADMIN as
+ * X-Delegated-User (contract C1), unless the test expects otherwise. Every
  * subclass uses the same properties, so they share one cached context and one
  * WireMock; the server is stopped when the JVM exits, never after a single
  * class, or the next class would find it down.
@@ -50,6 +59,15 @@ abstract class T07WireMockIntegrationTestBase {
     /** Scope T07 requires for the rest of /admin/** (credentials, models). */
     protected static final String GOLDEN_SET_SCOPE = "llm.golden-set.manage";
 
+    /** Id (the JWT sub, a UUID) the Gateway sends for the ADMIN of the tests. */
+    protected static final String ADMIN_ID = "3f2c1a9e-7b4d-4e8a-9c21-5d6f0a1b2c3d";
+
+    /** Id the Gateway sends for the PROFESSOR of the tests. */
+    protected static final String PROFESSOR_ID = "8b6e4d2c-1a3f-4c5e-9d7b-0f2a4c6e8a1b";
+
+    /** Paths of llm-service behind the Gateway; the token endpoint is not one of them. */
+    private static final String T07_PATHS = "/api/llm/.*";
+
     /** Gateway, token endpoint and llm-service, shared by every subclass. */
     protected static final WireMockServer GATEWAY = startGateway();
 
@@ -58,6 +76,9 @@ abstract class T07WireMockIntegrationTestBase {
 
     /** MockMvc over the full context, with the Spring Security filter chain. */
     protected MockMvc mockMvc;
+
+    /** True when the test sends calls that must not carry the ADMIN as delegated user. */
+    private boolean undelegatedCallsExpected;
 
     private static WireMockServer startGateway() {
         WireMockServer server = new WireMockServer(options().dynamicPort());
@@ -77,6 +98,28 @@ abstract class T07WireMockIntegrationTestBase {
         GATEWAY.stubFor(post(urlEqualTo(TOKEN_URL))
                 .willReturn(okJson("{\"access_token\":\"" + SERVICE_TOKEN + "\",\"expires_in\":600}")));
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
+        undelegatedCallsExpected = false;
+    }
+
+    /**
+     * Checks that every call that reached llm-service, retries and calls with a
+     * renewed token included, carried the ADMIN as X-Delegated-User.
+     */
+    @AfterEach
+    void assertEveryT07CallCarriesTheAdmin() {
+        if (undelegatedCallsExpected) {
+            return;
+        }
+        List<LoggedRequest> t07Calls = GATEWAY.findAll(anyRequestedFor(urlPathMatching(T07_PATHS)));
+        for (LoggedRequest call : t07Calls) {
+            assertEquals(ADMIN_ID, call.getHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER),
+                    "X-Delegated-User of " + call.getMethod() + " " + call.getUrl());
+        }
+    }
+
+    /** Lets the test send calls to llm-service without the ADMIN as delegated user. */
+    protected void expectUndelegatedCalls() {
+        undelegatedCallsExpected = true;
     }
 
     /**
@@ -88,7 +131,7 @@ abstract class T07WireMockIntegrationTestBase {
     protected static MockHttpServletRequestBuilder asAdmin(MockHttpServletRequestBuilder request) {
         return request
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-admin-1")
+                .header("X-User-Id", ADMIN_ID)
                 .header("X-User-Roles", "ADMIN");
     }
 
@@ -101,7 +144,7 @@ abstract class T07WireMockIntegrationTestBase {
     protected static MockHttpServletRequestBuilder asProfessor(MockHttpServletRequestBuilder request) {
         return request
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-prof-1")
+                .header("X-User-Id", PROFESSOR_ID)
                 .header("X-User-Roles", "PROFESSOR");
     }
 
