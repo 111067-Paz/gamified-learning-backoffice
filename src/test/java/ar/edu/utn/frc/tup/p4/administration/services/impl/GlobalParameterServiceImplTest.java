@@ -26,6 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -413,6 +414,33 @@ class GlobalParameterServiceImplTest {
         // THEN
         assertNotNull(response);
         assertEquals(newLevels, response.getValue());
+    }
+
+    @Test
+    @DisplayName("update should save the XP of the difficulties in ascending order (PAR-01)")
+    void update_difficultiesOutOfOrder_savesAscendingXp() {
+        // GIVEN
+        String key = "PAR-01";
+        GlobalParameter param01 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(Map.of("easy", 100, "medium", 250, "hard", 500))
+                .version(1)
+                .build();
+
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
+        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN: easy is raised to 1000 while medium and hard keep 250 and 500
+        Map<String, Integer> sent = new LinkedHashMap<>();
+        sent.put("easy", 1000);
+        sent.put("medium", 250);
+        sent.put("hard", 500);
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(sent).reason("Mas XP").build();
+        ParameterResponseDto response = globalParameterService.update(key, request, "k", "admin");
+
+        // THEN
+        assertEquals(Map.of("easy", 250, "medium", 500, "hard", 1000), response.getValue());
     }
 
     @Test

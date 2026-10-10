@@ -14,6 +14,24 @@ public final class ParameterValueRules {
     }
 
     /**
+     * Sorts the XP of PAR-01, PAR-02 and PAR-09 in ascending order; other
+     * keys come back as sent. Call it before validate().
+     *
+     * @param key parameter key, e.g. PAR-01
+     * @param value new value, free JSON
+     * @return the value with its XP in ascending order
+     */
+    public static Object normalize(String key, Object value) {
+        if (value == null) {
+            return null;
+        }
+        return switch (key) {
+            case "PAR-01", "PAR-02", "PAR-09" -> StructureRules.normalize(key, value);
+            default -> value;
+        };
+    }
+
+    /**
      * Validates a new value against the rule of its key; keys without a rule
      * accept any non-null value.
      *
