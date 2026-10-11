@@ -586,6 +586,71 @@ class ReadModelProjectorImplTest {
     }
 
     @Test
+    @DisplayName("An official STUDENT_ENROLLED event from T02 saves the enrollment in cohort roster")
+    void projectRosterBatch_studentEnrolledOfficialEvent_savesCohortRoster() {
+        // GIVEN
+        IngestedEvent enrolled = event(RosterEnrollmentParser.STUDENT_ENROLLED,
+                "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\",\"enrolledAt\":\"2026-10-08T11:30:00Z\"}", 6);
+        givenRosterEvents(enrolled);
+        when(cohortRosterRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        ProjectionBatchResult result = projector.projectRosterBatch(NOW, BATCH);
+
+        // THEN
+        assertEquals(new ProjectionBatchResult(1, Map.of(), false), result);
+        ArgumentCaptor<CohortRoster> captor = ArgumentCaptor.forClass(CohortRoster.class);
+        verify(cohortRosterRepository).save(captor.capture());
+        CohortRoster saved = captor.getValue();
+        assertEquals("c-1", saved.getCourseId());
+        assertEquals("u-1", saved.getStudentId());
+        assertEquals(ReadModelProjectorImpl.T02_ROSTER_SOURCE, saved.getSource());
+        assertEquals(OffsetDateTime.of(2026, 10, 8, 11, 30, 0, 0, ZoneOffset.UTC), saved.getEnrolledAt());
+        assertEquals(enrolled.getId(), rosterCheckpoint.getLastEventRowId());
+        verify(projectionCheckpointRepository).save(rosterCheckpoint);
+    }
+
+    @Test
+    @DisplayName("An official STUDENT_UNENROLLED event deletes the student from cohort roster")
+    void projectRosterBatch_studentUnenrolledOfficialEvent_deletesFromCohortRoster() {
+        // GIVEN
+        IngestedEvent unenrolled = event(RosterEnrollmentParser.STUDENT_UNENROLLED,
+                "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\",\"unenrolledAt\":\"2026-10-09T14:45:00Z\"}", 4);
+        givenRosterEvents(unenrolled);
+        when(cohortRosterRepository.existsById(KEY)).thenReturn(true);
+
+        // WHEN
+        ProjectionBatchResult result = projector.projectRosterBatch(NOW, BATCH);
+
+        // THEN
+        assertEquals(new ProjectionBatchResult(1, Map.of(), false), result);
+        verify(cohortRosterRepository).deleteById(KEY);
+        verify(cohortRosterRepository, never()).save(any());
+        assertEquals(unenrolled.getId(), rosterCheckpoint.getLastEventRowId());
+        verify(projectionCheckpointRepository).save(rosterCheckpoint);
+    }
+
+    @Test
+    @DisplayName("A STUDENT_UNENROLLED event for a non-existing student does not call deleteById")
+    void projectRosterBatch_studentUnenrolledNonExisting_doesNotCallDelete() {
+        // GIVEN
+        IngestedEvent unenrolled = event(RosterEnrollmentParser.STUDENT_UNENROLLED,
+                "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\"}", 2);
+        givenRosterEvents(unenrolled);
+        when(cohortRosterRepository.existsById(KEY)).thenReturn(false);
+
+        // WHEN
+        ProjectionBatchResult result = projector.projectRosterBatch(NOW, BATCH);
+
+        // THEN
+        assertEquals(new ProjectionBatchResult(1, Map.of(), false), result);
+        verify(cohortRosterRepository, never()).deleteById(any());
+        verify(cohortRosterRepository, never()).save(any());
+        assertEquals(unenrolled.getId(), rosterCheckpoint.getLastEventRowId());
+        verify(projectionCheckpointRepository).save(rosterCheckpoint);
+    }
+
+    @Test
     @DisplayName("A student's risk is recomputed under the challenge checkpoint lock, flagged as first evaluation")
     void recomputeStudentRisk_newStudent_locksAndPassesFirstEvaluation() {
         // GIVEN

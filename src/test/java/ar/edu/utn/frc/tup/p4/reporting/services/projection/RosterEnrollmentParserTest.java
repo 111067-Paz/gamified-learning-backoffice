@@ -25,9 +25,13 @@ class RosterEnrollmentParserTest {
     }
 
     private static IngestedEvent event(String payload) {
+        return event(RosterEnrollmentParser.ROSTER_UPDATED, payload);
+    }
+
+    private static IngestedEvent event(String eventType, String payload) {
         IngestedEvent event = new IngestedEvent();
         event.setEventId("evt-r");
-        event.setEventType(RosterEnrollmentParser.ROSTER_UPDATED);
+        event.setEventType(eventType);
         event.setOccurredAt(OCCURRED_AT);
         event.setPayload(payload);
         return event;
@@ -43,7 +47,39 @@ class RosterEnrollmentParserTest {
 
         // THEN
         assertEquals(Optional.of(new RosterEnrollment("c-1", "u-1",
-                OffsetDateTime.of(2026, 9, 15, 10, 0, 0, 0, ZoneOffset.UTC))), enrollment);
+                OffsetDateTime.of(2026, 9, 15, 10, 0, 0, 0, ZoneOffset.UTC), RosterAction.ENROLL)), enrollment);
+    }
+
+    @Test
+    @DisplayName("Official STUDENT_ENROLLED event with courseCohortId is parsed successfully")
+    void parse_officialStudentEnrolled_returnsEnrollAction() {
+        // GIVEN
+        IngestedEvent event = event(RosterEnrollmentParser.STUDENT_ENROLLED,
+                "{\"enrollmentId\":\"e-1\",\"courseCohortId\":\"cohort-uuid\",\"studentId\":\"student-uuid\","
+                        + "\"validationType\":\"ROSTER_MATCH\",\"enrolledAt\":\"2026-10-08T11:30:00Z\"}");
+
+        // WHEN
+        Optional<RosterEnrollment> enrollment = parser.parse(event);
+
+        // THEN
+        assertEquals(Optional.of(new RosterEnrollment("cohort-uuid", "student-uuid",
+                OffsetDateTime.of(2026, 10, 8, 11, 30, 0, 0, ZoneOffset.UTC), RosterAction.ENROLL)), enrollment);
+    }
+
+    @Test
+    @DisplayName("Official STUDENT_UNENROLLED event with courseCohortId is parsed as unenrollment")
+    void parse_officialStudentUnenrolled_returnsUnenrollAction() {
+        // GIVEN
+        IngestedEvent event = event(RosterEnrollmentParser.STUDENT_UNENROLLED,
+                "{\"enrollmentId\":\"e-1\",\"courseCohortId\":\"cohort-uuid\",\"studentId\":\"student-uuid\","
+                        + "\"reason\":\"WITHDRAWAL\",\"unenrolledAt\":\"2026-10-09T14:45:00Z\"}");
+
+        // WHEN
+        Optional<RosterEnrollment> enrollment = parser.parse(event);
+
+        // THEN
+        assertEquals(Optional.of(new RosterEnrollment("cohort-uuid", "student-uuid",
+                OffsetDateTime.of(2026, 10, 9, 14, 45, 0, 0, ZoneOffset.UTC), RosterAction.UNENROLL)), enrollment);
     }
 
     @Test
@@ -53,18 +89,44 @@ class RosterEnrollmentParserTest {
         Optional<RosterEnrollment> enrollment = parser.parse(event("{\"id_course\":\"c-1\",\"id_user\":\"u-1\"}"));
 
         // THEN
-        assertEquals(Optional.of(new RosterEnrollment("c-1", "u-1", OCCURRED_AT)), enrollment);
+        assertEquals(Optional.of(new RosterEnrollment("c-1", "u-1", OCCURRED_AT, RosterAction.ENROLL)), enrollment);
     }
 
     @Test
-    @DisplayName("Unenrollments are not projected until V19 can mark them")
-    void parse_unenrollment_returnsEmpty() {
+    @DisplayName("Tolerant attribute names: userId and courseCohortId with snake_case enrolled_at are accepted")
+    void parse_tolerantAttributeNames_parsedCorrectly() {
+        // GIVEN
+        IngestedEvent event = event(RosterEnrollmentParser.STUDENT_ENROLLED,
+                "{\"courseCohortId\":\"c-10\",\"userId\":\"u-20\",\"enrolled_at\":\"2026-10-05T09:00:00Z\"}");
+
+        // WHEN
+        Optional<RosterEnrollment> enrollment = parser.parse(event);
+
+        // THEN
+        assertEquals(Optional.of(new RosterEnrollment("c-10", "u-20",
+                OffsetDateTime.of(2026, 10, 5, 9, 0, 0, 0, ZoneOffset.UTC), RosterAction.ENROLL)), enrollment);
+    }
+
+    @Test
+    @DisplayName("Unenrollments in ROSTER_UPDATED with action removed return UNENROLL action")
+    void parse_unenrollment_returnsUnenrollAction() {
         // WHEN
         Optional<RosterEnrollment> enrollment = parser.parse(event(
                 "{\"courseId\":\"c-1\",\"studentId\":\"u-1\",\"action\":\"removed\"}"));
 
         // THEN
-        assertTrue(enrollment.isEmpty());
+        assertEquals(Optional.of(new RosterEnrollment("c-1", "u-1", OCCURRED_AT, RosterAction.UNENROLL)), enrollment);
+    }
+
+    @Test
+    @DisplayName("A DROPPED change is treated as an unenrollment")
+    void parse_droppedChange_returnsUnenrollAction() {
+        // WHEN
+        Optional<RosterEnrollment> enrollment = parser.parse(event(
+                "{\"courseId\":\"c-1\",\"studentId\":\"u-1\",\"change\":\"DROPPED\"}"));
+
+        // THEN
+        assertEquals(Optional.of(new RosterEnrollment("c-1", "u-1", OCCURRED_AT, RosterAction.UNENROLL)), enrollment);
     }
 
     @Test
@@ -84,6 +146,14 @@ class RosterEnrollmentParserTest {
         assertTrue(parser.parse(event("{ not json")).isEmpty());
         assertTrue(parser.parse(event(null)).isEmpty());
         assertTrue(parser.parse(event("[1,2]")).isEmpty());
+        assertTrue(parser.parse(null).isEmpty());
+    }
+
+    @Test
+    @DisplayName("An unknown event type returns empty")
+    void parse_unknownEventType_returnsEmpty() {
+        IngestedEvent event = event("UNKNOWN_EVENT", "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\"}");
+        assertTrue(parser.parse(event).isEmpty());
     }
 
     @Test
@@ -95,28 +165,17 @@ class RosterEnrollmentParserTest {
 
         // THEN
         assertEquals(Optional.of(new RosterEnrollment("c-1", "u-1",
-                OffsetDateTime.of(2026, 9, 20, 8, 0, 0, 0, ZoneOffset.UTC))), enrollment);
+                OffsetDateTime.of(2026, 9, 20, 8, 0, 0, 0, ZoneOffset.UTC), RosterAction.ENROLL)), enrollment);
     }
 
     @Test
-    @DisplayName("A DROPPED change is treated as an unenrollment and skipped")
-    void parse_droppedChange_returnsEmpty() {
-        // WHEN
-        Optional<RosterEnrollment> enrollment = parser.parse(event(
-                "{\"courseId\":\"c-1\",\"studentId\":\"u-1\",\"change\":\"DROPPED\"}"));
-
-        // THEN
-        assertTrue(enrollment.isEmpty());
-    }
-
-    @Test
-    @DisplayName("A blank change field is ignored and the enrollment is projected")
+    @DisplayName("A blank change field is ignored and the enrollment is projected as ENROLL")
     void parse_blankChange_isIgnored() {
         // WHEN
         Optional<RosterEnrollment> enrollment = parser.parse(event(
                 "{\"courseId\":\"c-1\",\"studentId\":\"u-1\",\"change\":\"   \"}"));
 
         // THEN
-        assertEquals(Optional.of(new RosterEnrollment("c-1", "u-1", OCCURRED_AT)), enrollment);
+        assertEquals(Optional.of(new RosterEnrollment("c-1", "u-1", OCCURRED_AT, RosterAction.ENROLL)), enrollment);
     }
 }

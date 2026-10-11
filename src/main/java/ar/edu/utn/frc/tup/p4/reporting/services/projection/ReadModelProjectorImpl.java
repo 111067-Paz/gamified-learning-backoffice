@@ -61,7 +61,10 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
             List.of(ChallengeOutcomeParser.CHALLENGE_COMPLETED, ChallengeOutcomeParser.CHALLENGE_ABORTED);
 
     /** Event types of the roster projection. */
-    static final List<String> ROSTER_EVENT_TYPES = List.of(RosterEnrollmentParser.ROSTER_UPDATED);
+    static final List<String> ROSTER_EVENT_TYPES = List.of(
+            RosterEnrollmentParser.ROSTER_UPDATED,
+            RosterEnrollmentParser.STUDENT_ENROLLED,
+            RosterEnrollmentParser.STUDENT_UNENROLLED);
 
     /** Source theme of the challenge projection. */
     static final String CHALLENGE_SOURCE_TEAM = "T03";
@@ -159,7 +162,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         for (IngestedEvent event : events) {
             rosterEnrollmentParser.parse(event)
                     .filter(enrollment -> fitsColumns(enrollment.courseId(), enrollment.studentId(), event))
-                    .ifPresent(this::enroll);
+                    .ifPresent(this::applyRosterChange);
         }
         moveCheckpoint(checkpoint, events);
         return new ProjectionBatchResult(events.size(), Map.of(), events.size() == batchSize);
@@ -401,6 +404,32 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         if (!cohortRosterRepository.existsById(key)) {
             cohortRosterRepository.save(
                     new CohortRoster(key.getCourseId(), key.getStudentId(), seenAt, DERIVED_ROSTER_SOURCE));
+        }
+    }
+
+    /**
+     * Applies a roster change (enrollment or unenrollment) from T02.
+     *
+     * @param enrollment the enrollment action
+     */
+    private void applyRosterChange(RosterEnrollment enrollment) {
+        if (enrollment.action() == RosterAction.UNENROLL) {
+            unenroll(enrollment);
+        } else {
+            enroll(enrollment);
+        }
+    }
+
+    /**
+     * Unenrolls a student from a course cohort roster.
+     *
+     * @param enrollment the unenrollment
+     */
+    private void unenroll(RosterEnrollment enrollment) {
+        CohortStudentId key = new CohortStudentId(enrollment.courseId(), enrollment.studentId());
+        if (cohortRosterRepository.existsById(key)) {
+            cohortRosterRepository.deleteById(key);
+            log.debug("Unenrolled student {} from course {}", enrollment.studentId(), enrollment.courseId());
         }
     }
 
