@@ -14,6 +14,9 @@ import java.util.Set;
 /** Rules of the level curve (PAR-09): XP that increases with each level. */
 final class LevelCurveRules {
 
+    /** Lowest number of levels the level curve must keep. */
+    static final int MIN_LEVELS = 10;
+
     /** Highest number of levels in the level curve. */
     static final int MAX_LEVELS = 200;
 
@@ -25,8 +28,8 @@ final class LevelCurveRules {
     }
 
     /**
-     * Requires a non-empty list or map of levels, at most 200, whose XP
-     * increases strictly from one level to the next.
+     * Requires a list or map of 10 to 200 levels whose XP increases
+     * strictly from one level to the next.
      *
      * @param key parameter key
      * @param value new value
@@ -48,6 +51,10 @@ final class LevelCurveRules {
                     ValueRulesSupport.LEVEL_CURVE + key + ") allows at most " + MAX_LEVELS + " levels");
         }
         requireStrictlyIncreasing(key, xpInOrder);
+        if (xpInOrder.size() < MIN_LEVELS) {
+            throw new BusinessRuleViolationException(
+                    ValueRulesSupport.LEVEL_CURVE + key + ") requires at least " + MIN_LEVELS + " levels");
+        }
     }
 
     /**
@@ -83,8 +90,7 @@ final class LevelCurveRules {
         List<Map.Entry<Integer, Object>> levels = new ArrayList<>();
         Set<Integer> seenNumbers = new HashSet<>();
         for (Map.Entry<?, ?> entry : map.entrySet()) {
-            // A single level has nothing to be ordered against: no number needed.
-            int number = map.size() == 1 ? 0 : levelNumber(key, entry.getKey());
+            int number = levelNumber(key, entry.getKey());
             if (!seenNumbers.add(number)) {
                 throw new BusinessRuleViolationException(
                         ValueRulesSupport.LEVEL_CURVE + key + ") has two levels with the same number");

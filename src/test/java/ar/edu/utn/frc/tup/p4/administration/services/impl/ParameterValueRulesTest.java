@@ -146,11 +146,18 @@ class ParameterValueRulesTest {
     }
 
     @Test
-    @DisplayName("The level curve accepts a non-empty list or map")
-    void validate_levelCurve_acceptsNonEmptyListOrMap() {
+    @DisplayName("The level curve accepts a list or map of ten levels")
+    void validate_levelCurve_acceptsTenLevelsAsListOrMap() {
+        // GIVEN
+        List<Integer> list = List.of(0, 100, 200, 300, 400, 500, 600, 700, 800, 900);
+        Map<String, Integer> map = new HashMap<>();
+        for (int level = 1; level <= 10; level++) {
+            map.put("level" + level, level * 100);
+        }
+
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", List.of(100, 250)));
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", Map.of("level1", 0)));
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", list));
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", map));
     }
 
     @Test
@@ -312,8 +319,8 @@ class ParameterValueRulesTest {
 
     private static Stream<Arguments> structureBoundaryCases() {
         return Stream.of(
-                Arguments.of("PAR-09", List.of(1), null),
-                Arguments.of("PAR-09", Map.of("level", 1), null),
+                Arguments.of("PAR-09", List.of(0, 100, 200, 300, 400, 500, 600, 700, 800, 900), null),
+                Arguments.of("PAR-09", Map.of("level", 1), "Level curve (PAR-09) level key level must end with the level number, e.g. level_1"),
                 Arguments.of("PAR-09", List.of(), "Level curve (PAR-09) cannot be empty"),
                 Arguments.of("PAR-09", Map.of(), "Level curve (PAR-09) cannot be empty"),
                 Arguments.of("PAR-09", "flat", "Level curve (PAR-09) format must be an array or map of levels"),
