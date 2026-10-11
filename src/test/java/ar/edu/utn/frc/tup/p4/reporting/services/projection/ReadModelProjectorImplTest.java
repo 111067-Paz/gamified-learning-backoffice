@@ -295,6 +295,25 @@ class ReadModelProjectorImplTest {
         assertEquals(3, summary.getLivesExhausted());
     }
 
+    @Test
+    @DisplayName("A summary with a null lives counter survives a life being spent")
+    void countLives_nullCounter_countsOneWithoutFailing() {
+        // GIVEN: the field is nullable on the entity, so a partially loaded row can carry null
+        StudentActivitySummary existing = new StudentActivitySummary();
+        existing.setCourseId(KEY.getCourseId());
+        existing.setStudentId(KEY.getStudentId());
+        existing.setLivesExhausted(null);
+        givenChallengeEvents(completedWithResources("APPROVED", true, 3));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.of(existing));
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(1, summary.getLivesExhausted());
+    }
+
     /** A closed attempt in the engine's camelCase format, with its challenge data. */
     private static IngestedEvent attempt(String challengeId, String type, String status, boolean lastAttempt,
             int minutesAgo) {
