@@ -376,10 +376,10 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     }
 
     // A life spent is not a whole depletion: the counter only feeds the "lives
-// exhausted" risk once it crosses the whole-lives boundary. Keep the risk
-// flag off until the model distinguishes "one life lost" from "all lives
-// gone" (otherwise any student with a lost life would go RED).
-/**
+    // exhausted" risk once it crosses the whole-lives boundary. Keep the risk
+    // flag off until the model distinguishes "one life lost" from "all lives
+    // gone" (otherwise any student with a lost life would go RED).
+    /**
      * Adds a spent life when the attempt consumed one (resources.subtractLive).
      * An attempt that does not spend a life leaves the counter untouched.
      *
