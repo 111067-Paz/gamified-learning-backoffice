@@ -4,6 +4,10 @@ import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02RestClientFactory;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.http.Fault;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
@@ -15,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClient;
 
@@ -29,6 +34,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -55,6 +61,9 @@ class T02TeacherMembershipAdapterTest {
     private WireMockServer gateway;
     private ServiceTokenProvider tokenProvider;
     private T02ClientProperties properties;
+    private ListAppender<ILoggingEvent> logs;
+    private Logger adapterLogger;
+    private Level previousLevel;
 
     @BeforeEach
     void setUp() {
@@ -64,10 +73,18 @@ class T02TeacherMembershipAdapterTest {
         when(tokenProvider.tokenFor(AUDIENCE, SCOPE)).thenReturn("tok-1");
         properties = new T02ClientProperties();
         properties.setRetryBackoffMs(0);
+        adapterLogger = (Logger) LoggerFactory.getLogger(T02TeacherMembershipAdapter.class);
+        previousLevel = adapterLogger.getLevel();
+        adapterLogger.setLevel(Level.ALL);
+        logs = new ListAppender<>();
+        logs.start();
+        adapterLogger.addAppender(logs);
     }
 
     @AfterEach
     void tearDown() {
+        adapterLogger.detachAppender(logs);
+        adapterLogger.setLevel(previousLevel);
         gateway.stop();
     }
 
@@ -272,6 +289,44 @@ class T02TeacherMembershipAdapterTest {
 
         // THEN
         assertFalse(member, "T02 hides both cases behind the same 404");
+    }
+
+    @Test
+    @DisplayName("A 404 from T02 is logged as info: it is the normal answer for a user who does not teach there")
+    void isMember_notFound_logsAtInfoWithoutWarning() {
+        // GIVEN
+        stubStatus(HttpStatus.NOT_FOUND);
+
+        // WHEN
+        newAdapter().isMember(COURSE_ID, TEACHER_ID);
+
+        // THEN
+        assertEquals(1, logs.list.size(), "one line for the denial");
+        assertEquals(Level.INFO, logs.list.get(0).getLevel());
+        assertTrue(logs.list.get(0).getFormattedMessage().contains("404"));
+    }
+
+    @ParameterizedTest(name = "a {0} from T02 is logged as a warning")
+    @ValueSource(ints = {400, 401, 403})
+    @DisplayName("Any other 4xx is a likely misconfiguration and is logged as a warning with the scope and the path")
+    void isMember_clientErrorOtherThanNotFound_logsWarningWithScopeAndPath(int status) {
+        // GIVEN
+        gateway.stubFor(get(urlPathEqualTo(membershipUrl(COURSE_ID)))
+                .willReturn(aResponse().withStatus(status)));
+
+        // WHEN
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+
+        // THEN
+        assertFalse(member, "still fails closed");
+        ILoggingEvent warning = logs.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("expected a WARN line for status " + status));
+        String message = warning.getFormattedMessage();
+        assertTrue(message.contains(String.valueOf(status)), "names the status");
+        assertTrue(message.contains(SCOPE), "names the scope, so a missing grant is easy to spot");
+        assertTrue(message.contains("/teaching-memberships/"), "names the path, so a wrong base-path is easy to spot");
     }
 
     @Test

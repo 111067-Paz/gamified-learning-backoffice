@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -55,8 +56,7 @@ public class T02TeacherMembershipAdapter implements TeacherMembershipPort {
             log.debug("T02 answered the membership of {} in {}: teaching staff = {}", teacherId, courseId, teaching);
             return teaching;
         } catch (HttpClientErrorException rejected) {
-            log.info("T02 rejected the membership check of {} in {} with {}", teacherId, courseId,
-                    rejected.getStatusCode().value());
+            logRejection(rejected, courseId, teacherId);
             return false;
         } catch (RestClientException unavailable) {
             log.warn("T02 is unavailable, failing closed for {} in {}", teacherId, courseId, unavailable);
@@ -65,6 +65,25 @@ public class T02TeacherMembershipAdapter implements TeacherMembershipPort {
             log.error("No service token for T02, failing closed for {} in {}", teacherId, courseId, noToken);
             return false;
         }
+    }
+
+    /**
+     * A 404 is the normal "not teaching staff" and stays at info; any other 4xx
+     * means a wrong scope, token or path, so it is a warning.
+     *
+     * @param rejected the 4xx answer of T02
+     * @param courseId cohort asked for
+     * @param teacherId user asked for
+     */
+    private void logRejection(HttpClientErrorException rejected, String courseId, String teacherId) {
+        int status = rejected.getStatusCode().value();
+        if (status == HttpStatus.NOT_FOUND.value()) {
+            log.info("T02 answered 404 for the teaching membership of {} in {}", teacherId, courseId);
+            return;
+        }
+        log.warn("T02 rejected the teaching membership check of {} in {} with {}: check the scope {} and the"
+                + " base path {} ({})", teacherId, courseId, status, properties.getMembershipScope(),
+                properties.getBasePath(), MEMBERSHIP_PATH);
     }
 
     /**
