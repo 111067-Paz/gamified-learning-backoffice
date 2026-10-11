@@ -17,15 +17,4 @@ public record RosterEnrollment(
         OffsetDateTime enrolledAt,
         RosterAction action
 ) {
-
-    /**
-     * Backward-compatible constructor defaulting to {@link RosterAction#ENROLL}.
-     *
-     * @param courseId course/cohort identifier
-     * @param studentId enrolled student identifier
-     * @param enrolledAt when the enrollment happened
-     */
-    public RosterEnrollment(String courseId, String studentId, OffsetDateTime enrolledAt) {
-        this(courseId, studentId, enrolledAt, RosterAction.ENROLL);
-    }
 }
