@@ -47,7 +47,7 @@ import static org.mockito.Mockito.when;
 class T02TeacherMembershipAdapterTest {
 
     private static final String AUDIENCE = "course-service";
-    private static final String SCOPE = "course.enrollment.read";
+    private static final String SCOPE = "course.teaching-membership.read";
     private static final String COURSE_ID = "11111111-1111-4111-8111-111111111111";
     private static final String TEACHER_ID = "22222222-2222-4222-8222-222222222222";
     private static final String JSON = "application/json";
@@ -79,18 +79,21 @@ class T02TeacherMembershipAdapterTest {
     }
 
     private static String membershipUrl(String courseId) {
-        return "/api/course/course-cohorts/" + courseId + "/membership";
+        return membershipUrl(courseId, TEACHER_ID);
     }
 
-    private static String body(String role, boolean canRead, boolean canWrite, String cohortStatus) {
+    private static String membershipUrl(String courseId, String teacherId) {
+        return "/api/course/course-cohorts/" + courseId + "/teaching-memberships/" + teacherId;
+    }
+
+    private static String body(String role, boolean active) {
         String roleJson = role == null ? "null" : "\"" + role + "\"";
-        return "{\"course_cohort_id\":\"" + COURSE_ID + "\",\"cohort_status\":\"" + cohortStatus
-                + "\",\"role\":" + roleJson + ",\"can_read\":" + canRead + ",\"can_write\":" + canWrite + "}";
+        return "{\"course_cohort_id\":\"" + COURSE_ID + "\",\"user_id\":\"" + TEACHER_ID
+                + "\",\"active\":" + active + ",\"role\":" + roleJson + "}";
     }
 
     private void stubMembership(String json) {
         gateway.stubFor(get(urlPathEqualTo(membershipUrl(COURSE_ID)))
-                .withQueryParam("user_id", equalTo(TEACHER_ID))
                 .willReturn(aResponse().withStatus(HttpStatus.OK.value()).withHeader("Content-Type", JSON).withBody(json)));
     }
 
@@ -100,18 +103,17 @@ class T02TeacherMembershipAdapterTest {
     }
 
     @Test
-    @DisplayName("A professor who can read the cohort is a member, asked with the service token and the user id")
-    void isMember_professorWithReadAccess_returnsTrueAndAsksT02WithTokenAndUserId() {
+    @DisplayName("A professor with an active assignment is a member, asked with the service token")
+    void isMember_activeProfessor_returnsTrueAndAsksT02WithToken() {
         // GIVEN
-        stubMembership(body("PROFESSOR", true, true, "ACTIVE"));
+        stubMembership(body("PROFESSOR", true));
 
         // WHEN
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
 
         // THEN
-        assertTrue(member, "a professor with can_read is a member");
+        assertTrue(member, "a professor with an active assignment is a member");
         gateway.verify(1, getRequestedFor(urlPathEqualTo(membershipUrl(COURSE_ID)))
-                .withQueryParam("user_id", equalTo(TEACHER_ID))
                 .withHeader("Authorization", equalTo("Bearer tok-1")));
     }
 
@@ -119,7 +121,7 @@ class T02TeacherMembershipAdapterTest {
     @DisplayName("A read-only professor is a member")
     void isMember_readOnlyProfessor_returnsTrue() {
         // GIVEN
-        stubMembership(body("PROFESSOR_READ_ONLY", true, false, "ACTIVE"));
+        stubMembership(body("PROFESSOR_READ_ONLY", true));
 
         // WHEN
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
@@ -129,36 +131,10 @@ class T02TeacherMembershipAdapterTest {
     }
 
     @Test
-    @DisplayName("A professor of an archived cohort is still a member, so past reports stay readable")
-    void isMember_professorOfArchivedCohort_returnsTrue() {
-        // GIVEN
-        stubMembership(body("PROFESSOR", true, true, "ARCHIVED"));
-
-        // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
-
-        // THEN
-        assertTrue(member, "the cohort status must not decide the membership");
-    }
-
-    @Test
-    @DisplayName("A student of the cohort is not a member")
-    void isMember_student_returnsFalse() {
-        // GIVEN
-        stubMembership(body("STUDENT", true, false, "ACTIVE"));
-
-        // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
-
-        // THEN
-        assertFalse(member, "a student can read the cohort but is not teaching staff");
-    }
-
-    @Test
     @DisplayName("The cohort GESTOR role is not a teacher role by default")
     void isMember_gestorRoleNotConfigured_returnsFalse() {
         // GIVEN
-        stubMembership(body("GESTOR", true, true, "ACTIVE"));
+        stubMembership(body("GESTOR", true));
 
         // WHEN
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
@@ -172,7 +148,7 @@ class T02TeacherMembershipAdapterTest {
     void isMember_gestorRoleConfigured_returnsTrue() {
         // GIVEN
         properties.setTeacherRoles(List.of("PROFESSOR", "GESTOR"));
-        stubMembership(body("GESTOR", true, true, "ACTIVE"));
+        stubMembership(body("GESTOR", true));
 
         // WHEN
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
@@ -182,34 +158,21 @@ class T02TeacherMembershipAdapterTest {
     }
 
     @Test
-    @DisplayName("A user without role who cannot read the cohort is not a member")
-    void isMember_notAMemberWithNullRole_returnsFalse() {
+    @DisplayName("An inactive assignment is not a member")
+    void isMember_inactiveAssignment_returnsFalse() {
         // GIVEN
-        stubMembership(body(null, false, false, "ACTIVE"));
+        stubMembership(body("PROFESSOR", false));
 
         // WHEN
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
 
         // THEN
-        assertFalse(member, "T02 answers 200 with role null for a non member");
+        assertFalse(member, "the role alone does not grant access when the assignment is not active");
     }
 
     @Test
-    @DisplayName("A professor role with can_read false is not a member")
-    void isMember_professorWithoutReadAccess_returnsFalse() {
-        // GIVEN
-        stubMembership(body("PROFESSOR", false, false, "ACTIVE"));
-
-        // WHEN
-        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
-
-        // THEN
-        assertFalse(member, "the role alone does not grant access");
-    }
-
-    @Test
-    @DisplayName("An answer without can_read is not a member")
-    void isMember_canReadMissing_returnsFalse() {
+    @DisplayName("An answer without the active flag is not a member")
+    void isMember_activeMissing_returnsFalse() {
         // GIVEN
         stubMembership("{\"course_cohort_id\":\"" + COURSE_ID + "\",\"role\":\"PROFESSOR\"}");
 
@@ -217,14 +180,27 @@ class T02TeacherMembershipAdapterTest {
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
 
         // THEN
-        assertFalse(member, "a missing can_read is not true");
+        assertFalse(member, "a missing active flag is not true");
+    }
+
+    @Test
+    @DisplayName("An answer without role is not a member")
+    void isMember_roleNull_returnsFalse() {
+        // GIVEN
+        stubMembership(body(null, true));
+
+        // WHEN
+        boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
+
+        // THEN
+        assertFalse(member, "no role means no teaching staff");
     }
 
     @Test
     @DisplayName("A role T02 adds later is not a teacher role")
     void isMember_unknownRole_returnsFalse() {
         // GIVEN
-        stubMembership(body("TEACHING_ASSISTANT", true, false, "ACTIVE"));
+        stubMembership(body("TEACHING_ASSISTANT", true));
 
         // WHEN
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
@@ -237,7 +213,7 @@ class T02TeacherMembershipAdapterTest {
     @DisplayName("Fields that T02 adds later are ignored")
     void isMember_answerWithUnknownFields_ignoresThemAndReturnsTrue() {
         // GIVEN
-        stubMembership("{\"role\":\"PROFESSOR\",\"can_read\":true,\"new_field\":{\"a\":1}}");
+        stubMembership("{\"role\":\"PROFESSOR\",\"active\":true,\"new_field\":{\"a\":1}}");
 
         // WHEN
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
@@ -286,7 +262,7 @@ class T02TeacherMembershipAdapterTest {
     }
 
     @Test
-    @DisplayName("A 404 from T02 for a missing or inactive cohort is not a member")
+    @DisplayName("A 404 from T02 for a missing cohort or a user without assignment is not a member")
     void isMember_notFound_returnsFalse() {
         // GIVEN
         stubStatus(HttpStatus.NOT_FOUND);
@@ -295,7 +271,7 @@ class T02TeacherMembershipAdapterTest {
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
 
         // THEN
-        assertFalse(member, "an unknown cohort has no teachers");
+        assertFalse(member, "T02 hides both cases behind the same 404");
     }
 
     @Test
@@ -336,7 +312,7 @@ class T02TeacherMembershipAdapterTest {
                 .willSetStateTo("recovered"));
         gateway.stubFor(get(urlPathEqualTo(path)).inScenario("retry").whenScenarioStateIs("recovered")
                 .willReturn(aResponse().withStatus(HttpStatus.OK.value()).withHeader("Content-Type", JSON)
-                        .withBody(body("PROFESSOR", true, true, "ACTIVE"))));
+                        .withBody(body("PROFESSOR", true))));
 
         // WHEN
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
@@ -368,7 +344,7 @@ class T02TeacherMembershipAdapterTest {
         properties.setMaxReadAttempts(1);
         gateway.stubFor(get(urlPathEqualTo(membershipUrl(COURSE_ID)))
                 .willReturn(aResponse().withStatus(HttpStatus.OK.value()).withHeader("Content-Type", JSON)
-                        .withBody(body("PROFESSOR", true, true, "ACTIVE")).withFixedDelay(1_500)));
+                        .withBody(body("PROFESSOR", true)).withFixedDelay(1_500)));
 
         // WHEN
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID);
@@ -399,7 +375,7 @@ class T02TeacherMembershipAdapterTest {
         String upperCourse = COURSE_ID.toUpperCase(Locale.ROOT);
         gateway.stubFor(get(urlPathEqualTo(membershipUrl(upperCourse)))
                 .willReturn(aResponse().withStatus(HttpStatus.OK.value()).withHeader("Content-Type", JSON)
-                        .withBody(body("PROFESSOR", true, true, "ACTIVE"))));
+                        .withBody(body("PROFESSOR", true))));
 
         // WHEN
         boolean member = newAdapter().isMember(upperCourse, TEACHER_ID);
@@ -432,7 +408,7 @@ class T02TeacherMembershipAdapterTest {
         boolean member = newAdapter().isMember(COURSE_ID, teacherId);
 
         // THEN
-        assertFalse(member, "only a canonical UUID may be put in the query");
+        assertFalse(member, "only a canonical UUID may be put in the URL");
         gateway.verify(0, anyRequestedFor(anyUrl()));
         verify(tokenProvider, never()).tokenFor(anyString(), anyString());
     }

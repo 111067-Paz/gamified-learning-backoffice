@@ -31,8 +31,8 @@ import static org.mockito.Mockito.when;
 class T02RestClientFactoryTest {
 
     private static final String AUDIENCE = "course-service";
-    private static final String SCOPE = "course.enrollment.read";
-    private static final String PATH = "/course-cohorts/c-1/membership";
+    private static final String SCOPE = "course.teaching-membership.read";
+    private static final String PATH = "/course-cohorts/c-1/teaching-memberships/u-1";
     private static final String URL = "/api/course" + PATH;
 
     private WireMockServer gateway;

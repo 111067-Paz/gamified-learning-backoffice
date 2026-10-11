@@ -87,7 +87,7 @@ class T02ClientConfigTest {
             T02ClientProperties properties = context.getBean(T02ClientProperties.class);
             assertThat(properties.getBasePath()).isEqualTo("/api/course");
             assertThat(properties.getAudience()).isEqualTo("course-service");
-            assertThat(properties.getMembershipScope()).isEqualTo("course.enrollment.read");
+            assertThat(properties.getMembershipScope()).isEqualTo("course.teaching-membership.read");
             assertThat(properties.getTeacherRoles()).containsExactly("PROFESSOR", "PROFESSOR_READ_ONLY");
             assertThat(properties.getConnectTimeoutMs()).isEqualTo(2_000L);
             assertThat(properties.getReadTimeoutMs()).isEqualTo(2_500L);

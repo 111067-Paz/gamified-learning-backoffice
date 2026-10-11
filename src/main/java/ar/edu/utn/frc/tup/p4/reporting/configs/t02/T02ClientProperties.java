@@ -44,9 +44,9 @@ public class T02ClientProperties {
     @NotBlank
     private String audience = "course-service";
 
-    /** Scope that course-service checks on the service membership lookup. */
+    /** Scope that course-service checks on the service teaching membership lookup. */
     @NotBlank
-    private String membershipScope = "course.enrollment.read";
+    private String membershipScope = "course.teaching-membership.read";
 
     /** Cohort roles that count as teaching staff; a student never does. */
     @NotEmpty

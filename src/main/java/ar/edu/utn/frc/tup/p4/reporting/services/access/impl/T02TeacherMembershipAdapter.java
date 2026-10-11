@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.access.impl;
 
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
-import ar.edu.utn.frc.tup.p4.reporting.dtos.access.T02CohortMembershipDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.access.T02TeachingMembershipDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,9 +16,11 @@ import java.util.UUID;
 
 /**
  * Teacher membership read from course-service (T02) through the Gateway
- * with GET /course-cohorts/{id}/membership?user_id=. It is true only when
- * T02 says the user may read the cohort with a teaching role; any other
- * outcome is false, so the professor gets 403 and never a 500.
+ * with GET /course-cohorts/{id}/teaching-memberships/{userId}. It is true only
+ * when T02 answers 200 with an active assignment holding a teaching role. T02
+ * answers 404 for a missing or inactive cohort and for a user without an
+ * assignment, and that is a plain "no". Any other outcome is false too, so the
+ * professor gets 403 and never a 500.
  */
 @Slf4j
 @Component
@@ -26,8 +28,8 @@ import java.util.UUID;
 @ConditionalOnProperty(name = "reporting.access.t02-membership-enabled", havingValue = "true")
 public class T02TeacherMembershipAdapter implements TeacherMembershipPort {
 
-    /** Membership lookup of one user in one cohort, relative to the T02 base path. */
-    private static final String MEMBERSHIP_PATH = "/course-cohorts/{courseCohortId}/membership?user_id={userId}";
+    /** Teaching assignment of one user in one cohort, relative to the T02 base path. */
+    private static final String MEMBERSHIP_PATH = "/course-cohorts/{courseCohortId}/teaching-memberships/{userId}";
 
     /** Client to T02, injected by its bean name. */
     private final RestClient t02RestClient;
@@ -45,10 +47,10 @@ public class T02TeacherMembershipAdapter implements TeacherMembershipPort {
             return false;
         }
         try {
-            T02CohortMembershipDto membership = t02RestClient.get()
+            T02TeachingMembershipDto membership = t02RestClient.get()
                     .uri(MEMBERSHIP_PATH, courseId, teacherId)
                     .retrieve()
-                    .body(T02CohortMembershipDto.class);
+                    .body(T02TeachingMembershipDto.class);
             boolean teaching = isTeachingStaff(membership);
             log.debug("T02 answered the membership of {} in {}: teaching staff = {}", teacherId, courseId, teaching);
             return teaching;
@@ -69,11 +71,11 @@ public class T02TeacherMembershipAdapter implements TeacherMembershipPort {
      * Tells whether T02 reports the user as teaching staff of the cohort.
      *
      * @param membership the answer of T02, null when it came without a body
-     * @return true when the user may read the cohort with one of the teacher roles
+     * @return true when the assignment is active and holds one of the teacher roles
      */
-    private boolean isTeachingStaff(T02CohortMembershipDto membership) {
+    private boolean isTeachingStaff(T02TeachingMembershipDto membership) {
         return membership != null
-                && Boolean.TRUE.equals(membership.getCanRead())
+                && Boolean.TRUE.equals(membership.getActive())
                 && membership.getRole() != null
                 && properties.getTeacherRoles().contains(membership.getRole());
     }
