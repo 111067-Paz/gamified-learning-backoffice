@@ -60,15 +60,61 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V29")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV29() {
+    @DisplayName("Every migration applies on an empty database, up to V30")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV30() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("29", migrateResult.targetSchemaVersion);
+        assertEquals("30", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V30 creates student_challenge_outcome with forced RLS, its checks, and the challenge counters")
+    void migrate_v30_createsChallengeOutcomeWithRlsAndCounters() throws SQLException {
+        // GIVEN
+        String rls = "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                + "WHERE oid = 'reporting.student_challenge_outcome'::regclass";
+        String redundantIndex = "SELECT count(*) FROM pg_indexes WHERE schemaname = 'reporting' "
+                + "AND indexname = 'idx_challenge_outcome_course_id'";
+        String validOutcome = "INSERT INTO reporting.student_challenge_outcome "
+                + "(course_id, student_id, challenge_id, status) VALUES ('c-v30', 'u-1', 'ch-1', 'APPROVED')";
+        String unknownStatus = "INSERT INTO reporting.student_challenge_outcome "
+                + "(course_id, student_id, challenge_id, status) VALUES ('c-v30', 'u-1', 'ch-2', 'PENDING')";
+        String scopeMarker = "INSERT INTO reporting.student_challenge_outcome "
+                + "(course_id, student_id, challenge_id, status) VALUES ('ALL', 'u-1', 'ch-3', 'FAILED')";
+        String summary = "INSERT INTO reporting.student_activity_summary (course_id, student_id) "
+                + "VALUES ('c-v30', 'u-1') RETURNING challenges_passed, challenges_failed";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(rls)) {
+                assertTrue(resultSet.next());
+                assertTrue(resultSet.getBoolean("relrowsecurity"), "V30 must enable RLS");
+                assertTrue(resultSet.getBoolean("relforcerowsecurity"), "V30 must force RLS on the owner");
+            }
+            try (ResultSet resultSet = statement.executeQuery(redundantIndex)) {
+                assertTrue(resultSet.next());
+                assertEquals(0, resultSet.getInt(1), "the primary key already starts with course_id");
+            }
+            statement.execute(validOutcome);
+            try (ResultSet resultSet = statement.executeQuery(summary)) {
+                assertTrue(resultSet.next());
+                assertEquals(0, resultSet.getInt("challenges_passed"));
+                assertEquals(0, resultSet.getInt("challenges_failed"));
+            }
+        }
+        for (String rejected : List.of(unknownStatus, scopeMarker)) {
+            assertThrows(SQLException.class, () -> {
+                try (Connection connection = openConnection();
+                     Statement statement = connection.createStatement()) {
+                    statement.execute(rejected);
+                }
+            }, rejected);
+        }
     }
 
     @Test

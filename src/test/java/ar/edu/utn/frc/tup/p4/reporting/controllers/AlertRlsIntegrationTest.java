@@ -260,10 +260,11 @@ class AlertRlsIntegrationTest {
     @Test
     @DisplayName("HTTP Admin evaluate and resolve: triggers alert and resolves it")
     void http_adminEvaluateAndResolveAlert() throws Exception {
-        // GIVEN: Read model data with 80% failure rate (8 failed of 10 attempts)
+        // GIVEN: Read model data with 80% failure rate (8 failed of 10 settled challenges;
+        // FAILURE_RATE reads the challenge counters of V30)
         jdbcTemplate.update(
-                "INSERT INTO reporting.student_activity_summary (course_id, student_id, attempts, failed, risk_level) "
-                        + "VALUES (?, 's1', 10, 8, 'RED')",
+                "INSERT INTO reporting.student_activity_summary (course_id, student_id, attempts, failed, "
+                        + "challenges_passed, challenges_failed, risk_level) VALUES (?, 's1', 10, 8, 2, 8, 'RED')",
                 COURSE_EVAL);
         jdbcTemplate.update(
                 "INSERT INTO reporting.cohort_roster (course_id, student_id, enrolled_at) "
