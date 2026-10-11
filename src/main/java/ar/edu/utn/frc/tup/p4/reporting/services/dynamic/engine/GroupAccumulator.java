@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
+import ar.edu.utn.frc.tup.p4.reporting.services.ChallengeTypes;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
@@ -21,15 +22,6 @@ final class GroupAccumulator {
 
     /** Decimal places of rates and averages. */
     private static final int SCALE = 2;
-
-    /**
-     * Challenge types outside the rates: neither has a limit of attempts
-     * (PRD RF-DES-07 for LLM, RF-REC-04 for LIVES), so they can never fail.
-     */
-    private static final Set<String> UNLIMITED_TYPES = Set.of("LIVES", "LLM");
-
-    /** Life recovery challenges (PRD RF-REC-04): they give a life back, not progress. */
-    private static final String LIFE_RECOVERY_TYPE = "LIVES";
 
     /** Enrolments (course, student) with a closed attempt in the group. */
     private final Set<StudentSnapshot> activeStudents = new HashSet<>();
@@ -93,7 +85,7 @@ final class GroupAccumulator {
     // keeps it open, outside the rates. Without a challenge id the attempt
     // cannot be told apart from another one, so it stays out too.
     private void countChallenge(StudentSnapshot student, AttemptFact fact) {
-        if (fact.challengeId() == null || isUnlimited(fact.challengeType())) {
+        if (fact.challengeId() == null || ChallengeTypes.isUnlimited(fact.challengeType())) {
             return;
         }
         List<String> challenge = List.of(student.courseId(), student.studentId(), fact.challengeId());
@@ -108,14 +100,9 @@ final class GroupAccumulator {
     // attempts: an LLM challenge is progress too, a life recovery is not.
     private void countPace(StudentSnapshot student, AttemptFact fact) {
         if (fact.challengeId() != null && fact.verdict() == AttemptFact.Verdict.APPROVED
-                && !LIFE_RECOVERY_TYPE.equals(fact.challengeType())) {
+                && !ChallengeTypes.isLifeRecovery(fact.challengeType())) {
             passedForPace.add(List.of(student.courseId(), student.studentId(), fact.challengeId()));
         }
-    }
-
-    // A missing type (formats before 2026-10-04) counts as NORMAL.
-    private static boolean isUnlimited(String challengeType) {
-        return challengeType != null && UNLIMITED_TYPES.contains(challengeType);
     }
 
     // Attempts come in any order, so a challenge failed and then approved

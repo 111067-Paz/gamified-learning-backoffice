@@ -113,21 +113,24 @@ public class TeacherPanelServiceImpl implements TeacherPanelService {
         return riskDistribution;
     }
 
+    // Over the settled challenges of the cohort (US-11): passed ones out of
+    // passed plus failed with no attempts left; open challenges do not count.
     private BigDecimal calculateApprovalRate(final List<StudentActivitySummaryDto> students) {
-        long totalAttempts = 0L;
+        long totalSettled = 0L;
         long totalPassed = 0L;
         for (StudentActivitySummaryDto student : students) {
-            if (student.getAttempts() != null) {
-                totalAttempts += student.getAttempts();
+            if (student.getChallengesPassed() != null) {
+                totalPassed += student.getChallengesPassed();
+                totalSettled += student.getChallengesPassed();
             }
-            if (student.getPassed() != null) {
-                totalPassed += student.getPassed();
+            if (student.getChallengesFailed() != null) {
+                totalSettled += student.getChallengesFailed();
             }
         }
-        if (totalAttempts > 0) {
+        if (totalSettled > 0) {
             return BigDecimal.valueOf(totalPassed)
                     .multiply(HUNDRED)
-                    .divide(BigDecimal.valueOf(totalAttempts), SCALE, RoundingMode.HALF_UP);
+                    .divide(BigDecimal.valueOf(totalSettled), SCALE, RoundingMode.HALF_UP);
         }
         return null;
     }

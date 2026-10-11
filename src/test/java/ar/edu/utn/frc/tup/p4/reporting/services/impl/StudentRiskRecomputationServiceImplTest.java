@@ -80,7 +80,7 @@ class StudentRiskRecomputationServiceImplTest {
     void recomputeStudentRisk_transitionGreenToRed_emitsOutboxEvent() {
         // GIVEN
         StudentActivitySummary existing = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(14), 10, 2, 8, 0, RiskLevel.GREEN, null, FIXED_NOW.minusDays(5), null);
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(14), 10, 2, 8, 2, 8, 0, RiskLevel.GREEN, null, FIXED_NOW.minusDays(5), null);
 
         CohortRoster roster = new CohortRoster(COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(30), "T02_SYNC");
 
@@ -137,7 +137,7 @@ class StudentRiskRecomputationServiceImplTest {
     void recomputeStudentRisk_transitionYellowToRed_emitsOutboxEvent() {
         // GIVEN
         StudentActivitySummary existing = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(12), 5, 2, 3, 0, RiskLevel.YELLOW, "INACTIVITY_5_TO_10_DAYS", FIXED_NOW.minusDays(2), RiskLevel.GREEN);
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(12), 5, 2, 3, 2, 3, 0, RiskLevel.YELLOW, "INACTIVITY_5_TO_10_DAYS", FIXED_NOW.minusDays(2), RiskLevel.GREEN);
 
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.of(existing));
@@ -202,7 +202,7 @@ class StudentRiskRecomputationServiceImplTest {
     void recomputeStudentRisk_alreadyRed_doesNotEmitOutboxEvent() {
         // GIVEN
         StudentActivitySummary existing = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(15), 10, 2, 8, 0, RiskLevel.RED, "INACTIVITY_GT_10_DAYS", FIXED_NOW.minusDays(1), RiskLevel.YELLOW);
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(15), 10, 2, 8, 2, 8, 0, RiskLevel.RED, "INACTIVITY_GT_10_DAYS", FIXED_NOW.minusDays(1), RiskLevel.YELLOW);
 
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.of(existing));
@@ -235,7 +235,7 @@ class StudentRiskRecomputationServiceImplTest {
     void recomputeStudentRisk_firstEvaluationOfProjectedSummary_doesNotEmitOutboxEvent() {
         // GIVEN: the projector saved the counters before the first evaluation
         StudentActivitySummary projected = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), 3, 0, 3, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), 3, 0, 3, 0, 3, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.of(projected));
         when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
@@ -262,7 +262,7 @@ class StudentRiskRecomputationServiceImplTest {
     void recomputeStudentRisk_storedSummaryWithoutFlag_emitsOutboxEvent() {
         // GIVEN
         StudentActivitySummary stored = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), 3, 0, 3, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), 3, 0, 3, 0, 3, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.of(stored));
         when(cohortRosterRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
@@ -288,7 +288,7 @@ class StudentRiskRecomputationServiceImplTest {
     void recomputeStudentRisk_transitionToYellowOrGreen_doesNotEmitOutboxEvent() {
         // GIVEN
         StudentActivitySummary existing = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(2), 10, 8, 2, 0, RiskLevel.GREEN, null, FIXED_NOW.minusDays(1), null);
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(2), 10, 8, 2, 8, 2, 0, RiskLevel.GREEN, null, FIXED_NOW.minusDays(1), null);
 
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.of(existing));
@@ -323,9 +323,9 @@ class StudentRiskRecomputationServiceImplTest {
         CohortRoster r2 = new CohortRoster(COURSE_ID, "student-2", FIXED_NOW.minusDays(20), "T02_SYNC");
 
         StudentActivitySummary s2 = new StudentActivitySummary(
-                COURSE_ID, "student-2", FIXED_NOW, 5, 4, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+                COURSE_ID, "student-2", FIXED_NOW, 5, 4, 1, 4, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
         StudentActivitySummary s3 = new StudentActivitySummary(
-                COURSE_ID, "student-3", FIXED_NOW, 1, 0, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+                COURSE_ID, "student-3", FIXED_NOW, 1, 0, 1, 0, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
 
         when(cohortRosterRepository.findByCourseId(COURSE_ID)).thenReturn(List.of(r1, r2));
         when(studentActivitySummaryRepository.findByCourseId(COURSE_ID)).thenReturn(List.of(s2, s3));
@@ -402,7 +402,7 @@ class StudentRiskRecomputationServiceImplTest {
     void recomputeStudentRisk_redTransitionWithNullCounters_emitsZeroRates() {
         // GIVEN
         StudentActivitySummary existing = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), 10, 2, 8, 0,
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), 10, 2, 8, 2, 8, 0,
                 RiskLevel.GREEN, null, FIXED_NOW.minusDays(15), null);
 
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
@@ -418,7 +418,7 @@ class StudentRiskRecomputationServiceImplTest {
                 .thenReturn(Duration.ofDays(20));
 
         StudentActivitySummary savedSummary = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), null, 0, null, 0,
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(20), null, 0, null, 0, null, 0,
                 RiskLevel.RED, "INACTIVITY_GT_10_DAYS", FIXED_NOW, RiskLevel.GREEN);
         when(studentActivitySummaryRepository.save(any(StudentActivitySummary.class)))
                 .thenReturn(savedSummary);
@@ -462,9 +462,9 @@ class StudentRiskRecomputationServiceImplTest {
         // GIVEN
         CohortRoster roster = new CohortRoster(COURSE_ID, "student-1", FIXED_NOW.minusDays(20), "T02_SYNC");
         StudentActivitySummary summary1 = new StudentActivitySummary(
-                COURSE_ID, "student-1", FIXED_NOW, 5, 4, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+                COURSE_ID, "student-1", FIXED_NOW, 5, 4, 1, 4, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
         StudentActivitySummary summary2 = new StudentActivitySummary(
-                COURSE_ID, "student-2", FIXED_NOW, 5, 4, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+                COURSE_ID, "student-2", FIXED_NOW, 5, 4, 1, 4, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
 
         when(cohortRosterRepository.findByCourseId(COURSE_ID)).thenReturn(List.of(roster));
         when(studentActivitySummaryRepository.findByCourseId(COURSE_ID))
@@ -491,7 +491,7 @@ class StudentRiskRecomputationServiceImplTest {
     void recomputeStudentRisk_failedRateRounding_roundsToTwoDecimals() {
         // GIVEN
         StudentActivitySummary existing = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(3), 3, 2, 1, 0,
+                COURSE_ID, STUDENT_ID, FIXED_NOW.minusDays(3), 3, 2, 1, 2, 1, 0,
                 RiskLevel.GREEN, null, FIXED_NOW.minusDays(1), null);
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.of(existing));

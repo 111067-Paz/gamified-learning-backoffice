@@ -35,11 +35,19 @@ public class StudentActivitySummaryDto {
     /** Total challenge attempts submitted by the student. */
     private Integer attempts;
 
-    /** Total challenges passed by the student. */
+    /** Attempts of the student that passed. */
     private Integer passed;
 
-    /** Total challenges failed by the student. */
+    /** Attempts of the student that failed. */
     private Integer failed;
+
+    /** Challenges the student passed: what the approval rate counts. */
+    @JsonProperty("challenges_passed")
+    private Integer challengesPassed;
+
+    /** Challenges failed with no attempts left: what the failure rate counts. */
+    @JsonProperty("challenges_failed")
+    private Integer challengesFailed;
 
     /** Total times student lives were exhausted (from T08 bank events). */
     @JsonProperty("lives_exhausted")

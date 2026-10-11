@@ -117,6 +117,8 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
                 .attempts(entity.getAttempts())
                 .passed(entity.getPassed())
                 .failed(entity.getFailed())
+                .challengesPassed(entity.getChallengesPassed())
+                .challengesFailed(entity.getChallengesFailed())
                 .livesExhausted(entity.getLivesExhausted())
                 .lastActivityAt(entity.getLastActivityAt())
                 .enrolledAt(enrolledAt)

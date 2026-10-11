@@ -44,6 +44,9 @@ public final class AcademicRiskClassifier {
     /** Multiplier constant to compute percentage rates. */
     private static final double PERCENTAGE_MULTIPLIER = 100.0;
 
+    // US-11 rates are over challenges, not attempts: the settled ones (passed
+    // or failed with no attempts left). A challenge still open is not in the
+    // sample, and the minimum of R-2 counts settled challenges too.
     /**
      * Evaluates student metrics and returns the risk classification.
      *
@@ -56,14 +59,14 @@ public final class AcademicRiskClassifier {
         validateInputs(metrics, properties, now);
 
         Duration inactivity = calculateInactivity(metrics, now);
-        int attempts = metrics.getAttempts() != null ? metrics.getAttempts() : 0;
-        int passed = metrics.getPassed() != null ? metrics.getPassed() : 0;
-        int failed = metrics.getFailed() != null ? metrics.getFailed() : 0;
+        int passed = metrics.getChallengesPassed() != null ? metrics.getChallengesPassed() : 0;
+        int failed = metrics.getChallengesFailed() != null ? metrics.getChallengesFailed() : 0;
+        int settled = passed + failed;
         int livesExhausted = metrics.getLivesExhausted() != null ? metrics.getLivesExhausted() : 0;
 
-        boolean hasMinAttempts = attempts >= properties.getMinAttempts();
-        double failureRate = hasMinAttempts && attempts > 0 ? (failed * PERCENTAGE_MULTIPLIER) / attempts : 0.0;
-        double approvalRate = hasMinAttempts && attempts > 0 ? (passed * PERCENTAGE_MULTIPLIER) / attempts : 0.0;
+        boolean hasMinAttempts = settled >= properties.getMinAttempts();
+        double failureRate = hasMinAttempts && settled > 0 ? (failed * PERCENTAGE_MULTIPLIER) / settled : 0.0;
+        double approvalRate = hasMinAttempts && settled > 0 ? (passed * PERCENTAGE_MULTIPLIER) / settled : 0.0;
 
         RiskEvaluationResult redResult = checkRedRisk(inactivity, hasMinAttempts, failureRate, livesExhausted, properties);
         if (redResult != null) {

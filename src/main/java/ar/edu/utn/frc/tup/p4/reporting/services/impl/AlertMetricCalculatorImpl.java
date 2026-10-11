@@ -129,22 +129,24 @@ public class AlertMetricCalculatorImpl implements AlertMetricCalculator {
         if (summaries == null || summaries.isEmpty()) {
             return null;
         }
-        long totalAttempts = 0;
+        // Over the settled challenges (US-11), the same base as the risk rule.
+        long totalSettled = 0;
         long totalFailed = 0;
         for (StudentActivitySummaryDto summary : summaries) {
-            if (summary.getAttempts() != null) {
-                totalAttempts += summary.getAttempts();
+            if (summary.getChallengesPassed() != null) {
+                totalSettled += summary.getChallengesPassed();
             }
-            if (summary.getFailed() != null) {
-                totalFailed += summary.getFailed();
+            if (summary.getChallengesFailed() != null) {
+                totalSettled += summary.getChallengesFailed();
+                totalFailed += summary.getChallengesFailed();
             }
         }
-        if (totalAttempts == 0) {
+        if (totalSettled == 0) {
             return BigDecimal.ZERO.setScale(CALCULATION_SCALE, RoundingMode.HALF_UP);
         }
         return BigDecimal.valueOf(totalFailed)
                 .multiply(ONE_HUNDRED)
-                .divide(BigDecimal.valueOf(totalAttempts), CALCULATION_SCALE, RoundingMode.HALF_UP);
+                .divide(BigDecimal.valueOf(totalSettled), CALCULATION_SCALE, RoundingMode.HALF_UP);
     }
 
     private BigDecimal computeInactivityDays(final String courseId) {

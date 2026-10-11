@@ -38,7 +38,7 @@ class ReportDatasetFormatterTest {
 
         // THEN
         assertEquals(List.of("studentId", "courseId", "attempts", "passed", "failed",
-                "livesExhausted", "riskLevel", "lastActivityAt"), headers);
+                "challengesPassed", "challengesFailed", "livesExhausted", "riskLevel", "lastActivityAt"), headers);
     }
 
     @Test
@@ -49,7 +49,7 @@ class ReportDatasetFormatterTest {
 
         // THEN
         assertEquals(List.of("studentId", "courseId", "attempts", "passed", "failed",
-                "livesExhausted", "riskLevel", "lastActivityAt"), headers);
+                "challengesPassed", "challengesFailed", "livesExhausted", "riskLevel", "lastActivityAt"), headers);
     }
 
     @Test
@@ -96,6 +96,8 @@ class ReportDatasetFormatterTest {
                 .attempts(10)
                 .passed(7)
                 .failed(3)
+                .challengesPassed(4)
+                .challengesFailed(1)
                 .livesExhausted(1)
                 .riskLevel(RiskLevel.GREEN)
                 .lastActivityAt(lastActivityAt)
@@ -108,9 +110,10 @@ class ReportDatasetFormatterTest {
 
         // THEN
         assertEquals(2, rows.size());
-        assertEquals(List.of("std-1", "C-1", "10", "7", "3", "1", "GREEN", lastActivityAt.toString()),
+        assertEquals(List.of("std-1", "C-1", "10", "7", "3", "4", "1", "1", "GREEN",
+                        lastActivityAt.toString()),
                 rows.get(0));
-        assertEquals(List.of("", "", "0", "0", "0", "0", "", ""), rows.get(1));
+        assertEquals(List.of("", "", "0", "0", "0", "0", "0", "0", "", ""), rows.get(1));
     }
 
     @Test

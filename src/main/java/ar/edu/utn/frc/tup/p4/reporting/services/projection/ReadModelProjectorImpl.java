@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProjectionCheckpoint;
 import ar.edu.utn.frc.tup.p4.reporting.entities.StudentActivitySummary;
+import ar.edu.utn.frc.tup.p4.reporting.entities.StudentChallengeId;
+import ar.edu.utn.frc.tup.p4.reporting.entities.StudentChallengeOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CohortRosterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProjectionCheckpointRepository;
@@ -109,6 +111,9 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     /** Row level security scope of the transaction (V20). */
     private final TenantContext tenantContext;
 
+    /** Settles the challenges and moves their counters (V30). */
+    private final ChallengeSettler challengeSettler;
+
     /**
      * {@inheritDoc}
      */
@@ -124,13 +129,15 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         }
 
         Map<CohortStudentId, StudentActivitySummary> summaries = new LinkedHashMap<>();
+        Map<StudentChallengeId, StudentChallengeOutcome> settled = new LinkedHashMap<>();
         Set<CohortStudentId> created = new HashSet<>();
         Set<CohortStudentId> rosterChecked = new HashSet<>();
         for (IngestedEvent event : events) {
             challengeOutcomeParser.parse(event)
                     .filter(outcome -> fitsColumns(outcome.courseId(), outcome.studentId(), event))
-                    .ifPresent(outcome -> apply(outcome, summaries, created, rosterChecked));
+                    .ifPresent(outcome -> apply(outcome, summaries, settled, created, rosterChecked));
         }
+        challengeSettler.save(settled);
         Map<CohortStudentId, Boolean> changed = new LinkedHashMap<>();
         for (Map.Entry<CohortStudentId, StudentActivitySummary> entry : summaries.entrySet()) {
             studentActivitySummaryRepository.save(entry.getValue());
@@ -331,19 +338,16 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         projectionCheckpointRepository.save(checkpoint);
     }
 
-    /**
-     * Adds a challenge outcome to the student's counters.
-     *
-     * @param outcome the normalized outcome
-     * @param summaries summaries touched by the batch, by student
-     * @param created students whose summary this batch created
-     * @param rosterChecked students whose roster entry was already checked
-     */
+    // Adds an outcome to the student's counters. The maps and sets hold what
+    // the batch touched: summaries, settled challenges, new students and the
+    // students whose roster entry was already checked.
     private void apply(ChallengeOutcome outcome, Map<CohortStudentId, StudentActivitySummary> summaries,
-            Set<CohortStudentId> created, Set<CohortStudentId> rosterChecked) {
+            Map<StudentChallengeId, StudentChallengeOutcome> settled, Set<CohortStudentId> created,
+            Set<CohortStudentId> rosterChecked) {
         CohortStudentId key = new CohortStudentId(outcome.courseId(), outcome.studentId());
         StudentActivitySummary summary = summaries.computeIfAbsent(key, id -> loadOrCreate(id, created));
         countVerdict(summary, outcome.verdict());
+        challengeSettler.settle(outcome, summary, settled);
         OffsetDateTime completedAt = outcome.completedAt();
         if (completedAt != null
                 && (summary.getLastActivityAt() == null || completedAt.isAfter(summary.getLastActivityAt()))) {

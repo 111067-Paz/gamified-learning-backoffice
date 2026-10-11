@@ -107,13 +107,13 @@ class AlertMetricCalculatorImplTest {
     }
 
     @Test
-    @DisplayName("computeMetric: FAILURE_RATE calculates correctly")
+    @DisplayName("computeMetric: FAILURE_RATE is over the settled challenges, not the attempts")
     void computeMetric_failureRate_calculatesCorrectly() {
-        // GIVEN
+        // GIVEN: 4 failed out of 20 settled challenges; the attempts would give 9 of 40
         final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
-                .studentId("S1").attempts(10).failed(3).build();
+                .studentId("S1").attempts(20).failed(8).challengesPassed(7).challengesFailed(3).build();
         final StudentActivitySummaryDto s2 = StudentActivitySummaryDto.builder()
-                .studentId("S2").attempts(10).failed(1).build();
+                .studentId("S2").attempts(20).failed(1).challengesPassed(9).challengesFailed(1).build();
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1, s2));
 
         // WHEN
@@ -421,9 +421,9 @@ class AlertMetricCalculatorImplTest {
     @Test
     @DisplayName("computeMetric: FAILURE_RATE rounds half up to two decimals (1 of 800 -> 0.13, not HALF_EVEN 0.12)")
     void computeMetric_failureRateFraction_roundsHalfUp() {
-        // GIVEN exactly one failure among 800 attempts -> 0.125 %
+        // GIVEN exactly one failed challenge among 800 settled ones -> 0.125 %
         final StudentActivitySummaryDto s1 = StudentActivitySummaryDto.builder()
-                .studentId("S1").attempts(800).failed(1).build();
+                .studentId("S1").attempts(800).challengesPassed(799).challengesFailed(1).build();
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(s1));
 
         // WHEN
