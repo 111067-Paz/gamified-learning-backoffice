@@ -9,6 +9,7 @@ import org.junit.jupiter.api.function.Executable;
 
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -209,7 +210,11 @@ class StructureRulesTest {
     @DisplayName("A level curve sorts keys by their number, so level_10 follows level_2")
     void validate_levelKeysSortedByNumber_accepted() {
         // GIVEN: a map whose text order would put level_10 before level_2
-        Map<String, Integer> levels = Map.of("level_10", 900, "level_2", 300, "level_1", 0);
+        Map<String, Integer> levels = new LinkedHashMap<>();
+        levels.put("level_10", 900);
+        for (int level = 1; level <= 9; level++) {
+            levels.put("level_" + level, level * 100 - 100);
+        }
 
         // WHEN / THEN
         assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", levels));
@@ -234,18 +239,45 @@ class StructureRulesTest {
     }
 
     @Test
-    @DisplayName("A level key without a number is rejected when there are several levels to order")
-    void validate_levelKeyWithoutNumberAmongSeveral_rejected() {
+    @DisplayName("A level key without a number is rejected, even for a single level")
+    void validate_levelKeyWithoutNumber_rejected() {
         // WHEN / THEN
         assertRejected("must end with the level number",
                 () -> ParameterValueRules.validate("PAR-09", Map.of("basic", 0, "advanced", 100)));
+        assertRejected("must end with the level number",
+                () -> ParameterValueRules.validate("PAR-09", Map.of("level", 1)));
     }
 
     @Test
-    @DisplayName("A single level may have a key without a number")
-    void validate_singleLevelWithoutNumber_accepted() {
+    @DisplayName("A level curve accepts exactly five levels")
+    void validate_fiveLevels_accepted() {
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", Map.of("level", 1)));
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", levelMap(5)));
+    }
+
+    @Test
+    @DisplayName("The seeded level curve of V2 (five levels) is valid")
+    void validate_seededLevelCurve_accepted() {
+        // GIVEN: the value PAR-09 has since V2
+        Map<String, Integer> seed = new LinkedHashMap<>();
+        seed.put("level_1", 0);
+        seed.put("level_2", 1000);
+        seed.put("level_3", 2500);
+        seed.put("level_4", 5000);
+        seed.put("level_5", 10000);
+
+        // WHEN / THEN
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", seed));
+    }
+
+    @Test
+    @DisplayName("A level curve with fewer than five levels is rejected, as a map or a list")
+    void validate_fewerThanFiveLevels_rejected() {
+        // WHEN / THEN
+        assertRuleBroken("requires at least 5 levels",
+                () -> ParameterValueRules.validate("PAR-09", levelMap(4)));
+        assertRuleBroken("requires at least 5 levels",
+                () -> ParameterValueRules.validate("PAR-09", List.of(0, 100, 200)));
     }
 
     @Test
@@ -268,9 +300,10 @@ class StructureRulesTest {
     @DisplayName("A level curve accepts level objects with xpRequerida that increase")
     void validate_levelObjectsIncreasing_accepted() {
         // GIVEN
-        List<Map<String, Object>> levels = List.of(
-                Map.of("nivel", 1, "xpRequerida", 0),
-                Map.of("nivel", 2, "xpRequerida", 500));
+        List<Map<String, Object>> levels = new ArrayList<>();
+        for (int level = 1; level <= 10; level++) {
+            levels.add(Map.of("nivel", level, "xpRequerida", level * 500));
+        }
 
         // WHEN / THEN
         assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", levels));

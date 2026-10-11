@@ -27,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -406,9 +407,10 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         // WHEN
-        List<Map<String, Object>> newLevels = List.of(
-                Map.of("nivel", 1, "xpRequerida", 0),
-                Map.of("nivel", 2, "xpRequerida", 500));
+        List<Map<String, Object>> newLevels = new ArrayList<>();
+        for (int level = 1; level <= 10; level++) {
+            newLevels.add(Map.of("nivel", level, "xpRequerida", level * 500));
+        }
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(newLevels).reason("Curva actualizada").build();
         ParameterResponseDto response = globalParameterService.update(key, request, "k", "admin");
 
