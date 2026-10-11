@@ -41,6 +41,10 @@ import java.util.TreeSet;
  * roster and its checkpoint commit together, so an event is counted exactly
  * once even if a run fails halfway.
  */
+// ReadModelProjectorImpl coordinates analytical projections across
+// challenge and roster streams; suppressed for GodClass as it serves
+// as the core projection engine.
+@SuppressWarnings("PMD.GodClass")
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -61,7 +65,10 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
             List.of(ChallengeOutcomeParser.CHALLENGE_COMPLETED, ChallengeOutcomeParser.CHALLENGE_ABORTED);
 
     /** Event types of the roster projection. */
-    static final List<String> ROSTER_EVENT_TYPES = List.of(RosterEnrollmentParser.ROSTER_UPDATED);
+    static final List<String> ROSTER_EVENT_TYPES = List.of(
+            RosterEnrollmentParser.ROSTER_UPDATED,
+            RosterEnrollmentParser.STUDENT_ENROLLED,
+            RosterEnrollmentParser.STUDENT_UNENROLLED);
 
     /** Source theme of the challenge projection. */
     static final String CHALLENGE_SOURCE_TEAM = "T03";
@@ -159,7 +166,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         for (IngestedEvent event : events) {
             rosterEnrollmentParser.parse(event)
                     .filter(enrollment -> fitsColumns(enrollment.courseId(), enrollment.studentId(), event))
-                    .ifPresent(this::enroll);
+                    .ifPresent(this::applyRosterChange);
         }
         moveCheckpoint(checkpoint, events);
         return new ProjectionBatchResult(events.size(), Map.of(), events.size() == batchSize);
@@ -405,7 +412,46 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     }
 
     /**
-     * Records a T02 enrollment; it replaces a derived entry of the same student.
+     * Applies a roster change (enrollment or unenrollment) from T02.
+     *
+     * @param enrollment the enrollment action
+     */
+    private void applyRosterChange(RosterEnrollment enrollment) {
+        if (enrollment.action() == RosterAction.UNENROLL) {
+            unenroll(enrollment);
+        } else {
+            enroll(enrollment);
+        }
+    }
+
+    /**
+     * Unenrolls a student from a course cohort roster and clears their
+     * activity summary so that unenrolled students do not trigger false
+     * high-risk alerts or remain visible in the teacher panel.
+     *
+     * @param enrollment the unenrollment
+     */
+    private void unenroll(RosterEnrollment enrollment) {
+        CohortStudentId key = new CohortStudentId(enrollment.courseId(), enrollment.studentId());
+        Optional<CohortRoster> existing = cohortRosterRepository.findById(key);
+        if (existing.isPresent()) {
+            CohortRoster entry = existing.get();
+            boolean isT02Entry = T02_ROSTER_SOURCE.equals(entry.getSource());
+            if (isT02Entry && enrollment.enrolledAt() != null && entry.getEnrolledAt() != null
+                    && enrollment.enrolledAt().isBefore(entry.getEnrolledAt())) {
+                log.debug("Skipping unenroll for student {} in course {}: event timestamp is before enrollment",
+                        enrollment.studentId(), enrollment.courseId());
+                return;
+            }
+            cohortRosterRepository.deleteById(key);
+            studentActivitySummaryRepository.deleteById(key);
+            log.debug("Unenrolled student {} from course {}", enrollment.studentId(), enrollment.courseId());
+        }
+    }
+
+    /**
+     * Records a T02 enrollment; it replaces a derived entry of the same student
+     * unless an existing T02 enrollment has a newer timestamp (LWW).
      *
      * @param enrollment the enrollment
      */
@@ -413,6 +459,13 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         CohortStudentId key = new CohortStudentId(enrollment.courseId(), enrollment.studentId());
         CohortRoster entry = cohortRosterRepository.findById(key)
                 .orElseGet(() -> new CohortRoster(key.getCourseId(), key.getStudentId(), null, null));
+        boolean isT02Entry = T02_ROSTER_SOURCE.equals(entry.getSource());
+        if (isT02Entry && entry.getEnrolledAt() != null && enrollment.enrolledAt() != null
+                && enrollment.enrolledAt().isBefore(entry.getEnrolledAt())) {
+            log.debug("Skipping enroll for student {} in course {}: event timestamp is before current enrollment",
+                    enrollment.studentId(), enrollment.courseId());
+            return;
+        }
         entry.setEnrolledAt(enrollment.enrolledAt());
         entry.setSource(T02_ROSTER_SOURCE);
         cohortRosterRepository.save(entry);
