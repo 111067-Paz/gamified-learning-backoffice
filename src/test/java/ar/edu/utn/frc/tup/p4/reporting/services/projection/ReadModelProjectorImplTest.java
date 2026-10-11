@@ -611,13 +611,15 @@ class ReadModelProjectorImplTest {
     }
 
     @Test
-    @DisplayName("An official STUDENT_UNENROLLED event deletes the student from cohort roster")
+    @DisplayName("An official STUDENT_UNENROLLED event deletes from cohort roster and clears activity summary")
     void projectRosterBatch_studentUnenrolledOfficialEvent_deletesFromCohortRoster() {
         // GIVEN
+        CohortRoster existing = new CohortRoster("c-1", "u-1", NOW.minusDays(5),
+                ReadModelProjectorImpl.T02_ROSTER_SOURCE);
         IngestedEvent unenrolled = event(RosterEnrollmentParser.STUDENT_UNENROLLED,
                 "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\",\"unenrolledAt\":\"2026-10-09T14:45:00Z\"}", 4);
         givenRosterEvents(unenrolled);
-        when(cohortRosterRepository.existsById(KEY)).thenReturn(true);
+        when(cohortRosterRepository.findById(KEY)).thenReturn(Optional.of(existing));
 
         // WHEN
         ProjectionBatchResult result = projector.projectRosterBatch(NOW, BATCH);
@@ -625,6 +627,7 @@ class ReadModelProjectorImplTest {
         // THEN
         assertEquals(new ProjectionBatchResult(1, Map.of(), false), result);
         verify(cohortRosterRepository).deleteById(KEY);
+        verify(studentActivitySummaryRepository).deleteById(KEY);
         verify(cohortRosterRepository, never()).save(any());
         assertEquals(unenrolled.getId(), rosterCheckpoint.getLastEventRowId());
         verify(projectionCheckpointRepository).save(rosterCheckpoint);
@@ -637,7 +640,7 @@ class ReadModelProjectorImplTest {
         IngestedEvent unenrolled = event(RosterEnrollmentParser.STUDENT_UNENROLLED,
                 "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\"}", 2);
         givenRosterEvents(unenrolled);
-        when(cohortRosterRepository.existsById(KEY)).thenReturn(false);
+        when(cohortRosterRepository.findById(KEY)).thenReturn(Optional.empty());
 
         // WHEN
         ProjectionBatchResult result = projector.projectRosterBatch(NOW, BATCH);
@@ -645,8 +648,54 @@ class ReadModelProjectorImplTest {
         // THEN
         assertEquals(new ProjectionBatchResult(1, Map.of(), false), result);
         verify(cohortRosterRepository, never()).deleteById(any());
+        verify(studentActivitySummaryRepository, never()).deleteById(any());
         verify(cohortRosterRepository, never()).save(any());
         assertEquals(unenrolled.getId(), rosterCheckpoint.getLastEventRowId());
+        verify(projectionCheckpointRepository).save(rosterCheckpoint);
+    }
+
+    @Test
+    @DisplayName("An outdated STUDENT_UNENROLLED event before current enrollment is skipped without deleting")
+    void projectRosterBatch_outdatedUnenrolledEvent_skipsDelete() {
+        // GIVEN
+        CohortRoster existing = new CohortRoster("c-1", "u-1", NOW.minusMinutes(5),
+                ReadModelProjectorImpl.T02_ROSTER_SOURCE);
+        IngestedEvent outdatedUnenroll = event(RosterEnrollmentParser.STUDENT_UNENROLLED,
+                "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\",\"unenrolledAt\":\""
+                        + NOW.minusMinutes(20) + "\"}", 4);
+        givenRosterEvents(outdatedUnenroll);
+        when(cohortRosterRepository.findById(KEY)).thenReturn(Optional.of(existing));
+
+        // WHEN
+        ProjectionBatchResult result = projector.projectRosterBatch(NOW, BATCH);
+
+        // THEN
+        assertEquals(new ProjectionBatchResult(1, Map.of(), false), result);
+        verify(cohortRosterRepository, never()).deleteById(any());
+        verify(studentActivitySummaryRepository, never()).deleteById(any());
+        assertEquals(outdatedUnenroll.getId(), rosterCheckpoint.getLastEventRowId());
+        verify(projectionCheckpointRepository).save(rosterCheckpoint);
+    }
+
+    @Test
+    @DisplayName("An outdated STUDENT_ENROLLED event before current enrollment is skipped without saving")
+    void projectRosterBatch_outdatedEnrolledEvent_skipsSave() {
+        // GIVEN
+        CohortRoster existing = new CohortRoster("c-1", "u-1", NOW.minusMinutes(5),
+                ReadModelProjectorImpl.T02_ROSTER_SOURCE);
+        IngestedEvent outdatedEnroll = event(RosterEnrollmentParser.STUDENT_ENROLLED,
+                "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\",\"enrolledAt\":\""
+                        + NOW.minusMinutes(20) + "\"}", 4);
+        givenRosterEvents(outdatedEnroll);
+        when(cohortRosterRepository.findById(KEY)).thenReturn(Optional.of(existing));
+
+        // WHEN
+        ProjectionBatchResult result = projector.projectRosterBatch(NOW, BATCH);
+
+        // THEN
+        assertEquals(new ProjectionBatchResult(1, Map.of(), false), result);
+        verify(cohortRosterRepository, never()).save(any());
+        assertEquals(outdatedEnroll.getId(), rosterCheckpoint.getLastEventRowId());
         verify(projectionCheckpointRepository).save(rosterCheckpoint);
     }
 

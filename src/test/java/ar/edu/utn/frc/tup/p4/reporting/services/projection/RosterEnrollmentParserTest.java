@@ -93,6 +93,36 @@ class RosterEnrollmentParserTest {
     }
 
     @Test
+    @DisplayName("Canonical snake_case identifiers: course_id and student_id are accepted")
+    void parse_canonicalSnakeCaseIdentifiers_parsedCorrectly() {
+        // GIVEN
+        IngestedEvent event = event(RosterEnrollmentParser.STUDENT_ENROLLED,
+                "{\"course_id\":\"c-canonical\",\"student_id\":\"s-canonical\",\"enrolled_at\":\"2026-10-06T10:00:00Z\"}");
+
+        // WHEN
+        Optional<RosterEnrollment> enrollment = parser.parse(event);
+
+        // THEN
+        assertEquals(Optional.of(new RosterEnrollment("c-canonical", "s-canonical",
+                OffsetDateTime.of(2026, 10, 6, 10, 0, 0, 0, ZoneOffset.UTC), RosterAction.ENROLL)), enrollment);
+    }
+
+    @Test
+    @DisplayName("Canonical snake_case aliases: course_cohort_id and user_id are accepted")
+    void parse_canonicalSnakeCaseAliases_parsedCorrectly() {
+        // GIVEN
+        IngestedEvent event = event(RosterEnrollmentParser.STUDENT_UNENROLLED,
+                "{\"course_cohort_id\":\"cohort-99\",\"user_id\":\"usr-88\",\"unenrolled_at\":\"2026-10-07T12:00:00Z\"}");
+
+        // WHEN
+        Optional<RosterEnrollment> enrollment = parser.parse(event);
+
+        // THEN
+        assertEquals(Optional.of(new RosterEnrollment("cohort-99", "usr-88",
+                OffsetDateTime.of(2026, 10, 7, 12, 0, 0, 0, ZoneOffset.UTC), RosterAction.UNENROLL)), enrollment);
+    }
+
+    @Test
     @DisplayName("Tolerant attribute names: userId and courseCohortId with snake_case enrolled_at are accepted")
     void parse_tolerantAttributeNames_parsedCorrectly() {
         // GIVEN
