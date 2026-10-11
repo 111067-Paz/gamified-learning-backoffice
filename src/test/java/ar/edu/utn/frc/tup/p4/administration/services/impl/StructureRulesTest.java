@@ -249,19 +249,34 @@ class StructureRulesTest {
     }
 
     @Test
-    @DisplayName("A level curve accepts exactly ten levels")
-    void validate_tenLevels_accepted() {
+    @DisplayName("A level curve accepts exactly five levels")
+    void validate_fiveLevels_accepted() {
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", levelMap(10)));
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", levelMap(5)));
     }
 
     @Test
-    @DisplayName("A level curve with fewer than ten levels is rejected, as a map or a list")
-    void validate_fewerThanTenLevels_rejected() {
+    @DisplayName("The seeded level curve of V2 (five levels) is valid")
+    void validate_seededLevelCurve_accepted() {
+        // GIVEN: the value PAR-09 has since V2
+        Map<String, Integer> seed = new LinkedHashMap<>();
+        seed.put("level_1", 0);
+        seed.put("level_2", 1000);
+        seed.put("level_3", 2500);
+        seed.put("level_4", 5000);
+        seed.put("level_5", 10000);
+
         // WHEN / THEN
-        assertRuleBroken("requires at least 10 levels",
-                () -> ParameterValueRules.validate("PAR-09", levelMap(9)));
-        assertRuleBroken("requires at least 10 levels",
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", seed));
+    }
+
+    @Test
+    @DisplayName("A level curve with fewer than five levels is rejected, as a map or a list")
+    void validate_fewerThanFiveLevels_rejected() {
+        // WHEN / THEN
+        assertRuleBroken("requires at least 5 levels",
+                () -> ParameterValueRules.validate("PAR-09", levelMap(4)));
+        assertRuleBroken("requires at least 5 levels",
                 () -> ParameterValueRules.validate("PAR-09", List.of(0, 100, 200)));
     }
 

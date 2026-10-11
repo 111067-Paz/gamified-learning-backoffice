@@ -11,11 +11,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Rules of the level curve (PAR-09): XP that increases with each level. */
+/**
+ * Rules of the level curve (PAR-09): 5 to 200 levels, with XP that
+ * increases with each level.
+ */
 final class LevelCurveRules {
 
     /** Lowest number of levels the level curve must keep. */
-    static final int MIN_LEVELS = 10;
+    static final int MIN_LEVELS = 5;
 
     /** Highest number of levels in the level curve. */
     static final int MAX_LEVELS = 200;
@@ -28,7 +31,7 @@ final class LevelCurveRules {
     }
 
     /**
-     * Requires a list or map of 10 to 200 levels whose XP increases
+     * Requires a list or map of 5 to 200 levels whose XP increases
      * strictly from one level to the next.
      *
      * @param key parameter key
