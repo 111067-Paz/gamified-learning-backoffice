@@ -207,29 +207,29 @@ class ParameterValueRulesTest {
     }
 
     @Test
-    @DisplayName("PAR-12 lives accepts initialLives <= maxLives, including zero and the int boundary (Skill Hub)")
+    @DisplayName("PAR-12 lives accepts initial_lives <= max_lives, including zero and the int boundary (Skill Hub)")
     void validate_par12_acceptsValidLives() {
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 3, "maxLives", 3)));
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 0, "maxLives", 5)));
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12", Map.of("initial_lives", 3, "max_lives", 3)));
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12", Map.of("initial_lives", 0, "max_lives", 5)));
         assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12",
-                Map.of("initialLives", 0, "maxLives", Integer.MAX_VALUE)));
+                Map.of("initial_lives", 0, "max_lives", Integer.MAX_VALUE)));
     }
 
     @Test
     @DisplayName("PAR-12 lives rejects invalid values (negative, initial > max, non-integer, int overflow)")
     void validate_par12_rejectsInvalidLives() {
         // GIVEN
-        String expected = "Value for PAR-12 must satisfy 0 <= initialLives <= maxLives (integers)";
+        String expected = "Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives (integers)";
 
         // WHEN / THEN
-        assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", -1, "maxLives", 3)));
-        assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 4, "maxLives", 3)));
-        assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 2.5, "maxLives", 3)));
+        assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initial_lives", -1, "max_lives", 3)));
+        assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initial_lives", 4, "max_lives", 3)));
+        assertRejected(expected, () -> ParameterValueRules.validate("PAR-12", Map.of("initial_lives", 2.5, "max_lives", 3)));
         assertRejected(expected, () -> ParameterValueRules.validate("PAR-12",
-                Map.of("initialLives", 0, "maxLives", Integer.MAX_VALUE + 1L)));
-        assertRejected("Value for PAR-12 is missing field 'maxLives'",
-                () -> ParameterValueRules.validate("PAR-12", Map.of("initialLives", 3)));
+                Map.of("initial_lives", 0, "max_lives", Integer.MAX_VALUE + 1L)));
+        assertRejected("Value for PAR-12 is missing field 'max_lives'",
+                () -> ParameterValueRules.validate("PAR-12", Map.of("initial_lives", 3)));
     }
 
     @Test
@@ -372,7 +372,7 @@ class ParameterValueRulesTest {
     void valueRulesSupport_nonNumericField_throwsNumericFieldMessage() {
         // GIVEN a map with a text value
         Map<String, Object> value = new HashMap<>();
-        value.put("initialLives", "3");
+        value.put("initial_lives", "3");
 
         // WHEN the fields are read
         InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
@@ -405,17 +405,17 @@ class ParameterValueRulesTest {
     }
 
     private static Stream<Arguments> livesBoundaryCases() {
-        String expected = "Value for PAR-12 must satisfy 0 <= initialLives <= maxLives (integers)";
+        String expected = "Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives (integers)";
         return Stream.of(
-                Arguments.of(Map.of("initialLives", 0, "maxLives", Integer.MAX_VALUE), null),
-                Arguments.of(Map.of("initialLives", 0, "maxLives", (long) Integer.MAX_VALUE + 1), expected),
-                Arguments.of(Map.of("initialLives", (long) Integer.MAX_VALUE + 1,
-                        "maxLives", (long) Integer.MAX_VALUE + 1), expected),
-                Arguments.of(Map.of("initialLives", -1, "maxLives", Integer.MAX_VALUE), expected),
-                Arguments.of(Map.of("initialLives", 0, "maxLives", -1), expected),
-                Arguments.of(Map.of("initialLives", 3.5, "maxLives", 4), expected),
-                Arguments.of(Map.of("initialLives", 0, "maxLives", 4.5), expected),
-                Arguments.of(Map.of("initialLives", 5, "maxLives", 4), expected));
+                Arguments.of(Map.of("initial_lives", 0, "max_lives", Integer.MAX_VALUE), null),
+                Arguments.of(Map.of("initial_lives", 0, "max_lives", (long) Integer.MAX_VALUE + 1), expected),
+                Arguments.of(Map.of("initial_lives", (long) Integer.MAX_VALUE + 1,
+                        "max_lives", (long) Integer.MAX_VALUE + 1), expected),
+                Arguments.of(Map.of("initial_lives", -1, "max_lives", Integer.MAX_VALUE), expected),
+                Arguments.of(Map.of("initial_lives", 0, "max_lives", -1), expected),
+                Arguments.of(Map.of("initial_lives", 3.5, "max_lives", 4), expected),
+                Arguments.of(Map.of("initial_lives", 0, "max_lives", 4.5), expected),
+                Arguments.of(Map.of("initial_lives", 5, "max_lives", 4), expected));
     }
 
     @ParameterizedTest(name = "Par14ToleranceRules on {0} -> {1}")

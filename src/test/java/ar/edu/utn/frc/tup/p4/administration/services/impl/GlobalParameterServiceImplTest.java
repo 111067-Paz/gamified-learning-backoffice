@@ -665,11 +665,11 @@ class GlobalParameterServiceImplTest {
         String key = "PAR-12";
         GlobalParameter param12 = GlobalParameter.builder()
                 .paramKey(key)
-                .value(Map.of("initialLives", 3, "maxLives", 3))
+                .value(Map.of("initial_lives", 3, "max_lives", 3))
                 .version(1)
                 .build();
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
-                .value(Map.of("initialLives", 5, "maxLives", 5))
+                .value(Map.of("initial_lives", 5, "max_lives", 5))
                 .reason("Lives rebalanced")
                 .build();
         when(idempotencyKeyGuard.findCached("idem-map")).thenReturn(Optional.empty());
@@ -688,8 +688,8 @@ class GlobalParameterServiceImplTest {
                 ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
         verify(administrativeAuditPublisher).publish(auditCaptor.capture());
         AdministrativeAuditEventDto capturedAudit = auditCaptor.getValue();
-        assertEquals(Map.of("initialLives", 3, "maxLives", 3), capturedAudit.getOldValue());
-        assertEquals(Map.of("initialLives", 5, "maxLives", 5), capturedAudit.getNewValue());
+        assertEquals(Map.of("initial_lives", 3, "max_lives", 3), capturedAudit.getOldValue());
+        assertEquals(Map.of("initial_lives", 5, "max_lives", 5), capturedAudit.getNewValue());
     }
 
     @Test
