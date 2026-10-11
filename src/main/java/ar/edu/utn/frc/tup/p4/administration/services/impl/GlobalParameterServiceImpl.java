@@ -112,12 +112,14 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
                 .orElseThrow(() -> new ParameterNotFoundException(key));
 
-        ParameterValueRules.validate(key, request.getValue());
+        // Whole decimals (1000.0) are written as integers before the checks.
+        Object newValue = ParameterValueRules.normalize(key, request.getValue());
+        ParameterValueRules.validate(key, newValue);
 
         Integer previousVersion = parameter.getVersion();
         Object previousValue = parameter.getValue();
 
-        parameter.setValue(request.getValue());
+        parameter.setValue(newValue);
         parameter.setUpdatedBy(actorId);
         // UTC, as the container runs: GET /audit reads this instant as UTC (FX-03).
         parameter.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
