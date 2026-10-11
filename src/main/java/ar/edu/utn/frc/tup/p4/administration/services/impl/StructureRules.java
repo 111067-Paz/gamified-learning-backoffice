@@ -1,11 +1,10 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
-
-import java.util.List;
-import java.util.Map;
-
-/** Structure rules of the global parameters (US-01 CA4). */
+/**
+ * Structure rules of the global parameters (US-01 CA4). It dispatches to
+ * {@link DifficultyXpRules} (PAR-01, PAR-02) and {@link LevelCurveRules}
+ * (PAR-09); PAR-03 and PAR-07 only need a non-empty JSON object.
+ */
 final class StructureRules {
 
     /** Constants and static rules only: it must not be instantiated. */
@@ -17,50 +16,28 @@ final class StructureRules {
      *
      * @param key parameter key
      * @param value new value
-     * @throws InvalidParameterValueException if the value breaks the rule
      */
     static void validate(String key, Object value) {
         switch (key) {
-            case "PAR-09" -> validateLevelCurve(key, value);
-            case "PAR-01", "PAR-02", "PAR-03", "PAR-07" -> validateMapStructure(key, value);
+            case "PAR-09" -> LevelCurveRules.validate(key, value);
+            case "PAR-01", "PAR-02" -> DifficultyXpRules.validate(key, value);
+            case "PAR-03", "PAR-07" -> XpValueRules.requireNonEmptyMap(key, value);
             default -> throw new IllegalStateException("Unsupported structured parameter: " + key);
         }
     }
 
     /**
-     * Requires a non-empty array or map of levels.
+     * Writes whole decimals as integers (1000.0 as 1000). It never reorders
+     * the XP: validate() rejects values that do not grow.
      *
      * @param key parameter key
-     * @param value new value
+     * @param value new value as sent
+     * @return the value with its XP in ascending order
      */
-    private static void validateLevelCurve(String key, Object value) {
-        boolean empty;
-        if (value instanceof List<?> list) {
-            empty = list.isEmpty();
-        } else if (value instanceof Map<?, ?> map) {
-            empty = map.isEmpty();
-        } else {
-            throw new InvalidParameterValueException(
-                    ValueRulesSupport.LEVEL_CURVE + key + ") format must be an array or map of levels");
-        }
-        if (empty) {
-            throw new InvalidParameterValueException(ValueRulesSupport.LEVEL_CURVE + key + ") cannot be empty");
-        }
-    }
-
-    /**
-     * Requires a non-empty JSON object.
-     *
-     * @param key parameter key
-     * @param value new value
-     */
-    private static void validateMapStructure(String key, Object value) {
-        if (!(value instanceof Map<?, ?> map)) {
-            throw new InvalidParameterValueException(
-                    "Value format for " + key + " must be a valid JSON object or map");
-        }
-        if (map.isEmpty()) {
-            throw new InvalidParameterValueException("Value structure for " + key + " cannot be empty");
-        }
+    static Object normalize(String key, Object value) {
+        return switch (key) {
+            case "PAR-01", "PAR-02", "PAR-09" -> XpValueRules.wholeNumbersAsLong(value);
+            default -> value;
+        };
     }
 }

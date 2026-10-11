@@ -15,19 +15,19 @@ calcula **por cohorte** sobre el read model de `reporting`, con **RLS por curso*
 
 | Orden | Estado | Condición |
 |---|---|---|
-| 1 | **RED** | inactividad **> 10** días **o** (≥ 3 intentos **y** reprobación **> 60 %**) **o** vidas agotadas (flag) |
-| 2 | **YELLOW** | inactividad **5–10** días **o** (≥ 3 intentos **y** reprobación **40–60 %**) |
-| 3 | **GREEN** | (≥ 3 intentos **y** aprobación **≥ 70 %**) **o** (< 3 intentos: las tasas no se evalúan) |
-| 4 | **YELLOW** | **R-1:** cualquier otro caso (≥ 3 intentos con aprobación < 70 % y reprobación < 40 %) |
+| 1 | **RED** | inactividad **> 10** días **o** (≥ 3 desafíos evaluados **y** reprobación **> 60 %**) **o** vidas agotadas (flag) |
+| 2 | **YELLOW** | inactividad **5–10** días **o** (≥ 3 desafíos evaluados **y** reprobación **40–60 %**) |
+| 3 | **GREEN** | (≥ 3 desafíos evaluados **y** aprobación **≥ 70 %**) **o** (< 3 desafíos evaluados: las tasas no se evalúan) |
+| 4 | **YELLOW** | **R-1:** cualquier otro caso (≥ 3 desafíos evaluados con aprobación < 70 % y reprobación < 40 %) |
 
 ### Decisiones del grupo (29/09)
 
 - **R-1 — el hueco va a YELLOW.** El caso de la regla de Taiga que quedaba sin clasificar
   (aprobación 60–70 % con menos de 5 días de inactividad) se clasifica **YELLOW**: se prefiere
   avisar de más.
-- **R-2 — mínimo 3 intentos.** Con menos de 3 intentos **no se calculan las tasas** (ni para bajar
+- **R-2 — mínimo 3 desafíos evaluados.** Con menos de 3 **no se calculan las tasas** (ni para bajar
   a RED/YELLOW ni como requisito de GREEN): el estado sale solo de la inactividad y de las vidas, y
-  el panel muestra el factor **"muestra insuficiente"**. Así un alumno que reprobó su único intento
+  el panel muestra el factor **"muestra insuficiente"**. Así un alumno que reprobó su único desafío
   no queda en rojo.
 
 ### Configuración tipada (`reporting.risk.*`)
@@ -48,7 +48,7 @@ Umbrales en `@ConfigurationProperties("reporting.risk")`, **no** en PAR:
 
 Los 12 casos (valores límite + decisiones) que debe cubrir la suite de `#306`:
 
-| Caso | Intentos | Aprobación / reprobación | Inactividad | Esperado |
+| Caso | Desafíos evaluados | Aprobación / reprobación | Inactividad | Esperado |
 |---|---:|---|---:|---|
 | Límite de inactividad RED | 5 | 80 % / 20 % | 10 → 11 días | YELLOW → **RED** |
 | Límite de inactividad YELLOW | 5 | 80 % / 20 % | 4 → 5 días | GREEN → **YELLOW** |
@@ -62,6 +62,23 @@ Los 12 casos (valores límite + decisiones) que debe cubrir la suite de `#306`:
 | Escenario 1 de Taiga | 5 | 40 % / 60 % | 14 días | **RED** |
 | Escenario 2 de Taiga | 5 | 80 % / 20 % | 7 días | **YELLOW** |
 | Escenario 3 de Taiga | 5 | 80 % / 20 % | 1 día | **GREEN** |
+
+### Tasas por desafío (V30, fila 49 del cierre del Sprint 2)
+
+US-11 pide la tasa de reprobación **de desafíos**, y el PRD (RF-DES-07) da un desafío por fallado
+recién al agotar los reintentos. Desde V30 las tasas se calculan sobre los **desafíos evaluados**:
+
+- **Aprobado:** algún intento salió `APPROVED`.
+- **Reprobado:** falló el último intento permitido (`result.lastAttempt`, o `attemptNumber >= maxAttempts`)
+  y ninguno aprobó. Una aprobación posterior lo pasa a aprobado.
+- **En curso:** reprobó con intentos disponibles. No entra en las tasas ni en el mínimo de R-2.
+- Los desafíos `LIVES` y `LLM` no tienen límite de intentos y nunca se evalúan.
+
+Cambiaron de base el semáforo, la tasa de aprobación del panel (`course_approval_rate`) y la alerta
+`FAILURE_RATE`. Las columnas `attempts`, `passed` y `failed` siguen contando **intentos**: las usan el
+`failedAttemptsRate` de `STUDENT_AT_HIGH_RISK` (contrato con T11) y la exportación CSV. Los conteos por
+desafío están en `challenges_passed` y `challenges_failed`. La propiedad sigue llamándose
+`min-attempts`, pero cuenta desafíos evaluados. V30 reprocesa todos los eventos guardados con la regla nueva.
 
 ## Read model de cohorte (V19, esquema `reporting`)
 

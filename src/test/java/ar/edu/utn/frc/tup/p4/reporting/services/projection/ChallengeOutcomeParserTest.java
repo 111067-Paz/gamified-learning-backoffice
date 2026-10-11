@@ -52,7 +52,7 @@ class ChallengeOutcomeParserTest {
                 contractPayload("APPROVED", "2026-10-01T11:50:00Z")));
 
         // THEN
-        assertEquals(Optional.of(new ChallengeOutcome("c-1", "u-1", ChallengeVerdict.APPROVED,
+        assertEquals(Optional.of(new ChallengeOutcome("c-1", "u-1", "ch-1", null, false, ChallengeVerdict.APPROVED,
                 OffsetDateTime.of(2026, 10, 1, 11, 50, 0, 0, ZoneOffset.UTC))), outcome);
     }
 

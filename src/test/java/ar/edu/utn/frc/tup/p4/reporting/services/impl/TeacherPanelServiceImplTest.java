@@ -72,6 +72,8 @@ class TeacherPanelServiceImplTest {
                 .attempts(10)
                 .passed(8)
                 .failed(2)
+                .challengesPassed(8)
+                .challengesFailed(2)
                 .riskLevel(RiskLevel.GREEN)
                 .build();
 
@@ -81,6 +83,8 @@ class TeacherPanelServiceImplTest {
                 .attempts(10)
                 .passed(4)
                 .failed(6)
+                .challengesPassed(4)
+                .challengesFailed(6)
                 .riskLevel(RiskLevel.YELLOW)
                 .build();
 
@@ -90,6 +94,8 @@ class TeacherPanelServiceImplTest {
                 .attempts(10)
                 .passed(2)
                 .failed(8)
+                .challengesPassed(2)
+                .challengesFailed(8)
                 .riskLevel(RiskLevel.RED)
                 .build();
 
@@ -104,7 +110,7 @@ class TeacherPanelServiceImplTest {
 
         verify(reportScopeResolver).resolve(COURSE_ID);
 
-        // Total attempts = 30, passed = 14 -> 14/30 = 46.67%
+        // Settled challenges = 30, passed = 14 -> 14/30 = 46.67%
         assertEquals(new BigDecimal("46.67"), response.getCourseApprovalRate());
         assertEquals(1L, response.getRiskDistribution().get(RiskLevel.GREEN));
         assertEquals(1L, response.getRiskDistribution().get(RiskLevel.YELLOW));

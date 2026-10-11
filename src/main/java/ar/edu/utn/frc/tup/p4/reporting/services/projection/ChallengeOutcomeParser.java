@@ -8,8 +8,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -85,7 +87,81 @@ public class ChallengeOutcomeParser {
         }
         OffsetDateTime completedAt =
                 notAfterReceipt(instantOr(text(result, "completedAt"), event.getOccurredAt()), event);
-        return Optional.of(new ChallengeOutcome(courseId, studentId, verdictOf(event, status), completedAt));
+        String challengeId = firstText(payload, "challengeId", "challenge_id", "id_challenge", "desafioId");
+        String challengeType = firstText(payload, "challengeType", "challenge_type");
+        return Optional.of(new ChallengeOutcome(courseId, studentId, challengeId,
+                challengeType == null ? null : challengeType.toUpperCase(Locale.ROOT), lastAttemptOf(result),
+                verdictOf(event, status), completedAt));
+    }
+
+    // Same rule as the report engine (AttemptFactParser): the flag decides when
+    // the engine sends it; without it, the attempt is the last one when its
+    // number reaches the allowed ones; with neither, the challenge is open.
+    /**
+     * Whether the attempt used up the attempts its challenge allows.
+     *
+     * @param result the result object of the payload, may be a missing node
+     * @return true when a failure of this attempt fails the challenge
+     */
+    static boolean lastAttemptOf(JsonNode result) {
+        for (String field : List.of("lastAttempt", "last_attempt")) {
+            Boolean flag = bool(text(result, field));
+            if (flag != null) {
+                return flag;
+            }
+        }
+        BigDecimal attemptNumber = firstNumber(result, "attemptNumber", "attempt_number");
+        BigDecimal maxAttempts = firstNumber(result, "maxAttempts", "max_attempts");
+        return attemptNumber != null && maxAttempts != null && maxAttempts.signum() > 0
+                && attemptNumber.compareTo(maxAttempts) >= 0;
+    }
+
+    /**
+     * A boolean spelled as text, ignoring case.
+     *
+     * @param text the text, may be null
+     * @return the boolean, null when the text spells none
+     */
+    static Boolean bool(String text) {
+        if (Boolean.TRUE.toString().equalsIgnoreCase(text)) {
+            return Boolean.TRUE;
+        }
+        return Boolean.FALSE.toString().equalsIgnoreCase(text) ? Boolean.FALSE : null;
+    }
+
+    /**
+     * First field among the given names that holds a non-negative number.
+     *
+     * @param node the JSON object
+     * @param fields candidate field names, in order
+     * @return the number, null when none holds one
+     */
+    static BigDecimal firstNumber(JsonNode node, String... fields) {
+        for (String field : fields) {
+            BigDecimal value = nonNegative(text(node, field));
+            if (value != null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * A non-negative number spelled as text.
+     *
+     * @param text the text, may be null
+     * @return the number, null when the text is none or a negative one
+     */
+    static BigDecimal nonNegative(String text) {
+        if (text == null) {
+            return null;
+        }
+        try {
+            BigDecimal value = new BigDecimal(text);
+            return value.signum() < 0 ? null : value;
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /**

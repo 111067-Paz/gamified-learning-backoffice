@@ -379,6 +379,7 @@ components:
       enum:
         - ACTIVE_STUDENTS
         - WEEKLY_ACTIVITY
+        - RESOLUTION_PACE
         - APPROVAL_RATE
         - FAILURE_RATE
         - AVG_RESOLUTION_TIME
@@ -483,8 +484,12 @@ components:
         student_id: { type: string }
         last_activity_at: { type: string, format: date-time }
         attempts: { type: integer }
-        passed: { type: integer }
-        failed: { type: integer }
+        passed: { type: integer, description: Attempts that passed }
+        failed: { type: integer, description: Attempts that failed }
+        challenges_passed: { type: integer, description: Challenges passed; the base of the approval rate }
+        challenges_failed:
+          type: integer
+          description: Challenges failed with no attempts left; the base of the failure rate
         lives_exhausted: { type: integer }
         risk_level: { $ref: '#/components/schemas/RiskLevel' }
         risk_factors: { type: string }

@@ -83,6 +83,7 @@ class ReadModelProjectorRlsIntegrationTest {
         // ingested_event is append-only (V15): only one test adds an event, so
         // resetting the checkpoint is enough to project it.
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
+        jdbcTemplate.update("DELETE FROM reporting.student_challenge_outcome");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
         jdbcTemplate.update("UPDATE reporting.projection_checkpoint "
                 + "SET last_received_at = TIMESTAMPTZ '1970-01-01 00:00:00+00', "
@@ -112,7 +113,37 @@ class ReadModelProjectorRlsIntegrationTest {
                 + "FROM reporting.student_activity_summary WHERE course_id = ? AND student_id = ?", COURSE, STUDENT);
         assertEquals(1, ((Number) summary.get("attempts")).intValue());
         assertEquals(1, ((Number) summary.get("failed")).intValue());
-        assertEquals(1, countRows("reporting.cohort_roster"));
+        // Only this student's entry: ingested_event keeps the events of the other tests
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.cohort_roster "
+                + "WHERE course_id = ? AND student_id = ?", Integer.class, COURSE, STUDENT));
+    }
+
+    @Test
+    @DisplayName("A failure with attempts left and a pass settle one approved challenge under RLS (V30)")
+    void projectChallengeBatch_retryThenPassNonSuperuser_settlesOneApprovedChallenge() {
+        // GIVEN: another student, so the event of the other test does not count here
+        String student = "s-rls-2";
+        insertAttempt("evt-rls-v30-1", student, "DISAPPROVE", false, NOW.minusHours(2));
+        insertAttempt("evt-rls-v30-2", student, "APPROVED", false, NOW.minusHours(1));
+
+        // WHEN
+        writeTransaction.executeWithoutResult(status -> {
+            switchToApplicationRole();
+            readModelProjector.projectChallengeBatch(NOW, 10);
+        });
+
+        // THEN: two attempts, one of them failed, and one challenge approved
+        Map<String, Object> summary = jdbcTemplate.queryForMap("SELECT attempts, failed, challenges_passed, "
+                + "challenges_failed FROM reporting.student_activity_summary WHERE course_id = ? AND student_id = ?",
+                COURSE, student);
+        assertEquals(2, ((Number) summary.get("attempts")).intValue());
+        assertEquals(1, ((Number) summary.get("failed")).intValue());
+        assertEquals(1, ((Number) summary.get("challenges_passed")).intValue());
+        assertEquals(0, ((Number) summary.get("challenges_failed")).intValue());
+        List<String> outcomes = jdbcTemplate.queryForList("SELECT status FROM reporting.student_challenge_outcome "
+                + "WHERE course_id = ? AND student_id = ? AND challenge_id = 'ch-rls-1'", String.class,
+                COURSE, student);
+        assertEquals(List.of("APPROVED"), outcomes);
     }
 
     @Test
@@ -151,12 +182,21 @@ class ReadModelProjectorRlsIntegrationTest {
         assertEquals(List.of(COURSE), courses);
     }
 
+    // A closed attempt of challenge ch-rls-1 in the engine format since 2026-10-04.
+    private void insertAttempt(String eventId, String student, String status, boolean lastAttempt,
+            OffsetDateTime at) {
+        jdbcTemplate.update("INSERT INTO reporting.ingested_event (event_id, source_team, topic, event_type, "
+                        + "producer, occurred_at, received_at, payload) "
+                        + "VALUES (?, 'T03', 'challenge.events', 'CHALLENGE_COMPLETED', 't03', ?, ?, "
+                        + "CAST(? AS jsonb))",
+                eventId, Timestamp.from(at.toInstant()), Timestamp.from(at.toInstant()),
+                "{\"courseId\":\"" + COURSE + "\",\"userId\":\"" + student + "\",\"challengeId\":\"ch-rls-1\","
+                        + "\"challengeType\":\"NORMAL\",\"result\":{\"status\":\"" + status + "\","
+                        + "\"lastAttempt\":" + lastAttempt + ",\"completedAt\":\"" + at + "\"}}");
+    }
+
     private void switchToApplicationRole() {
         jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
     }
 
-    private int countRows(String table) {
-        Integer count = jdbcTemplate.queryForObject("SELECT count(*) FROM " + table, Integer.class);
-        return count == null ? 0 : count;
-    }
 }

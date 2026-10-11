@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryR
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -25,9 +26,12 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TimeZone;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -206,6 +210,37 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("update writes the change instant in UTC even when the JVM runs in another zone")
+    void update_jvmInAnotherZone_writesUpdatedAtInUtc() {
+        // GIVEN a JVM three hours behind UTC, like a developer machine in Argentina
+        TimeZone original = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("America/Argentina/Buenos_Aires"));
+        try {
+            when(idempotencyKeyGuard.findCached("uuid-idem-utc")).thenReturn(Optional.empty());
+            when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+            when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+            LocalDateTime before = LocalDateTime.now(ZoneOffset.UTC);
+
+            // WHEN
+            globalParameterService.update("PAR-13",
+                    UpdateParameterRequestDto.builder().value(5).reason("UTC check").build(),
+                    "uuid-idem-utc", "USR-ADMIN-10");
+
+            // THEN
+            LocalDateTime after = LocalDateTime.now(ZoneOffset.UTC);
+            ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
+            verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+            LocalDateTime written = historyCaptor.getValue().getUpdatedAt();
+            assertTrue(!written.isBefore(before) && !written.isAfter(after),
+                    "updated_at " + written + " is not between " + before + " and " + after + " (UTC)");
+            assertEquals(written, sampleParameter.getUpdatedAt());
+        } finally {
+            TimeZone.setDefault(original);
+        }
+    }
+
+    @Test
     @DisplayName("update should return cached response when idempotency key is already cached")
     void update_cachedIdempotencyKey_returnsCachedResponseWithoutModifying() {
         // GIVEN
@@ -380,6 +415,60 @@ class GlobalParameterServiceImplTest {
         // THEN
         assertNotNull(response);
         assertEquals(newLevels, response.getValue());
+    }
+
+    @Test
+    @DisplayName("update should reject difficulties whose XP does not grow and save nothing (PAR-01)")
+    void update_difficultiesOutOfOrder_throwsBusinessRuleViolation() {
+        // GIVEN
+        String key = "PAR-01";
+        GlobalParameter param01 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(Map.of("easy", 100, "medium", 250, "hard", 500))
+                .version(1)
+                .build();
+
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
+
+        // WHEN: easy is raised to 1000 while medium and hard keep 250 and 500
+        Map<String, Integer> sent = new LinkedHashMap<>();
+        sent.put("easy", 1000);
+        sent.put("medium", 250);
+        sent.put("hard", 500);
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(sent).reason("Mas XP").build();
+
+        // THEN: it is rejected as is, never reordered
+        assertThrows(BusinessRuleViolationException.class,
+                () -> globalParameterService.update(key, request, "k", "admin"));
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("update should save whole decimals as integers (PAR-01)")
+    void update_wholeDecimals_savesIntegers() {
+        // GIVEN
+        String key = "PAR-01";
+        GlobalParameter param01 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(Map.of("easy", 100, "medium", 250, "hard", 500))
+                .version(1)
+                .build();
+
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
+        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        Map<String, Double> sent = new LinkedHashMap<>();
+        sent.put("easy", 100.0);
+        sent.put("medium", 250.0);
+        sent.put("hard", 500.0);
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(sent).reason("Decimales").build();
+        ParameterResponseDto response = globalParameterService.update(key, request, "k", "admin");
+
+        // THEN
+        assertEquals(Map.of("easy", 100L, "medium", 250L, "hard", 500L), response.getValue());
     }
 
     @Test

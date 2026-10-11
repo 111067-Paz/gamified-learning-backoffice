@@ -189,17 +189,20 @@ class StudentRiskAlertIntegrationTest {
         assertEquals(0, highRiskEvents());
     }
 
+    // passed and failed are settled challenges: the risk rule reads the
+    // challenge counters (V30), and the attempt ones match them here.
     private void insertEvaluatedSummary(String riskLevel, int passed, int failed) {
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (course_id, student_id, "
-                        + "last_activity_at, attempts, passed, failed, risk_level, risk_computed_at) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "last_activity_at, attempts, passed, failed, challenges_passed, challenges_failed, "
+                        + "risk_level, risk_computed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 COURSE, STUDENT, Timestamp.from(NOW.minusDays(1).toInstant()), passed + failed, passed, failed,
-                riskLevel, Timestamp.from(NOW.minusDays(1).toInstant()));
+                passed, failed, riskLevel, Timestamp.from(NOW.minusDays(1).toInstant()));
     }
 
     private void updateMetrics(int passed, int failed) {
-        jdbcTemplate.update("UPDATE reporting.student_activity_summary SET attempts = ?, passed = ?, failed = ? "
-                + "WHERE course_id = ? AND student_id = ?", passed + failed, passed, failed, COURSE, STUDENT);
+        jdbcTemplate.update("UPDATE reporting.student_activity_summary SET attempts = ?, passed = ?, failed = ?, "
+                        + "challenges_passed = ?, challenges_failed = ? WHERE course_id = ? AND student_id = ?",
+                passed + failed, passed, failed, passed, failed, COURSE, STUDENT);
     }
 
     private String storedRiskLevel() {

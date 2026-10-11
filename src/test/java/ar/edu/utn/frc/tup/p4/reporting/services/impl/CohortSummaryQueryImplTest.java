@@ -59,9 +59,9 @@ class CohortSummaryQueryImplTest {
     void getCohortSummary_validCourseId_returnsMappedDtoList() {
         // GIVEN
         StudentActivitySummary summary1 = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW, 10, 8, 2, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+                COURSE_ID, STUDENT_ID, FIXED_NOW, 10, 8, 2, 3, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
         StudentActivitySummary summary2 = new StudentActivitySummary(
-                COURSE_ID, "student-203", FIXED_NOW.minusDays(12), 5, 1, 4, 2, RiskLevel.RED, "INACTIVITY_10_DAYS", FIXED_NOW, RiskLevel.YELLOW);
+                COURSE_ID, "student-203", FIXED_NOW.minusDays(12), 5, 1, 4, 1, 4, 2, RiskLevel.RED, "INACTIVITY_10_DAYS", FIXED_NOW, RiskLevel.YELLOW);
 
         when(studentActivitySummaryRepository.findByCourseId(COURSE_ID))
                 .thenReturn(List.of(summary1, summary2));
@@ -79,6 +79,9 @@ class CohortSummaryQueryImplTest {
         assertEquals(10, dto1.getAttempts());
         assertEquals(8, dto1.getPassed());
         assertEquals(2, dto1.getFailed());
+        // Distinct from passed/failed, so a mix-up of the attempt and challenge counters fails
+        assertEquals(3, dto1.getChallengesPassed());
+        assertEquals(1, dto1.getChallengesFailed());
         assertEquals(0, dto1.getLivesExhausted());
         assertEquals(RiskLevel.GREEN, dto1.getRiskLevel());
 
@@ -105,7 +108,7 @@ class CohortSummaryQueryImplTest {
     void getStudentSummary_existingStudent_returnsOptionalWithDto() {
         // GIVEN
         StudentActivitySummary summary = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW, 15, 12, 3, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+                COURSE_ID, STUDENT_ID, FIXED_NOW, 15, 12, 3, 5, 2, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
 
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.of(summary));
@@ -121,6 +124,8 @@ class CohortSummaryQueryImplTest {
         assertEquals(15, dto.getAttempts());
         assertEquals(12, dto.getPassed());
         assertEquals(3, dto.getFailed());
+        assertEquals(5, dto.getChallengesPassed());
+        assertEquals(2, dto.getChallengesFailed());
         assertEquals(RiskLevel.GREEN, dto.getRiskLevel());
 
         verify(studentActivitySummaryRepository).findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID);
@@ -158,7 +163,7 @@ class CohortSummaryQueryImplTest {
     void getCohortSummaryByRiskLevel_validRiskLevel_returnsMatchingDtos() {
         // GIVEN
         StudentActivitySummary summary = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW, 20, 5, 15, 3, RiskLevel.RED, "FAILURE_RATE_60", FIXED_NOW, RiskLevel.YELLOW);
+                COURSE_ID, STUDENT_ID, FIXED_NOW, 20, 5, 15, 5, 15, 3, RiskLevel.RED, "FAILURE_RATE_60", FIXED_NOW, RiskLevel.YELLOW);
 
         when(studentActivitySummaryRepository.findByCourseIdAndRiskLevel(COURSE_ID, RiskLevel.RED))
                 .thenReturn(List.of(summary));

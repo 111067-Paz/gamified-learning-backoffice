@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
@@ -230,6 +231,61 @@ class AttemptFactParserTest {
         assertEquals(challengeId, fact.challengeId());
         assertNumber(seconds, fact.resolutionSeconds());
         assertNumber(xp, fact.xp());
+    }
+
+    // Columns: JSON members of result, then whether the attempt is the last one.
+    @ParameterizedTest(name = "{0} is {1}")
+    @CsvSource(delimiter = '|', value = {
+        "\"lastAttempt\":true                                        | true",
+        "\"last_attempt\":true                                       | true",
+        "\"lastAttempt\":\"TRUE\"                                    | true",
+        "\"lastAttempt\":false,\"attemptNumber\":3,\"maxAttempts\":3 | false",
+        "\"lastAttempt\":false,\"last_attempt\":true                 | false",
+        "\"attemptNumber\":3,\"maxAttempts\":3                       | true",
+        "\"attempt_number\":4,\"max_attempts\":3                     | true",
+        "\"attemptNumber\":2,\"maxAttempts\":3                       | false",
+        "\"attemptNumber\":1,\"maxAttempts\":0                       | false",
+        "\"attemptNumber\":null,\"maxAttempts\":1                    | false",
+        "\"attemptNumber\":3                                         | false",
+        "\"lastAttempt\":\"maybe\",\"attemptNumber\":1,\"maxAttempts\":1 | true",
+        "\"status\":\"DISAPPROVE\"                                   | false"
+    })
+    @DisplayName("parse - lastAttempt is the flag, else attemptNumber reaching maxAttempts, else false")
+    void parse_resultMembers_resolveLastAttempt(String members, boolean lastAttempt) {
+        // GIVEN / WHEN
+        AttemptFact fact = parsed(withFields("\"result\":{" + members + "}"));
+
+        // THEN
+        assertEquals(lastAttempt, fact.lastAttempt());
+    }
+
+    @Test
+    @DisplayName("parse - a legacy payload without attempt data is never the last attempt")
+    void parse_legacyWithoutAttemptData_isNotLastAttempt() {
+        // GIVEN / WHEN
+        AttemptFact fact = parsed(LEGACY_SPANISH);
+
+        // THEN
+        assertFalse(fact.lastAttempt());
+        assertNull(fact.challengeType());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "\"challengeType\":\"LLM\"                              | LLM",
+        "\"challenge_type\":\"lives\"                           | LIVES",
+        "\"challengeType\":\" normal \"                         | NORMAL",
+        "\"challengeType\":\"LLM\",\"challenge_type\":\"LIVES\" | LLM",
+        "\"challengeType\":\"\"                                 |",
+        "\"challengeType\":{\"name\":\"LLM\"}                   |"
+    })
+    @DisplayName("parse - the challenge type is read in upper case from both names, null when unreadable")
+    void parse_challengeType_isReadInUpperCase(String members, String challengeType) {
+        // GIVEN / WHEN
+        AttemptFact fact = parsed(withFields(members));
+
+        // THEN
+        assertEquals(challengeType, fact.challengeType());
     }
 
     @ParameterizedTest

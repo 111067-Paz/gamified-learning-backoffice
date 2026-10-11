@@ -8,8 +8,8 @@ import ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration.LlmCalib
 import ar.edu.utn.frc.tup.p4.administration.controllers.llm.provider.LlmProviderController;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.calibration.ActiveModelCalibrationDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderCredentialSummaryDto;
+import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
-import ar.edu.utn.frc.tup.p4.administration.services.IdentityAuditClient;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmActiveCalibrationService;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
@@ -213,7 +213,7 @@ class AuthorizationMatrixIntegrationTest {
     private GlobalParameterService parameterService;
 
     @MockitoBean
-    private IdentityAuditClient identityAuditClient;
+    private AdministrativeAuditQueryService administrativeAuditQueryService;
 
     @MockitoBean
     private IngestionStatsQuery ingestionStatsQuery;
@@ -303,7 +303,7 @@ class AuthorizationMatrixIntegrationTest {
         result.andExpect(status().is(expected));
         if (expected >= 400) {
             result.andExpect(jsonPath("$.status").value(expected));
-            verifyNoInteractions(parameterService, identityAuditClient, ingestionStatsQuery,
+            verifyNoInteractions(parameterService, administrativeAuditQueryService, ingestionStatsQuery,
                     ingestedEventQuery, llmProviderService, llmCalibrationService, readContractService,
                     csatKpiService, reportMetricCatalogService, reportTemplateService);
         }

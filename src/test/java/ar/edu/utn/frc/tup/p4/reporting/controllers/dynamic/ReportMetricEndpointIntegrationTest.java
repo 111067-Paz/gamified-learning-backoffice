@@ -78,8 +78,9 @@ class ReportMetricEndpointIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(15))
+                .andExpect(jsonPath("$.length()").value(16))
                 .andExpect(jsonPath("$[?(@.metric == 'APPROVAL_RATE')].availability").value("AVAILABLE"))
+                .andExpect(jsonPath("$[?(@.metric == 'RESOLUTION_PACE')].availability").value("AVAILABLE"))
                 .andExpect(jsonPath("$[?(@.metric == 'CSAT_SATISFIED_PCT')].availability").value("AWAITING_CONTRACT"))
                 .andExpect(jsonPath("$[?(@.metric == 'AI_TUTOR_USAGE')].availability").value("NOT_PROVIDED"))
                 .andExpect(jsonPath("$[?(@.metric == 'RISK_DISTRIBUTION')].availability").value("AVAILABLE"));
@@ -95,7 +96,7 @@ class ReportMetricEndpointIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(15))
+                .andExpect(jsonPath("$.length()").value(16))
                 .andExpect(jsonPath("$[0].metric").value("ACTIVE_STUDENTS"))
                 .andExpect(jsonPath("$[0].availability").value("AWAITING_CONTRACT"))
                 .andExpect(jsonPath("$[0].note").value("Waiting for the agreed contract with T03."))

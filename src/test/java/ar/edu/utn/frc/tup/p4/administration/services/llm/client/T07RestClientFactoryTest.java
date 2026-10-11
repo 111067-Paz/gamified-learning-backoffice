@@ -13,6 +13,9 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.slf4j.MDC;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
@@ -61,6 +64,7 @@ public class T07RestClientFactoryTest {
     private static final String ASSIGNMENT_PATH = "/model-assignments/TUTOR";
     private static final String ASSIGNMENT_URL = "/api/llm" + ASSIGNMENT_PATH;
     private static final String REQUEST_ID_PATTERN = "[A-Za-z0-9._-]{1,64}";
+    private static final String ADMIN_ID = "3f2c1a9e-7b4d-4e8a-9c21-5d6f0a1b2c3d";
 
     private WireMockServer gateway;
     private ServiceTokenProvider tokenProvider;
@@ -81,6 +85,12 @@ public class T07RestClientFactoryTest {
     void tearDown() {
         gateway.stop();
         MDC.clear();
+        SecurityContextHolder.clearContext();
+    }
+
+    private static void signInAsAdmin() {
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                ADMIN_ID, null, AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
     }
 
     private RestClient newClient() {
@@ -131,6 +141,93 @@ public class T07RestClientFactoryTest {
         // THEN
         gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL))
                 .withHeader(GatewayAuthenticationFilter.HEADER_REQUEST_ID, matching(REQUEST_ID_PATTERN)));
+    }
+
+    @Test
+    @DisplayName("A call started by an ADMIN carries its id as X-Delegated-User")
+    void get_authenticatedAdmin_sendsTheDelegatedUser() {
+        // GIVEN
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(okJson("[]")));
+        signInAsAdmin();
+
+        // WHEN
+        newClient().get().uri(MODELS_PATH).retrieve().toBodilessEntity();
+
+        // THEN
+        gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL))
+                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
+    }
+
+    @Test
+    @DisplayName("A write started by an ADMIN carries X-Delegated-User too")
+    void post_authenticatedAdmin_sendsTheDelegatedUser() {
+        // GIVEN
+        gateway.stubFor(post(urlEqualTo(ACTIVATE_URL)).willReturn(ok()));
+        signInAsAdmin();
+
+        // WHEN
+        newClient().post().uri(ACTIVATE_PATH).retrieve().toBodilessEntity();
+
+        // THEN
+        gateway.verify(postRequestedFor(urlEqualTo(ACTIVATE_URL))
+                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
+    }
+
+    @Test
+    @DisplayName("A call with no user (job or consumer) carries no X-Delegated-User")
+    void get_withoutUser_sendsNoDelegatedUser() {
+        // GIVEN
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(okJson("[]")));
+
+        // WHEN
+        newClient().get().uri(MODELS_PATH).retrieve().toBodilessEntity();
+
+        // THEN
+        gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL))
+                .withoutHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER));
+    }
+
+    @Test
+    @DisplayName("A read retried after a 503 carries X-Delegated-User on every attempt")
+    void get_firstAttemptUnavailable_retriesWithTheDelegatedUser() {
+        // GIVEN
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).inScenario("busy")
+                .whenScenarioStateIs(Scenario.STARTED).willSetStateTo("recovered")
+                .willReturn(aResponse().withStatus(503)));
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).inScenario("busy")
+                .whenScenarioStateIs("recovered").willReturn(okJson("[]")));
+        signInAsAdmin();
+
+        // WHEN
+        newClient().get().uri(MODELS_PATH).retrieve().toBodilessEntity();
+
+        // THEN
+        // both attempts carry the ADMIN
+        gateway.verify(2, getRequestedFor(urlEqualTo(MODELS_URL))
+                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
+    }
+
+    @Test
+    @DisplayName("A call repeated with a renewed token after a 401 keeps X-Delegated-User")
+    void get_peerRejectsExpiredToken_repeatsWithTheDelegatedUser() {
+        // GIVEN
+        when(tokenProvider.tokenFor(AUDIENCE, SCOPE)).thenReturn("tok-old", "tok-new");
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).withHeader("Authorization", equalTo("Bearer tok-old"))
+                .willReturn(aResponse().withStatus(401)));
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).withHeader("Authorization", equalTo("Bearer tok-new"))
+                .willReturn(okJson("[]")));
+        signInAsAdmin();
+
+        // WHEN
+        newClient().get().uri(MODELS_PATH).retrieve().toBodilessEntity();
+
+        // THEN
+        // the call with the expired token and its repetition with the renewed one carry the same ADMIN
+        gateway.verify(2, getRequestedFor(urlEqualTo(MODELS_URL))
+                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
+        gateway.verify(getRequestedFor(urlEqualTo(MODELS_URL))
+                .withHeader("Authorization", equalTo("Bearer tok-new"))
+                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
     }
 
     @Test

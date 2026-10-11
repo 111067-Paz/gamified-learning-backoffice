@@ -307,11 +307,14 @@ class TeacherPanelRlsIntegrationTest {
                 userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
     }
 
+    // passed and failed are settled challenges: the approval rate of the panel
+    // reads the challenge counters (V30), and the attempt ones match them here.
     private void insertStudent(String courseId, String studentId, int passed, int failed, String riskLevel) {
         jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
                 courseId, studentId);
-        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
-                        + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, ?, ?, ?, ?)",
-                courseId, studentId, passed + failed, passed, failed, riskLevel);
+        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (course_id, student_id, attempts, "
+                        + "passed, failed, challenges_passed, challenges_failed, risk_level) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                courseId, studentId, passed + failed, passed, failed, passed, failed, riskLevel);
     }
 }
