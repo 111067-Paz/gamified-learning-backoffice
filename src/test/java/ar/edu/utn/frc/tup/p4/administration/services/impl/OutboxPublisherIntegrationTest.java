@@ -232,12 +232,12 @@ public class OutboxPublisherIntegrationTest {
     }
 
     private String envelope(String eventId, String paramKey, int eventVersion) {
-        return "{\"eventId\":\"" + eventId
-                + "\",\"eventType\":\"GLOBAL_CONFIGURATION_CHANGED\""
-                + ",\"eventVersion\":" + eventVersion
+        return "{\"event_id\":\"" + eventId
+                + "\",\"event_type\":\"GLOBAL_CONFIGURATION_CHANGED\""
+                + ",\"event_version\":" + eventVersion
                 + ",\"timestamp\":\"2026-09-21T14:30:00Z\""
                 + ",\"producer\":\"tema-12-backoffice-service\""
-                + ",\"payload\":{\"paramKey\":\"" + paramKey + "\"}}";
+                + ",\"payload\":{\"param_key\":\"" + paramKey + "\"}}";
     }
 
     private OutboxMessage outboxRow(String paramKey, String payload,

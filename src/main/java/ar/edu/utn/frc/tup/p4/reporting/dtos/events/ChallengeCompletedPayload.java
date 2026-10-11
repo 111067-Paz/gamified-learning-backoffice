@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.events;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.Map;
 
@@ -24,16 +25,27 @@ import java.util.Map;
 @SuppressWarnings("PMD.CommentSize")
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record ChallengeCompletedPayload(
+        @JsonProperty("intento_id")
         String intentoId,
+        @JsonProperty("desafio_id")
         String desafioId,
+        @JsonProperty("student_id")
         String studentId,
+        @JsonProperty("course_id")
         String courseId,
+        @JsonProperty("resultado")
         String resultado,
+        @JsonProperty("tiempo_resolucion_segundos")
         Integer tiempoResolucionSegundos,
+        @JsonProperty("intentos_realizados")
         Integer intentosRealizados,
+        @JsonProperty("uso_tutor_ia")
         Boolean usoTutorIa,
+        @JsonProperty("cantidad_consultas_ia")
         Integer cantidadConsultasIa,
+        @JsonProperty("xp_ganada")
         Integer xpGanada,
+        @JsonProperty("parametros_aplicados")
         Map<String, Object> parametrosAplicados
 ) {
 }

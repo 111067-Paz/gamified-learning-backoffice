@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.dtos.audit;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -25,16 +26,19 @@ public class AuditKafkaEventDto<T> {
     /**
      * Unique event identifier (UUID).
      */
+    @JsonProperty("event_id")
     private String eventId;
 
     /**
      * Name/type of the event, e.g. "PARAMETER_CHANGED".
      */
+    @JsonProperty("event_type")
     private String eventType;
 
     /**
      * Version of the event contract.
      */
+    @JsonProperty("event_version")
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Builder.Default
     private Integer eventVersion = 1;

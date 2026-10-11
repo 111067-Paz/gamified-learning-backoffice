@@ -71,8 +71,8 @@ public class ChallengeOutcomeParser {
             return Optional.empty();
         }
 
-        String courseId = firstText(payload, "courseId", "id_course");
-        String studentId = firstText(payload, "userId", "id_user", "studentId");
+        String courseId = firstText(payload, "course_id", "courseId", "id_course");
+        String studentId = firstText(payload, "student_id", "userId", "id_user", "studentId");
         if (courseId == null || studentId == null) {
             log.warn("Skipping {} eventId={}: no course or student", event.getEventType(), event.getEventId());
             return Optional.empty();

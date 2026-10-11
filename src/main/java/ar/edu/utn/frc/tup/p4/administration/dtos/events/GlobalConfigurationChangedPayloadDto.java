@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.events;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;
 import lombok.Getter;
 
@@ -13,9 +14,9 @@ public class GlobalConfigurationChangedPayloadDto {
 
     /**
      * Parameter identifier in the registry, e.g. "PAR-01". Serialized as
-     * "paramKey", the field name fixed by the global parameters contract
-     * for every parameter.
+     * "param_key", conforming to the contratos-kafka v8 standard.
      */
+    @JsonProperty("param_key")
     private final String paramKey;
 
     /**
@@ -32,11 +33,13 @@ public class GlobalConfigurationChangedPayloadDto {
     /**
      * Version before the change, or null when the parameter had no previous version.
      */
+    @JsonProperty("previous_version")
     private final Integer previousVersion;
 
     /**
      * Identifier of the user who made the change.
      */
+    @JsonProperty("actor_id")
     private final String actorId;
 
     /**
@@ -48,5 +51,6 @@ public class GlobalConfigurationChangedPayloadDto {
      * Identifier that correlates the event with the HTTP request that produced it,
      * or null when the change was not made through a request.
      */
+    @JsonProperty("correlation_id")
     private final String correlationId;
 }

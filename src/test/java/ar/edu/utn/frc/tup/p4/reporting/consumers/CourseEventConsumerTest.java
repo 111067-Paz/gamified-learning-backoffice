@@ -33,16 +33,16 @@ class CourseEventConsumerTest {
     private static final String TOPIC = "courses.events";
     private static final String CONSUMER_NAME = "courses-lifecycle-consumer";
     private static final String ROSTER_UPDATED_ENVELOPE = "{"
-            + "\"eventId\":\"29d0e1f2-a3b4-4567-89cd-012345678901\",\"eventType\":\"ROSTER_UPDATED\","
-            + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:25:00Z\",\"producer\":\"tema-02-cursos\","
-            + "\"payload\":{\"courseId\":\"cur-2026-2w2\",\"action\":\"ENROLL\",\"studentId\":\"alu-9843\"}}";
+            + "\"event_id\":\"29d0e1f2-a3b4-4567-89cd-012345678901\",\"event_type\":\"ROSTER_UPDATED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-09-19T15:25:00Z\",\"producer\":\"tema-02-cursos\","
+            + "\"payload\":{\"course_id\":\"cur-2026-2w2\",\"action\":\"ENROLL\",\"student_id\":\"alu-9843\"}}";
     private static final String SURVEY_SUBMITTED_ENVELOPE = "{"
-            + "\"eventId\":\"3ae1f2a3-b4c5-4678-90de-123456789012\",\"eventType\":\"SURVEY_SUBMITTED\","
-            + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:30:00Z\",\"producer\":\"tema-02-cursos\","
-            + "\"payload\":{\"courseId\":\"cur-2026-2w2\",\"satisfaccionGeneral\":4.5}}";
+            + "\"event_id\":\"3ae1f2a3-b4c5-4678-90de-123456789012\",\"event_type\":\"SURVEY_SUBMITTED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-09-19T15:30:00Z\",\"producer\":\"tema-02-cursos\","
+            + "\"payload\":{\"course_id\":\"cur-2026-2w2\",\"satisfaccion_general\":4.5}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
-    private static final String MISSING_EVENT_TYPE = "{\"eventId\":\"4b1e2c3d-0004-4a5b-8c6d-000000000004\",\"payload\":{}}";
-    private static final String MISSING_EVENT_ID = "{\"eventType\":\"ROSTER_UPDATED\",\"payload\":{}}";
+    private static final String MISSING_EVENT_TYPE = "{\"event_id\":\"4b1e2c3d-0004-4a5b-8c6d-000000000004\",\"payload\":{}}";
+    private static final String MISSING_EVENT_ID = "{\"event_type\":\"ROSTER_UPDATED\",\"payload\":{}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;

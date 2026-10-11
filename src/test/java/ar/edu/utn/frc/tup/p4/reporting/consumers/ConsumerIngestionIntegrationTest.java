@@ -132,7 +132,7 @@ class ConsumerIngestionIntegrationTest {
 
         // WHEN it is published to challenges.events
         publish(CHALLENGES_TOPIC, MESSAGE_KEY, envelope(eventId, "CHALLENGE_COMPLETED",
-                CHALLENGE_ENGINE_PRODUCER, "{\"courseId\":\"c-1\",\"xpGanada\":10,\"nivel\":2}"));
+                CHALLENGE_ENGINE_PRODUCER, "{\"course_id\":\"c-1\",\"xp_ganada\":10,\"nivel\":2}"));
 
         // THEN it is stored for the challenge consumer and the T03 counter counts one processed event
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
@@ -149,7 +149,7 @@ class ConsumerIngestionIntegrationTest {
         // GIVEN the same envelope published twice
         String eventId = UUID.randomUUID().toString();
         String value = envelope(eventId, "CHALLENGE_COMPLETED", CHALLENGE_ENGINE_PRODUCER,
-                "{\"courseId\":\"c-1\",\"xpGanada\":10,\"nivel\":2}");
+                "{\"course_id\":\"c-1\",\"xp_ganada\":10,\"nivel\":2}");
 
         // WHEN both records arrive
         publish(CHALLENGES_TOPIC, MESSAGE_KEY, value);
@@ -190,9 +190,9 @@ class ConsumerIngestionIntegrationTest {
 
         // WHEN a valid accounting event is published, followed by a challenge control
         publish(ACCOUNTING_TOPIC, MESSAGE_KEY, envelope(economyEventId, "BALANCE_CREDITED",
-                ACCOUNTING_PRODUCER, "{\"studentId\":\"u-1\",\"courseId\":\"c-1\",\"amount\":100,\"totalBalance\":350}"));
+                ACCOUNTING_PRODUCER, "{\"student_id\":\"u-1\",\"course_id\":\"c-1\",\"amount\":100,\"total_balance\":350}"));
         publish(CHALLENGES_TOPIC, MESSAGE_KEY, envelope(controlEventId, "CHALLENGE_COMPLETED",
-                CHALLENGE_ENGINE_PRODUCER, "{\"courseId\":\"c-1\",\"xpGanada\":10,\"nivel\":2}"));
+                CHALLENGE_ENGINE_PRODUCER, "{\"course_id\":\"c-1\",\"xp_ganada\":10,\"nivel\":2}"));
 
         // THEN the control proves the consumers are up, and the accounting event was never consumed
         await().atMost(ACCEPT_TIMEOUT).untilAsserted(() ->
@@ -226,9 +226,9 @@ class ConsumerIngestionIntegrationTest {
      */
     private static String envelope(String eventId, String eventType, String producer, String payloadJson) {
         return "{"
-                + "\"eventId\":\"" + eventId + "\","
-                + "\"eventType\":\"" + eventType + "\","
-                + "\"eventVersion\":1,"
+                + "\"event_id\":\"" + eventId + "\","
+                + "\"event_type\":\"" + eventType + "\","
+                + "\"event_version\":1,"
                 + "\"timestamp\":\"2026-10-04T15:00:00Z\","
                 + "\"producer\":\"" + producer + "\","
                 + "\"payload\":" + payloadJson

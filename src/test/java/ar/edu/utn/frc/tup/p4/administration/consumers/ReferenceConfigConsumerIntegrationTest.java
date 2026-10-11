@@ -88,12 +88,12 @@ class ReferenceConfigConsumerIntegrationTest {
      */
     private String envelope(String eventId, String paramKey, int version) {
         return String.format("{"
-                + "\"eventId\":\"%s\","
-                + "\"eventType\":\"GLOBAL-CONFIGURATION-CHANGED\","
-                + "\"eventVersion\":1,"
+                + "\"event_id\":\"%s\","
+                + "\"event_type\":\"GLOBAL_CONFIGURATION_CHANGED\","
+                + "\"event_version\":1,"
                 + "\"timestamp\":\"2026-09-20T12:00:00Z\","
                 + "\"producer\":\"tema-12-backoffice-service\","
-                + "\"payload\":{\"paramKey\":\"%s\",\"version\":%d}"
+                + "\"payload\":{\"param_key\":\"%s\",\"version\":%d}"
                 + "}", eventId, paramKey, version);
     }
 

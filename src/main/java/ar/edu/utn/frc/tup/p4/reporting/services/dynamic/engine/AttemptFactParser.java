@@ -40,10 +40,10 @@ public class AttemptFactParser {
     public static final List<String> EVENT_TYPES = List.of(CHALLENGE_COMPLETED, CHALLENGE_ABORTED);
 
     /** Course id: contract name, then the one used until 2026-10-04. */
-    private static final List<String> COURSE_PATHS = List.of("/courseId", "/id_course");
+    private static final List<String> COURSE_PATHS = List.of("/course_id", "/courseId", "/id_course");
 
     /** Student id: contract name, then legacy names. */
-    private static final List<String> STUDENT_PATHS = List.of("/userId", "/id_user", "/studentId");
+    private static final List<String> STUDENT_PATHS = List.of("/student_id", "/userId", "/id_user", "/studentId");
 
     /** Challenge id: contract name, then legacy names. */
     private static final List<String> CHALLENGE_PATHS =

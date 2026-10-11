@@ -36,12 +36,12 @@ class RawEnvelopeIngestorTest {
     private static final String TOPIC = "accounting.events";
     private static final String TEAM = "T08";
     private static final String CONSUMER_NAME = "economy-transactions-consumer";
-    private static final String VALID_ENVELOPE = "{\"eventId\":\"" + EVENT_ID + "\",\"eventType\":\"BALANCE_CHANGED\","
-            + "\"eventVersion\":1,\"timestamp\":\"2026-09-26T12:00:00Z\",\"producer\":\"tema-08-banco\","
-            + "\"payload\":{\"studentId\":\"alu-1\",\"balance\":120}}";
+    private static final String VALID_ENVELOPE = "{\"event_id\":\"" + EVENT_ID + "\",\"event_type\":\"BALANCE_CHANGED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-09-26T12:00:00Z\",\"producer\":\"tema-08-banco\","
+            + "\"payload\":{\"student_id\":\"alu-1\",\"balance\":120}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
-    private static final String MISSING_EVENT_ID = "{\"eventType\":\"BALANCE_CHANGED\",\"payload\":{}}";
-    private static final String MISSING_EVENT_TYPE = "{\"eventId\":\"" + EVENT_ID + "\",\"payload\":{}}";
+    private static final String MISSING_EVENT_ID = "{\"event_type\":\"BALANCE_CHANGED\",\"payload\":{}}";
+    private static final String MISSING_EVENT_TYPE = "{\"event_id\":\"" + EVENT_ID + "\",\"payload\":{}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
@@ -207,7 +207,7 @@ class RawEnvelopeIngestorTest {
     void ingest_envelopeWithoutPayload_stillProcessed() {
         // GIVEN
         when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
-        String withoutPayload = "{\"eventId\":\"" + EVENT_ID + "\",\"eventType\":\"BALANCE_CHANGED\"}";
+        String withoutPayload = "{\"event_id\":\"" + EVENT_ID + "\",\"event_type\":\"BALANCE_CHANGED\"}";
 
         // WHEN
         ingestor.ingest(record(withoutPayload), TEAM, CONSUMER_NAME);
