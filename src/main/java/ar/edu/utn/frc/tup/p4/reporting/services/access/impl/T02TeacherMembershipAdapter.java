@@ -59,7 +59,8 @@ public class T02TeacherMembershipAdapter implements TeacherMembershipPort {
             logRejection(rejected, courseId, teacherId);
             return false;
         } catch (RestClientException unavailable) {
-            log.warn("T02 is unavailable, failing closed for {} in {}", teacherId, courseId, unavailable);
+            log.warn("T02 is unavailable, failing closed for {} in {}: {}", teacherId, courseId,
+                    unavailable.getMessage());
             return false;
         } catch (ServiceTokenException noToken) {
             log.error("No service token for T02, failing closed for {} in {}", teacherId, courseId, noToken);

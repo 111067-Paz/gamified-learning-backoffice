@@ -36,6 +36,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -389,6 +390,25 @@ class T02TeacherMembershipAdapterTest {
 
         // THEN
         assertFalse(member, "a network failure fails closed");
+    }
+
+    @Test
+    @DisplayName("A T02 outage is logged as one warning line without the stack trace")
+    void isMember_connectionReset_logsWarningWithoutStackTrace() {
+        // GIVEN
+        gateway.stubFor(get(urlPathEqualTo(membershipUrl(COURSE_ID)))
+                .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+
+        // WHEN
+        newAdapter().isMember(COURSE_ID, TEACHER_ID);
+
+        // THEN
+        ILoggingEvent warning = logs.list.stream()
+                .filter(event -> event.getLevel() == Level.WARN)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("expected a WARN line for the outage"));
+        assertTrue(warning.getFormattedMessage().contains("unavailable"), "says T02 is unavailable");
+        assertNull(warning.getThrowableProxy(), "one line per request, no stack trace");
     }
 
     @Test
