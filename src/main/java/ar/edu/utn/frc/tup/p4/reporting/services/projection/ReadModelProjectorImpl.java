@@ -347,6 +347,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         CohortStudentId key = new CohortStudentId(outcome.courseId(), outcome.studentId());
         StudentActivitySummary summary = summaries.computeIfAbsent(key, id -> loadOrCreate(id, created));
         countVerdict(summary, outcome.verdict());
+        countLives(summary, outcome);
         challengeSettler.settle(outcome, summary, settled);
         OffsetDateTime completedAt = outcome.completedAt();
         if (completedAt != null
@@ -371,6 +372,19 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         } else if (verdict == ChallengeVerdict.DISAPPROVED) {
             summary.setAttempts(summary.getAttempts() + 1);
             summary.setFailed(summary.getFailed() + 1);
+        }
+    }
+
+    /**
+     * Adds a spent life when the attempt consumed one (resources.subtractLive).
+     * An attempt that does not spend a life leaves the counter untouched.
+     *
+     * @param summary the student's counters
+     * @param outcome the normalized outcome
+     */
+    static void countLives(StudentActivitySummary summary, ChallengeOutcome outcome) {
+        if (outcome.subtractLive()) {
+            summary.setLivesExhausted(summary.getLivesExhausted() + 1);
         }
     }
 

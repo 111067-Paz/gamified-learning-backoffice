@@ -14,6 +14,7 @@ import java.time.OffsetDateTime;
  *     allows: a failure then fails the challenge (PRD RF-DES-07)
  * @param verdict how the attempt counts
  * @param completedAt when the attempt closed
+ * @param subtractLive whether the attempt consumed a life (resources.subtractLive)
  */
 @SuppressWarnings("PMD.CommentSize")
 public record ChallengeOutcome(
@@ -23,7 +24,8 @@ public record ChallengeOutcome(
         String challengeType,
         boolean lastAttempt,
         ChallengeVerdict verdict,
-        OffsetDateTime completedAt
+        OffsetDateTime completedAt,
+        boolean subtractLive
 ) {
 
     /**
@@ -36,6 +38,6 @@ public record ChallengeOutcome(
      * @param closedAt when the attempt closed
      */
     public ChallengeOutcome(String course, String student, ChallengeVerdict attemptVerdict, OffsetDateTime closedAt) {
-        this(course, student, null, null, false, attemptVerdict, closedAt);
+        this(course, student, null, null, false, attemptVerdict, closedAt, false);
     }
 }

@@ -65,7 +65,7 @@ class ChallengeSettlerTest {
 
     private static ChallengeOutcome attempt(String challengeId, String type, ChallengeVerdict verdict,
             boolean lastAttempt) {
-        return new ChallengeOutcome("c-1", "u-1", challengeId, type, lastAttempt, verdict, CLOSED_AT);
+        return new ChallengeOutcome("c-1", "u-1", challengeId, type, lastAttempt, verdict, CLOSED_AT, false);
     }
 
     @Test
