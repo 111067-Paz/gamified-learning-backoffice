@@ -85,7 +85,7 @@ public class ClientCredentialsTokenProviderTest {
     }
 
     @Test
-    @DisplayName("tokenFor sends the client_credentials request with the mandatory audience")
+    @DisplayName("tokenFor sends the client_credentials request in snake_case with the mandatory audience")
     void tokenFor_firstCall_postsClientCredentialsWithAudience() {
         // GIVEN
         stubToken("{\"access_token\":\"tok-1\",\"expires_in\":600}");
@@ -98,8 +98,8 @@ public class ClientCredentialsTokenProviderTest {
         gateway.verify(postRequestedFor(urlEqualTo(TOKEN_PATH))
                 .withHeader("Content-Type", containing("application/json"))
                 .withRequestBody(equalToJson("""
-                        {"clientId":"backoffice-service","clientSecret":"test-secret",
-                         "grantType":"client_credentials","scope":"llm.golden-set.manage",
+                        {"client_id":"backoffice-service","client_secret":"test-secret",
+                         "grant_type":"client_credentials","scope":"llm.golden-set.manage",
                          "audience":"llm-service"}
                         """)));
     }
