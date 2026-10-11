@@ -27,8 +27,8 @@ final class StructureRules {
     }
 
     /**
-     * Puts the XP of difficulties or levels in ascending order. A value
-     * that cannot be ordered comes back as sent, so validate() reports it.
+     * Writes whole decimals as integers (1000.0 as 1000). It never reorders
+     * the XP: validate() rejects values that do not grow.
      *
      * @param key parameter key
      * @param value new value as sent
@@ -36,8 +36,7 @@ final class StructureRules {
      */
     static Object normalize(String key, Object value) {
         return switch (key) {
-            case "PAR-09" -> LevelCurveOrdering.normalize(value);
-            case "PAR-01", "PAR-02" -> DifficultyXpRules.normalize(value);
+            case "PAR-01", "PAR-02", "PAR-09" -> XpValueRules.wholeNumbersAsLong(value);
             default -> value;
         };
     }

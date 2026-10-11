@@ -112,7 +112,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
                 .orElseThrow(() -> new ParameterNotFoundException(key));
 
-        // XP of difficulties and levels is sorted before the checks.
+        // Whole decimals (1000.0) are written as integers before the checks.
         Object newValue = ParameterValueRules.normalize(key, request.getValue());
         ParameterValueRules.validate(key, newValue);
 

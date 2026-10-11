@@ -1,12 +1,15 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Rules of the level curve (PAR-09): XP that increases with each level. */
 final class LevelCurveRules {
@@ -41,7 +44,7 @@ final class LevelCurveRules {
                     ValueRulesSupport.LEVEL_CURVE + key + ") format must be an array or map of levels");
         }
         if (xpInOrder.size() > MAX_LEVELS) {
-            throw new InvalidParameterValueException(
+            throw new BusinessRuleViolationException(
                     ValueRulesSupport.LEVEL_CURVE + key + ") allows at most " + MAX_LEVELS + " levels");
         }
         requireStrictlyIncreasing(key, xpInOrder);
@@ -58,11 +61,11 @@ final class LevelCurveRules {
         List<Long> xp = new ArrayList<>();
         for (Object level : list) {
             Object raw = level instanceof Map<?, ?> levelObject
-                    ? levelObject.get(LevelCurveOrdering.LEVEL_XP_FIELD) : level;
+                    ? levelObject.get(LevelCurveKeys.LEVEL_XP_FIELD) : level;
             if (raw == null) {
                 throw new InvalidParameterValueException(ValueRulesSupport.LEVEL_CURVE + key
                         + ") each level must be a number or an object with "
-                        + LevelCurveOrdering.LEVEL_XP_FIELD);
+                        + LevelCurveKeys.LEVEL_XP_FIELD);
             }
             xp.add(XpValueRules.requireWholeXp(key, raw, MAX_LEVEL_XP));
         }
@@ -78,9 +81,14 @@ final class LevelCurveRules {
      */
     private static List<Long> xpInNumberOrder(String key, Map<?, ?> map) {
         List<Map.Entry<Integer, Object>> levels = new ArrayList<>();
+        Set<Integer> seenNumbers = new HashSet<>();
         for (Map.Entry<?, ?> entry : map.entrySet()) {
             // A single level has nothing to be ordered against: no number needed.
             int number = map.size() == 1 ? 0 : levelNumber(key, entry.getKey());
+            if (!seenNumbers.add(number)) {
+                throw new BusinessRuleViolationException(
+                        ValueRulesSupport.LEVEL_CURVE + key + ") has two levels with the same number");
+            }
             levels.add(new AbstractMap.SimpleEntry<>(number, entry.getValue()));
         }
         levels.sort(Comparator.comparingInt(Map.Entry::getKey));
@@ -99,7 +107,7 @@ final class LevelCurveRules {
      * @return the level number
      */
     private static int levelNumber(String key, Object levelKey) {
-        Integer number = LevelCurveOrdering.levelNumberOrNull(levelKey);
+        Integer number = LevelCurveKeys.levelNumberOrNull(levelKey);
         if (number == null) {
             throw new InvalidParameterValueException(ValueRulesSupport.LEVEL_CURVE + key
                     + ") level key " + levelKey + " must end with the level number, e.g. level_1");
@@ -116,7 +124,7 @@ final class LevelCurveRules {
     private static void requireStrictlyIncreasing(String key, List<Long> xpInOrder) {
         for (int i = 1; i < xpInOrder.size(); i++) {
             if (xpInOrder.get(i) <= xpInOrder.get(i - 1)) {
-                throw new InvalidParameterValueException(ValueRulesSupport.LEVEL_CURVE + key
+                throw new BusinessRuleViolationException(ValueRulesSupport.LEVEL_CURVE + key
                         + ") XP must increase strictly from one level to the next");
             }
         }

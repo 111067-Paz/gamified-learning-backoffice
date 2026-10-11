@@ -170,7 +170,7 @@ class ParameterValueRulesTest {
     @DisplayName("A composite parameter needs a non-empty JSON object")
     void validate_mapStructure_needsNonEmptyObject() {
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-01", Map.of("easy", 100)));
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-01", Map.of("easy", 100, "medium", 250, "hard", 500)));
         assertRejected("Value structure for PAR-01 cannot be empty",
                 () -> ParameterValueRules.validate("PAR-01", Map.of()));
         assertRejected("Value format for PAR-01 must be a valid JSON object or map",
@@ -317,7 +317,7 @@ class ParameterValueRulesTest {
                 Arguments.of("PAR-09", List.of(), "Level curve (PAR-09) cannot be empty"),
                 Arguments.of("PAR-09", Map.of(), "Level curve (PAR-09) cannot be empty"),
                 Arguments.of("PAR-09", "flat", "Level curve (PAR-09) format must be an array or map of levels"),
-                Arguments.of("PAR-01", Map.of("k", 1), null),
+                Arguments.of("PAR-01", Map.of("easy", 1, "medium", 2, "hard", 3), null),
                 Arguments.of("PAR-01", Map.of(), "Value structure for PAR-01 cannot be empty"),
                 Arguments.of("PAR-01", 1, "Value format for PAR-01 must be a valid JSON object or map"));
     }

@@ -14,8 +14,8 @@ public final class ParameterValueRules {
     }
 
     /**
-     * Sorts the XP of PAR-01, PAR-02 and PAR-09 in ascending order; other
-     * keys come back as sent. Call it before validate().
+     * Writes whole XP as integers in PAR-01, PAR-02 and PAR-09, so consumers
+     * get no decimals. It never reorders. Call it before validate().
      *
      * @param key parameter key, e.g. PAR-01
      * @param value new value, free JSON
