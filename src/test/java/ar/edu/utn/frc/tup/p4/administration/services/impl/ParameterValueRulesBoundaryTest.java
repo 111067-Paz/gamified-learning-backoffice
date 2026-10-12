@@ -21,14 +21,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * Equivalence partitions and boundary values of PAR-14 (Golden Set tolerance read by T07)
  * and PAR-12 (lives read by T08), task 07-T4 (#4523). The shapes come from Skill Hub:
  * {@code {"average", "dimension"}} with 0 < average <= dimension <= 100, and
- * {@code {"initialLives", "maxLives"}} integers with 0 <= initialLives <= maxLives.
+ * {@code {"initial_lives", "max_lives"}} integers with 0 <= initial_lives <= max_lives.
  */
 @Tag("unit")
 @DisplayName("ParameterValueRules - PAR-14 and PAR-12 boundaries")
 class ParameterValueRulesBoundaryTest {
 
     private static final String PAR14_RANGE = "Value for PAR-14 must satisfy 0 < average <= dimension <= 100";
-    private static final String PAR12_RANGE = "Value for PAR-12 must satisfy 0 <= initialLives <= maxLives (integers)";
+    private static final String PAR12_RANGE = "Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives (integers)";
 
     private static void assertRejected(String key, Object value, String expectedMessage) {
         InvalidParameterValueException ex = assertThrows(InvalidParameterValueException.class,
@@ -45,8 +45,8 @@ class ParameterValueRulesBoundaryTest {
 
     private static Map<String, Object> lives(Object initialLives, Object maxLives) {
         Map<String, Object> value = new HashMap<>();
-        value.put("initialLives", initialLives);
-        value.put("maxLives", maxLives);
+        value.put("initial_lives", initialLives);
+        value.put("max_lives", maxLives);
         return value;
     }
 
@@ -148,7 +148,7 @@ class ParameterValueRulesBoundaryTest {
 
     @ParameterizedTest(name = "PAR-12 accepts {0}")
     @MethodSource("validLives")
-    @DisplayName("PAR-12 accepts integers with 0 <= initialLives <= maxLives")
+    @DisplayName("PAR-12 accepts integers with 0 <= initial_lives <= max_lives")
     void validate_par12InsideRange_isAccepted(String partition, Map<String, Object> value) {
         // WHEN / THEN
         assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12", value), partition);
@@ -163,13 +163,13 @@ class ParameterValueRulesBoundaryTest {
     }
 
     @Test
-    @DisplayName("PAR-12 without initialLives is rejected naming the field")
+    @DisplayName("PAR-12 without initial_lives is rejected naming the field")
     void validate_par12MissingInitialLives_isRejected() {
         // GIVEN
-        Map<String, Object> value = Map.of("maxLives", 3);
+        Map<String, Object> value = Map.of("max_lives", 3);
 
         // WHEN / THEN
-        assertRejected("PAR-12", value, "Value for PAR-12 is missing field 'initialLives'");
+        assertRejected("PAR-12", value, "Value for PAR-12 is missing field 'initial_lives'");
     }
 
     @Test

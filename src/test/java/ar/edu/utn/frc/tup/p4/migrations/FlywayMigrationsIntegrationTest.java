@@ -60,15 +60,47 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V30")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV30() {
+    @DisplayName("Every migration applies on an empty database, up to V31")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV31() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("30", migrateResult.targetSchemaVersion);
+        assertEquals("31", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V31 renames the PAR-12 keys to snake_case as version 2 and records it in the history")
+    void migrate_v31_renamesPar12KeysAsNewVersion() throws SQLException {
+        // GIVEN
+        String current = "SELECT value ->> 'initial_lives' AS initial_lives, value ->> 'max_lives' AS max_lives, "
+                + "value ? 'initialLives' OR value ? 'maxLives' AS has_camel_case, version "
+                + "FROM administration.global_parameter WHERE param_key = 'PAR-12'";
+        String history = "SELECT version, value ? 'initial_lives' AS snake_case "
+                + "FROM administration.global_parameter_history WHERE param_key = 'PAR-12' ORDER BY version";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(current)) {
+                assertTrue(resultSet.next(), "PAR-12 must stay seeded");
+                assertEquals("3", resultSet.getString("initial_lives"));
+                assertEquals("3", resultSet.getString("max_lives"));
+                assertFalse(resultSet.getBoolean("has_camel_case"), "V31 must drop the camelCase keys");
+                assertEquals(2, resultSet.getInt("version"));
+            }
+            try (ResultSet resultSet = statement.executeQuery(history)) {
+                assertTrue(resultSet.next(), "the V24 seed keeps its history row");
+                assertEquals(1, resultSet.getInt("version"));
+                assertFalse(resultSet.getBoolean("snake_case"), "the history keeps the old value as it was");
+                assertTrue(resultSet.next(), "V31 must record the new version in the history");
+                assertEquals(2, resultSet.getInt("version"));
+                assertTrue(resultSet.getBoolean("snake_case"));
+                assertFalse(resultSet.next(), "V31 records exactly one new version");
+            }
+        }
     }
 
     @Test
@@ -181,7 +213,6 @@ class FlywayMigrationsIntegrationTest {
             }
             assertEquals(6, values.size(), "V24 must leave every Skill Hub parameter seeded");
             assertTrue(values.get("PAR-14").contains("average"), "PAR-14 must use the average key");
-            assertTrue(values.get("PAR-12").contains("initialLives"), "PAR-12 must use initialLives");
             assertEquals("T10", getConsumers("PAR-08", connection));
         }
     }

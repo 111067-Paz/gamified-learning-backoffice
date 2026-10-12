@@ -256,6 +256,32 @@ class StructureRulesTest {
     }
 
     @Test
+    @DisplayName("The seeded XP of PAR-01 (V2) is valid")
+    void validate_seededPar01_accepted() {
+        // GIVEN: the value PAR-01 has since V2
+        Map<String, Integer> seed = new LinkedHashMap<>();
+        seed.put("easy", 100);
+        seed.put("medium", 250);
+        seed.put("hard", 500);
+
+        // WHEN / THEN
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-01", seed));
+    }
+
+    @Test
+    @DisplayName("The seeded XP of PAR-02 (V2) is valid")
+    void validate_seededPar02_accepted() {
+        // GIVEN: the value PAR-02 has since V2
+        Map<String, Integer> seed = new LinkedHashMap<>();
+        seed.put("low", 10);
+        seed.put("medium", 20);
+        seed.put("high", 30);
+
+        // WHEN / THEN
+        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-02", seed));
+    }
+
+    @Test
     @DisplayName("The seeded level curve of V2 (five levels) is valid")
     void validate_seededLevelCurve_accepted() {
         // GIVEN: the value PAR-09 has since V2

@@ -132,10 +132,11 @@ class GlobalParameterServiceIntegrationTest {
     }
 
     /**
-     * GET PAR-12: after V24 the lives are seeded with the Skill Hub initialLives/maxLives shape.
+     * GET PAR-12: V24 seeds the lives and V31 renames their keys to snake_case
+     * as a new version (issue #164).
      */
     @Test
-    @DisplayName("PAR-12 is seeded with the initialLives/maxLives shape of Skill Hub")
+    @DisplayName("PAR-12 is served with the initial_lives/max_lives keys, as version 2")
     void findByKey_livesParameter_returnsInitialAndMaxLivesShape() {
         // GIVEN the migrated seed
 
@@ -145,11 +146,12 @@ class GlobalParameterServiceIntegrationTest {
         // THEN
         assertThat(result.getValue())
                 .asInstanceOf(MAP)
-                .containsKeys("initialLives", "maxLives")
-                .extractingByKey("initialLives", INTEGER).isEqualTo(3);
+                .containsOnlyKeys("initial_lives", "max_lives")
+                .extractingByKey("initial_lives", INTEGER).isEqualTo(3);
         assertThat(result.getValue())
                 .asInstanceOf(MAP)
-                .extractingByKey("maxLives", INTEGER).isEqualTo(3);
+                .extractingByKey("max_lives", INTEGER).isEqualTo(3);
+        assertThat(result.getVersion()).isEqualTo(2);
     }
 
     /**
