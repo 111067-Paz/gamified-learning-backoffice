@@ -693,6 +693,34 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("update stores PAR-12 sent as 3.0 as the integer 3")
+    void update_par12WholeDecimals_storesIntegers() {
+        // GIVEN a PAR-12 update whose lives arrive as decimals
+        String key = "PAR-12";
+        GlobalParameter param12 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(Map.of("initial_lives", 3, "max_lives", 3))
+                .version(1)
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(Map.of("initial_lives", 2.0, "max_lives", 5.0))
+                .reason("Lives as decimals")
+                .build();
+        when(idempotencyKeyGuard.findCached("idem-whole")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param12));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.update(key, request, "idem-whole", "admin");
+
+        // THEN the saved value holds integers, so the GET and the event serve the same type
+        ArgumentCaptor<GlobalParameter> savedCaptor = ArgumentCaptor.forClass(GlobalParameter.class);
+        verify(globalParameterRepository).saveAndFlush(savedCaptor.capture());
+        assertEquals(Map.of("initial_lives", 2L, "max_lives", 5L), savedCaptor.getValue().getValue());
+    }
+
+    @Test
     @DisplayName("update with a null previous value snapshots a null old value")
     void update_nullPreviousValue_snapshotsNullOldValue() {
         // GIVEN a parameter whose current value is null
