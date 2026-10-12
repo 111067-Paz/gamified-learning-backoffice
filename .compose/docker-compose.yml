@@ -104,6 +104,14 @@ services:
       EUREKA_URL: ${EUREKA_URL:-http://eureka-server:8761/eureka/}
       SPRING_CONFIG_IMPORT: ${SPRING_CONFIG_IMPORT:-optional:file:/run/secrets/app.env[.properties]}
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-1.0}
+      # Pertenencia docente con T02 (DEVELOPMENT.md, "Pertenencia docente con T02"). Encenderla solo
+      # con SERVICE_CLIENT_SECRET cargado en .compose/.env (ignorado por Git): sin el secreto, la app
+      # no arranca. GATEWAY_URL tiene que apuntar al Gateway de la plataforma.
+      REPORTING_T02_MEMBERSHIP_ENABLED: ${REPORTING_T02_MEMBERSHIP_ENABLED:-false}
+      GATEWAY_URL: ${GATEWAY_URL:-http://localhost:8080}
+      # Si se monta /run/secrets (Vault, abajo), quitar esta línea: una variable presente y vacía
+      # le gana al archivo importado y taparía el secreto de Vault.
+      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SECRET:-}
     # Montura opcional para secretos renderizados por Vault Agent en despliegue (team-secrets-in-vault):
     # volumes:
     #   - /run/secrets:/run/secrets:ro

@@ -245,7 +245,7 @@ Si el rol está configurado pero el usuario no lo tiene concedido, cada reporte 
 - **Todo servicio de reportes nuevo declara `@Transactional(readOnly = true)`.** Si no lo hace, igual se fija el curso, pero con un superusuario la RLS no aplica.
 - **Los procesos sin request aplican el alcance ellos mismos**, al principio de cada transacción que toca estas tablas, con `TenantContext.apply(...)`. El worker de exportaciones usa el alcance que se autorizó al crear el trabajo, dentro de una transacción de solo lectura. El proyector del read model y su recálculo de riesgo usan `ReportScope.all()`, también cuando escriben: sin alcance, con un usuario que no es superusuario, sus escrituras violan la política y sus lecturas no ven filas. La futura ingesta de las encuestas de T02 (`survey_summary`) sigue la misma regla.
 
-Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida; en los tests con H2 está apagada), `reporting.access.rls-role` (`REPORTING_RLS_ROLE`, por defecto `backoffice_rls`) y `reporting.access.t02-membership-enabled` (`REPORTING_T02_MEMBERSHIP_ENABLED`, apagada hasta que cierre el contrato C3 con T02).
+Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida; en los tests con H2 está apagada), `reporting.access.rls-role` (`REPORTING_RLS_ROLE`, por defecto `backoffice_rls`) y `reporting.access.t02-membership-enabled` (`REPORTING_T02_MEMBERSHIP_ENABLED`, apagada por defecto y encendida por entorno; ver la sección siguiente).
 
 ### Pertenencia docente con T02 (Cursos)
 
@@ -255,11 +255,20 @@ Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.
 
 - **Es miembro** solo si T02 responde `200` con `active = true` y un `role` que esté en `teacher-roles` (por defecto `PROFESSOR` y `PROFESSOR_READ_ONLY`). Este endpoint solo conoce asignaciones docentes, así que un alumno nunca llega a ser miembro. T02 responde `404` si la cohorte no existe o está inactiva y si el usuario no tiene asignación activa; las cohortes `ARCHIVED` con asignación activa responden `200`, así que un PROFESOR sigue leyendo una cohorte archivada.
 - **Falla cerrada:** un `403`, un `404` (el caso normal de "no es docente de esa cohorte"), un `5xx`, un timeout, un cuerpo ilegible o un token que no se pudo obtener dan `false` (el PROFESOR recibe 403, nunca 500). Un `id` que no sea un UUID canónico se rechaza sin llamar a T02. Solo se reintentan las lecturas (una vez ante 502, 503 o 504).
-- **Para activarlo** hacen falta cuatro cosas fuera del código: (1) que `backoffice-service` pida `course.teaching-membership.read` en sus `needs` del registro de la plataforma (`tpi-integration.yml` ya lo declara), (2) que `app.integration.service-client.client-id` y `client-secret` estén provisionados (si faltan, el arranque falla con el flag en `true`), (3) que el T02 desplegado incluya el endpoint `teaching-memberships` (PR #102 de T02, ya en su `develop`; solo lo alcanzan servicios con rol `MS` y ese scope) y (4) que T02 declare `course.teaching-membership.read` en sus `offers` de `tpi-integration.yml` (hoy su `develop` no lo lista; los scopes que el Backoffice le pide a T07 sí están en los `offers` de T07). Al encenderlo, probá con un docente real de una cohorte: si siempre da 403, mirá primero el `warn` del log (scope o token) y después `T02_BASE_PATH`, porque un 404 del Gateway por una ruta mal puesta se ve igual que un "no es docente".
+- **Para activarlo** hacen falta cuatro cosas fuera del código. Estado al 12/10:
+  1. **`needs` de `backoffice-service` en el registro de la plataforma** (`tpi-integration.yml` ya lo declara): pedido en `tpi-system-compose#208`. Hasta que Identidad dé el alta y vuelva a sembrar el cliente, el token no sale y el PROFESOR sigue en 403.
+  2. **Secreto del cliente de servicio provisionado.** La app lo lee de `SERVICE_CLIENT_SECRET` o, si no está, de `APP_CLIENT_SECRET`, que es el nombre que usan el template `.tpi/platform` y su Vault Agent (lo mismo con `SERVICE_CLIENT_ID` y `APP_CLIENT_ID`). Si falta, el arranque falla con el flag en `true`.
+  3. ✅ **Endpoint `teaching-memberships` en T02:** ya está en `main` de `tpi-course`. Solo lo alcanzan servicios con rol `MS` y ese scope.
+  4. ✅ **T02 ofrece `course.teaching-membership.read`** en el registro de la plataforma.
+- **Cómo encenderlo:** el flag queda en `false` por defecto y se enciende por entorno, nunca en el código.
+  - **Despliegue de la plataforma** (`.tpi/platform`): `REPORTING_T02_MEMBERSHIP_ENABLED=true` en su `.env`; el secreto lo inyecta Vault en `/run/secrets/app.env`.
+  - **Local** (`.compose`): copiá `.compose/.env.example` a `.compose/.env` (ignorado por Git) y completá `REPORTING_T02_MEMBERSHIP_ENABLED=true`, `GATEWAY_URL` y `SERVICE_CLIENT_SECRET`. El secreto nunca se escribe en un archivo versionado.
+- **Al encenderlo,** probá con un docente real de una cohorte: si siempre da 403, mirá primero el `warn` del log (scope o token) y después `T02_BASE_PATH`, porque un 404 del Gateway por una ruta mal puesta se ve igual que un "no es docente".
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Enciende el adaptador real |
+| `SERVICE_CLIENT_SECRET` (o `APP_CLIENT_SECRET`) | vacío | Secreto del cliente de servicio; por Vault o por un `.env` ignorado, nunca versionado |
 | `T02_BASE_PATH` | `/api/course` | Ruta base de T02 detrás del Gateway |
 | `T02_AUDIENCE` | `course-service` | Audience del token de servicio |
 | `T02_MEMBERSHIP_SCOPE` | `course.teaching-membership.read` | Scope del token |
