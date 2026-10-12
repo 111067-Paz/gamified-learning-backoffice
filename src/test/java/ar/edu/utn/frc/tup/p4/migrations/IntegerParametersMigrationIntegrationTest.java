@@ -71,7 +71,8 @@ class IntegerParametersMigrationIntegrationTest {
     void migrate_v33_writesPar12AsIntegers() throws SQLException {
         // GIVEN
         String current = "SELECT jsonb_typeof(value -> 'initial_lives') AS initial_type, "
-                + "jsonb_typeof(value -> 'max_lives') AS max_type, value::text AS body, version "
+                + "jsonb_typeof(value -> 'max_lives') AS max_type, value::text AS body, version, "
+                + "value = '{\"initial_lives\": 3, \"max_lives\": 3}'::jsonb AS same_fields "
                 + "FROM administration.global_parameter WHERE param_key = 'PAR-12'";
 
         // WHEN
@@ -83,8 +84,8 @@ class IntegerParametersMigrationIntegrationTest {
             assertTrue(resultSet.next(), "PAR-12 must stay seeded");
             assertEquals("number", resultSet.getString("initial_type"));
             assertEquals("number", resultSet.getString("max_type"));
-            assertFalse(resultSet.getString("body").contains("3.0"), "no decimal may be left");
-            assertFalse(resultSet.getString("body").contains("\"3\""), "no text may be left");
+            assertTrue(resultSet.getBoolean("same_fields"), "both keys stay, with the value 3");
+            assertEquals("{\"max_lives\": 3, \"initial_lives\": 3}", resultSet.getString("body"));
             assertEquals(3, resultSet.getInt("version"));
         }
     }
@@ -159,7 +160,9 @@ class IntegerParametersMigrationIntegrationTest {
         // GIVEN
         String current = "SELECT param_key, value::text AS body, version, "
                 + "jsonb_typeof(value -> 'avatarBorder') AS border_type, "
-                + "jsonb_typeof(value -> 'badgeGlow') AS glow_type "
+                + "jsonb_typeof(value -> 'badgeGlow') AS glow_type, "
+                + "value = '{\"avatarBorder\": 150, \"badgeGlow\": 300, \"titleColor\": 500}'::jsonb "
+                + "AS same_fields "
                 + "FROM administration.global_parameter WHERE param_key IN ('PAR-03', 'PAR-07') "
                 + "ORDER BY param_key";
 
@@ -174,8 +177,9 @@ class IntegerParametersMigrationIntegrationTest {
             assertTrue(resultSet.next(), "PAR-07 must stay seeded");
             assertEquals("number", resultSet.getString("border_type"));
             assertEquals("number", resultSet.getString("glow_type"));
-            assertFalse(resultSet.getString("body").contains("150.0"), "no decimal may be left");
-            assertFalse(resultSet.getString("body").contains("\"300\""), "no text may be left");
+            assertTrue(resultSet.getBoolean("same_fields"), "every price stays, with its value");
+            assertEquals("{\"badgeGlow\": 300, \"titleColor\": 500, \"avatarBorder\": 150}",
+                    resultSet.getString("body"));
             assertEquals(2, resultSet.getInt("version"));
         }
     }
@@ -184,35 +188,48 @@ class IntegerParametersMigrationIntegrationTest {
     @DisplayName("Running V33 twice more on one connection changes nothing and leaves no temporary function")
     void migrate_v33_isIdempotent() throws SQLException, IOException {
         // GIVEN
-        String versions = "SELECT version FROM administration.global_parameter WHERE param_key = 'PAR-12'";
-        int before;
-        try (Connection connection = openConnection();
-             Statement statement = connection.createStatement();
-             ResultSet resultSet = statement.executeQuery(versions)) {
-            assertTrue(resultSet.next());
-            before = resultSet.getInt("version");
-        }
-
-        // WHEN the V33 script runs twice over the normalized rows, in one session as Flyway does:
-        // the second run fails with "function already exists" if the first leaves its pg_temp functions
+        String before = readState();
         String script;
         try (InputStream in = IntegerParametersMigrationIntegrationTest.class
                 .getResourceAsStream("/db/migration/" + V33_SCRIPT)) {
             assertNotNull(in, V33_SCRIPT + " must be on the classpath");
             script = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
+
+        // WHEN the V33 script runs twice over the normalized rows, in one session as Flyway does
+        int temporaryFunctions;
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement()) {
             statement.execute(script);
             statement.execute(script);
+            try (ResultSet resultSet = statement.executeQuery("SELECT count(*) FROM pg_proc p "
+                    + "WHERE p.pronamespace = pg_my_temp_schema() "
+                    + "AND p.proname IN ('whole_int', 'whole_fields')")) {
+                assertTrue(resultSet.next());
+                temporaryFunctions = resultSet.getInt(1);
+            }
         }
 
-        // THEN
+        // THEN no version moves, no history row is added and the DROP FUNCTION lines left nothing behind
+        assertEquals(before, readState());
+        assertEquals(0, temporaryFunctions, "V33 must drop its pg_temp functions");
+    }
+
+    /**
+     * Reads the versions of the rows V33 touched and the size of the history.
+     *
+     * @return the versions of PAR-06, PAR-07 and PAR-12 and the history row count, as one text
+     * @throws SQLException if the database is not reachable
+     */
+    private static String readState() throws SQLException {
+        String state = "SELECT string_agg(param_key || '=' || version, ',' ORDER BY param_key) "
+                + "|| ';history=' || (SELECT count(*) FROM administration.global_parameter_history) "
+                + "FROM administration.global_parameter WHERE param_key IN ('PAR-06', 'PAR-07', 'PAR-12')";
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
-             ResultSet resultSet = statement.executeQuery(versions)) {
+             ResultSet resultSet = statement.executeQuery(state)) {
             assertTrue(resultSet.next());
-            assertEquals(before, resultSet.getInt("version"));
+            return resultSet.getString(1);
         }
     }
 

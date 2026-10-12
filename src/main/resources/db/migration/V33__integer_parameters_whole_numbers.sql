@@ -9,6 +9,14 @@
 -- hace nada, asi que correrla otra vez es inocua. Como en V31 y V32, deja una version nueva con
 -- su fila de historial: los consumidores congelan la version, asi que el valor nuevo no puede
 -- reutilizar el numero anterior.
+--
+-- No hace exactamente lo mismo que ValueRulesSupport.wholeNumbersAsLong (el normalize de la API):
+--   * whole_fields mira un solo nivel del objeto; Java recorre mapas y listas a cualquier profundidad.
+--     Las seeds de PAR-03 y PAR-07 son planas, asi que hoy no cambia nada.
+--   * El tope aca es 2^53 - 1 (el entero exacto mas grande de un double JSON); en Java es Long.MAX_VALUE.
+--   * Aca el texto numerico ("3", " -3 ") se convierte, porque es basura vieja que se limpia una sola
+--     vez; la API lo deja como texto para que validate() lo rechace con 400.
+-- La lista de escalares de abajo es la misma que ParameterValueRules.INTEGER_KEYS.
 
 -- Devuelve el entero de un numero sin parte decimal o de un texto numerico con ceros decimales;
 -- cualquier otro valor (3.5, "abc", null, un numero demasiado grande) vuelve igual.
