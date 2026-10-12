@@ -24,6 +24,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -44,7 +45,10 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
     /** Aggregate type for student risk domain events. */
     public static final String AGGREGATE_TYPE_STUDENT_RISK = "StudentRisk";
 
-    /** Risk level label matching CONTRATOS_JSON.md §2.3. */
+    /** Risk level label matching contratos-kafka v8 §4.3.A. */
+    public static final String RISK_LEVEL_HIGH = "HIGH";
+
+    /** Risk level label matching legacy CONTRATOS_JSON.md §2.3. */
     public static final String RISK_LEVEL_CRITICO_ROJO = "CRITICO_ROJO";
 
     /** Scale factor for rounding rates to two decimal places. */
@@ -193,14 +197,24 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
         int failed = summary.getFailed() != null ? summary.getFailed() : 0;
         double failedAttemptsRate = attempts > 0 ? (double) failed / attempts : 0.0;
 
+        double roundedRate = Math.round(failedAttemptsRate * RATE_ROUNDING_SCALE) / RATE_ROUNDING_SCALE;
+
+        List<String> factorList = summary.getRiskFactors() != null && !summary.getRiskFactors().isBlank()
+                ? Arrays.stream(summary.getRiskFactors().split(","))
+                        .map(String::trim)
+                        .filter(s -> !s.isEmpty())
+                        .toList()
+                : List.of();
+
         StudentAtHighRiskEventPayload payload = StudentAtHighRiskEventPayload.builder()
                 .courseId(summary.getCourseId())
                 .studentId(summary.getStudentId())
-                .riskLevel(RISK_LEVEL_CRITICO_ROJO)
+                .riskScore(roundedRate)
+                .riskLevel(RISK_LEVEL_HIGH)
                 .inactivityDays(inactivityDays)
-                .failedAttemptsRate(Math.round(failedAttemptsRate * RATE_ROUNDING_SCALE) / RATE_ROUNDING_SCALE)
-                .riskFactors(summary.getRiskFactors())
-                .suggestedAction("Intervencion docente recomendada")
+                .failedAttemptsRate(roundedRate)
+                .riskFactors(factorList)
+                .recommendedAction("Intervencion docente recomendada")
                 .occurredAt(summary.getRiskComputedAt())
                 .build();
 

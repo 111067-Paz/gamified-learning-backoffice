@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.export;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -12,13 +13,18 @@ import java.util.UUID;
 
 /**
  * Payload published to notifications.events when an export is ready for download.
+ * Conforms to contratos-kafka v8 §4.3.A.
  */
 @Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class ExportReadyEventPayload {
+public final class ExportReadyEventPayload {
+
+    /** Identifier of the target student/user for in-app routing. */
+    @JsonProperty("student_id")
+    private String studentId;
 
     /** Unique identifier of the completed export job. */
     @JsonProperty("export_id")
@@ -33,11 +39,14 @@ public class ExportReadyEventPayload {
     private String courseId;
 
     /** Format of the generated export (e.g. CSV). */
-    private String format;
+    @JsonProperty("export_type")
+    @JsonAlias("format")
+    private String exportType;
 
     /** Relative or absolute URL to download the report file. */
-    @JsonProperty("download_url")
-    private String downloadUrl;
+    @JsonProperty("file_url")
+    @JsonAlias("download_url")
+    private String fileUrl;
 
     /** Timestamp when the download URL expires. */
     @JsonProperty("expires_at")

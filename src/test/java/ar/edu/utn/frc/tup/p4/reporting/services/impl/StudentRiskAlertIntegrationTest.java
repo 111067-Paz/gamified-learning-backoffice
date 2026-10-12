@@ -116,7 +116,7 @@ class StudentRiskAlertIntegrationTest {
         JsonNode payload = envelope.path("payload");
         assertEquals(COURSE, payload.path("course_id").asText());
         assertEquals(STUDENT, payload.path("student_id").asText());
-        assertEquals("CRITICO_ROJO", payload.path("risk_level").asText());
+        assertEquals("HIGH", payload.path("risk_level").asText());
         // #312: IDs without PII. The final field list is coordinated with notifications-service,
         // so this checks that no personal data travels, not the exact field set.
         for (String personalField : PERSONAL_FIELDS) {

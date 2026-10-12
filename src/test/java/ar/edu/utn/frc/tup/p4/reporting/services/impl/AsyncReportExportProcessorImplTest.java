@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
@@ -146,6 +147,11 @@ class AsyncReportExportProcessorImplTest {
         assertEquals("EXPORT_READY", event.getEventType());
         assertEquals(COURSE_ID, event.getPartitionKey());
         assertEquals(TOPIC, event.getTopic());
+        assertTrue(event.getPayload() instanceof ExportReadyEventPayload);
+        ExportReadyEventPayload payload = (ExportReadyEventPayload) event.getPayload();
+        assertEquals("user-1", payload.getStudentId());
+        assertEquals("CSV", payload.getExportType());
+        assertEquals("/api/backoffice/reports/exports/" + jobId + "/download", payload.getFileUrl());
     }
 
     @Test

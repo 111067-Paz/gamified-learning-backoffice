@@ -138,6 +138,23 @@ class ParameterChangeRecorderImplTest {
     }
 
     @Test
+    @DisplayName("record should include contratos-kafka v8 §4.10 fields (new_value, changed_by, changed_at)")
+    void record_cambioValido_incluyeCamposContratosKafkaV8() throws JsonProcessingException {
+        // GIVEN
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 1);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertEquals(5, payload.get("new_value").asInt());
+        assertEquals("usr-admin-1", payload.get("changed_by").asText());
+        assertNotNull(payload.get("changed_at"));
+    }
+
+    @Test
     @DisplayName("record should put the actor and its role in the event payload")
     void record_cambioValido_incluyeActorYRolEnElPayload() throws JsonProcessingException {
         // GIVEN

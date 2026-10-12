@@ -139,11 +139,12 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     private void publishExportReadyEvent(final ExportJob job) {
         final ExportReadyEventPayload payload = ExportReadyEventPayload.builder()
+                .studentId(job.getRequesterId())
                 .exportId(job.getId())
                 .requesterId(job.getRequesterId())
                 .courseId(job.getCourseId())
-                .format(job.getFormat().name())
-                .downloadUrl(job.getDownloadUrl())
+                .exportType(job.getFormat().name())
+                .fileUrl(job.getDownloadUrl())
                 .expiresAt(job.getExpiresAt())
                 .build();
 

@@ -416,6 +416,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      *
      * @param enrollment the enrollment action
      */
+    @SuppressWarnings("PMD.UnusedPrivateMethod")
     private void applyRosterChange(RosterEnrollment enrollment) {
         if (enrollment.action() == RosterAction.UNENROLL) {
             unenroll(enrollment);

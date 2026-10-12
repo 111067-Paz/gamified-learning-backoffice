@@ -124,11 +124,12 @@ class StudentRiskRecomputationServiceImplTest {
         StudentAtHighRiskEventPayload payload = (StudentAtHighRiskEventPayload) event.getPayload();
         assertEquals(COURSE_ID, payload.getCourseId());
         assertEquals(STUDENT_ID, payload.getStudentId());
-        assertEquals("CRITICO_ROJO", payload.getRiskLevel());
+        assertEquals("HIGH", payload.getRiskLevel());
+        assertEquals(0.8, payload.getRiskScore());
         assertEquals(14L, payload.getInactivityDays());
         assertEquals(0.8, payload.getFailedAttemptsRate());
-        assertEquals("INACTIVITY_GT_10_DAYS,FAILURE_RATE_GT_60", payload.getRiskFactors());
-        assertEquals("Intervencion docente recomendada", payload.getSuggestedAction());
+        assertEquals(List.of("INACTIVITY_GT_10_DAYS", "FAILURE_RATE_GT_60"), payload.getRiskFactors());
+        assertEquals("Intervencion docente recomendada", payload.getRecommendedAction());
         assertEquals(FIXED_NOW, payload.getOccurredAt());
     }
 

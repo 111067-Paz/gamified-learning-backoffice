@@ -91,9 +91,13 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
         GlobalConfigurationChangedPayloadDto payload = GlobalConfigurationChangedPayloadDto.builder()
                 .paramKey(savedParameter.getParamKey())
                 .value(savedParameter.getValue())
+                .newValue(savedParameter.getValue())
+                .oldValue(null)
                 .version(savedParameter.getVersion())
                 .previousVersion(previousVersion)
                 .actorId(savedParameter.getUpdatedBy())
+                .changedBy(savedParameter.getUpdatedBy())
+                .changedAt(Instant.now().toString())
                 .role(ACTOR_ROLE)
                 .correlationId(currentRequestId())
                 .build();

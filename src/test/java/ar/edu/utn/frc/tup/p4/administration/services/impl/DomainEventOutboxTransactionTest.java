@@ -80,10 +80,10 @@ class DomainEventOutboxTransactionTest {
         assertEquals(OutboxStatus.PENDING, row.getStatus());
         assertEquals("cohort-2w2", row.getParamKey());
         JsonNode envelope = objectMapper.readTree(row.getPayload());
-        assertEquals("STUDENT_AT_HIGH_RISK", envelope.get("eventType").asText());
+        assertEquals("STUDENT_AT_HIGH_RISK", envelope.get("event_type").asText());
         assertEquals("tema-12-backoffice-service", envelope.get("producer").asText());
         assertEquals("HIGH", envelope.get("payload").get("riskLevel").asText());
-        assertTrue(envelope.has("eventId"));
+        assertTrue(envelope.has("event_id"));
     }
 
     @Test
