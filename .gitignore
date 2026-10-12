@@ -43,6 +43,9 @@ docs/api_doc/swagger.json
 ### Claude / Antigravity tooling ###
 .claude/
 
+### Local compose secrets (copy of .compose/.env.example) ###
+.compose/.env
+
 ### Platform templates ###
 .tpi/platform/.env
 .tpi/platform/.generated/
