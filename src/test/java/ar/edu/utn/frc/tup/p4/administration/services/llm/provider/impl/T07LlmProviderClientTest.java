@@ -633,7 +633,6 @@ class T07LlmProviderClientTest {
         assertEquals(HttpStatus.BAD_GATEWAY, exception.getStatusCode());
     }
 
-
     @Test
     @DisplayName("Discovering models with a disabled credential maps the T07 409 to CONFLICT with its detail")
     void discoverProviderModels_credentialNotActive_throwsConflictWithDetail() {
