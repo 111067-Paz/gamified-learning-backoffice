@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
+import ar.edu.utn.frc.tup.p4.reporting.services.challengeformat.ChallengeFormatProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.projection.ChallengeOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.projection.ChallengeOutcomeParser;
 import ar.edu.utn.frc.tup.p4.reporting.services.projection.ChallengeVerdict;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -15,6 +17,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -47,18 +50,28 @@ class ChallengeEventReadersConsistencyTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    private final AttemptFactParser engineReader = new AttemptFactParser(objectMapper);
+    /** Both readers share it, as in the application. */
+    private final ChallengeFormatProperties formatProperties = new ChallengeFormatProperties();
 
-    private final ChallengeOutcomeParser projectorReader = new ChallengeOutcomeParser(objectMapper);
+    private final AttemptFactParser engineReader = new AttemptFactParser(objectMapper, formatProperties);
 
-    /** Engine contract since 2026-10-04: camelCase ids and a nested result. */
-    private static String contract(String status) {
-        return "{\"userId\":\"u-1\",\"courseId\":\"c-1\",\"result\":{\"status\":\"" + status + "\"}}";
+    private final ChallengeOutcomeParser projectorReader = new ChallengeOutcomeParser(objectMapper, formatProperties);
+
+    // The test events are dated 2026-10-01, so with this cutover they predate it and
+    // both readers also try the old names. The tests about a live event clear it.
+    @BeforeEach
+    void setUp() {
+        formatProperties.setV8Cutover(Instant.parse("2026-10-12T00:00:00Z"));
     }
 
-    /** Format published until 2026-10-04: snake_case ids, kept in the stored history. */
-    private static String beforeCamelCase(String status) {
+    /** Contract v8: snake_case ids and a nested result. */
+    private static String contract(String status) {
         return "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"result\":{\"status\":\"" + status + "\"}}";
+    }
+
+    /** Engine format of 2026-10-04 to v8: camelCase ids and a nested result, kept in the stored history. */
+    private static String camelCase(String status) {
+        return "{\"userId\":\"u-1\",\"courseId\":\"c-1\",\"result\":{\"status\":\"" + status + "\"}}";
     }
 
     private static String legacy(String resultado) {
@@ -71,20 +84,19 @@ class ChallengeEventReadersConsistencyTest {
                 arguments("contract result.status DISAPPROVE", COMPLETED, contract("DISAPPROVE"), "DISAPPROVED"),
                 arguments("contract status in lower case", COMPLETED, contract("approved"), "APPROVED"),
                 arguments("contract status unknown", COMPLETED, contract("PENDING"), "NONE"),
-                arguments("contract without status", COMPLETED, "{\"userId\":\"u-1\",\"courseId\":\"c-1\"}",
+                arguments("contract without status", COMPLETED, "{\"id_user\":\"u-1\",\"id_course\":\"c-1\"}",
                         "NONE"),
-                arguments("until 2026-10-04: snake_case ids", COMPLETED, beforeCamelCase("DISAPPROVE"),
-                        "DISAPPROVED"),
-                arguments("until 2026-10-04: snake_case ids without status", COMPLETED,
-                        "{\"id_user\":\"u-1\",\"id_course\":\"c-1\"}", "NONE"),
+                arguments("before v8: camelCase ids", COMPLETED, camelCase("DISAPPROVE"), "DISAPPROVED"),
+                arguments("before v8: camelCase ids without status", COMPLETED,
+                        "{\"userId\":\"u-1\",\"courseId\":\"c-1\"}", "NONE"),
                 arguments("legacy resultado APROBADO", COMPLETED, legacy("APROBADO"), "APPROVED"),
                 arguments("legacy resultado DESAPROBADO", COMPLETED, legacy("DESAPROBADO"), "DISAPPROVED"),
                 arguments("legacy resultado REPROBADO", COMPLETED, legacy("REPROBADO"), "DISAPPROVED"),
                 arguments("halfway migration: nested result, legacy ids", COMPLETED,
                         "{\"studentId\":\"u-1\",\"courseId\":\"c-1\",\"result\":{\"status\":\"DISAPPROVE\"}}",
                         "DISAPPROVED"),
-                arguments("both names sent: the contract one wins", COMPLETED,
-                        "{\"userId\":\"u-1\",\"id_user\":\"u-old\",\"courseId\":\"c-1\",\"id_course\":\"c-old\","
+                arguments("both names sent: the v8 one wins", COMPLETED,
+                        "{\"id_user\":\"u-1\",\"userId\":\"u-old\",\"id_course\":\"c-1\",\"courseId\":\"c-old\","
                                 + "\"result\":{\"status\":\"DISAPPROVE\"},\"resultado\":\"APROBADO\"}",
                         "DISAPPROVED"),
                 arguments("blank result.status: the legacy resultado fills it", COMPLETED,
@@ -144,7 +156,7 @@ class ChallengeEventReadersConsistencyTest {
     void parse_challengeData_isReadAlikeByBothReaders(String resultMembers, String challengeMembers,
             String challengeId, String challengeType, boolean lastAttempt) {
         // GIVEN
-        String payload = "{\"userId\":\"u-1\",\"courseId\":\"c-1\"," + challengeMembers
+        String payload = "{\"id_user\":\"u-1\",\"id_course\":\"c-1\"," + challengeMembers
                 + ",\"result\":{" + resultMembers + "}}";
 
         // WHEN
@@ -182,21 +194,40 @@ class ChallengeEventReadersConsistencyTest {
         assertTrue(outcome.isEmpty());
     }
 
-    // Known difference 1. The engine keeps reading it because CONTRATOS_JSON
-    // 4.1 documents this legacy format; the projector never did. While T03
-    // publishes it, a report counts the verdict and the panel does not.
+    // Known difference 1 is gone: both readers take the verdict from ChallengeField.STATUS,
+    // which lists the plain-text result among the legacy names. Before the v8 cutover the
+    // report and the panel count it alike.
     @Test
-    @DisplayName("parse - result as a plain text: the engine reads the verdict, the projector does not")
-    void parse_resultAsPlainText_onlyTheEngineReadsTheVerdict() {
+    @DisplayName("parse - legacy result as a plain text: both readers read the verdict")
+    void parse_resultAsPlainText_bothReadTheVerdict() {
         // GIVEN / WHEN
         AttemptFact fact = readByTheEngine(COMPLETED, LEGACY_ENGLISH).orElseThrow();
         ChallengeOutcome outcome = readByTheProjector(COMPLETED, LEGACY_ENGLISH).orElseThrow();
 
         // THEN
         assertEquals(AttemptFact.Verdict.APPROVED, fact.verdict());
-        assertEquals(ChallengeVerdict.NONE, outcome.verdict());
+        assertEquals(ChallengeVerdict.APPROVED, outcome.verdict());
         assertEquals(outcome.courseId(), fact.courseId());
         assertEquals(outcome.studentId(), fact.studentId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"userId\":\"u-1\",\"courseId\":\"c-1\",\"result\":{\"status\":\"APPROVED\"}}",
+        "{\"studentId\":\"u-1\",\"courseId\":\"c-1\",\"resultado\":\"APROBADO\"}"
+    })
+    @DisplayName("parse - a live event in the old names: both readers skip it")
+    void parse_liveEventWithLegacyNames_isSkippedByBothReaders(String payload) {
+        // GIVEN: no cutover configured, every event is live
+        formatProperties.setV8Cutover(null);
+
+        // WHEN
+        Optional<AttemptFact> fact = readByTheEngine(COMPLETED, payload);
+        Optional<ChallengeOutcome> outcome = readByTheProjector(COMPLETED, payload);
+
+        // THEN
+        assertTrue(fact.isEmpty());
+        assertTrue(outcome.isEmpty());
     }
 
     // Known difference 2. A payload stored as a JSON string is decoded once

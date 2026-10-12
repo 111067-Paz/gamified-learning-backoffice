@@ -452,7 +452,7 @@ class ReportRunScopeIsolationIntegrationTest {
     // ingested_event is append-only (a trigger rejects DELETE): the events are
     // loaded once per container and every later load is a no-op.
     private void insertAttempt(String eventId, String courseId, String studentId, String occurredAt) {
-        String payload = ("{\"id_course\": \"%s\", \"id_user\": \"%s\", \"id_challenge\": \"ch-1\", "
+        String payload = ("{\"id_course\": \"%s\", \"id_user\": \"%s\", \"challenge_id\": \"ch-1\", "
                 + "\"result\": {\"status\": \"APPROVED\"}}").formatted(courseId, studentId);
         jdbcTemplate.update("INSERT INTO reporting.ingested_event "
                         + "(event_id, source_team, topic, event_type, producer, occurred_at, payload) "

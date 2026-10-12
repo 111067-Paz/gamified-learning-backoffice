@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProjectionCheckpointRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentActivitySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentChallengeOutcomeRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.challengeformat.ChallengeFormatProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.StudentRiskRecomputationService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -98,7 +99,7 @@ class ReadModelProjectorImplTest {
         ObjectMapper objectMapper = new ObjectMapper();
         projector = new ReadModelProjectorImpl(ingestedEventRepository, projectionCheckpointRepository,
                 studentActivitySummaryRepository, cohortRosterRepository,
-                new ChallengeOutcomeParser(objectMapper), new RosterEnrollmentParser(objectMapper),
+                new ChallengeOutcomeParser(objectMapper, new ChallengeFormatProperties()), new RosterEnrollmentParser(objectMapper),
                 studentRiskRecomputationService, properties, tenantContext,
                 new ChallengeSettler(studentChallengeOutcomeRepository));
         checkpoint = ProjectionCheckpoint.initial(ReadModelProjectorImpl.PROJECTOR_NAME);
@@ -186,13 +187,13 @@ class ReadModelProjectorImplTest {
         verifyNoInteractions(studentRiskRecomputationService);
     }
 
-    /** A closed attempt in the engine's camelCase format, with its challenge data. */
+    /** A closed attempt in the contratos-kafka v8 format, with its challenge data. */
     private static IngestedEvent attempt(String challengeId, String type, String status, boolean lastAttempt,
             int minutesAgo) {
         return event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
-                "{\"userId\":\"u-1\",\"courseId\":\"c-1\",\"challengeId\":\"" + challengeId + "\","
-                        + "\"challengeType\":\"" + type + "\",\"result\":{\"status\":\"" + status + "\","
-                        + "\"lastAttempt\":" + lastAttempt + ",\"completedAt\":\""
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"challenge_id\":\"" + challengeId + "\","
+                        + "\"challenge_type\":\"" + type + "\",\"result\":{\"status\":\"" + status + "\","
+                        + "\"last_attempt\":" + lastAttempt + ",\"completed_at\":\""
                         + NOW.minusMinutes(minutesAgo) + "\"}}",
                 minutesAgo);
     }
@@ -493,7 +494,7 @@ class ReadModelProjectorImplTest {
         // GIVEN
         String longId = "x".repeat(ReadModelProjectorImpl.MAX_ID_LENGTH + 1);
         givenChallengeEvents(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
-                "{\"studentId\":\"" + longId + "\",\"courseId\":\"c-1\",\"resultado\":\"APROBADO\"}", 2));
+                "{\"id_user\":\"" + longId + "\",\"id_course\":\"c-1\",\"result\":{\"status\":\"APPROVED\"}}", 2));
 
         // WHEN
         ProjectionBatchResult result = projector.projectChallengeBatch(NOW, BATCH);
