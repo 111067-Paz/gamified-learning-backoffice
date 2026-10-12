@@ -106,12 +106,18 @@ services:
       MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-1.0}
       # Pertenencia docente con T02 (DEVELOPMENT.md, "Pertenencia docente con T02"). Encenderla solo
       # con SERVICE_CLIENT_SECRET cargado en .compose/.env (ignorado por Git): sin el secreto, la app
-      # no arranca. GATEWAY_URL tiene que apuntar al Gateway de la plataforma.
+      # no arranca.
       REPORTING_T02_MEMBERSHIP_ENABLED: ${REPORTING_T02_MEMBERSHIP_ENABLED:-false}
-      GATEWAY_URL: ${GATEWAY_URL:-http://localhost:8080}
-      # Si se monta /run/secrets (Vault, abajo), quitar esta línea: una variable presente y vacía
-      # le gana al archivo importado y taparía el secreto de Vault.
-      SERVICE_CLIENT_SECRET: ${SERVICE_CLIENT_SECRET:-}
+      # Adentro del contenedor, localhost es el propio backoffice: por defecto se sale al nginx de la
+      # plataforma publicado en el host (127.0.0.1:3000), que rutea /api/** al api-gateway.
+      GATEWAY_URL: ${GATEWAY_URL:-http://host.docker.internal:3000}
+      # Sin valor a propósito: si no está en .compose/.env ni en el shell, la variable no existe en el
+      # contenedor. Con ${...:-} o ${...} viajaría vacía, y para Spring una variable vacía no está
+      # ausente: taparía APP_CLIENT_SECRET y el secreto que Vault deja en /run/secrets/app.env.
+      SERVICE_CLIENT_SECRET:
+    # En Docker Desktop host.docker.internal ya existe; en Linux lo agrega esta entrada.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     # Montura opcional para secretos renderizados por Vault Agent en despliegue (team-secrets-in-vault):
     # volumes:
     #   - /run/secrets:/run/secrets:ro

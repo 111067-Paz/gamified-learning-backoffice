@@ -10,6 +10,7 @@ import org.springframework.core.env.PropertySourcesPropertyResolver;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,8 +27,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  */
 @Tag("unit")
 class ServiceClientPlaceholdersTest {
-
-    private static final Path MAIN_PROPERTIES = Path.of("src", "main", "resources", "application.properties");
 
     private static final String CLIENT_ID = "app.integration.service-client.client-id";
 
@@ -64,35 +63,78 @@ class ServiceClientPlaceholdersTest {
     @Test
     @DisplayName("Without either name the secret stays empty, so the clients are not provisioned")
     void clientSecret_noNameSet_isEmpty() throws IOException {
+        // GIVEN
+        Map<String, Object> environment = Map.of();
+
         // WHEN
-        String secret = resolve(CLIENT_SECRET, Map.of());
+        String secret = resolve(CLIENT_SECRET, environment);
 
         // THEN
         assertEquals("", secret);
     }
 
     @Test
-    @DisplayName("The client id falls back to APP_CLIENT_ID and then to backoffice-service")
-    void clientId_fallbacks_resolveInOrder() throws IOException {
+    @DisplayName("The client id the platform renders as APP_CLIENT_ID reaches the service client")
+    void clientId_onlyAppClientId_isUsed() throws IOException {
+        // GIVEN
+        Map<String, Object> environment = Map.of("APP_CLIENT_ID", "platform-id");
+
         // WHEN
-        String fromPlatform = resolve(CLIENT_ID, Map.of("APP_CLIENT_ID", "platform-id"));
-        String byDefault = resolve(CLIENT_ID, Map.of());
-        String own = resolve(CLIENT_ID, Map.of("SERVICE_CLIENT_ID", "own-id", "APP_CLIENT_ID", "platform-id"));
+        String clientId = resolve(CLIENT_ID, environment);
 
         // THEN
-        assertEquals("platform-id", fromPlatform);
-        assertEquals("backoffice-service", byDefault);
-        assertEquals("own-id", own);
+        assertEquals("platform-id", clientId);
+    }
+
+    @Test
+    @DisplayName("SERVICE_CLIENT_ID wins over APP_CLIENT_ID when both are set")
+    void clientId_bothNamesSet_serviceClientIdWins() throws IOException {
+        // GIVEN
+        Map<String, Object> environment = Map.of(
+                "SERVICE_CLIENT_ID", "own-id",
+                "APP_CLIENT_ID", "platform-id");
+
+        // WHEN
+        String clientId = resolve(CLIENT_ID, environment);
+
+        // THEN
+        assertEquals("own-id", clientId);
+    }
+
+    @Test
+    @DisplayName("Without either name the client id defaults to backoffice-service")
+    void clientId_noNameSet_defaultsToBackofficeService() throws IOException {
+        // GIVEN
+        Map<String, Object> environment = Map.of();
+
+        // WHEN
+        String clientId = resolve(CLIENT_ID, environment);
+
+        // THEN
+        assertEquals("backoffice-service", clientId);
     }
 
     private static String resolve(String key, Map<String, Object> environment) throws IOException {
         Properties properties = new Properties();
-        try (Reader reader = Files.newBufferedReader(MAIN_PROPERTIES, StandardCharsets.UTF_8)) {
+        try (Reader reader = Files.newBufferedReader(mainPropertiesFile(), StandardCharsets.UTF_8)) {
             properties.load(reader);
         }
         MutablePropertySources sources = new MutablePropertySources();
         sources.addFirst(new PropertiesPropertySource("application", properties));
         sources.addFirst(new MapPropertySource("environment", environment));
         return new PropertySourcesPropertyResolver(sources).getProperty(key);
+    }
+
+    // target/test-classes -> module directory -> src/main/resources, so the
+    // test does not depend on the working directory of Maven or the IDE.
+    private static Path mainPropertiesFile() {
+        try {
+            Path testClasses = Path.of(ServiceClientPlaceholdersTest.class.getProtectionDomain().getCodeSource()
+                    .getLocation().toURI());
+            return testClasses.getParent().getParent()
+                    .resolve(Path.of("src", "main", "resources", "application.properties"));
+        } catch (URISyntaxException e) {
+            throw new IllegalStateException("Cannot locate the module of the test classes", e);
+        }
     }
 }

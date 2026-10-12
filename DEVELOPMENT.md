@@ -262,7 +262,7 @@ Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.
   4. ✅ **T02 ofrece `course.teaching-membership.read`** en el registro de la plataforma.
 - **Cómo encenderlo:** el flag queda en `false` por defecto y se enciende por entorno, nunca en el código.
   - **Despliegue de la plataforma** (`.tpi/platform`): `REPORTING_T02_MEMBERSHIP_ENABLED=true` en su `.env`; el secreto lo inyecta Vault en `/run/secrets/app.env`.
-  - **Local** (`.compose`): copiá `.compose/.env.example` a `.compose/.env` (ignorado por Git) y completá `REPORTING_T02_MEMBERSHIP_ENABLED=true`, `GATEWAY_URL` y `SERVICE_CLIENT_SECRET`. El secreto nunca se escribe en un archivo versionado.
+  - **Local** (`.compose`): copiá `.compose/.env.example` a `.compose/.env` (ignorado por Git) y completá `REPORTING_T02_MEMBERSHIP_ENABLED=true` y `SERVICE_CLIENT_SECRET`. El secreto nunca se escribe en un archivo versionado. `GATEWAY_URL` apunta por defecto a `http://host.docker.internal:3000`, el nginx de la plataforma en el host: adentro del contenedor, `localhost` es el propio backoffice. Sin secreto, su línea queda comentada: una variable vacía taparía al secreto de Vault.
 - **Al encenderlo,** probá con un docente real de una cohorte: si siempre da 403, mirá primero el `warn` del log (scope o token) y después `T02_BASE_PATH`, porque un 404 del Gateway por una ruta mal puesta se ve igual que un "no es docente".
 
 | Variable | Por defecto | Para qué |
