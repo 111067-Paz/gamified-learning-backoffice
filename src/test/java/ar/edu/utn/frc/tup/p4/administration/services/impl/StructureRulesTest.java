@@ -433,7 +433,7 @@ class StructureRulesTest {
         sent.put("a", 3);
 
         // WHEN / THEN
-        assertSame(sent, ParameterValueRules.normalize("PAR-03", sent));
+        assertSame(sent, ParameterValueRules.normalize("PAR-14", sent));
         assertNull(ParameterValueRules.normalize("PAR-01", null));
     }
 }
