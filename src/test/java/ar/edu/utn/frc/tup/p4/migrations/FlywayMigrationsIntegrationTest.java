@@ -60,15 +60,45 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V31")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV31() {
+    @DisplayName("Every migration applies on an empty database, up to V32")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV32() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("31", migrateResult.targetSchemaVersion);
+        assertEquals("32", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V32 aligns PAR-09 with the ten PRD levels as version 2 and records it in the history")
+    void migrate_v32_alignsPar09WithTenPrdLevels() throws SQLException {
+        // GIVEN
+        String current = "SELECT value ->> 'level_1' AS level_1, value ->> 'level_10' AS level_10, "
+                + "(SELECT count(*) FROM jsonb_object_keys(value)) AS total_levels, version "
+                + "FROM administration.global_parameter WHERE param_key = 'PAR-09'";
+        String history = "SELECT version, reason FROM administration.global_parameter_history "
+                + "WHERE param_key = 'PAR-09' ORDER BY version";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(current)) {
+                assertTrue(resultSet.next(), "PAR-09 must stay seeded");
+                assertEquals("0", resultSet.getString("level_1"));
+                assertEquals("12000", resultSet.getString("level_10"));
+                assertEquals(10, resultSet.getInt("total_levels"));
+                assertEquals(2, resultSet.getInt("version"));
+            }
+            try (ResultSet resultSet = statement.executeQuery(history)) {
+                assertTrue(resultSet.next(), "the V2 seed keeps its history row");
+                assertEquals(1, resultSet.getInt("version"));
+                assertTrue(resultSet.next(), "V32 must record the new version in the history");
+                assertEquals(2, resultSet.getInt("version"));
+                assertFalse(resultSet.next(), "V32 records exactly one new version");
+            }
+        }
     }
 
     @Test
