@@ -19,7 +19,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpRequest;
@@ -79,34 +78,12 @@ public class T07LlmProviderClient implements LlmProviderClient {
      * @param translator error translator for problem+json responses
      * @param mapper     object mapper for parsing API responses
      */
-    @Autowired
     public T07LlmProviderClient(@Qualifier(T07ClientConfig.T07_REST_CLIENT) RestClient restClient,
                                 T07ErrorTranslator translator,
                                 ObjectMapper mapper) {
         this.t07RestClient = restClient;
         this.errorTranslator = translator;
-        this.objectMapper = mapper != null ? mapper : createDefaultMapper();
-    }
-
-    /**
-     * Convenience constructor creating a default {@link ObjectMapper}.
-     *
-     * @param restClient client bean connecting to T07
-     * @param translator error translator for problem+json responses
-     */
-    public T07LlmProviderClient(RestClient restClient, T07ErrorTranslator translator) {
-        this(restClient, translator, createDefaultMapper());
-    }
-
-    /**
-     * Creates a default ObjectMapper with registered modules.
-     *
-     * @return initialized ObjectMapper
-     */
-    private static ObjectMapper createDefaultMapper() {
-        ObjectMapper mapper = new ObjectMapper();
-        mapper.findAndRegisterModules();
-        return mapper;
+        this.objectMapper = mapper;
     }
 
     /**
