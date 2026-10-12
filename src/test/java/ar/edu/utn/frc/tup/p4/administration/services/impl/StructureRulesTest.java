@@ -192,18 +192,16 @@ class StructureRulesTest {
     }
 
     @Test
-    @DisplayName("A level curve accepts two hundred strictly increasing levels")
-    void validate_twoHundredLevels_accepted() {
-        // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", levelMap(200)));
-    }
+    @DisplayName("A level curve with eleven levels is rejected, as a map or a list (RF-NIV-04)")
+    void validate_elevenLevels_rejected() {
+        // GIVEN
+        List<Integer> elevenLevels = List.of(0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000);
 
-    @Test
-    @DisplayName("A level curve with two hundred and one levels is rejected")
-    void validate_twoHundredAndOneLevels_rejected() {
         // WHEN / THEN
-        assertRuleBroken("allows at most 200 levels",
-                () -> ParameterValueRules.validate("PAR-09", levelMap(201)));
+        assertRuleBroken("allows at most 10 levels",
+                () -> ParameterValueRules.validate("PAR-09", levelMap(11)));
+        assertRuleBroken("allows at most 10 levels",
+                () -> ParameterValueRules.validate("PAR-09", elevenLevels));
     }
 
     @Test
