@@ -14,7 +14,7 @@ public final class ParameterValueRules {
     }
 
     /**
-     * Writes whole numbers as integers (300.0 as 300) in the XP parameters, PAR-12
+     * Writes whole numbers as integers (300.0 as 300) in XP, coins, prices, PAR-12
      * and every INTEGER scalar. It never reorders. Call it before validate().
      *
      * @param key parameter key, e.g. PAR-01
@@ -27,8 +27,8 @@ public final class ParameterValueRules {
         }
         return switch (key) {
             case "PAR-01", "PAR-02", "PAR-09" -> StructureRules.normalize(key, value);
-            case "PAR-12", "PAR-04", "PAR-05", "PAR-06", "PAR-08", "PAR-10", "PAR-11", "PAR-13", "PAR-16",
-                    "PAR-17", "PAR-18", "PAR-19", "PAR-20", "PAR-22", "PAR-23", "PAR-24" ->
+            case "PAR-03", "PAR-07", "PAR-12", "PAR-04", "PAR-05", "PAR-06", "PAR-08", "PAR-10", "PAR-11",
+                    "PAR-13", "PAR-16", "PAR-17", "PAR-18", "PAR-19", "PAR-20", "PAR-22", "PAR-23", "PAR-24" ->
                     XpValueRules.wholeNumbersAsLong(value);
             default -> value;
         };

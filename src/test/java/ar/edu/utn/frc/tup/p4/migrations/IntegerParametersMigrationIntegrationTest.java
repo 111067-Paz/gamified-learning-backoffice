@@ -11,8 +11,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -21,6 +21,7 @@ import java.sql.Statement;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -43,8 +44,8 @@ class IntegerParametersMigrationIntegrationTest {
             new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
 
     /**
-     * Migrates up to V32, leaves dirty values in PAR-12 and PAR-06, and applies V33.
-     * PAR-24 stays as the seed left it (an integer), to prove V33 does not touch it.
+     * Migrates up to V32, leaves dirty values in PAR-12, PAR-06 and PAR-07, and applies V33.
+     * PAR-24 and PAR-03 stay as the seed left them (integers), to prove V33 does not touch them.
      *
      * @throws SQLException if the database is not reachable
      */
@@ -58,6 +59,9 @@ class IntegerParametersMigrationIntegrationTest {
                     + "WHERE param_key = 'PAR-12'");
             statement.executeUpdate("UPDATE administration.global_parameter "
                     + "SET value = '300.0'::jsonb WHERE param_key = 'PAR-06'");
+            statement.executeUpdate("UPDATE administration.global_parameter "
+                    + "SET value = '{\"avatarBorder\": 150.0, \"badgeGlow\": \"300\", \"titleColor\": 500}'::jsonb "
+                    + "WHERE param_key = 'PAR-07'");
         }
         flyway(null).migrate();
     }
@@ -142,7 +146,32 @@ class IntegerParametersMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("Running V33 again changes nothing: no new version appears")
+    @DisplayName("PAR-07 prices stored as a decimal and a text come out as integers; PAR-03 is left alone")
+    void migrate_v33_writesPricesAsIntegers() throws SQLException {
+        // GIVEN
+        String current = "SELECT param_key, value::text AS body, version, "
+                + "jsonb_typeof(value -> 'avatarBorder') AS border_type, "
+                + "jsonb_typeof(value -> 'badgeGlow') AS glow_type "
+                + "FROM administration.global_parameter WHERE param_key IN ('PAR-03', 'PAR-07') "
+                + "ORDER BY param_key";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(current)) {
+            assertTrue(resultSet.next(), "PAR-03 must stay seeded");
+            assertEquals(1, resultSet.getInt("version"), "PAR-03 already held integers");
+            assertTrue(resultSet.next(), "PAR-07 must stay seeded");
+            assertEquals("number", resultSet.getString("border_type"));
+            assertEquals("number", resultSet.getString("glow_type"));
+            assertFalse(resultSet.getString("body").contains("150.0"), "no decimal may be left");
+            assertFalse(resultSet.getString("body").contains("\"300\""), "no text may be left");
+            assertEquals(2, resultSet.getInt("version"));
+        }
+    }
+
+    @Test
+    @DisplayName("Running V33 twice more on one connection changes nothing and leaves no temporary function")
     void migrate_v33_isIdempotent() throws SQLException, IOException {
         // GIVEN
         String versions = "SELECT version FROM administration.global_parameter WHERE param_key = 'PAR-12'";
@@ -154,10 +183,17 @@ class IntegerParametersMigrationIntegrationTest {
             before = resultSet.getInt("version");
         }
 
-        // WHEN the V33 script runs once more over the already normalized rows
-        String script = Files.readString(Path.of("src/main/resources/db/migration/" + V33_SCRIPT));
+        // WHEN the V33 script runs twice over the normalized rows, in one session as Flyway does:
+        // the second run fails with "function already exists" if the first leaves its pg_temp functions
+        String script;
+        try (InputStream in = IntegerParametersMigrationIntegrationTest.class
+                .getResourceAsStream("/db/migration/" + V33_SCRIPT)) {
+            assertNotNull(in, V33_SCRIPT + " must be on the classpath");
+            script = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement()) {
+            statement.execute(script);
             statement.execute(script);
         }
 
