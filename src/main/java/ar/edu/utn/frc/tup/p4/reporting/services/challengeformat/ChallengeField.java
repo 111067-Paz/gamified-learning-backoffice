@@ -43,7 +43,10 @@ public enum ChallengeField {
             "/resolutionTimeSeconds", "/tiempoResolucionSegundos"),
 
     /** XP awarded; resources is a sibling of result. */
-    XP("/resources/xp", "/xpEarned", "/xpGanada");
+    XP("/resources/xp", "/xpEarned", "/xpGanada"),
+
+    /** Whether the attempt consumed a life; the definitive source of a lost life. */
+    SUBTRACT_LIVE("/resources/subtract_live", "/resources/subtractLive");
 
     /** The v8 pointer. */
     private final String current;

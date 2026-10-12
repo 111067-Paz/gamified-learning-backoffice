@@ -14,6 +14,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -101,7 +102,7 @@ class ChallengeOutcomeParserTest {
 
         // THEN
         assertEquals(Optional.of(new ChallengeOutcome("c-1", "u-1", "ch-1", null, false, ChallengeVerdict.APPROVED,
-                OffsetDateTime.of(2026, 10, 1, 11, 50, 0, 0, ZoneOffset.UTC))), outcome);
+                OffsetDateTime.of(2026, 10, 1, 11, 50, 0, 0, ZoneOffset.UTC), false)), outcome);
     }
 
     @Test
@@ -417,7 +418,7 @@ class ChallengeOutcomeParserTest {
         // THEN
         assertEquals(new ChallengeOutcome("22222222-2222-2222-2222-222222222222",
                 "44444444-4444-4444-4444-444444444444", "11111111-1111-1111-1111-111111111111", "NORMAL", false,
-                ChallengeVerdict.APPROVED, V8_INSTANT), outcome.orElseThrow());
+                ChallengeVerdict.APPROVED, V8_INSTANT, false), outcome.orElseThrow());
     }
 
     @Test
@@ -449,7 +450,7 @@ class ChallengeOutcomeParserTest {
         // THEN
         assertEquals(new ChallengeOutcome("22222222-2222-2222-2222-222222222222",
                 "44444444-4444-4444-4444-444444444444", "11111111-1111-1111-1111-111111111111", "NORMAL", false,
-                ChallengeVerdict.NONE, V8_INSTANT), outcome.orElseThrow());
+                ChallengeVerdict.NONE, V8_INSTANT, false), outcome.orElseThrow());
     }
 
     @Test
@@ -520,5 +521,125 @@ class ChallengeOutcomeParserTest {
 
         // THEN
         verify(formatProperties).isLegacy((Instant) null);
+    }
+
+    @Test
+    @DisplayName("Contract resources.subtract_live=true consumes a life")
+    void parse_subtractLiveTrue_isReadFromResources() {
+        // GIVEN
+        IngestedEvent event = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtract_live\":true},"
+                        + "\"result\":{\"status\":\"APPROVED\",\"completed_at\":\"2026-10-01T11:50:00Z\"}}");
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event);
+
+        // THEN
+        assertTrue(outcome.orElseThrow().subtractLive());
+    }
+
+    @Test
+    @DisplayName("Contract resources.subtract_live=false spends no life")
+    void parse_subtractLiveFalse_isReadFromResources() {
+        // GIVEN
+        IngestedEvent event = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtract_live\":false},"
+                        + "\"result\":{\"status\":\"APPROVED\",\"completed_at\":\"2026-10-01T11:50:00Z\"}}");
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event);
+
+        // THEN
+        assertFalse(outcome.orElseThrow().subtractLive());
+    }
+
+    @Test
+    @DisplayName("Legacy events without resources.subtract_live spend no life")
+    void parse_missingSubtractLive_spendsNoLife() {
+        // GIVEN
+        IngestedEvent event = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                contractPayload("APPROVED", "2026-10-01T11:50:00Z"));
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event);
+
+        // THEN
+        assertFalse(outcome.orElseThrow().subtractLive());
+    }
+
+    @Test
+    @DisplayName("An aborted attempt never consumes a life, whatever resources say")
+    void parse_abortedWithSubtractLiveTrue_spendsNoLife() {
+        // GIVEN
+        IngestedEvent event = event(ChallengeOutcomeParser.CHALLENGE_ABORTED,
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtract_live\":true},"
+                        + "\"result\":{\"status\":null}}");
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event);
+
+        // THEN
+        assertFalse(outcome.orElseThrow().subtractLive());
+    }
+
+    @Test
+    @DisplayName("A broken subtract_live value is read as no life spent")
+    void parse_subtractLiveNotBoolean_spendsNoLife() {
+        // GIVEN
+        IngestedEvent event = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtract_live\":\"not-a-boolean\"},"
+                        + "\"result\":{\"status\":\"APPROVED\",\"completed_at\":\"2026-10-01T11:50:00Z\"}}");
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event);
+
+        // THEN
+        assertFalse(outcome.orElseThrow().subtractLive());
+    }
+
+    @Test
+    @DisplayName("An empty resources object is read as no life spent")
+    void parse_emptyResources_spendsNoLife() {
+        // GIVEN
+        IngestedEvent event = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{},"
+                        + "\"result\":{\"status\":\"APPROVED\",\"completed_at\":\"2026-10-01T11:50:00Z\"}}");
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event);
+
+        // THEN
+        assertFalse(outcome.orElseThrow().subtractLive());
+    }
+
+    @Test
+    @DisplayName("Before the cutover, the legacy resources.subtractLive still consumes a life")
+    void parse_legacySubtractLiveTrue_isReadBeforeTheCutover() {
+        // GIVEN
+        stubLegacyEvents();
+        IngestedEvent event = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtractLive\":true},"
+                        + "\"result\":{\"status\":\"APPROVED\"}}");
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event);
+
+        // THEN
+        assertTrue(outcome.orElseThrow().subtractLive());
+    }
+
+    @Test
+    @DisplayName("A live event ignores the legacy resources.subtractLive")
+    void parse_liveSubtractLiveCamelCase_spendsNoLife() {
+        // GIVEN
+        IngestedEvent event = event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtractLive\":true},"
+                        + "\"result\":{\"status\":\"APPROVED\"}}");
+
+        // WHEN
+        Optional<ChallengeOutcome> outcome = parser.parse(event);
+
+        // THEN
+        assertFalse(outcome.orElseThrow().subtractLive());
     }
 }
