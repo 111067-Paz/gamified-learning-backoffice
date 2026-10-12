@@ -91,7 +91,28 @@ public class ChallengeOutcomeParser {
         String challengeType = firstText(payload, "challengeType", "challenge_type");
         return Optional.of(new ChallengeOutcome(courseId, studentId, challengeId,
                 challengeType == null ? null : challengeType.toUpperCase(Locale.ROOT), lastAttemptOf(result),
-                verdictOf(event, status), completedAt));
+                verdictOf(event, status), completedAt,
+                subtractLiveOf(payload, event.getEventType())));
+    }
+
+    // resources.subtractLive is the definitive source of a lost life (T03
+    // contract 9.3): never inferred from lastAttempt, because the reserved
+    // policy can be NEVER, LAST_ATTEMPT or EVERY_ATTEMPT. An aborted attempt
+    // never moves resources, whatever the payload says; a missing flag means
+    // no life was spent (the flag can be absent on legacy events).
+    /**
+     * Whether the attempt consumed a life.
+     *
+     * @param payload the payload object
+     * @param eventType CHALLENGE_COMPLETED or CHALLENGE_ABORTED
+     * @return true only for a completed attempt whose subtractLive is true
+     */
+    static boolean subtractLiveOf(JsonNode payload, String eventType) {
+        if (CHALLENGE_ABORTED.equals(eventType)) {
+            return false;
+        }
+        Boolean flag = bool(text(payload.path("resources"), "subtractLive"));
+        return Boolean.TRUE.equals(flag);
     }
 
     // Same rule as the report engine (AttemptFactParser): the flag decides when

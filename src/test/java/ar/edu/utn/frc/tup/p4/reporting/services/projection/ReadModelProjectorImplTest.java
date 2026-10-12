@@ -123,6 +123,14 @@ class ReadModelProjectorImplTest {
                 minutesAgo);
     }
 
+    private static IngestedEvent completedWithResources(String status, boolean subtractLive, int minutesAgo) {
+        return event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtractLive\":" + subtractLive + "},"
+                        + "\"result\":{\"status\":\"" + status + "\",\"completedAt\":\""
+                        + NOW.minusMinutes(minutesAgo) + "\"}}",
+                minutesAgo);
+    }
+
     private static IngestedEvent enrollment(int minutesAgo) {
         return event(RosterEnrollmentParser.ROSTER_UPDATED,
                 "{\"courseId\":\"c-1\",\"studentId\":\"u-1\",\"enrolledAt\":\"2026-09-01T00:00:00Z\"}",
@@ -184,6 +192,126 @@ class ReadModelProjectorImplTest {
         assertEquals(NOW.minusMinutes(3), summary.getLastActivityAt());
         assertEquals(new ProjectionBatchResult(2, Map.of(KEY, true), false), result);
         verifyNoInteractions(studentRiskRecomputationService);
+    }
+
+    @Test
+    @DisplayName("A completed attempt with resources.subtractLive=true consumes one life")
+    void projectChallengeBatch_subtractLiveTrue_countsOneLife() {
+        // GIVEN
+        givenChallengeEvents(completedWithResources("APPROVED", true, 5));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(1, summary.getLivesExhausted());
+        assertEquals(1, summary.getAttempts());
+    }
+
+    @Test
+    @DisplayName("A completed attempt with resources.subtractLive=false spends no life")
+    void projectChallengeBatch_subtractLiveFalse_countsNoLife() {
+        // GIVEN
+        givenChallengeEvents(completedWithResources("DISAPPROVE", false, 5));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(0, summary.getLivesExhausted());
+        assertEquals(1, summary.getFailed());
+    }
+
+    @Test
+    @DisplayName("Legacy events without resources.subtractLive never consume a life")
+    void projectChallengeBatch_missingResources_countsNoLife() {
+        // GIVEN: the legacy flow sends no resources object
+        givenChallengeEvents(completed("DISAPPROVE", 5));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(0, summary.getLivesExhausted());
+    }
+
+    @Test
+    @DisplayName("Each spent life adds one, so two attempts consuming lives reach two")
+    void projectChallengeBatch_twoLivesSpent_countsTwoLives() {
+        // GIVEN
+        givenChallengeEvents(completedWithResources("APPROVED", true, 9),
+                completedWithResources("DISAPPROVE", true, 3));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(2, summary.getLivesExhausted());
+    }
+
+    @Test
+    @DisplayName("An aborted attempt never counts a life, even with subtractLive=true in the payload")
+    void projectChallengeBatch_abortedWithSubtractLive_countsNoLife() {
+        // GIVEN
+        givenChallengeEvents(event(ChallengeOutcomeParser.CHALLENGE_ABORTED,
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtractLive\":true},"
+                        + "\"result\":{\"status\":null,\"completedAt\":\"" + NOW.minusMinutes(2) + "\"}}",
+                2));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(0, summary.getLivesExhausted());
+        assertEquals(0, summary.getAttempts());
+    }
+
+    @Test
+    @DisplayName("A student with stored lives keeps them and only adds the newly spent ones")
+    void projectChallengeBatch_storedLives_includesStoredAndNew() {
+        // GIVEN
+        StudentActivitySummary existing = new StudentActivitySummary();
+        existing.setCourseId(KEY.getCourseId());
+        existing.setStudentId(KEY.getStudentId());
+        existing.setLivesExhausted(2);
+        givenChallengeEvents(completedWithResources("DISAPPROVE", true, 3));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.of(existing));
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(3, summary.getLivesExhausted());
+    }
+
+    @Test
+    @DisplayName("A summary with a null lives counter survives a life being spent")
+    void countLives_nullCounter_countsOneWithoutFailing() {
+        // GIVEN: the field is nullable on the entity, so a partially loaded row can carry null
+        StudentActivitySummary existing = new StudentActivitySummary();
+        existing.setCourseId(KEY.getCourseId());
+        existing.setStudentId(KEY.getStudentId());
+        existing.setLivesExhausted(null);
+        givenChallengeEvents(completedWithResources("APPROVED", true, 3));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.of(existing));
+
+        // WHEN
+        projector.projectChallengeBatch(NOW, BATCH);
+
+        // THEN
+        StudentActivitySummary summary = savedSummary();
+        assertEquals(1, summary.getLivesExhausted());
     }
 
     /** A closed attempt in the engine's camelCase format, with its challenge data. */
@@ -331,11 +459,11 @@ class ReadModelProjectorImplTest {
     void settlementOf_unidentifiableChallenge_isNull() {
         // GIVEN
         ChallengeOutcome withoutId = new ChallengeOutcome("c-1", "u-1", null, "NORMAL", true,
-                ChallengeVerdict.APPROVED, NOW);
+                ChallengeVerdict.APPROVED, NOW, false);
         ChallengeOutcome tooLong = new ChallengeOutcome("c-1", "u-1", "x".repeat(65), "NORMAL", true,
-                ChallengeVerdict.APPROVED, NOW);
+                ChallengeVerdict.APPROVED, NOW, false);
         ChallengeOutcome legacyType = new ChallengeOutcome("c-1", "u-1", "ch-1", null, false,
-                ChallengeVerdict.APPROVED, NOW);
+                ChallengeVerdict.APPROVED, NOW, false);
 
         // WHEN / THEN: a missing type counts as NORMAL
         assertNull(ChallengeSettler.settlementOf(withoutId));
