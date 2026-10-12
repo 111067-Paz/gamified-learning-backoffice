@@ -1,0 +1,198 @@
+package ar.edu.utn.frc.tup.p4.migrations;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Runs V33 over rows that hold the wrong number type (issue #172). It migrates to V32,
+ * writes the bad values the way an old deployment could have left them, and then applies V33.
+ * It has its own container because the shared one in {@link FlywayMigrationsIntegrationTest}
+ * is already migrated to the last version.
+ */
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+@DisplayName("V33 writes the INTEGER parameters as integers")
+class IntegerParametersMigrationIntegrationTest {
+
+    /** File of the migration under test. */
+    private static final String V33_SCRIPT = "V33__integer_parameters_whole_numbers.sql";
+
+    /** Real PostgreSQL instance, same image as the project compose. */
+    @Container
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
+
+    /**
+     * Migrates up to V32, leaves dirty values in PAR-12 and PAR-06, and applies V33.
+     * PAR-24 stays as the seed left it (an integer), to prove V33 does not touch it.
+     *
+     * @throws SQLException if the database is not reachable
+     */
+    @BeforeAll
+    static void migrateWithDirtyValues() throws SQLException {
+        flyway("32").migrate();
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate("UPDATE administration.global_parameter "
+                    + "SET value = '{\"initial_lives\": \"3\", \"max_lives\": 3.0}'::jsonb "
+                    + "WHERE param_key = 'PAR-12'");
+            statement.executeUpdate("UPDATE administration.global_parameter "
+                    + "SET value = '300.0'::jsonb WHERE param_key = 'PAR-06'");
+        }
+        flyway(null).migrate();
+    }
+
+    @Test
+    @DisplayName("PAR-12 with a text and a decimal comes out as two integers, as a new version")
+    void migrate_v33_writesPar12AsIntegers() throws SQLException {
+        // GIVEN
+        String current = "SELECT jsonb_typeof(value -> 'initial_lives') AS initial_type, "
+                + "jsonb_typeof(value -> 'max_lives') AS max_type, value::text AS body, version "
+                + "FROM administration.global_parameter WHERE param_key = 'PAR-12'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(current)) {
+            assertTrue(resultSet.next(), "PAR-12 must stay seeded");
+            assertEquals("number", resultSet.getString("initial_type"));
+            assertEquals("number", resultSet.getString("max_type"));
+            assertFalse(resultSet.getString("body").contains("3.0"), "no decimal may be left");
+            assertFalse(resultSet.getString("body").contains("\"3\""), "no text may be left");
+            assertEquals(3, resultSet.getInt("version"));
+        }
+    }
+
+    @Test
+    @DisplayName("PAR-12 records the new version in the history")
+    void migrate_v33_recordsPar12InTheHistory() throws SQLException {
+        // GIVEN
+        String history = "SELECT version, reason FROM administration.global_parameter_history "
+                + "WHERE param_key = 'PAR-12' ORDER BY version";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(history)) {
+            assertTrue(resultSet.next(), "the V24 seed keeps its history row");
+            assertEquals(1, resultSet.getInt("version"));
+            assertTrue(resultSet.next(), "V31 keeps its history row");
+            assertEquals(2, resultSet.getInt("version"));
+            assertTrue(resultSet.next(), "V33 must record the new version in the history");
+            assertEquals(3, resultSet.getInt("version"));
+            assertFalse(resultSet.next(), "V33 records exactly one new version");
+        }
+    }
+
+    @Test
+    @DisplayName("A scalar stored as 300.0 comes out as the integer 300, as a new version")
+    void migrate_v33_writesScalarAsInteger() throws SQLException {
+        // GIVEN
+        String current = "SELECT value::text AS body, version FROM administration.global_parameter "
+                + "WHERE param_key = 'PAR-06'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(current)) {
+            assertTrue(resultSet.next(), "PAR-06 must stay seeded");
+            assertEquals("300", resultSet.getString("body"));
+            assertEquals(2, resultSet.getInt("version"));
+        }
+    }
+
+    @Test
+    @DisplayName("A parameter that was already an integer keeps its version and gets no history row")
+    void migrate_v33_leavesIntegersUntouched() throws SQLException {
+        // GIVEN
+        String current = "SELECT value::text AS body, version, "
+                + "(SELECT count(*) FROM administration.global_parameter_history h "
+                + "WHERE h.param_key = 'PAR-24') AS history_rows "
+                + "FROM administration.global_parameter WHERE param_key = 'PAR-24'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(current)) {
+            assertTrue(resultSet.next(), "PAR-24 must stay seeded");
+            assertEquals("30", resultSet.getString("body"));
+            assertEquals(1, resultSet.getInt("version"));
+            assertEquals(1, resultSet.getInt("history_rows"));
+        }
+    }
+
+    @Test
+    @DisplayName("Running V33 again changes nothing: no new version appears")
+    void migrate_v33_isIdempotent() throws SQLException, IOException {
+        // GIVEN
+        String versions = "SELECT version FROM administration.global_parameter WHERE param_key = 'PAR-12'";
+        int before;
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(versions)) {
+            assertTrue(resultSet.next());
+            before = resultSet.getInt("version");
+        }
+
+        // WHEN the V33 script runs once more over the already normalized rows
+        String script = Files.readString(Path.of("src/main/resources/db/migration/" + V33_SCRIPT));
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.execute(script);
+        }
+
+        // THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(versions)) {
+            assertTrue(resultSet.next());
+            assertEquals(before, resultSet.getInt("version"));
+        }
+    }
+
+    /**
+     * Builds Flyway with the same schemas as the application configuration.
+     *
+     * @param target last version to apply, or null for all of them
+     * @return the configured Flyway
+     */
+    private static Flyway flyway(String target) {
+        return Flyway.configure()
+                .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+                .schemas("administration", "reporting")
+                .defaultSchema("administration")
+                .locations("classpath:db/migration")
+                .target(target == null ? "latest" : target)
+                .load();
+    }
+
+    /**
+     * Opens a plain JDBC connection to the container.
+     *
+     * @return an open connection
+     * @throws SQLException if the database is not reachable
+     */
+    private static Connection openConnection() throws SQLException {
+        return DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    }
+}
