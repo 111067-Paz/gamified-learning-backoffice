@@ -247,6 +247,26 @@ Si el rol está configurado pero el usuario no lo tiene concedido, cada reporte 
 
 Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida; en los tests con H2 está apagada), `reporting.access.rls-role` (`REPORTING_RLS_ROLE`, por defecto `backoffice_rls`) y `reporting.access.t02-membership-enabled` (`REPORTING_T02_MEMBERSHIP_ENABLED`, apagada hasta que cierre el contrato C3 con T02).
 
+### Pertenencia docente con T02 (Cursos)
+
+Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.access.t02-membership-enabled=false` (por defecto) responde `FailClosedTeacherMembershipAdapter` y el PROFESOR recibe 403; solo el ADMIN lee. Con `true` responde `T02TeacherMembershipAdapter`, que consulta a T02 (Cursos) por el Gateway:
+
+`GET /api/course/course-cohorts/{id}/teaching-memberships/{userId}` con el token de servicio del Backoffice (audience `course-service`, scope `course.teaching-membership.read`).
+
+- **Es miembro** solo si T02 responde `200` con `active = true` y un `role` que esté en `teacher-roles` (por defecto `PROFESSOR` y `PROFESSOR_READ_ONLY`). Este endpoint solo conoce asignaciones docentes, así que un alumno nunca llega a ser miembro. T02 responde `404` si la cohorte no existe o está inactiva y si el usuario no tiene asignación activa; las cohortes `ARCHIVED` con asignación activa responden `200`, así que un PROFESOR sigue leyendo una cohorte archivada.
+- **Falla cerrada:** un `403`, un `404` (el caso normal de "no es docente de esa cohorte"), un `5xx`, un timeout, un cuerpo ilegible o un token que no se pudo obtener dan `false` (el PROFESOR recibe 403, nunca 500). Un `id` que no sea un UUID canónico se rechaza sin llamar a T02. Solo se reintentan las lecturas (una vez ante 502, 503 o 504).
+- **Para activarlo** hacen falta cuatro cosas fuera del código: (1) que `backoffice-service` pida `course.teaching-membership.read` en sus `needs` del registro de la plataforma (`tpi-integration.yml` ya lo declara), (2) que `app.integration.service-client.client-id` y `client-secret` estén provisionados (si faltan, el arranque falla con el flag en `true`), (3) que el T02 desplegado incluya el endpoint `teaching-memberships` (PR #102 de T02, ya en su `develop`; solo lo alcanzan servicios con rol `MS` y ese scope) y (4) que T02 declare `course.teaching-membership.read` en sus `offers` de `tpi-integration.yml` (hoy su `develop` no lo lista; los scopes que el Backoffice le pide a T07 sí están en los `offers` de T07). Al encenderlo, probá con un docente real de una cohorte: si siempre da 403, mirá primero el `warn` del log (scope o token) y después `T02_BASE_PATH`, porque un 404 del Gateway por una ruta mal puesta se ve igual que un "no es docente".
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Enciende el adaptador real |
+| `T02_BASE_PATH` | `/api/course` | Ruta base de T02 detrás del Gateway |
+| `T02_AUDIENCE` | `course-service` | Audience del token de servicio |
+| `T02_MEMBERSHIP_SCOPE` | `course.teaching-membership.read` | Scope del token |
+| `T02_TEACHER_ROLES` | `PROFESSOR,PROFESSOR_READ_ONLY` | Roles de cohorte que cuentan como docente |
+| `T02_CONNECT_TIMEOUT_MS` / `T02_READ_TIMEOUT_MS` | `2000` / `2500` | Timeouts de la consulta |
+| `T02_MAX_READ_ATTEMPTS` / `T02_RETRY_BACKOFF_MS` | `2` / `200` | Intentos de una lectura y pausa entre ellos |
+
 ---
 
 ## 🚨 Alertas Internas Configurables (HU14, V23)
