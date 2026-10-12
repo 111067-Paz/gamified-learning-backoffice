@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine;
 
+import ar.edu.utn.frc.tup.p4.reporting.services.challengeformat.ChallengeFormatProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @Tag("unit")
 class AttemptFactParserTest {
@@ -61,7 +66,52 @@ class AttemptFactParserTest {
              "aiQueriesCount":3,"xpEarned":240}
             """;
 
-    private final AttemptFactParser parser = new AttemptFactParser(new ObjectMapper());
+    /** CHALLENGE_COMPLETED of contratos-kafka v8 (tpi-engine-challenge#211), payload only. */
+    private static final String V8_COMPLETED = """
+            {"resources":{"coins":10.0,"xp":50,"add_live":false,"subtract_live":false,"active_item":[]},
+             "id_user":"44444444-4444-4444-4444-444444444444",
+             "id_course":"22222222-2222-2222-2222-222222222222",
+             "id_node":"33333333-3333-3333-3333-333333333333",
+             "id_attempt":"55555555-5555-5555-5555-555555555555",
+             "challenge_id":"11111111-1111-1111-1111-111111111111","challenge_version":3,
+             "challenge_type":"NORMAL","content_type":"THEORETICAL","difficulty":"MEDIUM","mandatory":true,
+             "performed_by_user_id":"44444444-4444-4444-4444-444444444444","performed_by_role":"STUDENT",
+             "result":{"status":"APPROVED","score":85,"completed_at":"2026-10-11T20:59:58Z","late":false,
+                       "attempt_number":1,"resolution_time":312.5,"started_at":"2026-10-11T20:54:45Z",
+                       "submitted_at":"2026-10-11T20:59:57Z","approval_threshold":60,"max_attempts":3,
+                       "last_attempt":false,"closure_reason":null,"closure_detail":null}}
+            """;
+
+    /** CHALLENGE_ABORTED of v8: the same payload with no verdict and a closure reason. */
+    private static final String V8_ABORTED = """
+            {"resources":{"coins":0.0,"xp":0,"add_live":false,"subtract_live":false,"active_item":[]},
+             "id_user":"44444444-4444-4444-4444-444444444444",
+             "id_course":"22222222-2222-2222-2222-222222222222",
+             "id_node":"33333333-3333-3333-3333-333333333333",
+             "id_attempt":"55555555-5555-5555-5555-555555555555",
+             "challenge_id":"11111111-1111-1111-1111-111111111111","challenge_version":3,
+             "challenge_type":"NORMAL","content_type":"THEORETICAL","difficulty":"MEDIUM","mandatory":true,
+             "performed_by_user_id":"44444444-4444-4444-4444-444444444444","performed_by_role":"STUDENT",
+             "result":{"status":null,"score":null,"completed_at":"2026-10-11T20:59:58Z","late":false,
+                       "attempt_number":1,"resolution_time":null,"started_at":"2026-10-11T20:54:45Z",
+                       "submitted_at":null,"approval_threshold":60,"max_attempts":3,
+                       "last_attempt":false,"closure_reason":"TIMEOUT","closure_detail":"session expired"}}
+            """;
+
+    private final ChallengeFormatProperties formatProperties = mock(ChallengeFormatProperties.class);
+
+    private final AttemptFactParser parser = new AttemptFactParser(new ObjectMapper(), formatProperties);
+
+    // The tests below read the whole set of names, so the events they build count as
+    // predating the cutover. The ones about a live event say so and turn it off.
+    @BeforeEach
+    void setUp() {
+        when(formatProperties.isLegacy(OCCURRED_AT)).thenReturn(true);
+    }
+
+    private void liveEvents() {
+        when(formatProperties.isLegacy(OCCURRED_AT)).thenReturn(false);
+    }
 
     private static Stream<Arguments> supportedFormats() {
         return Stream.of(
@@ -110,13 +160,13 @@ class AttemptFactParserTest {
     }
 
     @Test
-    @DisplayName("parse - the engine's camelCase names win over the ones it used until 2026-10-04")
-    void parse_camelCaseAndSnakeCaseIds_prefersCamelCase() {
+    @DisplayName("parse - the v8 names win over the camelCase ones of 2026-10-04")
+    void parse_camelCaseAndSnakeCaseIds_prefersV8Names() {
         // GIVEN
         String payload = """
-                {"userId":"u-new","id_user":"u-old","courseId":"c-new","id_course":"c-old",
-                 "challengeId":"ch-new","challenge_id":"ch-old",
-                 "result":{"status":"APPROVED","resolutionTime":30,"resolution_time":99}}
+                {"id_user":"u-new","userId":"u-old","id_course":"c-new","courseId":"c-old",
+                 "challenge_id":"ch-new","challengeId":"ch-old",
+                 "result":{"status":"APPROVED","resolution_time":30,"resolutionTime":99}}
                 """;
 
         // WHEN
@@ -240,7 +290,7 @@ class AttemptFactParserTest {
         "\"last_attempt\":true                                       | true",
         "\"lastAttempt\":\"TRUE\"                                    | true",
         "\"lastAttempt\":false,\"attemptNumber\":3,\"maxAttempts\":3 | false",
-        "\"lastAttempt\":false,\"last_attempt\":true                 | false",
+        "\"last_attempt\":false,\"lastAttempt\":true                 | false",
         "\"attemptNumber\":3,\"maxAttempts\":3                       | true",
         "\"attempt_number\":4,\"max_attempts\":3                     | true",
         "\"attemptNumber\":2,\"maxAttempts\":3                       | false",
@@ -275,7 +325,7 @@ class AttemptFactParserTest {
         "\"challengeType\":\"LLM\"                              | LLM",
         "\"challenge_type\":\"lives\"                           | LIVES",
         "\"challengeType\":\" normal \"                         | NORMAL",
-        "\"challengeType\":\"LLM\",\"challenge_type\":\"LIVES\" | LLM",
+        "\"challenge_type\":\"LLM\",\"challengeType\":\"LIVES\" | LLM",
         "\"challengeType\":\"\"                                 |",
         "\"challengeType\":{\"name\":\"LLM\"}                   |"
     })
@@ -366,5 +416,91 @@ class AttemptFactParserTest {
     void eventTypes_constant_listsTheTwoClosingEvents() {
         // GIVEN / WHEN / THEN
         assertEquals(List.of("CHALLENGE_COMPLETED", "CHALLENGE_ABORTED"), AttemptFactParser.EVENT_TYPES);
+    }
+
+    @Test
+    @DisplayName("parse - contract v8 CHALLENGE_COMPLETED, byte for byte, gives every field")
+    void parse_v8Completed_readsEveryField() {
+        // GIVEN
+        liveEvents();
+
+        // WHEN
+        AttemptFact fact = parsed(V8_COMPLETED);
+
+        // THEN
+        assertEquals("22222222-2222-2222-2222-222222222222", fact.courseId());
+        assertEquals("44444444-4444-4444-4444-444444444444", fact.studentId());
+        assertEquals("11111111-1111-1111-1111-111111111111", fact.challengeId());
+        assertEquals("NORMAL", fact.challengeType());
+        assertEquals(AttemptFact.Verdict.APPROVED, fact.verdict());
+        assertFalse(fact.lastAttempt());
+        assertNumber("312.5", fact.resolutionSeconds());
+        assertNumber("50", fact.xp());
+        assertEquals(OCCURRED_AT, fact.occurredAt());
+    }
+
+    @Test
+    @DisplayName("parse - contract v8 CHALLENGE_ABORTED has no verdict and no resolution time")
+    void parse_v8Aborted_hasNoVerdict() {
+        // GIVEN
+        liveEvents();
+
+        // WHEN
+        AttemptFact fact = parser.parse(EVENT_ID, AttemptFactParser.CHALLENGE_ABORTED, OCCURRED_AT, V8_ABORTED)
+                .orElseThrow();
+
+        // THEN
+        assertEquals("22222222-2222-2222-2222-222222222222", fact.courseId());
+        assertEquals("44444444-4444-4444-4444-444444444444", fact.studentId());
+        assertEquals(AttemptFact.Verdict.NONE, fact.verdict());
+        assertNull(fact.resolutionSeconds());
+        assertNumber("0", fact.xp());
+    }
+
+    @Test
+    @DisplayName("parse - a live event ignores every legacy name")
+    void parse_liveEventWithLegacyNames_readsNothingOfThem() {
+        // GIVEN
+        liveEvents();
+        String payload = withFields("""
+                "challengeId":"ch-old","desafioId":"ch-older","challengeType":"LLM","xpEarned":9,
+                "resolutionTimeSeconds":7,"resultado":"APROBADO",
+                "result":{"lastAttempt":true,"completedAt":"2026-10-01T00:00:00Z","resolutionTime":3}
+                """);
+
+        // WHEN
+        AttemptFact fact = parsed(payload);
+
+        // THEN
+        assertNull(fact.challengeId());
+        assertNull(fact.challengeType());
+        assertNull(fact.xp());
+        assertNull(fact.resolutionSeconds());
+        assertEquals(AttemptFact.Verdict.NONE, fact.verdict());
+        assertFalse(fact.lastAttempt());
+    }
+
+    @Test
+    @DisplayName("parse - a live event with the legacy ids is not attributable and is skipped")
+    void parse_liveEventWithLegacyIds_returnsEmpty() {
+        // GIVEN
+        liveEvents();
+
+        // WHEN
+        Optional<AttemptFact> fact = parser.parse(EVENT_ID, COMPLETED, OCCURRED_AT,
+                "{\"userId\":\"u-1\",\"courseId\":\"c-1\"}");
+
+        // THEN
+        assertEquals(Optional.empty(), fact);
+    }
+
+    @Test
+    @DisplayName("parse - the cutover is asked with the envelope timestamp")
+    void parse_anyEvent_asksTheCutoverWithTheTimestamp() {
+        // WHEN
+        parsed(V8_COMPLETED);
+
+        // THEN
+        verify(formatProperties).isLegacy(OCCURRED_AT);
     }
 }

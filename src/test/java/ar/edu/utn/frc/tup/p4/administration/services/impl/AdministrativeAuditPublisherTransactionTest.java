@@ -102,18 +102,18 @@ class AdministrativeAuditPublisherTransactionTest {
 
         JsonNode envelope = objectMapper.readTree(row.getPayload());
         assertEquals(6, envelope.size());
-        assertTrue(envelope.has("eventId"));
+        assertTrue(envelope.has("event_id"));
         assertTrue(envelope.has("timestamp"));
-        assertEquals("LLM_MODEL_ACTIVATED", envelope.get("eventType").asText());
-        assertEquals(1, envelope.get("eventVersion").asInt());
+        assertEquals("LLM_MODEL_ACTIVATED", envelope.get("event_type").asText());
+        assertEquals(1, envelope.get("event_version").asInt());
         assertEquals("tema-12-backoffice-service", envelope.get("producer").asText());
         JsonNode payload = envelope.get("payload");
         assertEquals("LLM_MODEL", payload.get("target").asText());
-        assertEquals("model-7", payload.get("targetKey").asText());
-        assertEquals("APPROVED", payload.get("oldValue").get("status").asText());
-        assertEquals("ACTIVE", payload.get("newValue").get("status").asText());
-        assertEquals("ADMIN", payload.get("actorRole").asText());
-        assertFalse(payload.has("clientIp"));
+        assertEquals("model-7", payload.get("target_key").asText());
+        assertEquals("APPROVED", payload.get("old_value").get("status").asText());
+        assertEquals("ACTIVE", payload.get("new_value").get("status").asText());
+        assertEquals("ADMIN", payload.get("actor_role").asText());
+        assertFalse(payload.has("client_ip"));
     }
 
     @Test
@@ -125,7 +125,7 @@ class AdministrativeAuditPublisherTransactionTest {
         // THEN
         OutboxMessage row = outboxMessageRepository.findAll().get(0);
         assertFalse(row.getPayload().contains("sk-ant-should-never-leak"));
-        JsonNode newValue = objectMapper.readTree(row.getPayload()).get("payload").get("newValue");
+        JsonNode newValue = objectMapper.readTree(row.getPayload()).get("payload").get("new_value");
         assertEquals(AdministrativeAuditPublisherImpl.MASK, newValue.get("apiKey").asText());
     }
 

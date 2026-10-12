@@ -41,44 +41,44 @@ class ChallengeEventConsumerTest {
     private static final Set<String> T05_TYPES = Set.of("CHALLENGE_COMPLETED");
     private static final String CONSUMER_NAME = "challenges-results-consumer";
     private static final String VALID_ENVELOPE = "{"
-            + "\"eventId\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
-            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"eventVersion\":1,"
+            + "\"event_id\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
+            + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,"
             + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-challenges-service\","
-            + "\"payload\":{\"intentoId\":\"int-77412\",\"desafioId\":\"des-prog4-001\","
-            + "\"studentId\":\"alu-9843\",\"courseId\":\"cur-2026-2w2\",\"resultado\":\"APROBADO\","
-            + "\"tiempoResolucionSegundos\":420,\"intentosRealizados\":2,\"usoTutorIa\":true,"
-            + "\"cantidadConsultasIa\":3,\"xpGanada\":240,"
-            + "\"parametrosAplicados\":{\"xpBase\":250,\"versionXpBase\":2}}}";
+            + "\"payload\":{\"intento_id\":\"int-77412\",\"desafio_id\":\"des-prog4-001\","
+            + "\"student_id\":\"alu-9843\",\"course_id\":\"cur-2026-2w2\",\"resultado\":\"APROBADO\","
+            + "\"tiempo_resolucion_segundos\":420,\"intentos_realizados\":2,\"uso_tutor_ia\":true,"
+            + "\"cantidad_consultas_ia\":3,\"xp_ganada\":240,"
+            + "\"parametros_aplicados\":{\"xp_base\":250,\"version_xp_base\":2}}}";
     private static final String LEGACY_ENVELOPE_NO_VERSION = "{"
-            + "\"eventId\":\"4b1e2c3d-0001-4a5b-8c6d-000000000001\",\"eventType\":\"CHALLENGE_COMPLETED\","
+            + "\"event_id\":\"4b1e2c3d-0001-4a5b-8c6d-000000000001\",\"event_type\":\"CHALLENGE_COMPLETED\","
             + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-challenges-service\","
-            + "\"payload\":{\"intentoId\":\"int-1\",\"studentId\":\"alu-1\",\"courseId\":\"cur-1\","
-            + "\"xpGanada\":100}}";
+            + "\"payload\":{\"intento_id\":\"int-1\",\"student_id\":\"alu-1\",\"course_id\":\"cur-1\","
+            + "\"xp_ganada\":100}}";
     private static final String UNHANDLED_EVENT_TYPE = "{"
-            + "\"eventId\":\"4b1e2c3d-0002-4a5b-8c6d-000000000002\",\"eventType\":\"CHALLENGE_STARTED\","
+            + "\"event_id\":\"4b1e2c3d-0002-4a5b-8c6d-000000000002\",\"event_type\":\"CHALLENGE_STARTED\","
             + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-challenges-service\",\"payload\":{}}";
     private static final String ABORTED_ENVELOPE = "{"
-            + "\"eventId\":\"4b1e2c3d-0006-4a5b-8c6d-000000000006\",\"eventType\":\"CHALLENGE_ABORTED\","
-            + "\"eventVersion\":1,\"timestamp\":\"2026-10-04T16:05:00Z\","
+            + "\"event_id\":\"4b1e2c3d-0006-4a5b-8c6d-000000000006\",\"event_type\":\"CHALLENGE_ABORTED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-10-04T16:05:00Z\","
             + "\"producer\":\"tema-03-challenges-service\","
-            + "\"payload\":{\"userId\":\"alu-1\",\"courseId\":\"cur-1\","
-            + "\"result\":{\"status\":null,\"closureReason\":\"CANCELLED\"}}}";
+            + "\"payload\":{\"user_id\":\"alu-1\",\"course_id\":\"cur-1\","
+            + "\"result\":{\"status\":null,\"closure_reason\":\"CANCELLED\"}}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
-    private static final String MISSING_EVENT_ID = "{\"eventType\":\"CHALLENGE_COMPLETED\","
+    private static final String MISSING_EVENT_ID = "{\"event_type\":\"CHALLENGE_COMPLETED\","
             + "\"producer\":\"tema-03-challenges-service\",\"payload\":{}}";
-    private static final String MISSING_PRODUCER = "{\"eventId\":\"4b1e2c3d-0007-4a5b-8c6d-000000000007\","
-            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"eventVersion\":1,\"timestamp\":\"2026-10-04T15:20:00Z\","
-            + "\"payload\":{\"userId\":\"alu-1\",\"courseId\":\"cur-1\"}}";
-    private static final String MALFORMED_PAYLOAD = "{\"eventId\":\"4b1e2c3d-0003-4a5b-8c6d-000000000003\","
-            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"producer\":\"tema-03-challenges-service\","
+    private static final String MISSING_PRODUCER = "{\"event_id\":\"4b1e2c3d-0007-4a5b-8c6d-000000000007\","
+            + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,\"timestamp\":\"2026-10-04T15:20:00Z\","
+            + "\"payload\":{\"user_id\":\"alu-1\",\"course_id\":\"cur-1\"}}";
+    private static final String MALFORMED_PAYLOAD = "{\"event_id\":\"4b1e2c3d-0003-4a5b-8c6d-000000000003\","
+            + "\"event_type\":\"CHALLENGE_COMPLETED\",\"producer\":\"tema-03-challenges-service\","
             + "\"payload\":\"not-an-object\"}";
-    private static final String NON_UUID_EVENT_ID = "{\"eventId\":\"evt-1\",\"eventType\":\"CHALLENGE_COMPLETED\","
-            + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:20:00Z\",\"payload\":{}}";
-    private static final String MISSING_EVENT_TYPE = "{\"eventId\":\"4b1e2c3d-0008-4a5b-8c6d-000000000008\","
+    private static final String NON_UUID_EVENT_ID = "{\"event_id\":\"evt-1\",\"event_type\":\"CHALLENGE_COMPLETED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-09-19T15:20:00Z\",\"payload\":{}}";
+    private static final String MISSING_EVENT_TYPE = "{\"event_id\":\"4b1e2c3d-0008-4a5b-8c6d-000000000008\","
             + "\"producer\":\"tema-03-challenges-service\",\"payload\":{}}";
-    private static final String BLANK_PRODUCER = "{\"eventId\":\"4b1e2c3d-0009-4a5b-8c6d-000000000009\","
-            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"eventVersion\":1,\"timestamp\":\"2026-10-04T15:20:00Z\","
-            + "\"producer\":\"   \",\"payload\":{\"userId\":\"alu-1\",\"courseId\":\"cur-1\"}}";
+    private static final String BLANK_PRODUCER = "{\"event_id\":\"4b1e2c3d-0009-4a5b-8c6d-000000000009\","
+            + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,\"timestamp\":\"2026-10-04T15:20:00Z\","
+            + "\"producer\":\"   \",\"payload\":{\"user_id\":\"alu-1\",\"course_id\":\"cur-1\"}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
@@ -110,8 +110,8 @@ class ChallengeEventConsumerTest {
     }
 
     private static String envelopeFrom(String producer) {
-        return "{\"eventId\":\"4b1e2c3d-0005-4a5b-8c6d-000000000005\",\"eventType\":\"CHALLENGE_COMPLETED\","
-                + "\"eventVersion\":1,\"timestamp\":\"2026-10-04T15:20:00Z\",\"producer\":\"" + producer + "\","
+        return "{\"event_id\":\"4b1e2c3d-0005-4a5b-8c6d-000000000005\",\"event_type\":\"CHALLENGE_COMPLETED\","
+                + "\"event_version\":1,\"timestamp\":\"2026-10-04T15:20:00Z\",\"producer\":\"" + producer + "\","
                 + "\"payload\":{\"id_user\":\"alu-1\",\"id_course\":\"cur-1\"}}";
     }
 

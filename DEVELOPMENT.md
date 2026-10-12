@@ -363,6 +363,7 @@ COMMIT;
 
 3. **Reanudar la ejecución:** Reactivar `REPORTING_PROJECTION_ENABLED=true` e iniciar las instancias. El proyector procesará secuencialmente el histórico de eventos desde el principio sin duplicar registros.
 4. **Impacto en alertas de riesgo:** Como el estado de riesgo vive en `student_activity_summary`, durante el reproceso las alertas se recalculan como primera evaluación de los alumnos y no se reemiten duplicados de eventos `STUDENT_AT_HIGH_RISK`.
+5. **Eventos de Desafíos (T03) guardados antes de v8:** `ChallengeOutcomeParser` y `AttemptFactParser` leen los nombres de `contratos-kafka` v8 (`id_user`, `id_course`, `challenge_id`, `result.completed_at`, etc.). Las filas de `ingested_event` guardadas con los nombres viejos (`userId`, `courseId`, `completedAt`, `resultado`...) solo se proyectan si se define `ingestion.challenge.v8-cutover` (ISO-8601) con el instante en que el Motor empezó a publicar v8: los eventos con `occurred_at` anterior también se leen con los nombres viejos, que viven únicamente en `ChallengeField`. Sin la propiedad, esas filas se omiten (se registra un warning por cada una).
 
 ---
 

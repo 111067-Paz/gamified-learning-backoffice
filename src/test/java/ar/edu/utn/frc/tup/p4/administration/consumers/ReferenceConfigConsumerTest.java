@@ -25,16 +25,16 @@ class ReferenceConfigConsumerTest {
     private static final String TOPIC = "administration.events";
     private static final String DLT_TOPIC = "administration.events.DLT";
     private static final String VALID_ENVELOPE = "{"
-            + "\"eventId\":\"evt-1\",\"eventType\":\"GLOBAL-CONFIGURATION-CHANGED\","
-            + "\"eventVersion\":1,"
+            + "\"event_id\":\"evt-1\",\"event_type\":\"GLOBAL_CONFIGURATION_CHANGED\","
+            + "\"event_version\":1,"
             + "\"timestamp\":\"2026-09-19T14:30:00Z\",\"producer\":\"tema-12-backoffice-service\","
-            + "\"payload\":{\"paramKey\":\"xp_base_dificultad\",\"version\":2}}";
+            + "\"payload\":{\"param_key\":\"xp_base_dificultad\",\"version\":2}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
     private static final String ENVELOPE_WITHOUT_VERSION = "{"
-            + "\"eventId\":\"evt-2\",\"eventType\":\"GLOBAL-CONFIGURATION-CHANGED\","
-            + "\"eventVersion\":1,"
+            + "\"event_id\":\"evt-2\",\"event_type\":\"GLOBAL_CONFIGURATION_CHANGED\","
+            + "\"event_version\":1,"
             + "\"timestamp\":\"2026-09-19T14:30:00Z\",\"producer\":\"tema-12-backoffice-service\","
-            + "\"payload\":{\"paramKey\":\"xp_base_dificultad\"}}";
+            + "\"payload\":{\"param_key\":\"xp_base_dificultad\"}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
@@ -116,9 +116,9 @@ class ReferenceConfigConsumerTest {
     @Test
     @DisplayName("An envelope without eventId is evaluated with a null event id")
     void onConfigurationChanged_envelopeWithoutEventId_evaluatesWithNullId() {
-        // GIVEN: no eventId, the parameter still comes from the payload
-        String withoutEventId = "{\"eventType\":\"GLOBAL-CONFIGURATION-CHANGED\","
-                + "\"payload\":{\"paramKey\":\"xp_base_dificultad\",\"version\":2}}";
+        // GIVEN: no event_id, the parameter still comes from the payload
+        String withoutEventId = "{\"event_type\":\"GLOBAL_CONFIGURATION_CHANGED\","
+                + "\"payload\":{\"param_key\":\"xp_base_dificultad\",\"version\":2}}";
         when(processedEventRegistry.shouldProcess(isNull(), eq("xp_base_dificultad"), eq(2))).thenReturn(true);
 
         // WHEN

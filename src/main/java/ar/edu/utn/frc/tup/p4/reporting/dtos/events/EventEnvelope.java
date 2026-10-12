@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.events;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -23,11 +24,17 @@ import java.util.UUID;
 @SuppressWarnings("PMD.CommentSize")
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record EventEnvelope<T>(
+        @JsonProperty("event_id")
         UUID eventId,
+        @JsonProperty("event_type")
         String eventType,
+        @JsonProperty("event_version")
         int eventVersion,
+        @JsonProperty("timestamp")
         Instant timestamp,
+        @JsonProperty("producer")
         String producer,
+        @JsonProperty("payload")
         T payload
 ) {
 }

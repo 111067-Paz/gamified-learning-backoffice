@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.repositories.dynamic;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.AttemptFact;
+import ar.edu.utn.frc.tup.p4.reporting.services.challengeformat.ChallengeFormatProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.AttemptFactParser;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -107,7 +108,7 @@ class ReportAttemptEventRepositoryTest {
         // GIVEN
         OffsetDateTime occurredAt = START.plusDays(10);
         save("e-1", T03, COMPLETED, occurredAt);
-        AttemptFactParser parser = new AttemptFactParser(new ObjectMapper());
+        AttemptFactParser parser = new AttemptFactParser(new ObjectMapper(), new ChallengeFormatProperties());
 
         // WHEN
         AttemptEventRow row = read().get(0);

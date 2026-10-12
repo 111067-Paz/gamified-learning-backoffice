@@ -46,11 +46,11 @@ public class ReferenceConfigConsumer {
     public void onConfigurationChanged(ConsumerRecord<String, String> record) {
         try {
             JsonNode envelope = objectMapper.readTree(record.value());
-            String eventId = envelope.path("eventId").asText(null);
-            int eventVersion = envelope.path("eventVersion").asInt(0);
+            String eventId = envelope.path("event_id").asText(null);
+            int eventVersion = envelope.path("event_version").asInt(0);
             String paramKey = record.key() != null
                     ? record.key()
-                    : envelope.path("payload").path("paramKey").asText(null);
+                    : envelope.path("payload").path("param_key").asText(null);
             Integer version = envelope.path("payload").has("version")
                     ? envelope.path("payload").path("version").asInt()
                     : null;

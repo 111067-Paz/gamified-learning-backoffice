@@ -99,8 +99,8 @@ class ReadModelProjectorRlsIntegrationTest {
                         + "VALUES ('evt-rls-1', 'T03', 'challenge.events', 'CHALLENGE_COMPLETED', 't03', ?, ?, "
                         + "CAST(? AS jsonb))",
                 Timestamp.from(NOW.minusHours(1).toInstant()), Timestamp.from(NOW.minusHours(1).toInstant()),
-                "{\"courseId\":\"" + COURSE + "\",\"studentId\":\"" + STUDENT + "\","
-                        + "\"result\":{\"status\":\"DISAPPROVED\",\"completedAt\":\"" + NOW.minusHours(1) + "\"}}");
+                "{\"id_course\":\"" + COURSE + "\",\"id_user\":\"" + STUDENT + "\","
+                        + "\"result\":{\"status\":\"DISAPPROVED\",\"completed_at\":\"" + NOW.minusHours(1) + "\"}}");
 
         // WHEN
         writeTransaction.executeWithoutResult(status -> {
@@ -190,9 +190,9 @@ class ReadModelProjectorRlsIntegrationTest {
                         + "VALUES (?, 'T03', 'challenge.events', 'CHALLENGE_COMPLETED', 't03', ?, ?, "
                         + "CAST(? AS jsonb))",
                 eventId, Timestamp.from(at.toInstant()), Timestamp.from(at.toInstant()),
-                "{\"courseId\":\"" + COURSE + "\",\"userId\":\"" + student + "\",\"challengeId\":\"ch-rls-1\","
-                        + "\"challengeType\":\"NORMAL\",\"result\":{\"status\":\"" + status + "\","
-                        + "\"lastAttempt\":" + lastAttempt + ",\"completedAt\":\"" + at + "\"}}");
+                "{\"id_course\":\"" + COURSE + "\",\"id_user\":\"" + student + "\",\"challenge_id\":\"ch-rls-1\","
+                        + "\"challenge_type\":\"NORMAL\",\"result\":{\"status\":\"" + status + "\","
+                        + "\"last_attempt\":" + lastAttempt + ",\"completed_at\":\"" + at + "\"}}");
     }
 
     private void switchToApplicationRole() {

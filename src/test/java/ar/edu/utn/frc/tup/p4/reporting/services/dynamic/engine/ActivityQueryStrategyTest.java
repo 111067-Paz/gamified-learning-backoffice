@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentActivitySummaryReposi
 import ar.edu.utn.frc.tup.p4.reporting.repositories.dynamic.AttemptEventRow;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.dynamic.ReportAttemptEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.challengeformat.ChallengeFormatProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -85,7 +86,7 @@ class ActivityQueryStrategyTest {
     @BeforeEach
     void createStrategy() {
         strategy = new ActivityQueryStrategy(studentRepository, eventRepository,
-                new AttemptFactParser(new ObjectMapper()), properties);
+                new AttemptFactParser(new ObjectMapper(), new ChallengeFormatProperties()), properties);
     }
 
     private static ReportPlan plan(List<ReportMetric> metrics, List<ReportDimension> groupBy, RiskLevel... riskLevels) {

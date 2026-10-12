@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProjectionCheckpointRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentActivitySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentChallengeOutcomeRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.challengeformat.ChallengeFormatProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.StudentRiskRecomputationService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -98,7 +99,7 @@ class ReadModelProjectorImplTest {
         ObjectMapper objectMapper = new ObjectMapper();
         projector = new ReadModelProjectorImpl(ingestedEventRepository, projectionCheckpointRepository,
                 studentActivitySummaryRepository, cohortRosterRepository,
-                new ChallengeOutcomeParser(objectMapper), new RosterEnrollmentParser(objectMapper),
+                new ChallengeOutcomeParser(objectMapper, new ChallengeFormatProperties()), new RosterEnrollmentParser(objectMapper),
                 studentRiskRecomputationService, properties, tenantContext,
                 new ChallengeSettler(studentChallengeOutcomeRepository));
         checkpoint = ProjectionCheckpoint.initial(ReadModelProjectorImpl.PROJECTOR_NAME);
@@ -119,14 +120,14 @@ class ReadModelProjectorImplTest {
     private static IngestedEvent completed(String status, int minutesAgo) {
         return event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
                 "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"result\":{\"status\":\"" + status + "\","
-                        + "\"completedAt\":\"" + NOW.minusMinutes(minutesAgo) + "\"}}",
+                        + "\"completed_at\":\"" + NOW.minusMinutes(minutesAgo) + "\"}}",
                 minutesAgo);
     }
 
     private static IngestedEvent completedWithResources(String status, boolean subtractLive, int minutesAgo) {
         return event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
-                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtractLive\":" + subtractLive + "},"
-                        + "\"result\":{\"status\":\"" + status + "\",\"completedAt\":\""
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtract_live\":" + subtractLive + "},"
+                        + "\"result\":{\"status\":\"" + status + "\",\"completed_at\":\""
                         + NOW.minusMinutes(minutesAgo) + "\"}}",
                 minutesAgo);
     }
@@ -195,7 +196,7 @@ class ReadModelProjectorImplTest {
     }
 
     @Test
-    @DisplayName("A completed attempt with resources.subtractLive=true consumes one life")
+    @DisplayName("A completed attempt with resources.subtract_live=true consumes one life")
     void projectChallengeBatch_subtractLiveTrue_countsOneLife() {
         // GIVEN
         givenChallengeEvents(completedWithResources("APPROVED", true, 5));
@@ -211,7 +212,7 @@ class ReadModelProjectorImplTest {
     }
 
     @Test
-    @DisplayName("A completed attempt with resources.subtractLive=false spends no life")
+    @DisplayName("A completed attempt with resources.subtract_live=false spends no life")
     void projectChallengeBatch_subtractLiveFalse_countsNoLife() {
         // GIVEN
         givenChallengeEvents(completedWithResources("DISAPPROVE", false, 5));
@@ -227,7 +228,7 @@ class ReadModelProjectorImplTest {
     }
 
     @Test
-    @DisplayName("Legacy events without resources.subtractLive never consume a life")
+    @DisplayName("Legacy events without resources.subtract_live never consume a life")
     void projectChallengeBatch_missingResources_countsNoLife() {
         // GIVEN: the legacy flow sends no resources object
         givenChallengeEvents(completed("DISAPPROVE", 5));
@@ -258,12 +259,12 @@ class ReadModelProjectorImplTest {
     }
 
     @Test
-    @DisplayName("An aborted attempt never counts a life, even with subtractLive=true in the payload")
+    @DisplayName("An aborted attempt never counts a life, even with subtract_live=true in the payload")
     void projectChallengeBatch_abortedWithSubtractLive_countsNoLife() {
         // GIVEN
         givenChallengeEvents(event(ChallengeOutcomeParser.CHALLENGE_ABORTED,
-                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtractLive\":true},"
-                        + "\"result\":{\"status\":null,\"completedAt\":\"" + NOW.minusMinutes(2) + "\"}}",
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"resources\":{\"subtract_live\":true},"
+                        + "\"result\":{\"status\":null,\"completed_at\":\"" + NOW.minusMinutes(2) + "\"}}",
                 2));
         when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
 
@@ -318,9 +319,9 @@ class ReadModelProjectorImplTest {
     private static IngestedEvent attempt(String challengeId, String type, String status, boolean lastAttempt,
             int minutesAgo) {
         return event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
-                "{\"userId\":\"u-1\",\"courseId\":\"c-1\",\"challengeId\":\"" + challengeId + "\","
-                        + "\"challengeType\":\"" + type + "\",\"result\":{\"status\":\"" + status + "\","
-                        + "\"lastAttempt\":" + lastAttempt + ",\"completedAt\":\""
+                "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"challenge_id\":\"" + challengeId + "\","
+                        + "\"challenge_type\":\"" + type + "\",\"result\":{\"status\":\"" + status + "\","
+                        + "\"last_attempt\":" + lastAttempt + ",\"completed_at\":\""
                         + NOW.minusMinutes(minutesAgo) + "\"}}",
                 minutesAgo);
     }
@@ -519,7 +520,7 @@ class ReadModelProjectorImplTest {
         // GIVEN
         givenChallengeEvents(event(ChallengeOutcomeParser.CHALLENGE_ABORTED,
                 "{\"id_user\":\"u-1\",\"id_course\":\"c-1\",\"closure_reason\":\"ABANDONED\","
-                        + "\"result\":{\"status\":null,\"completedAt\":\"" + NOW.minusMinutes(2) + "\"}}",
+                        + "\"result\":{\"status\":null,\"completed_at\":\"" + NOW.minusMinutes(2) + "\"}}",
                 2));
         when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.empty());
 
@@ -621,7 +622,7 @@ class ReadModelProjectorImplTest {
         // GIVEN
         String longId = "x".repeat(ReadModelProjectorImpl.MAX_ID_LENGTH + 1);
         givenChallengeEvents(event(ChallengeOutcomeParser.CHALLENGE_COMPLETED,
-                "{\"studentId\":\"" + longId + "\",\"courseId\":\"c-1\",\"resultado\":\"APROBADO\"}", 2));
+                "{\"id_user\":\"" + longId + "\",\"id_course\":\"c-1\",\"result\":{\"status\":\"APPROVED\"}}", 2));
 
         // WHEN
         ProjectionBatchResult result = projector.projectChallengeBatch(NOW, BATCH);

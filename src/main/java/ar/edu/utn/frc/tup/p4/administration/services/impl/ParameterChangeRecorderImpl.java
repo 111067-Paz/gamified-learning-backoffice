@@ -122,9 +122,9 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
      */
     private String buildEnvelope(GlobalConfigurationChangedPayloadDto payload) {
         Map<String, Object> envelope = new LinkedHashMap<>();
-        envelope.put("eventId", UUID.randomUUID().toString());
-        envelope.put("eventType", EVENT_TYPE);
-        envelope.put("eventVersion", EVENT_VERSION);
+        envelope.put("event_id", UUID.randomUUID().toString());
+        envelope.put("event_type", EVENT_TYPE);
+        envelope.put("event_version", EVENT_VERSION);
         envelope.put("timestamp", Instant.now().toString());
         envelope.put("producer", PRODUCER);
         envelope.put("payload", payload);

@@ -110,12 +110,12 @@ class ParameterChangeRecorderImplTest {
         Set<String> fieldNames = new HashSet<>();
         envelope.fieldNames().forEachRemaining(fieldNames::add);
         assertEquals(
-                Set.of("eventId", "eventType", "eventVersion", "timestamp", "producer", "payload"), fieldNames);
-        assertEquals("GLOBAL_CONFIGURATION_CHANGED", envelope.get("eventType").asText());
-        assertEquals(1, envelope.get("eventVersion").asInt());
-        assertTrue(envelope.get("eventVersion").isInt());
+                Set.of("event_id", "event_type", "event_version", "timestamp", "producer", "payload"), fieldNames);
+        assertEquals("GLOBAL_CONFIGURATION_CHANGED", envelope.get("event_type").asText());
+        assertEquals(1, envelope.get("event_version").asInt());
+        assertTrue(envelope.get("event_version").isInt());
         assertEquals("tema-12-backoffice-service", envelope.get("producer").asText());
-        assertNotNull(UUID.fromString(envelope.get("eventId").asText()));
+        assertNotNull(UUID.fromString(envelope.get("event_id").asText()));
         assertNotNull(Instant.parse(envelope.get("timestamp").asText()));
     }
 
@@ -131,10 +131,29 @@ class ParameterChangeRecorderImplTest {
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertEquals("PAR-13", payload.get("paramKey").asText());
+        assertEquals("PAR-13", payload.get("param_key").asText());
         assertEquals(5, payload.get("value").asInt());
         assertEquals(2, payload.get("version").asInt());
-        assertEquals(1, payload.get("previousVersion").asInt());
+        assertEquals(1, payload.get("previous_version").asInt());
+    }
+
+    @Test
+    @DisplayName("record should publish exactly the payload agreed with Accounting (#164), nothing duplicated")
+    void record_cambioValido_publicaSoloLosCamposAcordados() throws JsonProcessingException {
+        // GIVEN
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 1);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        Set<String> fieldNames = new HashSet<>();
+        payload.fieldNames().forEachRemaining(fieldNames::add);
+        assertEquals(Set.of("param_key", "value", "version", "previous_version", "actor_id", "role",
+                "correlation_id"), fieldNames);
+        assertEquals("usr-admin-1", payload.get("actor_id").asText());
     }
 
     @Test
@@ -149,7 +168,7 @@ class ParameterChangeRecorderImplTest {
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertEquals("usr-admin-1", payload.get("actorId").asText());
+        assertEquals("usr-admin-1", payload.get("actor_id").asText());
         assertEquals("ADMIN", payload.get("role").asText());
     }
 
@@ -168,7 +187,7 @@ class ParameterChangeRecorderImplTest {
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertEquals("req-123", payload.get("correlationId").asText());
+        assertEquals("req-123", payload.get("correlation_id").asText());
     }
 
     @Test
@@ -183,8 +202,8 @@ class ParameterChangeRecorderImplTest {
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertTrue(payload.has("correlationId"));
-        assertTrue(payload.get("correlationId").isNull());
+        assertTrue(payload.has("correlation_id"));
+        assertTrue(payload.get("correlation_id").isNull());
     }
 
     @Test
@@ -200,7 +219,7 @@ class ParameterChangeRecorderImplTest {
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertTrue(payload.get("correlationId").isNull());
+        assertTrue(payload.get("correlation_id").isNull());
     }
 
     @Test
@@ -283,7 +302,7 @@ class ParameterChangeRecorderImplTest {
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
         assertEquals(1, payload.get("version").asInt());
-        assertTrue(payload.get("previousVersion").isNull());
+        assertTrue(payload.get("previous_version").isNull());
     }
 
     @Test
@@ -299,8 +318,8 @@ class ParameterChangeRecorderImplTest {
         // THEN
         verify(outboxMessageRepository, times(2)).save(captor.capture());
         List<OutboxMessage> rows = captor.getAllValues();
-        String firstEventId = objectMapper.readTree(rows.get(0).getPayload()).get("eventId").asText();
-        String secondEventId = objectMapper.readTree(rows.get(1).getPayload()).get("eventId").asText();
+        String firstEventId = objectMapper.readTree(rows.get(0).getPayload()).get("event_id").asText();
+        String secondEventId = objectMapper.readTree(rows.get(1).getPayload()).get("event_id").asText();
         assertNotEquals(firstEventId, secondEventId);
     }
 

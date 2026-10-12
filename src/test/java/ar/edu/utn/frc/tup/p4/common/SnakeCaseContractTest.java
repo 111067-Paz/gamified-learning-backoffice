@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.common;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07DeployModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07EvaluatorModelDto;
@@ -61,18 +62,17 @@ class SnakeCaseContractTest {
             "ar.edu.utn.frc.tup.p4.administration.dtos.events",
             "ar.edu.utn.frc.tup.p4.reporting.dtos.events");
 
-    /** Types in HTTP packages that never travel in our HTTP bodies. */
-    private static final Set<Class<?>> NOT_HTTP_BODIES = Set.of(
-            // Kafka payload of EXPORT_READY.
-            ExportReadyEventPayload.class,
+    /** Internal types and external client bodies that declare no wire name. */
+    private static final Set<Class<?>> NOT_WIRE_BODIES = Set.of(
             // llm-service (T07) wire, still camelCase in its published OpenAPI.
             T07DeployModelRequestDto.class,
             T07EvaluatorModelDto.class,
             // Query parameters of GET /audit, not a body.
             AuditQueryDto.class,
-            // Internal values, never serialized.
+            // Internal in-memory values, never serialized to the wire.
             CohortRosterDto.class,
-            ExportDownloadDto.class);
+            ExportDownloadDto.class,
+            OutboxEventRequestDto.class);
 
     /** Floor of scanned classes: well below the real count, far above zero. */
     private static final int MIN_SCANNED = 25;
@@ -96,17 +96,31 @@ class SnakeCaseContractTest {
     }
 
     @Test
-    @DisplayName("Kafka payloads and other services' bodies keep their camelCase names")
-    void excludedTypes_fields_declareNoWireName() {
-        // GIVEN: every excluded type, Kafka packages included
-        List<Class<?>> excluded = new ArrayList<>(NOT_HTTP_BODIES);
-        for (String kafkaPackage : KAFKA_PACKAGES) {
-            excluded.addAll(scan(kafkaPackage));
+    @DisplayName("Every multi-word property of a Kafka DTO declares its snake_case wire name")
+    void kafkaDtos_multiWordProperties_declareTheirSnakeCaseName() {
+        // GIVEN: the Kafka DTO classes, envelopes and payloads
+        List<Class<?>> dtos = kafkaDtoClasses();
+        List<String> violations = new ArrayList<>();
+
+        // WHEN
+        for (Class<?> type : dtos) {
+            checkFields(type, violations);
+            checkComputedGetters(type, violations);
         }
+
+        // THEN
+        assertTrue(dtos.size() >= 6, "scanned Kafka DTO classes: " + dtos.size());
+        assertEquals(List.of(), violations);
+    }
+
+    @Test
+    @DisplayName("Internal types and other services' bodies keep their camelCase names")
+    void excludedTypes_fields_declareNoWireName() {
+        // GIVEN: non-wire bodies and internal types
         List<String> renamed = new ArrayList<>();
 
         // WHEN
-        for (Class<?> type : excluded) {
+        for (Class<?> type : NOT_WIRE_BODIES) {
             for (Field field : type.getDeclaredFields()) {
                 if (field.isAnnotationPresent(JsonProperty.class)) {
                     renamed.add(type.getSimpleName() + "." + field.getName());
@@ -115,7 +129,6 @@ class SnakeCaseContractTest {
         }
 
         // THEN
-        assertTrue(excluded.size() > NOT_HTTP_BODIES.size(), "the Kafka packages were not scanned");
         assertEquals(List.of(), renamed);
     }
 
@@ -213,7 +226,20 @@ class SnakeCaseContractTest {
         List<Class<?>> classes = new ArrayList<>(OTHER_HTTP_BODIES);
         for (String httpPackage : HTTP_DTO_PACKAGES) {
             for (Class<?> type : scan(httpPackage)) {
-                if (!NOT_HTTP_BODIES.contains(type) && !inKafkaPackage(type)) {
+                if (!NOT_WIRE_BODIES.contains(type) && !inKafkaPackage(type)) {
+                    classes.add(type);
+                }
+            }
+        }
+        return classes;
+    }
+
+    private static List<Class<?>> kafkaDtoClasses() {
+        List<Class<?>> classes = new ArrayList<>();
+        classes.add(ExportReadyEventPayload.class);
+        for (String kafkaPackage : KAFKA_PACKAGES) {
+            for (Class<?> type : scan(kafkaPackage)) {
+                if (!NOT_WIRE_BODIES.contains(type)) {
                     classes.add(type);
                 }
             }

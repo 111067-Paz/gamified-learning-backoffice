@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine;
 
+import ar.edu.utn.frc.tup.p4.reporting.services.challengeformat.ChallengeField;
+import ar.edu.utn.frc.tup.p4.reporting.services.challengeformat.ChallengeFormatProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,14 +18,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
-// The engine publishes camelCase since 2026-10-04 (userId, courseId,
-// challengeId, result.status, result.resolutionTime). Stored events keep the
-// older names, so each list below reads the current name first.
+// A live event is read under the contratos-kafka v8 names only. The names older
+// events were stored with are tried just for the events dated before
+// ingestion.challenge.v8-cutover (see ChallengeField).
 /**
  * Reads a stored T03 challenge event into an {@link AttemptFact}, in the
- * contract format or a legacy one. It never throws: unreadable values become
- * null and an event without course or student is skipped. Every place the
- * parser looks at is one of the JSON pointers below.
+ * contratos-kafka v8 format. It never throws: unreadable values become null
+ * and an event without course or student is skipped. Every place the parser
+ * looks at is a {@link ChallengeField}.
  */
 @Slf4j
 @Component
@@ -39,44 +41,11 @@ public class AttemptFactParser {
     /** Event types that close an attempt: the only ones the engine reads. */
     public static final List<String> EVENT_TYPES = List.of(CHALLENGE_COMPLETED, CHALLENGE_ABORTED);
 
-    /** Course id: contract name, then the one used until 2026-10-04. */
-    private static final List<String> COURSE_PATHS = List.of("/courseId", "/id_course");
-
-    /** Student id: contract name, then legacy names. */
-    private static final List<String> STUDENT_PATHS = List.of("/userId", "/id_user", "/studentId");
-
-    /** Challenge id: contract name, then legacy names. */
-    private static final List<String> CHALLENGE_PATHS =
-            List.of("/challengeId", "/challenge_id", "/id_challenge", "/desafioId");
-
-    /** Challenge type (NORMAL, LIVES or LLM): contract name, then the legacy one. */
-    private static final List<String> CHALLENGE_TYPE_PATHS = List.of("/challengeType", "/challenge_type");
-
-    /** Flag of the last allowed attempt: contract name, then the legacy one. */
-    private static final List<String> LAST_ATTEMPT_PATHS = List.of("/result/lastAttempt", "/result/last_attempt");
-
     /** Text spelling of true, compared ignoring case. */
     private static final String TRUE_TEXT = "true";
 
     /** Text spelling of false, compared ignoring case. */
     private static final String FALSE_TEXT = "false";
-
-    /** Number of the attempt for its challenge, read when lastAttempt is missing. */
-    private static final List<String> ATTEMPT_NUMBER_PATHS =
-            List.of("/result/attemptNumber", "/result/attempt_number");
-
-    /** Attempts the challenge allows, read when lastAttempt is missing. */
-    private static final List<String> MAX_ATTEMPTS_PATHS = List.of("/result/maxAttempts", "/result/max_attempts");
-
-    /** Status: contract name, legacy name, then result as a plain text. */
-    private static final List<String> STATUS_PATHS = List.of("/result/status", "/resultado", "/result");
-
-    /** Resolution time in seconds: contract name, then legacy names. */
-    private static final List<String> RESOLUTION_PATHS = List.of("/result/resolutionTime",
-            "/result/resolution_time", "/resolution_time", "/resolutionTimeSeconds", "/tiempoResolucionSegundos");
-
-    /** XP awarded: resources is a sibling of result; then legacy names. */
-    private static final List<String> XP_PATHS = List.of("/resources/xp", "/xpEarned", "/xpGanada");
 
     /** Statuses that count as a pass, contract value first. */
     private static final Set<String> APPROVED_STATUSES = Set.of("APPROVED", "APROBADO");
@@ -87,6 +56,9 @@ public class AttemptFactParser {
 
     /** JSON mapper used to read the stored payload. */
     private final ObjectMapper objectMapper;
+
+    /** Tells which events predate the v8 cutover and may carry the old names. */
+    private final ChallengeFormatProperties formatProperties;
 
     /**
      * Normalizes a stored T03 event, dated with its envelope timestamp.
@@ -101,8 +73,9 @@ public class AttemptFactParser {
             return Optional.empty();
         }
         JsonNode root = read(payload);
-        String courseId = first(root, COURSE_PATHS, AttemptFactParser::text);
-        String studentId = first(root, STUDENT_PATHS, AttemptFactParser::text);
+        boolean legacy = formatProperties.isLegacy(occurredAt);
+        String courseId = first(root, ChallengeField.COURSE, legacy, AttemptFactParser::text);
+        String studentId = first(root, ChallengeField.STUDENT, legacy, AttemptFactParser::text);
         if (courseId == null || studentId == null) {
             log.warn("Skipping {} eventId={}: no readable course or student", eventType, eventId);
             return Optional.empty();
@@ -110,13 +83,13 @@ public class AttemptFactParser {
         return Optional.of(AttemptFact.builder()
                 .courseId(courseId)
                 .studentId(studentId)
-                .challengeId(first(root, CHALLENGE_PATHS, AttemptFactParser::text))
-                .challengeType(upperCase(first(root, CHALLENGE_TYPE_PATHS, AttemptFactParser::text)))
+                .challengeId(first(root, ChallengeField.CHALLENGE, legacy, AttemptFactParser::text))
+                .challengeType(upperCase(first(root, ChallengeField.CHALLENGE_TYPE, legacy, AttemptFactParser::text)))
                 .occurredAt(occurredAt)
-                .verdict(verdictOf(eventType, first(root, STATUS_PATHS, AttemptFactParser::text)))
-                .lastAttempt(lastAttemptOf(root))
-                .resolutionSeconds(first(root, RESOLUTION_PATHS, AttemptFactParser::number))
-                .xp(first(root, XP_PATHS, AttemptFactParser::number))
+                .verdict(verdictOf(eventType, first(root, ChallengeField.STATUS, legacy, AttemptFactParser::text)))
+                .lastAttempt(lastAttemptOf(root, legacy))
+                .resolutionSeconds(first(root, ChallengeField.RESOLUTION_TIME, legacy, AttemptFactParser::number))
+                .xp(first(root, ChallengeField.XP, legacy, AttemptFactParser::number))
                 .build());
     }
 
@@ -134,9 +107,9 @@ public class AttemptFactParser {
         }
     }
 
-    // First candidate pointer that holds a usable value, or null.
-    private static <T> T first(JsonNode root, List<String> paths, Function<JsonNode, T> reader) {
-        for (String path : paths) {
+    // First pointer of the field that holds a usable value, or null.
+    private static <T> T first(JsonNode root, ChallengeField field, boolean legacy, Function<JsonNode, T> reader) {
+        for (String path : field.paths(legacy)) {
             T value = reader.apply(root.at(path));
             if (value != null) {
                 return value;
@@ -187,13 +160,13 @@ public class AttemptFactParser {
     // The flag decides when the engine sends it. Without it, the attempt is
     // the last one when its number reaches the allowed ones; with neither,
     // the challenge is still open.
-    private static boolean lastAttemptOf(JsonNode root) {
-        Boolean flag = first(root, LAST_ATTEMPT_PATHS, AttemptFactParser::bool);
+    private static boolean lastAttemptOf(JsonNode root, boolean legacy) {
+        Boolean flag = first(root, ChallengeField.LAST_ATTEMPT, legacy, AttemptFactParser::bool);
         if (flag != null) {
             return flag;
         }
-        BigDecimal attemptNumber = first(root, ATTEMPT_NUMBER_PATHS, AttemptFactParser::number);
-        BigDecimal maxAttempts = first(root, MAX_ATTEMPTS_PATHS, AttemptFactParser::number);
+        BigDecimal attemptNumber = first(root, ChallengeField.ATTEMPT_NUMBER, legacy, AttemptFactParser::number);
+        BigDecimal maxAttempts = first(root, ChallengeField.MAX_ATTEMPTS, legacy, AttemptFactParser::number);
         return attemptNumber != null && maxAttempts != null && maxAttempts.signum() > 0
                 && attemptNumber.compareTo(maxAttempts) >= 0;
     }

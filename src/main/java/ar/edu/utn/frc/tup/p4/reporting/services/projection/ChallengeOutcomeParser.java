@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
+import ar.edu.utn.frc.tup.p4.reporting.services.challengeformat.ChallengeField;
+import ar.edu.utn.frc.tup.p4.reporting.services.challengeformat.ChallengeFormatProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,22 +11,20 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
-import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
-// The engine moved its closure event to camelCase on 2026-10-04 (its
-// docs/contracts/eventos-bus.md): userId, courseId and result.status. Events
-// stored before that carry id_user and id_course, and older ones resultado
-// and studentId. Each field is read by its contract name first and its legacy
-// names after it, so the stored history keeps projecting. Remove the legacy
-// names once T03 signs the contract (C8) and confirms nothing old is replayed.
+// A live event is read under the contratos-kafka v8 names only (ChallengeField).
+// The names older events were stored with are tried just for the events dated
+// before ingestion.challenge.v8-cutover; with no cutover configured there are
+// none, and the stored history in another format is not projected.
 /**
  * Reads a T03 challenge event stored in {@code ingested_event} into a
- * {@link ChallengeOutcome}, accepting the contract format and the legacy one.
+ * {@link ChallengeOutcome}, in the contratos-kafka v8 format.
  */
 @Slf4j
 @Component
@@ -46,6 +46,9 @@ public class ChallengeOutcomeParser {
 
     /** JSON mapper used to read the stored payload. */
     private final ObjectMapper objectMapper;
+
+    /** Tells which events predate the v8 cutover and may carry the old names. */
+    private final ChallengeFormatProperties formatProperties;
 
     /**
      * Normalizes a stored T03 event.
@@ -71,32 +74,28 @@ public class ChallengeOutcomeParser {
             return Optional.empty();
         }
 
-        String courseId = firstText(payload, "courseId", "id_course");
-        String studentId = firstText(payload, "userId", "id_user", "studentId");
+        Instant occurredAt = event.getOccurredAt() == null ? null : event.getOccurredAt().toInstant();
+        boolean legacy = formatProperties.isLegacy(occurredAt);
+        String courseId = firstAt(payload, ChallengeField.COURSE, legacy);
+        String studentId = firstAt(payload, ChallengeField.STUDENT, legacy);
         if (courseId == null || studentId == null) {
             log.warn("Skipping {} eventId={}: no course or student", event.getEventType(), event.getEventId());
             return Optional.empty();
         }
 
-        // path() yields a missing node when result is absent, and text() reads
-        // nothing from it, so the legacy fields take over.
-        JsonNode result = payload.path("result");
-        String status = text(result, "status");
-        if (status == null) {
-            status = text(payload, "resultado");
-        }
-        OffsetDateTime completedAt =
-                notAfterReceipt(instantOr(text(result, "completedAt"), event.getOccurredAt()), event);
-        String challengeId = firstText(payload, "challengeId", "challenge_id", "id_challenge", "desafioId");
-        String challengeType = firstText(payload, "challengeType", "challenge_type");
+        String status = firstAt(payload, ChallengeField.STATUS, legacy);
+        OffsetDateTime completedAt = notAfterReceipt(
+                instantOr(firstAt(payload, ChallengeField.COMPLETED_AT, legacy), event.getOccurredAt()), event);
+        String challengeId = firstAt(payload, ChallengeField.CHALLENGE, legacy);
+        String challengeType = firstAt(payload, ChallengeField.CHALLENGE_TYPE, legacy);
         return Optional.of(new ChallengeOutcome(courseId, studentId, challengeId,
-                challengeType == null ? null : challengeType.toUpperCase(Locale.ROOT), lastAttemptOf(result),
+                challengeType == null ? null : challengeType.toUpperCase(Locale.ROOT), lastAttemptOf(payload, legacy),
                 verdictOf(event, status), completedAt,
-                subtractLiveOf(payload, event.getEventType())));
+                subtractLiveOf(payload, event.getEventType(), legacy)));
     }
 
-    // resources.subtractLive is the definitive source of a lost life (T03
-    // contract 9.3): never inferred from lastAttempt, because the reserved
+    // resources.subtract_live is the definitive source of a lost life (T03
+    // contract 9.3): never inferred from last_attempt, because the reserved
     // policy can be NEVER, LAST_ATTEMPT or EVERY_ATTEMPT. An aborted attempt
     // never moves resources, whatever the payload says; a missing flag means
     // no life was spent (the flag can be absent on legacy events).
@@ -105,14 +104,16 @@ public class ChallengeOutcomeParser {
      *
      * @param payload the payload object
      * @param eventType CHALLENGE_COMPLETED or CHALLENGE_ABORTED
-     * @return true only for a completed attempt whose subtractLive is true
+     * @param legacy whether the event predates the v8 cutover
+     * @return true only for a completed attempt whose subtract_live is true
      */
-    static boolean subtractLiveOf(JsonNode payload, String eventType) {
+    static boolean subtractLiveOf(JsonNode payload, String eventType, boolean legacy) {
         if (CHALLENGE_ABORTED.equals(eventType)) {
             return false;
         }
-        Boolean flag = bool(text(payload.path("resources"), "subtractLive"));
+        Boolean flag = bool(firstAt(payload, ChallengeField.SUBTRACT_LIVE, legacy));
         return Boolean.TRUE.equals(flag);
+
     }
 
     // Same rule as the report engine (AttemptFactParser): the flag decides when
@@ -121,18 +122,17 @@ public class ChallengeOutcomeParser {
     /**
      * Whether the attempt used up the attempts its challenge allows.
      *
-     * @param result the result object of the payload, may be a missing node
+     * @param payload the payload of the event
+     * @param legacy whether the event predates the v8 cutover
      * @return true when a failure of this attempt fails the challenge
      */
-    static boolean lastAttemptOf(JsonNode result) {
-        for (String field : List.of("lastAttempt", "last_attempt")) {
-            Boolean flag = bool(text(result, field));
-            if (flag != null) {
-                return flag;
-            }
+    static boolean lastAttemptOf(JsonNode payload, boolean legacy) {
+        Boolean flag = bool(firstAt(payload, ChallengeField.LAST_ATTEMPT, legacy));
+        if (flag != null) {
+            return flag;
         }
-        BigDecimal attemptNumber = firstNumber(result, "attemptNumber", "attempt_number");
-        BigDecimal maxAttempts = firstNumber(result, "maxAttempts", "max_attempts");
+        BigDecimal attemptNumber = nonNegative(firstAt(payload, ChallengeField.ATTEMPT_NUMBER, legacy));
+        BigDecimal maxAttempts = nonNegative(firstAt(payload, ChallengeField.MAX_ATTEMPTS, legacy));
         return attemptNumber != null && maxAttempts != null && maxAttempts.signum() > 0
                 && attemptNumber.compareTo(maxAttempts) >= 0;
     }
@@ -148,23 +148,6 @@ public class ChallengeOutcomeParser {
             return Boolean.TRUE;
         }
         return Boolean.FALSE.toString().equalsIgnoreCase(text) ? Boolean.FALSE : null;
-    }
-
-    /**
-     * First field among the given names that holds a non-negative number.
-     *
-     * @param node the JSON object
-     * @param fields candidate field names, in order
-     * @return the number, null when none holds one
-     */
-    static BigDecimal firstNumber(JsonNode node, String... fields) {
-        for (String field : fields) {
-            BigDecimal value = nonNegative(text(node, field));
-            if (value != null) {
-                return value;
-            }
-        }
-        return null;
     }
 
     /**
@@ -224,7 +207,7 @@ public class ChallengeOutcomeParser {
         return text.isEmpty() ? null : text;
     }
 
-    // completedAt and the envelope occurredAt both come from the producer's
+    // result.completed_at and the envelope occurredAt both come from the producer's
     // clock, so a clock running ahead moves both. receivedAt is stamped by the
     // Backoffice on ingestion: it is the only instant this service trusts.
     /**
@@ -243,6 +226,27 @@ public class ChallengeOutcomeParser {
         log.warn("Activity instant {} is after the receipt of eventId={}, capped to {}",
                 completedAt, event.getEventId(), receivedAt);
         return receivedAt;
+    }
+
+    /**
+     * Text of the first pointer of a field that holds a scalar.
+     *
+     * @param root the payload
+     * @param field the field, with its v8 and legacy pointers
+     * @param legacy whether the legacy pointers are tried after the v8 one
+     * @return the text, null when no pointer holds one
+     */
+    static String firstAt(JsonNode root, ChallengeField field, boolean legacy) {
+        for (String pointer : field.paths(legacy)) {
+            JsonNode value = root.at(pointer);
+            if (!value.isMissingNode() && !value.isNull() && !value.isContainerNode()) {
+                String text = value.asText().trim();
+                if (!text.isEmpty()) {
+                    return text;
+                }
+            }
+        }
+        return null;
     }
 
     /**

@@ -112,11 +112,11 @@ class StudentRiskAlertIntegrationTest {
         assertEquals(COURSE + ":" + STUDENT, event.get("aggregate_id"));
         assertEquals("PENDING", event.get("status"));
         JsonNode envelope = objectMapper.readTree((String) event.get("payload"));
-        assertEquals(EVENT_TYPE, envelope.path("eventType").asText());
+        assertEquals(EVENT_TYPE, envelope.path("event_type").asText());
         JsonNode payload = envelope.path("payload");
-        assertEquals(COURSE, payload.path("courseId").asText());
-        assertEquals(STUDENT, payload.path("studentId").asText());
-        assertEquals("CRITICO_ROJO", payload.path("riskLevel").asText());
+        assertEquals(COURSE, payload.path("course_id").asText());
+        assertEquals(STUDENT, payload.path("student_id").asText());
+        assertEquals("HIGH", payload.path("risk_level").asText());
         // #312: IDs without PII. The final field list is coordinated with notifications-service,
         // so this checks that no personal data travels, not the exact field set.
         for (String personalField : PERSONAL_FIELDS) {
