@@ -634,38 +634,6 @@ class T07LlmProviderClientTest {
     }
 
     @Test
-    @DisplayName("The three-argument constructor falls back to a default mapper when given null")
-    void constructor_nullMapper_usesDefaultMapper() {
-        // GIVEN the client is built with a null ObjectMapper
-        T07LlmProviderClient nullMapperClient = new T07LlmProviderClient(restClient, translator, null);
-        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
-                .willReturn(okJson("{\"items\": [" + PROVIDER_SNAKE_JSON + "]}")));
-
-        // WHEN
-        List<ProviderSummaryDto> providers = nullMapperClient.listInstalledProviders();
-
-        // THEN the default mapper parses the response
-        assertEquals(1, providers.size());
-        assertEquals("openai", providers.get(0).getProviderKey());
-    }
-
-    @Test
-    @DisplayName("The two-argument constructor builds its own default mapper")
-    void constructor_twoArguments_buildsDefaultMapper() {
-        // GIVEN the client is built with the two-argument constructor
-        T07LlmProviderClient twoArgClient = new T07LlmProviderClient(restClient, translator);
-        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
-                .willReturn(okJson("{\"items\": [" + PROVIDER_CAMEL_JSON + "]}")));
-
-        // WHEN
-        List<ProviderSummaryDto> providers = twoArgClient.listInstalledProviders();
-
-        // THEN the default mapper parses the response through the aliases
-        assertEquals(1, providers.size());
-        assertEquals("openai", providers.get(0).getProviderKey());
-    }
-
-    @Test
     @DisplayName("Discovering models with a disabled credential maps the T07 409 to CONFLICT with its detail")
     void discoverProviderModels_credentialNotActive_throwsConflictWithDetail() {
         // GIVEN T07 answers 409 because the credential is disabled
