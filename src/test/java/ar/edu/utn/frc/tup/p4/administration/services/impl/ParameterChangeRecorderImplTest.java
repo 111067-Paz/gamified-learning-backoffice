@@ -138,8 +138,8 @@ class ParameterChangeRecorderImplTest {
     }
 
     @Test
-    @DisplayName("record should include contratos-kafka v8 §4.10 fields (new_value, changed_by, changed_at)")
-    void record_cambioValido_incluyeCamposContratosKafkaV8() throws JsonProcessingException {
+    @DisplayName("record should publish exactly the payload agreed with Accounting (#164), nothing duplicated")
+    void record_cambioValido_publicaSoloLosCamposAcordados() throws JsonProcessingException {
         // GIVEN
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
@@ -149,9 +149,11 @@ class ParameterChangeRecorderImplTest {
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertEquals(5, payload.get("new_value").asInt());
-        assertEquals("usr-admin-1", payload.get("changed_by").asText());
-        assertNotNull(payload.get("changed_at"));
+        Set<String> fieldNames = new HashSet<>();
+        payload.fieldNames().forEachRemaining(fieldNames::add);
+        assertEquals(Set.of("param_key", "value", "version", "previous_version", "actor_id", "role",
+                "correlation_id"), fieldNames);
+        assertEquals("usr-admin-1", payload.get("actor_id").asText());
     }
 
     @Test
