@@ -12,10 +12,10 @@
 
 -- Devuelve el entero de un numero sin parte decimal o de un texto numerico con ceros decimales;
 -- cualquier otro valor (3.5, "abc", null, un numero demasiado grande) vuelve igual.
-CREATE FUNCTION pg_temp.whole_int(v jsonb) RETURNS jsonb AS $$
+CREATE OR REPLACE FUNCTION pg_temp.whole_int(v jsonb) RETURNS jsonb AS $$
     SELECT CASE
         WHEN jsonb_typeof(v) = 'number'
-             AND abs((v #>> '{}')::numeric) < 9007199254740991
+             AND abs((v #>> '{}')::numeric) <= 9007199254740991
              AND (v #>> '{}')::numeric = trunc((v #>> '{}')::numeric)
             THEN to_jsonb(trunc((v #>> '{}')::numeric)::bigint)
         WHEN jsonb_typeof(v) = 'string'
@@ -25,10 +25,17 @@ CREATE FUNCTION pg_temp.whole_int(v jsonb) RETURNS jsonb AS $$
     END
 $$ LANGUAGE sql IMMUTABLE;
 
--- Aplica whole_int a cada campo de un objeto (PAR-03, PAR-07); el objeto vacio vuelve vacio.
-CREATE FUNCTION pg_temp.whole_fields(o jsonb) RETURNS jsonb AS $$
-    SELECT COALESCE(jsonb_object_agg(e.key, pg_temp.whole_int(e.value)), '{}'::jsonb)
-    FROM jsonb_each(o) AS e
+-- Aplica whole_int a cada campo de un objeto (PAR-03, PAR-07); si el valor no es objeto
+-- lo devuelve sin tocar para evitar errores en jsonb_each.
+CREATE OR REPLACE FUNCTION pg_temp.whole_fields(o jsonb) RETURNS jsonb AS $$
+    SELECT CASE
+        WHEN jsonb_typeof(o) = 'object'
+            THEN COALESCE(jsonb_object_agg(e.key, pg_temp.whole_int(e.value)), '{}'::jsonb)
+        ELSE o
+    END
+    FROM jsonb_each(
+        CASE WHEN jsonb_typeof(o) = 'object' THEN o ELSE '{}'::jsonb END
+    ) AS e
 $$ LANGUAGE sql IMMUTABLE;
 
 -- Se compara el texto y no el jsonb: para jsonb, 3 y 3.0 son iguales.
@@ -64,5 +71,5 @@ FROM normalized;
 
 -- Las funciones de pg_temp viven toda la sesion, y Flyway corre las migraciones pendientes en la
 -- misma conexion: se borran para que una migracion posterior pueda usar los mismos nombres.
-DROP FUNCTION pg_temp.whole_fields(jsonb);
-DROP FUNCTION pg_temp.whole_int(jsonb);
+DROP FUNCTION IF EXISTS pg_temp.whole_fields(jsonb);
+DROP FUNCTION IF EXISTS pg_temp.whole_int(jsonb);

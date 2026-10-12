@@ -74,10 +74,12 @@ class IntegerParametersMigrationIntegrationTest {
                 + "jsonb_typeof(value -> 'max_lives') AS max_type, value::text AS body, version "
                 + "FROM administration.global_parameter WHERE param_key = 'PAR-12'";
 
-        // WHEN / THEN
+        // WHEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(current)) {
+
+            // THEN
             assertTrue(resultSet.next(), "PAR-12 must stay seeded");
             assertEquals("number", resultSet.getString("initial_type"));
             assertEquals("number", resultSet.getString("max_type"));
@@ -94,10 +96,12 @@ class IntegerParametersMigrationIntegrationTest {
         String history = "SELECT version, reason FROM administration.global_parameter_history "
                 + "WHERE param_key = 'PAR-12' ORDER BY version";
 
-        // WHEN / THEN
+        // WHEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(history)) {
+
+            // THEN
             assertTrue(resultSet.next(), "the V24 seed keeps its history row");
             assertEquals(1, resultSet.getInt("version"));
             assertTrue(resultSet.next(), "V31 keeps its history row");
@@ -115,10 +119,12 @@ class IntegerParametersMigrationIntegrationTest {
         String current = "SELECT value::text AS body, version FROM administration.global_parameter "
                 + "WHERE param_key = 'PAR-06'";
 
-        // WHEN / THEN
+        // WHEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(current)) {
+
+            // THEN
             assertTrue(resultSet.next(), "PAR-06 must stay seeded");
             assertEquals("300", resultSet.getString("body"));
             assertEquals(2, resultSet.getInt("version"));
@@ -134,10 +140,12 @@ class IntegerParametersMigrationIntegrationTest {
                 + "WHERE h.param_key = 'PAR-24') AS history_rows "
                 + "FROM administration.global_parameter WHERE param_key = 'PAR-24'";
 
-        // WHEN / THEN
+        // WHEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(current)) {
+
+            // THEN
             assertTrue(resultSet.next(), "PAR-24 must stay seeded");
             assertEquals("30", resultSet.getString("body"));
             assertEquals(1, resultSet.getInt("version"));
@@ -155,10 +163,12 @@ class IntegerParametersMigrationIntegrationTest {
                 + "FROM administration.global_parameter WHERE param_key IN ('PAR-03', 'PAR-07') "
                 + "ORDER BY param_key";
 
-        // WHEN / THEN
+        // WHEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(current)) {
+
+            // THEN
             assertTrue(resultSet.next(), "PAR-03 must stay seeded");
             assertEquals(1, resultSet.getInt("version"), "PAR-03 already held integers");
             assertTrue(resultSet.next(), "PAR-07 must stay seeded");

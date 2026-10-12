@@ -32,11 +32,11 @@ final class StructureRules {
      *
      * @param key parameter key
      * @param value new value as sent
-     * @return the value with its XP in ascending order
+     * @return the value with whole decimals written as integers
      */
     static Object normalize(String key, Object value) {
         return switch (key) {
-            case "PAR-01", "PAR-02", "PAR-09" -> XpValueRules.wholeNumbersAsLong(value);
+            case "PAR-01", "PAR-02", "PAR-03", "PAR-07", "PAR-09" -> XpValueRules.wholeNumbersAsLong(value);
             default -> value;
         };
     }
