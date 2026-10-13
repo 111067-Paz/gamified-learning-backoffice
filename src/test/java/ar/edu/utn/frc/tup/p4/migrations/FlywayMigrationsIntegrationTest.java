@@ -242,7 +242,8 @@ class FlywayMigrationsIntegrationTest {
                 values.put(resultSet.getString("param_key"), resultSet.getString("value"));
             }
             assertEquals(6, values.size(), "V24 must leave every Skill Hub parameter seeded");
-            assertTrue(values.get("PAR-14").contains("average"), "PAR-14 must use the average key");
+            assertEquals("{\"average\": 5, \"dimension\": 10}", values.get("PAR-14"),
+                    "PAR-14 must keep the seed numbers under the average key, without promedio");
             assertEquals("T10", getConsumers("PAR-08", connection));
         }
     }
