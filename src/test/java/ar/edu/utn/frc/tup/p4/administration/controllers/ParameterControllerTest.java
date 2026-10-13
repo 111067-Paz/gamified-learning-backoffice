@@ -181,8 +181,8 @@ public class ParameterControllerTest {
      * PUT with an empty reason is accepted: the reason is optional.
      */
     @Test
-    @DisplayName("update returns 200 and delegates with an empty reason when the reason is blank")
-    public void update_blankReason_returns200AndDelegatesWithEmptyReason() throws Exception {
+    @DisplayName("update returns 200 and delegates when the reason is blank")
+    public void update_blankReason_returns200AndDelegates() throws Exception {
         // GIVEN
         when(parameterService.update(anyString(), any(UpdateParameterRequestDto.class), anyString(), anyString()))
                 .thenReturn(ParameterResponseDto.builder().key("PAR-13").value(4).version(3).build());
@@ -238,6 +238,26 @@ public class ParameterControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body("4", "ok")))
                 .andExpect(status().isOk());
+    }
+
+    /**
+     * PUT with a reason above the maximum length is rejected.
+     */
+    @Test
+    @DisplayName("update returns 400 and does not call the service when the reason is too long")
+    public void update_reasonTooLong_returns400WithoutCallingService() throws Exception {
+        // GIVEN
+        String longReason = "a".repeat(UpdateParameterRequestDto.REASON_MAX_LENGTH + 1);
+
+        // WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/PAR-13")
+                        .header(IDEMPOTENCY_HEADER, "idem-1")
+                        .header(USER_ID_HEADER, "usr-admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("4", longReason)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(parameterService);
     }
 
     /**
