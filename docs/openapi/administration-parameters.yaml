@@ -329,7 +329,7 @@ components:
           maxLength: 500
           description: |
             Motivo del cambio. Opcional: si se omite o viene en blanco se guarda como cadena vacia (nunca `null`).
-            Longitud maxima: 500 caracteres.
+            Longitud maxima: 500 caracteres (se cuentan antes de recortar los espacios).
           example: Ajuste acordado en la reunion de catedra del sprint 1
     ErrorApi:
       type: object

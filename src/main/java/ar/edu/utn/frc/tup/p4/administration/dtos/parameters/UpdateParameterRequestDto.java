@@ -21,7 +21,8 @@ import lombok.Setter;
 public class UpdateParameterRequestDto {
 
     /**
-     * Upper bound of the change reason, matching the other contracts that carry a reason.
+     * Upper bound of the change reason, matching the other contracts that
+     * carry a reason.
      */
     public static final int REASON_MAX_LENGTH = 500;
 
@@ -38,7 +39,7 @@ public class UpdateParameterRequestDto {
      */
     @Size(max = REASON_MAX_LENGTH, message = "Reason must contain at most {max} characters")
     @Schema(description = "Reason for the change. Optional; stored as an empty string when omitted. "
-            + "At most " + REASON_MAX_LENGTH + " characters",
+            + "At most " + REASON_MAX_LENGTH + " characters, counted before trimming",
             example = "Adjusted after sprint 1 faculty meeting")
     private String reason;
 }

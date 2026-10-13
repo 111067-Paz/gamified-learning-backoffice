@@ -31,8 +31,8 @@ public interface GlobalParameterService {
     // Throws ParameterNotFoundException for an unknown key and
     // InvalidParameterValueException when the value breaks its rule. Replaying
     // the same idempotency key returns the previous result, no new version.
-    // The change reason is optional: an omitted or blank reason is persisted
-    // as an empty string, never as null (the history column is NOT NULL, V7).
+    // The change reason is optional: an omitted or blank reason is persisted as an
+    // empty string, never as null (the history column is NOT NULL, V7).
     /**
      * Applies a change going forward, creating a new version of the parameter.
      * @param key parameter identifier, e.g. "PAR-01"
@@ -40,8 +40,6 @@ public interface GlobalParameterService {
      * @param idempotencyKey client generated key that deduplicates retries
      * @param actorId user who requests the change (X-User-Id)
      * @return the resulting value and version
-     * @throws ParameterNotFoundException if the key is not registered
-     * @throws InvalidParameterValueException if the value breaks its rule
      */
     ParameterResponseDto update(String key, UpdateParameterRequestDto request, String idempotencyKey,
                                 String actorId);
