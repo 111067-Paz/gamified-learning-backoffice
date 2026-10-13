@@ -16,7 +16,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -80,7 +82,7 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
                 .oldValue(toContractString(previousValue))
                 .newValue(toContractString(savedParameter.getValue()))
                 .changedBy(savedParameter.getUpdatedBy())
-                .changedAt(Instant.now().toString())
+                .changedAt(changedAtOf(savedParameter))
                 .build();
 
         OutboxMessage message = new OutboxMessage();
@@ -118,6 +120,20 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("The parameter change event could not be serialized", e);
         }
+    }
+
+    /**
+     * Instant of the change: the same {@code updatedAt} that the history row keeps
+     * (stored in UTC). Falls back to now when the parameter does not carry it.
+     *
+     * @param savedParameter parameter after the change
+     * @return the instant in ISO-8601 UTC
+     */
+    private String changedAtOf(GlobalParameter savedParameter) {
+        LocalDateTime updatedAt = savedParameter.getUpdatedAt();
+        return updatedAt == null
+                ? Instant.now().toString()
+                : updatedAt.toInstant(ZoneOffset.UTC).toString();
     }
 
     /**

@@ -13,19 +13,22 @@ import lombok.Getter;
 public final class GlobalConfigurationChangedPayloadDto {
 
     /**
-     * Parameter identifier in the registry, e.g. "PAR-01". It is also the Kafka partition key.
+     * Parameter identifier in the registry, e.g. "PAR-01". It is also the
+     * Kafka partition key.
      */
     @JsonProperty("param_key")
     private final String paramKey;
 
     /**
-     * Value before the change, as a string, or null when there was none (first version).
+     * Value before the change, as a string, or null when there was none
+     * (first version).
      */
     @JsonProperty("old_value")
     private final String oldValue;
 
     /**
-     * Value after the change, as a string. Consumers convert it to the type they expect.
+     * Value after the change, as a string. Consumers convert it to the type
+     * they expect.
      */
     @JsonProperty("new_value")
     private final String newValue;

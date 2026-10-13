@@ -19,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.MDC;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -164,6 +165,22 @@ class ParameterChangeRecorderImplTest {
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
         assertNotNull(Instant.parse(payload.get("changed_at").asText()));
+    }
+
+    @Test
+    @DisplayName("record should send changed_at equal to the updatedAt kept in the history")
+    void record_cambioValido_changedAtUsaUpdatedAtDelHistorial() throws JsonProcessingException {
+        // GIVEN
+        savedParameter.setUpdatedAt(LocalDateTime.of(2026, 10, 8, 12, 0));
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 3);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertEquals("2026-10-08T12:00:00Z", payload.get("changed_at").asText());
     }
 
     @Test
