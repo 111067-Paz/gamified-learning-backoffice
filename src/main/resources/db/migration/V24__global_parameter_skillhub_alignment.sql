@@ -5,17 +5,21 @@
 --             backoffice-t08-banco-contract v1 (owning_team: Backoffice Tema 12).
 
 -- 1) PAR-14: clave promedio -> average (Skill Hub backoffice-t07-evaluacion-llm-contract v1)
-UPDATE administration.global_parameter
-SET value = '{"average": 5, "dimension": 10}'::jsonb,
-    version = version + 1,
-    updated_by = 'SYSTEM_ALIGN',
-    updated_at = CURRENT_TIMESTAMP
-WHERE param_key = 'PAR-14';
-
+-- Conserva los números vigentes (un admin pudo haberlos cambiado desde el panel) y deja una versión
+-- nueva con su fila de historial, como V31 y V32. Si PAR-14 ya no tiene la clave "promedio", no toca nada.
+WITH renamed AS (
+    UPDATE administration.global_parameter
+    SET value = (value - 'promedio') || jsonb_build_object('average', value -> 'promedio'),
+        version = version + 1,
+        updated_by = 'SYSTEM_ALIGN',
+        updated_at = CURRENT_TIMESTAMP
+    WHERE param_key = 'PAR-14'
+      AND value ? 'promedio'
+    RETURNING param_key, value, version, updated_by, updated_at
+)
 INSERT INTO administration.global_parameter_history (param_key, value, version, reason, updated_by, updated_at)
 SELECT param_key, value, version, 'PAR-14 average key (Skill Hub)', updated_by, updated_at
-FROM administration.global_parameter
-WHERE param_key = 'PAR-14';
+FROM renamed;
 
 -- 2) Sembrar PAR-03/06/07/12/24 (todos son del Backoffice según Skill Hub; antes figuraban EXTERNOS)
 INSERT INTO administration.global_parameter (param_key, name, description, value, version, status, value_type, consumers, updated_by, updated_at)
