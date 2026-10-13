@@ -234,6 +234,22 @@ class ParameterChangeRecorderImplTest {
     }
 
     @Test
+    @DisplayName("record should send a composite previous value as JSON text in old_value")
+    void record_valorPrevioCompuesto_enviaOldValueComoJsonTexto() throws JsonProcessingException {
+        // GIVEN
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, Map.of("MEDIO", 250));
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertTrue(payload.get("old_value").isTextual());
+        assertEquals("{\"MEDIO\":250}", payload.get("old_value").asText());
+    }
+
+    @Test
     @DisplayName("record should generate a different eventId for every change")
     void record_dosCambios_generaEventIdsDistintos() throws JsonProcessingException {
         // GIVEN
