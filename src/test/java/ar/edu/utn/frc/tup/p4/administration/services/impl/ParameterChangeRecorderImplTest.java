@@ -17,9 +17,6 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.MDC;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.Instant;
 import java.util.HashSet;
@@ -42,7 +39,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("Unit tests for ParameterChangeRecorderImpl (US-01 T4)")
+@DisplayName("Unit tests for ParameterChangeRecorderImpl (US-01 T4, contratos-kafka v8 section 4.10)")
 class ParameterChangeRecorderImplTest {
 
     @Mock
@@ -69,7 +66,6 @@ class ParameterChangeRecorderImplTest {
 
     @AfterEach
     void tearDown() {
-        RequestContextHolder.resetRequestAttributes();
         MDC.clear();
     }
 
@@ -80,7 +76,7 @@ class ParameterChangeRecorderImplTest {
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
         // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
+        parameterChangeRecorder.record(savedParameter, 3);
 
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
@@ -96,13 +92,13 @@ class ParameterChangeRecorderImplTest {
     }
 
     @Test
-    @DisplayName("record should serialize an envelope with exactly the six agreed fields")
+    @DisplayName("record should serialize an envelope with exactly the six fields of contratos-kafka v8")
     void record_cambioValido_serializaEnvelopeDeSeisCampos() throws JsonProcessingException {
         // GIVEN
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
         // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
+        parameterChangeRecorder.record(savedParameter, 3);
 
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
@@ -120,106 +116,122 @@ class ParameterChangeRecorderImplTest {
     }
 
     @Test
-    @DisplayName("record should put paramKey, value, version and previousVersion in the event payload")
-    void record_cambioValido_incluyePayloadConClaveValorYVersiones() throws JsonProcessingException {
+    @DisplayName("record should publish exactly the payload fields of contratos-kafka v8 section 4.10, nothing else")
+    void record_cambioValido_publicaSoloCamposDeLaSeccion410() throws JsonProcessingException {
         // GIVEN
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
         // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
-
-        // THEN
-        verify(outboxMessageRepository).save(captor.capture());
-        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertEquals("PAR-13", payload.get("param_key").asText());
-        assertEquals(5, payload.get("value").asInt());
-        assertEquals(2, payload.get("version").asInt());
-        assertEquals(1, payload.get("previous_version").asInt());
-    }
-
-    @Test
-    @DisplayName("record should publish exactly the payload agreed with Accounting (#164), nothing duplicated")
-    void record_cambioValido_publicaSoloLosCamposAcordados() throws JsonProcessingException {
-        // GIVEN
-        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
-
-        // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
+        parameterChangeRecorder.record(savedParameter, 3);
 
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
         Set<String> fieldNames = new HashSet<>();
         payload.fieldNames().forEachRemaining(fieldNames::add);
-        assertEquals(Set.of("param_key", "value", "version", "previous_version", "actor_id", "role",
-                "correlation_id"), fieldNames);
-        assertEquals("usr-admin-1", payload.get("actor_id").asText());
+        assertEquals(Set.of("param_key", "old_value", "new_value", "changed_by", "changed_at"), fieldNames);
     }
 
     @Test
-    @DisplayName("record should put the actor and its role in the event payload")
-    void record_cambioValido_incluyeActorYRolEnElPayload() throws JsonProcessingException {
+    @DisplayName("record should send the parameter key, the old and new values as strings and the changer")
+    void record_cambioValido_incluyeClaveValoresYAutor() throws JsonProcessingException {
         // GIVEN
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
         // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
+        parameterChangeRecorder.record(savedParameter, 3);
 
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertEquals("usr-admin-1", payload.get("actor_id").asText());
-        assertEquals("ADMIN", payload.get("role").asText());
+        assertEquals("PAR-13", payload.get("param_key").asText());
+        assertEquals("3", payload.get("old_value").asText());
+        assertEquals("5", payload.get("new_value").asText());
+        assertTrue(payload.get("new_value").isTextual());
+        assertEquals("usr-admin-1", payload.get("changed_by").asText());
     }
 
     @Test
-    @DisplayName("record should take the correlationId from the X-Request-Id header of the current request")
-    void record_conRequestHttp_incluyeCorrelationIdDelHeader() throws JsonProcessingException {
-        // GIVEN
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("X-Request-Id", "req-123");
-        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
-        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
-
-        // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
-
-        // THEN
-        verify(outboxMessageRepository).save(captor.capture());
-        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertEquals("req-123", payload.get("correlation_id").asText());
-    }
-
-    @Test
-    @DisplayName("record should serialize a null correlationId when there is no current request")
-    void record_sinRequestHttp_serializaCorrelationIdNulo() throws JsonProcessingException {
+    @DisplayName("record should send changed_at as an ISO-8601 UTC instant")
+    void record_cambioValido_changedAtEsInstanteIso() throws JsonProcessingException {
         // GIVEN
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
         // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
+        parameterChangeRecorder.record(savedParameter, 3);
 
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertTrue(payload.has("correlation_id"));
-        assertTrue(payload.get("correlation_id").isNull());
+        assertNotNull(Instant.parse(payload.get("changed_at").asText()));
     }
 
     @Test
-    @DisplayName("record should serialize a null correlationId when the request has no X-Request-Id header")
-    void record_requestSinHeader_serializaCorrelationIdNulo() throws JsonProcessingException {
+    @DisplayName("record should send old_value as JSON null when there was no previous value")
+    void record_sinValorPrevio_serializaOldValueNulo() throws JsonProcessingException {
         // GIVEN
-        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
         // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
+        parameterChangeRecorder.record(savedParameter, null);
 
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertTrue(payload.get("correlation_id").isNull());
+        assertTrue(payload.has("old_value"));
+        assertTrue(payload.get("old_value").isNull());
+    }
+
+    @Test
+    @DisplayName("record should send a text value as is, without extra quotes")
+    void record_valorTexto_enviaTextoSinComillasExtra() throws JsonProcessingException {
+        // GIVEN
+        savedParameter.setValue("FACIL");
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, "MEDIO");
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertEquals("MEDIO", payload.get("old_value").asText());
+        assertEquals("FACIL", payload.get("new_value").asText());
+    }
+
+    @Test
+    @DisplayName("record should send a composite value as its JSON text inside the string field")
+    void record_valorCompuesto_enviaJsonComoTexto() throws JsonProcessingException {
+        // GIVEN
+        savedParameter.setValue(Map.of("MEDIO", 250));
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 3);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertTrue(payload.get("new_value").isTextual());
+        assertEquals("{\"MEDIO\":250}", payload.get("new_value").asText());
+    }
+
+    @Test
+    @DisplayName("record should generate a different eventId for every change")
+    void record_dosCambios_generaEventIdsDistintos() throws JsonProcessingException {
+        // GIVEN
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 3);
+        parameterChangeRecorder.record(savedParameter, 4);
+
+        // THEN
+        verify(outboxMessageRepository, times(2)).save(captor.capture());
+        List<OutboxMessage> rows = captor.getAllValues();
+        String firstEventId = objectMapper.readTree(rows.get(0).getPayload()).get("event_id").asText();
+        String secondEventId = objectMapper.readTree(rows.get(1).getPayload()).get("event_id").asText();
+        assertNotEquals(firstEventId, secondEventId);
     }
 
     @Test
@@ -232,7 +244,7 @@ class ParameterChangeRecorderImplTest {
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
         // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
+        parameterChangeRecorder.record(savedParameter, 3);
 
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
@@ -248,7 +260,7 @@ class ParameterChangeRecorderImplTest {
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
         // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
+        parameterChangeRecorder.record(savedParameter, 3);
 
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
@@ -263,7 +275,7 @@ class ParameterChangeRecorderImplTest {
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
         // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
+        parameterChangeRecorder.record(savedParameter, 3);
 
         // THEN
         verify(outboxMessageRepository).save(captor.capture());
@@ -272,62 +284,10 @@ class ParameterChangeRecorderImplTest {
     }
 
     @Test
-    @DisplayName("record should keep the JSON structure of a composite value")
-    void record_valorCompuesto_preservaEstructuraJson() throws JsonProcessingException {
-        // GIVEN
-        savedParameter.setValue(Map.of("FACIL", 100, "MEDIO", 250, "DIFICIL", 500));
-        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
-
-        // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
-
-        // THEN
-        verify(outboxMessageRepository).save(captor.capture());
-        JsonNode value = objectMapper.readTree(captor.getValue().getPayload()).get("payload").get("value");
-        assertTrue(value.isObject());
-        assertEquals(250, value.get("MEDIO").asInt());
-    }
-
-    @Test
-    @DisplayName("record should serialize a null previousVersion as JSON null on the first version")
-    void record_primeraVersion_serializaVersionPreviaNula() throws JsonProcessingException {
-        // GIVEN
-        savedParameter.setVersion(1);
-        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
-
-        // WHEN
-        parameterChangeRecorder.record(savedParameter, null);
-
-        // THEN
-        verify(outboxMessageRepository).save(captor.capture());
-        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
-        assertEquals(1, payload.get("version").asInt());
-        assertTrue(payload.get("previous_version").isNull());
-    }
-
-    @Test
-    @DisplayName("record should generate a different eventId for every change")
-    void record_dosCambios_generaEventIdsDistintos() throws JsonProcessingException {
-        // GIVEN
-        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
-
-        // WHEN
-        parameterChangeRecorder.record(savedParameter, 1);
-        parameterChangeRecorder.record(savedParameter, 2);
-
-        // THEN
-        verify(outboxMessageRepository, times(2)).save(captor.capture());
-        List<OutboxMessage> rows = captor.getAllValues();
-        String firstEventId = objectMapper.readTree(rows.get(0).getPayload()).get("event_id").asText();
-        String secondEventId = objectMapper.readTree(rows.get(1).getPayload()).get("event_id").asText();
-        assertNotEquals(firstEventId, secondEventId);
-    }
-
-    @Test
     @DisplayName("record should throw IllegalArgumentException when the saved parameter is null")
     void record_parametroNulo_lanzaIllegalArgumentException() {
         // WHEN & THEN
-        assertThrows(IllegalArgumentException.class, () -> parameterChangeRecorder.record(null, 1));
+        assertThrows(IllegalArgumentException.class, () -> parameterChangeRecorder.record(null, 3));
         verify(outboxMessageRepository, never()).save(any(OutboxMessage.class));
     }
 
@@ -341,7 +301,7 @@ class ParameterChangeRecorderImplTest {
                 new ParameterChangeRecorderImpl(outboxMessageRepository, failingMapper);
 
         // WHEN & THEN
-        assertThrows(IllegalStateException.class, () -> failingRecorder.record(savedParameter, 1));
+        assertThrows(IllegalStateException.class, () -> failingRecorder.record(savedParameter, 3));
         verify(outboxMessageRepository, never()).save(any(OutboxMessage.class));
     }
 }

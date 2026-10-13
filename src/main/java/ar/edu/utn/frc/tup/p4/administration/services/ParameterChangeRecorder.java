@@ -15,7 +15,7 @@ public interface ParameterChangeRecorder {
      * the change and its event are saved together or not at all.
      *
      * @param savedParameter parameter persisted with its new value and version
-     * @param previousVersion version before the change, or null if none
+     * @param previousValue value before the change, or null if there was none
      */
-    void record(GlobalParameter savedParameter, Integer previousVersion);
+    void record(GlobalParameter savedParameter, Object previousValue);
 }
