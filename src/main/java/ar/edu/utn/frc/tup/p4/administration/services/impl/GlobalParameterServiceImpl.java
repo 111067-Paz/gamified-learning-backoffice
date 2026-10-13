@@ -127,12 +127,13 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         // Flush so Hibernate bumps @Version before building history and outbox.
         GlobalParameter saved = globalParameterRepository.saveAndFlush(parameter);
 
-        // Immutable history record with reason (CA1)
+        // Immutable history record with reason (CA1); an omitted reason becomes an empty
+        // string because the column is NOT NULL (V7) and the reason is optional.
         GlobalParameterHistory history = GlobalParameterHistory.builder()
                 .paramKey(saved.getParamKey())
                 .value(saved.getValue())
                 .version(saved.getVersion())
-                .reason(request.getReason())
+                .reason(request.getReason() == null ? "" : request.getReason().trim())
                 .updatedBy(actorId)
                 .updatedAt(saved.getUpdatedAt())
                 .build();
