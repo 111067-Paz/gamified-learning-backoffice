@@ -1,0 +1,176 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.dynamic;
+
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.MetricAvailability;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetricInfoDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.contracts.ContractStatus;
+
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Catalog of the metrics of US-15: the closed allow-list with the theme that
+ * supplies each metric and whether it can be used today. Pure: no Spring, no
+ * I/O. The state of the contracts comes in as an argument.
+ */
+public final class ReportMetricCatalog {
+
+    /** This Backoffice: its own read models need no contract. */
+    private static final String OWN_TEAM = "T12";
+
+    /** Theme that supplies the challenge results. */
+    private static final String CHALLENGES_TEAM = "T03";
+
+    /** Theme that supplies the survey summaries. */
+    private static final String COURSES_TEAM = "T02";
+
+    /** Theme that supplies promotion and dropout. */
+    private static final String ROADMAP_TEAM = "T10";
+
+    /** Theme that supplies the practical deliveries. */
+    private static final String PRACTICE_TEAM = "T05";
+
+    /** How a metric becomes available. */
+    private enum Rule {
+
+        /** Computed from our own read models: always available. */
+        OWN_DATA,
+
+        /** Available once the contract with the source theme is agreed. */
+        CONTRACT,
+
+        /** Never available: the source does not supply the data. */
+        NOT_PROVIDED
+    }
+
+    /** Fixed part of each entry: metric, source and note. */
+    private static final Map<ReportMetric, ReportMetricInfoDto> BASE = new EnumMap<>(ReportMetric.class);
+
+    /** How each metric becomes available. */
+    private static final Map<ReportMetric, Rule> RULES = new EnumMap<>(ReportMetric.class);
+
+    static {
+        define(ReportMetric.ACTIVE_STUDENTS, CHALLENGES_TEAM, Rule.CONTRACT, null);
+        define(ReportMetric.WEEKLY_ACTIVITY, CHALLENGES_TEAM, Rule.CONTRACT, null);
+        define(ReportMetric.RESOLUTION_PACE, CHALLENGES_TEAM, Rule.CONTRACT, null);
+        define(ReportMetric.APPROVAL_RATE, CHALLENGES_TEAM, Rule.CONTRACT, null);
+        define(ReportMetric.FAILURE_RATE, CHALLENGES_TEAM, Rule.CONTRACT, null);
+        define(ReportMetric.AVG_RESOLUTION_TIME, CHALLENGES_TEAM, Rule.CONTRACT, null);
+        define(ReportMetric.AI_TUTOR_USAGE, CHALLENGES_TEAM, Rule.NOT_PROVIDED,
+                "The T03 contract (challenge-engine-kafka-events v1) does not carry usoTutorIa "
+                        + "or cantidadConsultasIa.");
+        define(ReportMetric.XP_EARNED, CHALLENGES_TEAM, Rule.CONTRACT,
+                "Approximate: T10 owns the exact XP, which can drop retroactively.");
+        define(ReportMetric.RISK_DISTRIBUTION, OWN_TEAM, Rule.OWN_DATA, null);
+        define(ReportMetric.CSAT_SATISFIED_PCT, COURSES_TEAM, Rule.CONTRACT, surveyNote());
+        define(ReportMetric.CSAT_DETRACTOR_PCT, COURSES_TEAM, Rule.CONTRACT, surveyNote());
+        define(ReportMetric.SURVEY_RESPONSES, COURSES_TEAM, Rule.CONTRACT, surveyNote());
+        define(ReportMetric.SURVEY_ABSTENTIONS, COURSES_TEAM, Rule.CONTRACT, surveyNote());
+        define(ReportMetric.PROMOTION_RATE, ROADMAP_TEAM, Rule.CONTRACT, null);
+        define(ReportMetric.DROPOUT_RATE, ROADMAP_TEAM, Rule.CONTRACT, null);
+        define(ReportMetric.LATE_SUBMISSIONS, PRACTICE_TEAM, Rule.CONTRACT, null);
+        for (ReportMetric metric : ReportMetric.values()) {
+            if (!BASE.containsKey(metric)) {
+                throw new IllegalStateException("The catalog has no entry for " + metric);
+            }
+        }
+    }
+
+    /** Static rules only: it must not be instantiated. */
+    private ReportMetricCatalog() {
+    }
+
+    // Survey metrics are aggregated only: the same rule as the CSAT KPIs.
+    /**
+     * Note shared by the survey metrics.
+     *
+     * @return the warning about aggregation and the minimum sample
+     */
+    private static String surveyNote() {
+        return "Aggregated only: shown with at least PAR-18 answers and once the survey closed.";
+    }
+
+    /**
+     * Registers one metric of the catalog.
+     *
+     * @param metric the metric
+     * @param sourceTeam theme that supplies it
+     * @param rule how it becomes available
+     * @param note caveat for the user, or null
+     */
+    private static void define(ReportMetric metric, String sourceTeam, Rule rule, String note) {
+        BASE.put(metric, ReportMetricInfoDto.builder().metric(metric).sourceTeam(sourceTeam).note(note).build());
+        RULES.put(metric, rule);
+    }
+
+    // A theme missing from the registry counts as not agreed. The entries
+    // follow the declaration order of the enum, so the answer is stable.
+    /**
+     * Describes every metric of the allow-list against the state of the contracts.
+     *
+     * @param contractStatusByTeam state of the contract with each theme, by theme
+     * @return one entry per metric, in declaration order
+     */
+    public static List<ReportMetricInfoDto> describeAll(Map<String, ContractStatus> contractStatusByTeam) {
+        Objects.requireNonNull(contractStatusByTeam, "contractStatusByTeam");
+        return List.of(ReportMetric.values()).stream()
+                .map(metric -> describe(metric, contractStatusByTeam))
+                .toList();
+    }
+
+    /**
+     * Builds the entry of one metric.
+     *
+     * @param metric the metric
+     * @param contractStatusByTeam state of the contract with each theme
+     * @return the entry with its availability and note
+     */
+    private static ReportMetricInfoDto describe(ReportMetric metric, Map<String, ContractStatus> contractStatusByTeam) {
+        ReportMetricInfoDto base = BASE.get(metric);
+        MetricAvailability availability = availabilityOf(RULES.get(metric), base.getSourceTeam(), contractStatusByTeam);
+        return ReportMetricInfoDto.builder()
+                .metric(metric)
+                .sourceTeam(base.getSourceTeam())
+                .availability(availability)
+                .note(noteOf(base.getNote(), availability, base.getSourceTeam()))
+                .build();
+    }
+
+    /**
+     * Decides whether a metric can be used today.
+     *
+     * @param rule how the metric becomes available
+     * @param sourceTeam theme that supplies it
+     * @param contractStatusByTeam state of the contract with each theme
+     * @return the availability
+     */
+    private static MetricAvailability availabilityOf(Rule rule, String sourceTeam,
+                                                     Map<String, ContractStatus> contractStatusByTeam) {
+        return switch (rule) {
+            case OWN_DATA -> MetricAvailability.AVAILABLE;
+            case NOT_PROVIDED -> MetricAvailability.NOT_PROVIDED;
+            case CONTRACT -> contractStatusByTeam.get(sourceTeam) == ContractStatus.AGREED
+                    ? MetricAvailability.AVAILABLE
+                    : MetricAvailability.AWAITING_CONTRACT;
+        };
+    }
+
+    /**
+     * Picks the note of an entry: its own caveat, or why it waits.
+     *
+     * @param ownNote caveat of the metric, or null
+     * @param availability availability of the metric
+     * @param sourceTeam theme that supplies it
+     * @return the note, or null when there is nothing to say
+     */
+    private static String noteOf(String ownNote, MetricAvailability availability, String sourceTeam) {
+        if (ownNote != null) {
+            return ownNote;
+        }
+        return availability == MetricAvailability.AWAITING_CONTRACT
+                ? "Waiting for the agreed contract with " + sourceTeam + "."
+                : null;
+    }
+}

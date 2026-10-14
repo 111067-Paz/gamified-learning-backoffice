@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.audit;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -27,17 +28,22 @@ public class AdministrativeAuditEventDto {
     private String target;
 
     /** Identifier of the affected resource. */
+    @JsonProperty("target_key")
     private String targetKey;
 
     /** Snapshot before the action; sensitive keys are masked on publish. */
+    @JsonProperty("old_value")
     private Map<String, Object> oldValue;
 
     /** Snapshot after the action; sensitive keys are masked on publish. */
+    @JsonProperty("new_value")
     private Map<String, Object> newValue;
 
     /** Identifier of the person or service that ran the action. */
+    @JsonProperty("actor_id")
     private String actorId;
 
     /** Gateway v3 role of the actor: ADMIN, GESTOR, PROFESSOR, STUDENT or MS. */
+    @JsonProperty("actor_role")
     private String actorRole;
 }

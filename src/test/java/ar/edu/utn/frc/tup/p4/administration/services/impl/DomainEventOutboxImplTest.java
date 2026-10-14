@@ -100,11 +100,11 @@ class DomainEventOutboxImplTest {
 
         // THEN
         Map<String, Object> envelope = captureSerializedEnvelope();
-        assertEquals(List.of("eventId", "eventType", "eventVersion", "timestamp", "producer", "payload"),
+        assertEquals(List.of("event_id", "event_type", "event_version", "timestamp", "producer", "payload"),
                 List.copyOf(envelope.keySet()));
-        assertNotNull(UUID.fromString((String) envelope.get("eventId")));
-        assertEquals("STUDENT_AT_HIGH_RISK", envelope.get("eventType"));
-        assertEquals(DomainEventOutboxImpl.EVENT_VERSION, envelope.get("eventVersion"));
+        assertNotNull(UUID.fromString((String) envelope.get("event_id")));
+        assertEquals("STUDENT_AT_HIGH_RISK", envelope.get("event_type"));
+        assertEquals(DomainEventOutboxImpl.EVENT_VERSION, envelope.get("event_version"));
         assertNotNull(Instant.parse((String) envelope.get("timestamp")));
         assertEquals("tema-12-backoffice-service", envelope.get("producer"));
         assertSame(event.getPayload(), envelope.get("payload"));

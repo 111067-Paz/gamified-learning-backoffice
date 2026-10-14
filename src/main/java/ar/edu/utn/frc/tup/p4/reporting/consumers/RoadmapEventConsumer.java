@@ -8,33 +8,36 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Consumer of {@code sandbox.events} (T10), S7 7.5. Off unless
+ * Consumer of the Roadmap (T10) events, S7 7.5. Off unless
  * {@code ingestion.sources.t10.enabled=true}: the contract is for Sprint 2.
+ * The topic is the one Roadmap publishes on (pending provisioning by T11),
+ * read from {@code ingestion.topics.roadmap-events}. {@code sandbox.events}
+ * belongs to the Sandbox theme (T06) and must not be read here.
  */
 @Component
 @ConditionalOnProperty(name = "ingestion.sources.t10.enabled", havingValue = "true")
 @RequiredArgsConstructor
-public class SandboxEventConsumer {
+public class RoadmapEventConsumer {
 
     /** Source team code recorded in the ingestion counters (roadmap). */
     static final String SOURCE_TEAM = "T10";
 
     /** Logical consumer name recorded in the idempotency registry. */
-    static final String CONSUMER_NAME = "sandbox-events-consumer";
+    static final String CONSUMER_NAME = "roadmap-events-consumer";
 
     /** Shared envelope-only ingestion. */
     private final RawEnvelopeIngestor rawEnvelopeIngestor;
 
     /**
-     * Handles a raw Kafka record from {@code sandbox.events}.
+     * Handles a raw Kafka record from the Roadmap topic.
      *
      * @param record the Kafka record (value = envelope)
      */
     @KafkaListener(
-            topics = "${ingestion.topics.sandbox-events}",
+            topics = "${ingestion.topics.roadmap-events}",
             groupId = "${ingestion.consumer.group-id}")
     @Transactional
-    public void onSandboxEvent(ConsumerRecord<String, String> record) {
+    public void onRoadmapEvent(ConsumerRecord<String, String> record) {
         rawEnvelopeIngestor.ingest(record, SOURCE_TEAM, CONSUMER_NAME);
     }
 }

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -23,10 +24,12 @@ public class IngestedEventDto {
 
     /** eventId carried by the envelope. */
     @Schema(description = "eventId del envelope", example = "18c9d0e1-f2a3-4456-78bc-901234567890")
+    @JsonProperty("event_id")
     private String eventId;
 
     /** Team that published the event. */
     @Schema(description = "Tema que publico el evento", example = "T03")
+    @JsonProperty("source_team")
     private String sourceTeam;
 
     /** Topic the event was read from. */
@@ -35,17 +38,20 @@ public class IngestedEventDto {
 
     /** eventType carried by the envelope. */
     @Schema(description = "eventType del envelope", example = "CHALLENGE_COMPLETED")
+    @JsonProperty("event_type")
     private String eventType;
 
     /** producer carried by the envelope. */
-    @Schema(description = "producer del envelope", example = "tema-03-desafios")
+    @Schema(description = "producer del envelope", example = "tema-03-challenges-service")
     private String producer;
 
     /** Envelope timestamp, set by the producer. */
     @Schema(description = "Instante en que el productor genero el evento", example = "2026-09-19T15:20:00Z")
+    @JsonProperty("occurred_at")
     private OffsetDateTime occurredAt;
 
     /** Instant the Backoffice accepted the event. */
     @Schema(description = "Instante en que el Backoffice acepto el evento", example = "2026-09-19T15:20:01Z")
+    @JsonProperty("received_at")
     private OffsetDateTime receivedAt;
 }

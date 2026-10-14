@@ -1,0 +1,51 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.impl;
+
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
+import ar.edu.utn.frc.tup.p4.reporting.mappers.ReportTemplateMapper;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.ReportTemplateRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportTemplateLookup;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+
+import java.util.Optional;
+
+// Privacy rests on the owner filter of the template store: the query is
+// always bound to the caller, so the template of someone else, the ADMIN
+// included, reads exactly like a missing one and the engine answers 404.
+/**
+ * Adapter of {@link ReportTemplateLookup} over the saved templates of
+ * US-15 (15-T3): gives the engine the definition of a template to run.
+ */
+@Component
+@RequiredArgsConstructor
+public class StoredReportTemplateLookup implements ReportTemplateLookup {
+
+    /** Saved templates; every query is bound to one owner. */
+    private final ReportTemplateRepository reportTemplateRepository;
+
+    /** Rebuilds the definition from its stored JSON document. */
+    private final ReportTemplateMapper reportTemplateMapper;
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Optional<ReportConfigDto> findOwnedConfig(long templateId, String ownerId) {
+        return reportTemplateRepository.findByIdAndOwnerId(templateId, ownerId).map(this::configOf);
+    }
+
+    // The mapper is strict: a stored value that left the allow-list fails.
+    // The request was valid, so it is the saved state that cannot run (422).
+    private ReportConfigDto configOf(ReportTemplate template) {
+        try {
+            return reportTemplateMapper.toDto(template).getConfig();
+        } catch (IllegalStateException unreadable) {
+            throw new BackofficeException(HttpStatus.UNPROCESSABLE_CONTENT,
+                    "The saved template is no longer a valid report: its stored definition cannot be read",
+                    unreadable);
+        }
+    }
+}

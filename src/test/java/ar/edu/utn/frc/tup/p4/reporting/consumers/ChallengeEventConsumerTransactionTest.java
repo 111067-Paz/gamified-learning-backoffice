@@ -37,12 +37,13 @@ import static org.mockito.Mockito.doThrow;
 class ChallengeEventConsumerTransactionTest {
 
     private static final String TOPIC = "challenges.events";
-    private static final String VALID_ENVELOPE = "{\"eventId\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
-            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:20:00Z\","
-            + "\"producer\":\"tema-03-desafios\",\"payload\":{\"studentId\":\"alu-1\",\"courseId\":\"cur-1\","
-            + "\"xpGanada\":100}}";
-    private static final String MALFORMED_PAYLOAD = "{\"eventId\":\"4b1e2c3d-0003-4a5b-8c6d-000000000003\","
-            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"eventVersion\":1,\"payload\":\"not-an-object\"}";
+    private static final String VALID_ENVELOPE = "{\"event_id\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
+            + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,\"timestamp\":\"2026-09-19T15:20:00Z\","
+            + "\"producer\":\"tema-03-challenges-service\",\"payload\":{\"student_id\":\"alu-1\",\"course_id\":\"cur-1\","
+            + "\"xp_ganada\":100}}";
+    private static final String MALFORMED_PAYLOAD = "{\"event_id\":\"4b1e2c3d-0003-4a5b-8c6d-000000000003\","
+            + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,\"producer\":\"tema-03-challenges-service\","
+            + "\"payload\":\"not-an-object\"}";
 
     /** Mapper able to read the Instant timestamp, as the production bean. */
     @TestConfiguration
@@ -65,6 +66,9 @@ class ChallengeEventConsumerTransactionTest {
 
     @MockitoBean
     private IngestionRecorder ingestionRecorder;
+
+    @MockitoBean
+    private PracticeChallengeIngestor practiceChallengeIngestor;
 
     @AfterEach
     void cleanUp() {

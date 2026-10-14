@@ -13,11 +13,13 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterReposito
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -110,31 +112,34 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
                 .orElseThrow(() -> new ParameterNotFoundException(key));
 
-        ParameterValueRules.validate(key, request.getValue());
+        // Whole decimals (1000.0) are written as integers before the checks.
+        Object newValue = ParameterValueRules.normalize(key, request.getValue());
+        ParameterValueRules.validate(key, newValue);
 
-        Integer previousVersion = parameter.getVersion();
         Object previousValue = parameter.getValue();
 
-        parameter.setValue(request.getValue());
+        parameter.setValue(newValue);
         parameter.setUpdatedBy(actorId);
-        parameter.setUpdatedAt(LocalDateTime.now());
+        // UTC, as the container runs: GET /audit reads this instant as UTC (FX-03).
+        parameter.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
 
         // Flush so Hibernate bumps @Version before building history and outbox.
         GlobalParameter saved = globalParameterRepository.saveAndFlush(parameter);
 
-        // Immutable history record with reason (CA1)
+        // Immutable history record with reason (CA1); an omitted reason becomes an empty
+        // string because the column is NOT NULL (V7) and the reason is optional.
         GlobalParameterHistory history = GlobalParameterHistory.builder()
                 .paramKey(saved.getParamKey())
                 .value(saved.getValue())
                 .version(saved.getVersion())
-                .reason(request.getReason())
+                .reason(request.getReason() == null ? "" : request.getReason().trim())
                 .updatedBy(actorId)
                 .updatedAt(saved.getUpdatedAt())
                 .build();
         globalParameterHistoryRepository.save(history);
 
         // Outbox and cross-team audit in the same transaction
-        parameterChangeRecorder.record(saved, previousVersion);
+        parameterChangeRecorder.record(saved, previousValue);
         publishAuditEvent(saved, previousValue, actorId);
 
         ParameterResponseDto response = parameterMapper.toDto(saved);
@@ -152,7 +157,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      */
     private void publishAuditEvent(GlobalParameter saved, Object previousValue, String actorId) {
         AdministrativeAuditEventDto auditPayload = AdministrativeAuditEventDto.builder()
-                .action("PARAMETER_CHANGED")
+                .action(AuditActions.PARAMETER_CHANGED)
                 .target("GlobalParameter")
                 .targetKey(saved.getParamKey())
                 .oldValue(previousValue == null ? null : toSnapshot(previousValue))

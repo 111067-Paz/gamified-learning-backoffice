@@ -57,7 +57,7 @@ class ReadContractControllerTest {
         // WHEN / THEN
         mockMvc.perform(get(GATEWAY_PRIVATE_PATH + "/reports/contracts"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].sourceTeam").value("T02"))
+                .andExpect(jsonPath("$[0].source_team").value("T02"))
                 .andExpect(jsonPath("$[0].freshness").value("NO_EVENTS"));
     }
 
@@ -74,10 +74,10 @@ class ReadContractControllerTest {
         mockMvc.perform(get("/api/reports/contracts"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].topic").value(nullValue()))
-                .andExpect(jsonPath("$[0].contractVersion").value(nullValue()))
-                .andExpect(jsonPath("$[0].lastEventAt").value(nullValue()))
-                .andExpect(jsonPath("$[0].eventTypes").isEmpty())
-                .andExpect(jsonPath("$[0].eventsProcessed").value(0))
+                .andExpect(jsonPath("$[0].contract_version").value(nullValue()))
+                .andExpect(jsonPath("$[0].last_event_at").value(nullValue()))
+                .andExpect(jsonPath("$[0].event_types").isEmpty())
+                .andExpect(jsonPath("$[0].events_processed").value(0))
                 .andExpect(jsonPath("$[0].freshness").value("NOT_APPLICABLE"));
     }
 
@@ -95,19 +95,19 @@ class ReadContractControllerTest {
         // WHEN / THEN
         mockMvc.perform(get("/api/reports/contracts"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].sourceTeam").value("T03"))
-                .andExpect(jsonPath("$[0].sourceName").value("Desafios"))
+                .andExpect(jsonPath("$[0].source_team").value("T03"))
+                .andExpect(jsonPath("$[0].source_name").value("Desafios"))
                 .andExpect(jsonPath("$[0].topic").value("challenges.results"))
                 .andExpect(jsonPath("$[0].mechanism").value("KAFKA"))
-                .andExpect(jsonPath("$[0].eventTypes[0]").value("CHALLENGE_COMPLETED"))
-                .andExpect(jsonPath("$[0].contractStatus").value("AGREED"))
-                .andExpect(jsonPath("$[0].contractVersion").value("v1"))
+                .andExpect(jsonPath("$[0].event_types[0]").value("CHALLENGE_COMPLETED"))
+                .andExpect(jsonPath("$[0].contract_status").value("AGREED"))
+                .andExpect(jsonPath("$[0].contract_version").value("v1"))
                 .andExpect(jsonPath("$[0].freshness").value("FRESH"))
-                .andExpect(jsonPath("$[0].eventsProcessed").value(10))
-                .andExpect(jsonPath("$[0].duplicatesDiscarded").value(2))
-                .andExpect(jsonPath("$[0].deadLettered").value(1))
-                .andExpect(jsonPath("$[0].minutesSinceLastEvent").value(3))
-                .andExpect(jsonPath("$[0].thresholdMinutes").value(15));
+                .andExpect(jsonPath("$[0].events_processed").value(10))
+                .andExpect(jsonPath("$[0].duplicates_discarded").value(2))
+                .andExpect(jsonPath("$[0].dead_lettered").value(1))
+                .andExpect(jsonPath("$[0].minutes_since_last_event").value(3))
+                .andExpect(jsonPath("$[0].threshold_minutes").value(15));
     }
 
     @Test

@@ -111,7 +111,7 @@ public class ParameterControllerTest {
                 .andExpect(jsonPath("$[0].key").value("PAR-13"))
                 .andExpect(jsonPath("$[0].value").value(3))
                 .andExpect(jsonPath("$[0].version").value(2))
-                .andExpect(jsonPath("$[0].updatedBy").doesNotExist());
+                .andExpect(jsonPath("$[0].updated_by").doesNotExist());
     }
 
     /**
@@ -178,50 +178,12 @@ public class ParameterControllerTest {
     }
 
     /**
-     * PUT with a blank reason is rejected.
+     * PUT with an empty reason is accepted: the reason is optional.
      */
     @Test
-    @DisplayName("update returns 400 and does not call the service when the reason is blank")
-    public void update_blankReason_returns400WithoutCallingService() throws Exception {
-        // GIVEN / WHEN / THEN
-        mockMvc.perform(put(BASE_URL + "/PAR-13")
-                        .header(IDEMPOTENCY_HEADER, "idem-1")
-                        .header(USER_ID_HEADER, "usr-admin-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body("4", "   ")))
-                .andExpect(status().isBadRequest());
-
-        verifyNoInteractions(parameterService);
-    }
-
-    /**
-     * PUT with a reason one character below the minimum is rejected.
-     */
-    @Test
-    @DisplayName("update returns 400 and does not call the service when the reason is below the minimum length")
-    public void update_reasonBelowMinimum_returns400WithoutCallingService() throws Exception {
+    @DisplayName("update returns 200 and delegates when the reason is blank")
+    public void update_blankReason_returns200AndDelegates() throws Exception {
         // GIVEN
-        String shortReason = "a".repeat(UpdateParameterRequestDto.REASON_MIN_LENGTH - 1);
-
-        // WHEN / THEN
-        mockMvc.perform(put(BASE_URL + "/PAR-13")
-                        .header(IDEMPOTENCY_HEADER, "idem-1")
-                        .header(USER_ID_HEADER, "usr-admin-1")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body("4", shortReason)))
-                .andExpect(status().isBadRequest());
-
-        verifyNoInteractions(parameterService);
-    }
-
-    /**
-     * PUT with a reason exactly at the minimum length is accepted.
-     */
-    @Test
-    @DisplayName("update returns 200 when the reason has exactly the minimum length")
-    public void update_reasonAtMinimum_returns200() throws Exception {
-        // GIVEN
-        String minReason = "a".repeat(UpdateParameterRequestDto.REASON_MIN_LENGTH);
         when(parameterService.update(anyString(), any(UpdateParameterRequestDto.class), anyString(), anyString()))
                 .thenReturn(ParameterResponseDto.builder().key("PAR-13").value(4).version(3).build());
 
@@ -230,8 +192,72 @@ public class ParameterControllerTest {
                         .header(IDEMPOTENCY_HEADER, "idem-1")
                         .header(USER_ID_HEADER, "usr-admin-1")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body("4", minReason)))
+                        .content(body("4", "   ")))
                 .andExpect(status().isOk());
+
+        verify(parameterService).update(eq("PAR-13"), any(UpdateParameterRequestDto.class), eq("idem-1"),
+                eq("usr-admin-1"));
+    }
+
+    /**
+     * PUT without the reason field at all is accepted: the reason is optional.
+     */
+    @Test
+    @DisplayName("update returns 200 and delegates with a null reason when the reason is omitted")
+    public void update_missingReason_returns200AndDelegates() throws Exception {
+        // GIVEN
+        when(parameterService.update(anyString(), any(UpdateParameterRequestDto.class), anyString(), anyString()))
+                .thenReturn(ParameterResponseDto.builder().key("PAR-13").value(4).version(3).build());
+
+        // WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/PAR-13")
+                        .header(IDEMPOTENCY_HEADER, "idem-1")
+                        .header(USER_ID_HEADER, "usr-admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"value\":4}"))
+                .andExpect(status().isOk());
+
+        verify(parameterService).update(eq("PAR-13"), any(UpdateParameterRequestDto.class), eq("idem-1"),
+                eq("usr-admin-1"));
+    }
+
+    /**
+     * PUT with a short reason is accepted: there is no minimum length.
+     */
+    @Test
+    @DisplayName("update returns 200 when the reason is short")
+    public void update_shortReason_returns200() throws Exception {
+        // GIVEN
+        when(parameterService.update(anyString(), any(UpdateParameterRequestDto.class), anyString(), anyString()))
+                .thenReturn(ParameterResponseDto.builder().key("PAR-13").value(4).version(3).build());
+
+        // WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/PAR-13")
+                        .header(IDEMPOTENCY_HEADER, "idem-1")
+                        .header(USER_ID_HEADER, "usr-admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("4", "ok")))
+                .andExpect(status().isOk());
+    }
+
+    /**
+     * PUT with a reason above the maximum length is rejected.
+     */
+    @Test
+    @DisplayName("update returns 400 and does not call the service when the reason is too long")
+    public void update_reasonTooLong_returns400WithoutCallingService() throws Exception {
+        // GIVEN
+        String longReason = "a".repeat(UpdateParameterRequestDto.REASON_MAX_LENGTH + 1);
+
+        // WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/PAR-13")
+                        .header(IDEMPOTENCY_HEADER, "idem-1")
+                        .header(USER_ID_HEADER, "usr-admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("4", longReason)))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(parameterService);
     }
 
     /**
@@ -291,9 +317,9 @@ public class ParameterControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].version").value(2))
                 .andExpect(jsonPath("$[0].value").value(4))
-                .andExpect(jsonPath("$[0].previousValue").value(3))
+                .andExpect(jsonPath("$[0].previous_value").value(3))
                 .andExpect(jsonPath("$[0].reason").value("Adjusted after feedback"))
-                .andExpect(jsonPath("$[0].changedBy").value("admin-001"));
+                .andExpect(jsonPath("$[0].changed_by").value("admin-001"));
     }
 
     /**

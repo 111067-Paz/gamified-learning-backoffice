@@ -38,58 +38,68 @@ Los siguientes parámetros fueron descartados de nuestro dominio y **NO deben ex
 
 ## 🔄 Escenarios de desarrollo
 
+**H2 ya no se usa en ningún perfil de ejecución** — solo lo usa Maven automáticamente durante `mvn test` / `mvn verify` (vía `src/test/resources/application.properties`), con Flyway deshabilitado ahí a propósito. El perfil `dev` de la aplicación (`application-dev.properties`) se conecta a **PostgreSQL real**, igual que `prod`; la diferencia entre ambos es solo Eureka y algunos timeouts, no el motor de base de datos.
+
 Usamos dos escenarios principales de desarrollo:
-- 💻 **Desarrollo rápido** (H2 en memoria, sin Docker)
-- 🐳 **Entorno completo con Docker** (App + PostgreSQL multi-esquema + Apache Kafka)
+- 💻 **Desarrollo rápido** (Postgres + Kafka en Docker, app desde el IDE o `mvnw`)
+- 🐳 **Entorno completo con Docker** (App + PostgreSQL multi-esquema + Apache Kafka, todo containerizado)
 
 ---
 
-### 1️⃣ Desarrollo rápido con H2 (sin Docker)
+### 1️⃣ Desarrollo rápido (Postgres/Kafka en Docker, app en el IDE)
+
+Este es el flujo del día a día: infraestructura liviana en Docker, la app corre nativa para tener hot reload (`spring-boot-devtools`) y debugger.
 
 ```bash
+# 1. Levantar solo la infraestructura que necesites (Postgres siempre, Kafka si vas a tocar el Outbox/consumers)
+docker compose -f .compose/docker-compose.yml up -d postgres
+# o, si además necesitás Kafka:
+docker compose -f .compose/docker-compose.yml up -d postgres kafka
+
+# 2. Correr la app con el perfil dev, desde el IDE (Run/Debug) o por Maven:
 # Windows
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
-
 # Linux / macOS
 ./mvnw spring-boot:run "-Dspring-boot.run.profiles=dev"
 ```
 
 **Qué pasa:**
-- Arranca el microservicio localmente en tu máquina (Java 21 + Spring Boot 4.0.0).
-- Utiliza la base de datos **H2 en memoria**.
-- Las tablas se crean al inicio y se limpian al detener la aplicación (`ddl-auto=create-drop`).
-- Eureka Discovery Client permanece inactivo en perfil `dev` para evitar ruido de conexión.
+- Arranca el microservicio localmente en tu máquina (Java 21 + Spring Boot 4.0.0), **sin** construir ninguna imagen Docker.
+- Se conecta a **PostgreSQL real** en `localhost:5432` (contenedor `backoffice-postgres`) — no hay H2 en este flujo.
+- Flyway migra el esquema automáticamente al arrancar (`ddl-auto=validate`: Hibernate valida contra lo que Flyway ya creó, no genera tablas él mismo).
+- Eureka Discovery Client queda deshabilitado por defecto en `dev` (`EUREKA_ENABLED=false`) para evitar ruido de conexión.
+- Si vas a ejercitar el Transactional Outbox o los consumers, necesitás también el contenedor `kafka` (broker accesible desde el host en `localhost:9094`).
 
 **Accesos en modo rápido:**
 - **App:** [http://localhost:8080](http://localhost:8080)
 - **Swagger UI:** [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
-- **Healthcheck / Ping:** [http://localhost:8080/ping](http://localhost:8080/ping) o [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health)
-- **Consola H2:** [http://localhost:8080/h2-console](http://localhost:8080/h2-console)
-  - JDBC URL: `jdbc:h2:mem:testdb`
-  - Usuario: `sa`
-  - Contraseña: *(vacío)*
+- **Ping:** [http://localhost:8080/ping](http://localhost:8080/ping)
+- **Healthcheck:** [http://localhost:8081/actuator/health](http://localhost:8081/actuator/health) (Actuator escucha en el puerto de management, `MANAGEMENT_PORT`, por defecto `8081`)
 
 **Cuándo usar:**
-- Desarrollo rápido de lógica de negocio y endpoints.
-- Pruebas unitarias de controladores, mappers y servicios.
-- Iteración ligera sin requerir infraestructura externa.
+- Desarrollo rápido de lógica de negocio y endpoints, con debugger y hot reload.
+- Validación real de migraciones Flyway y persistencia (sin eso, `mvn test` con H2 no las ejercita — Flyway está deshabilitado en tests).
+- Iteración día a día sin pagar el costo de rebuildear una imagen Docker en cada cambio.
 
 ---
 
-### 2️⃣ Entorno completo con Docker (App + PostgreSQL + Kafka)
-
-> ⚠️ *Infraestructura a implementar en la tarea **I0b** (`.compose/docker-compose.yml`).*
+### 2️⃣ Entorno completo con Docker (App + PostgreSQL + Kafka, todo containerizado)
 
 ```bash
+# El Dockerfile NO compila el proyecto (no es multi-stage): copia un jar ya existente.
+# Sin este paso, el build de la imagen falla con "lstat /target: no such file or directory".
+mvn clean package -DskipTests
+
 docker compose -f .compose/docker-compose.yml up -d --build
 ```
 
 **Qué pasa:**
 - Levanta el contenedor de **PostgreSQL 16** con los esquemas lógicos `administration` y `reporting` inicializados.
 - Levanta el broker de **Apache Kafka 7.6.0** (modo KRaft) para eventos asíncronos y Transactional Outbox.
-- Compila y levanta el microservicio **backoffice-service** como contenedor separado.
+- Construye la imagen de **backoffice-service** copiando el jar de `target/` (por eso el `mvn package` previo es obligatorio) y la levanta como contenedor separado.
 - Todos los componentes se comunican por la red interna `backoffice-network`.
-- La app arranca con el perfil `prod` conectándose a Postgres y Kafka.
+- La app arranca con el perfil `${SPRING_PROFILES_ACTIVE:-prod}` conectándose a Postgres y Kafka.
+- `docker compose up` (sin `--build`) **no** vuelve a compilar/reconstruir la imagen si ya existe, aunque hayas cambiado código: para que un cambio se refleje siempre hay que repetir `mvn clean package -DskipTests` + `up --build`.
 
 > [!NOTE]
 > **Credenciales de desarrollo:** Se mantienen contraseñas y valores por defecto (`postgres/postgres`) de forma temporal para facilitar el desarrollo local e integración del equipo. Se reemplazarán por variables de entorno seguras una vez definidos los secretos de producción.
@@ -179,6 +189,7 @@ docker compose -f .compose/docker-compose.yml down
 
 ```bash
 docker compose -f .compose/docker-compose.yml down -v
+mvn clean package -DskipTests
 docker compose -f .compose/docker-compose.yml up -d --build
 ```
 
@@ -188,8 +199,180 @@ docker compose -f .compose/docker-compose.yml up -d --build
 
 | Perfil | Base de datos | Mensajería | Uso |
 |---|---|---|---|
-| `dev` | H2 en memoria (`ddl-auto=create-drop`) | Mocks / Local | Desarrollo rápido sin dependencias |
-| `prod` | PostgreSQL (`administration` / `reporting`) | Apache Kafka real | Entorno Docker y despliegue real |
+| `dev` | PostgreSQL real (`ddl-auto=validate`, Flyway migra) | Kafka en Docker (`localhost:9094` desde el host) | Día a día: app desde el IDE/`mvnw`, infra en Docker |
+| `prod` | PostgreSQL (`administration` / `reporting`) | Apache Kafka real | Entorno Docker completo (`docker compose up --build`) y despliegue real |
+
+> H2 en memoria **no es un perfil de la app** — solo lo usa Maven automáticamente durante `mvn test` / `mvn verify`, con Flyway deshabilitado (`src/test/resources/application.properties`). No sirve para validar migraciones ni persistencia real.
+
+### Procesos programados (`@Scheduled`)
+
+Todos los procesos programados comparten un pool de hilos: el publicador del outbox, el proyector del read model y su recálculo de riesgo, la limpieza de exportaciones, el evaluador de alertas de la HU14 y los que se agreguen. Spring Boot usa **un solo hilo** por defecto: un proceso lento (por ejemplo, un lote grande del proyector) atrasaba a los demás, y el outbox dejaba de publicar mientras tanto.
+
+| Propiedad | Variable | Por defecto | Para qué |
+|---|---|---|---|
+| `spring.task.scheduling.pool.size` | `SCHEDULING_POOL_SIZE` | `5` | Hilos del scheduler: uno por proceso programado. Si se agrega un proceso, subir este valor **y** el pool de conexiones |
+| `spring.task.scheduling.shutdown.await-termination` / `-period` | — | `true` / `30s` | Al apagar, la corrida en curso (un lote del proyector, una publicación del outbox) termina en vez de cortarse |
+| `spring.datasource.hikari.maximum-pool-size` | `DB_POOL_MAX_SIZE` | `30` | Conexiones a PostgreSQL, también en el perfil `prod` |
+
+**Pool de conexiones.** Cada hilo en segundo plano puede tener una conexión tomada al mismo tiempo mientras corre su transacción:
+- uno por proceso programado (`@Scheduled`, hoy 5);
+- los workers de exportación de HU09 (`AsyncConfig`, hasta 8);
+- uno por consumidor de Kafka (`@KafkaListener`, cada uno con un solo hilo: hoy `ChallengeEventConsumer`, `CourseEventConsumer`, `ReferenceConfigConsumer`, `EconomyTransactionConsumer` y `RoadmapEventConsumer`, 5 contando los que están detrás de un flag).
+
+Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + consumidores de Kafka + 10 para HTTP** (hoy 5 + 8 + 5 + 10 = 28, por eso 30). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
+
+**Apagado.** Docker espera 10 segundos por defecto antes de matar el contenedor. Los dos compose del repo le dan 40 (`stop_grace_period: 40s`) para que entren los 30 de espera del scheduler: el local (`.compose/docker-compose.yml`) y el del despliegue en la plataforma (`.tpi/platform/docker-compose.yml`, servicio `app`). Este último sale de la plantilla de la plataforma: **al sincronizarla con una versión nueva hay que conservar esa línea.** Si se despliega con otra herramienta, darle al menos esos 40 segundos.
+
+Un proceso nunca se solapa consigo mismo: la corrida siguiente se programa recién cuando termina la anterior. Además, `ReadModelProjectionJob.run()` y `refreshRisk()` son `synchronized`, así que no se pisan entre ellos.
+
+---
+
+## 🔒 Seguridad por fila de los reportes (RLS, V20)
+
+Las tablas de `reporting` con `course_id` (`cohort_roster`, `student_activity_summary`, `survey_summary` —V28— y las que se agreguen) tienen Row Level Security con `FORCE`: cada transacción de un reporte solo ve el curso que le asigna `ReportScopeResolver` (o todos, para ADMIN). Sin ese contexto no se ve ninguna fila.
+
+**Requisito del usuario de PostgreSQL de la aplicación.** Un superusuario (por ejemplo `postgres`, el del compose) **ignora RLS aunque haya `FORCE`**. Por eso las lecturas de reportes cambian, dentro de su transacción, al rol `backoffice_rls` (sin `BYPASSRLS`, solo `SELECT` sobre `reporting`) con `set_config('role', 'backoffice_rls', true)`. Para eso el usuario de la aplicación tiene que **tener ese rol concedido**:
+
+| Usuario con el que conecta la app | Qué hace V20 | Qué hay que configurar |
+|---|---|---|
+| Superusuario, o con `CREATEROLE` (caso del compose) | Crea `backoffice_rls` y lo concede al usuario que migra (`GRANT backoffice_rls TO current_user`) | Nada |
+| Dueño de las tablas **sin** `CREATEROLE` | No puede crear el rol: deja un `WARNING` en el log de Flyway y sigue | Opción A: que un administrador de la base ejecute `CREATE ROLE backoffice_rls NOLOGIN NOSUPERUSER NOBYPASSRLS;` y `GRANT backoffice_rls TO <usuario_app>;` (más los `GRANT SELECT` de V20). Opción B: correr con `REPORTING_RLS_ROLE=` (vacío): no se cambia de rol y `FORCE` aplica igual al dueño |
+| Usuario que migra distinto del que usa la app | Concede el rol solo al que migra | `GRANT backoffice_rls TO <usuario_app>;` |
+
+Si el rol está configurado pero el usuario no lo tiene concedido, cada reporte falla con `permission denied to set role "backoffice_rls"`. Para verificarlo: `SELECT pg_has_role(current_user, 'backoffice_rls', 'MEMBER');` conectado con el usuario de la app.
+
+**El rol se aplica solo en transacciones de solo lectura.** `backoffice_rls` solo tiene `SELECT`. Por eso una transacción que también escribe conserva el usuario de la aplicación y solo fija el curso; por ejemplo, el pedido de exportación de HU09, que guarda el trabajo. De ahí salen dos reglas:
+- **Todo servicio de reportes nuevo declara `@Transactional(readOnly = true)`.** Si no lo hace, igual se fija el curso, pero con un superusuario la RLS no aplica.
+- **Los procesos sin request aplican el alcance ellos mismos**, al principio de cada transacción que toca estas tablas, con `TenantContext.apply(...)`. El worker de exportaciones usa el alcance que se autorizó al crear el trabajo, dentro de una transacción de solo lectura. El proyector del read model y su recálculo de riesgo usan `ReportScope.all()`, también cuando escriben: sin alcance, con un usuario que no es superusuario, sus escrituras violan la política y sus lecturas no ven filas. La futura ingesta de las encuestas de T02 (`survey_summary`) sigue la misma regla.
+
+Propiedades: `reporting.access.rls-enabled` (`REPORTING_RLS_ENABLED`, encendida; en los tests con H2 está apagada), `reporting.access.rls-role` (`REPORTING_RLS_ROLE`, por defecto `backoffice_rls`) y `reporting.access.t02-membership-enabled` (`REPORTING_T02_MEMBERSHIP_ENABLED`, apagada por defecto y encendida por entorno; ver la sección siguiente).
+
+### Pertenencia docente con T02 (Cursos)
+
+Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.access.t02-membership-enabled=false` (por defecto) responde `FailClosedTeacherMembershipAdapter` y el PROFESOR recibe 403; solo el ADMIN lee. Con `true` responde `T02TeacherMembershipAdapter`, que consulta a T02 (Cursos) por el Gateway:
+
+`GET /api/course/course-cohorts/{id}/teaching-memberships/{userId}` con el token de servicio del Backoffice (audience `course-service`, scope `course.teaching-membership.read`).
+
+- **Es miembro** solo si T02 responde `200` con `active = true` y un `role` que esté en `teacher-roles` (por defecto `PROFESSOR` y `PROFESSOR_READ_ONLY`). Este endpoint solo conoce asignaciones docentes, así que un alumno nunca llega a ser miembro. T02 responde `404` si la cohorte no existe o está inactiva y si el usuario no tiene asignación activa; las cohortes `ARCHIVED` con asignación activa responden `200`, así que un PROFESOR sigue leyendo una cohorte archivada.
+- **Falla cerrada:** un `403`, un `404` (el caso normal de "no es docente de esa cohorte"), un `5xx`, un timeout, un cuerpo ilegible o un token que no se pudo obtener dan `false` (el PROFESOR recibe 403, nunca 500). Un `id` que no sea un UUID canónico se rechaza sin llamar a T02. Solo se reintentan las lecturas (una vez ante 502, 503 o 504).
+- **Para activarlo** hacen falta cuatro cosas fuera del código. Estado al 12/10:
+  1. **`needs` de `backoffice-service` en el registro de la plataforma** (`tpi-integration.yml` ya lo declara): pedido en `tpi-system-compose#208`. Hasta que Identidad dé el alta y vuelva a sembrar el cliente, el token no sale y el PROFESOR sigue en 403.
+  2. **Secreto del cliente de servicio provisionado.** La app lo lee de `SERVICE_CLIENT_SECRET` o, si no está, de `APP_CLIENT_SECRET`, que es el nombre que usan el template `.tpi/platform` y su Vault Agent (lo mismo con `SERVICE_CLIENT_ID` y `APP_CLIENT_ID`). Si falta, el arranque falla con el flag en `true`.
+  3. ✅ **Endpoint `teaching-memberships` en T02:** ya está en `main` de `tpi-course`. Solo lo alcanzan servicios con rol `MS` y ese scope.
+  4. ✅ **T02 ofrece `course.teaching-membership.read`** en el registro de la plataforma.
+- **Cómo encenderlo:** el flag queda en `false` por defecto y se enciende por entorno, nunca en el código.
+  - **Despliegue de la plataforma** (`.tpi/platform`): `REPORTING_T02_MEMBERSHIP_ENABLED=true` en su `.env`; el secreto lo inyecta Vault en `/run/secrets/app.env`.
+  - **Local** (`.compose`): copiá `.compose/.env.example` a `.compose/.env` (ignorado por Git) y completá `REPORTING_T02_MEMBERSHIP_ENABLED=true` y `SERVICE_CLIENT_SECRET`. El secreto nunca se escribe en un archivo versionado. `GATEWAY_URL` apunta por defecto a `http://host.docker.internal:3000`, el nginx de la plataforma en el host: adentro del contenedor, `localhost` es el propio backoffice. Sin secreto, su línea queda comentada: una variable vacía taparía al secreto de Vault.
+- **Al encenderlo,** probá con un docente real de una cohorte: si siempre da 403, mirá primero el `warn` del log (scope o token) y después `T02_BASE_PATH`, porque un 404 del Gateway por una ruta mal puesta se ve igual que un "no es docente".
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Enciende el adaptador real |
+| `SERVICE_CLIENT_SECRET` (o `APP_CLIENT_SECRET`) | vacío | Secreto del cliente de servicio; por Vault o por un `.env` ignorado, nunca versionado |
+| `T02_BASE_PATH` | `/api/course` | Ruta base de T02 detrás del Gateway |
+| `T02_AUDIENCE` | `course-service` | Audience del token de servicio |
+| `T02_MEMBERSHIP_SCOPE` | `course.teaching-membership.read` | Scope del token |
+| `T02_TEACHER_ROLES` | `PROFESSOR,PROFESSOR_READ_ONLY` | Roles de cohorte que cuentan como docente |
+| `T02_CONNECT_TIMEOUT_MS` / `T02_READ_TIMEOUT_MS` | `2000` / `2500` | Timeouts de la consulta |
+| `T02_MAX_READ_ATTEMPTS` / `T02_RETRY_BACKOFF_MS` | `2` / `200` | Intentos de una lectura y pausa entre ellos |
+
+---
+
+## 🚨 Alertas Internas Configurables (HU14, V23)
+
+El sistema de alertas internas permite a los administradores supervisar métricas e indicadores de las cohortes y disparar advertencias automáticas ante desvíos fuera de rango (según lineamientos de D-08, sin publicación a Kafka).
+
+### 🗄️ Modelo de Datos y Aislamiento RLS
+- **`reporting.alert_threshold`**: Umbrales configurables con límites `min_value` y `max_value`. Soporta umbrales globales (`course_id IS NULL`) y específicos por cohorte (`course_id IS NOT NULL`). Cuenta con restricción única sobre `(indicator, COALESCE(course_id, '')) WHERE deleted_at IS NULL`.
+- **`reporting.alert`**: Instancias de alertas activas (`ACTIVE`) y resueltas (`RESOLVED`). Tiene restricción única parcial sobre alertas activas `(threshold_id, COALESCE(course_id, '')) WHERE status = 'ACTIVE'`, evitando duplicación y carreras.
+- **Fail-closed en PostgreSQL RLS**: La política RLS en `reporting.alert` y `reporting.alert_threshold` fuerza `app.current_course = 'ALL' OR course_id = app.current_course`. Un tenant vacío o no inicializado no puede acceder a filas globales ni de otros cursos. Las transacciones de escritura conservan las credenciales de la aplicación para registrar altas y modificaciones sin cambiar a rol de solo lectura.
+
+### 📊 Indicadores Soportados (`AlertIndicator`)
+1. `FAILURE_RATE`: Porcentaje de reprobación sobre desafíos evaluados en la cohorte.
+2. `INACTIVITY_DAYS`: Máximo de días sin actividad del alumno más inactivo de la cohorte.
+3. `HIGH_RISK_STUDENTS_RATE`: Porcentaje de estudiantes clasificados en riesgo alto dentro de la cohorte.
+4. `DROPOUT_RATE`: Porcentaje de alumnos sin intentos ("nunca empezó") dentro de la cohorte.
+5. `CSAT_SATISFACTION`: Porcentaje de satisfacción de encuestas CSAT para la cohorte.
+6. `CSAT_DETRACTORS`: Porcentaje de detractores de encuestas CSAT para la cohorte.
+
+### ⏱️ Evaluación Periódica Automática
+- Se ejecuta mediante `@Scheduled` gobernado por la propiedad `app.reports.alert-evaluator-cron` (`ALERT_EVALUATOR_CRON`, por defecto `0 */15 * * * *`, cada 15 minutos).
+- Evalúa los read models (`student_activity_summary`, `cohort_roster`, etc.) en transacciones independientes (`PROPAGATION_REQUIRES_NEW`), actualizando alertas existentes o creando nuevas si se exceden los límites, y resolviendo automáticamente alertas activas cuando los valores regresan al rango tolerable.
+
+### 🌐 Endpoints REST (Exclusivos ADMIN)
+| Método | Endpoint | Descripción |
+|---|---|---|
+| `POST` | `/api/reports/alert-thresholds` | Crea un nuevo umbral configurable |
+| `GET` | `/api/reports/alert-thresholds` | Lista umbrales configurados (filtro opcional `courseId`, excluye bajas lógicas) |
+| `GET` | `/api/reports/alert-thresholds/{id}` | Obtiene detalle de un umbral específico |
+| `PUT` | `/api/reports/alert-thresholds/{id}` | Modifica límites o estado (habilitado/deshabilitado) de un umbral |
+| `DELETE` | `/api/reports/alert-thresholds/{id}` | Baja lógica: asigna `deleted_at` y resuelve alertas activas asociadas |
+| `GET` | `/api/reports/alerts` | Consulta historial de alertas (filtros `status`, `courseId`) |
+| `POST` | `/api/reports/alerts/{id}/resolve` | Resuelve manualmente una alerta activa |
+| `POST` | `/api/reports/alerts/evaluate` | Dispara evaluación síncrona manual de todos los umbrales |
+
+---
+
+## 📊 Proyector del read model y frescura de los reportes (#305, HU10)
+
+El proyector (`ReadModelProjectionJob`) lee `reporting.ingested_event` y actualiza el read model de V19 (`student_activity_summary` y `cohort_roster`). Cada proyección guarda en `reporting.projection_checkpoint` (V26) hasta qué evento avanzó:
+
+| Proyección | Lee | Escribe |
+|---|---|---|
+| `cohort-read-model` | T03 `CHALLENGE_COMPLETED` y `CHALLENGE_ABORTED` | Contadores y última actividad por alumno; si el padrón de T02 está apagado, también deriva `cohort_roster` (`source = T03_DERIVED`) |
+| `cohort-roster` | T02 `ROSTER_UPDATED` (solo con `t02-roster-enabled`) | `cohort_roster` (`source = T02_SYNC`) |
+
+Cada lote, sus contadores y su checkpoint se confirman en la misma transacción, así que un evento se cuenta una sola vez aunque una corrida falle a la mitad. Cuando las dos proyecciones se ponen al día se recalcula el riesgo de los alumnos que cambiaron, y cada `risk-refresh-ms` se recalcula el de todos los cursos (es lo único que pasa a un alumno inactivo a YELLOW o RED).
+
+### Propiedades (`reporting.projection.*`)
+
+| Propiedad | Por defecto | Para qué |
+|---|---|---|
+| `enabled` (`REPORTING_PROJECTION_ENABLED`) | `true` | Apaga el job programado |
+| `fixed-delay-ms` (`REPORTING_PROJECTION_FIXED_DELAY_MS`) | `60000` | Pausa entre corridas. Validada en 5 minutos como máximo, para quedar siempre por debajo de PAR-23 (15 min) |
+| `batch-size` / `max-batches-per-run` | `500` / `20` | Eventos por transacción y lotes por corrida |
+| `safety-lag-ms` | `5000` | Los eventos recibidos en esta última ventana esperan a la próxima corrida (su consumidor puede seguir confirmando) |
+| `max-consecutive-failures` | `3` | Fallos seguidos antes de pasar a un evento por vez; esa misma cantidad de fallos sobre un evento lo saltea y lo deja en el log (`skips ... eventId=...`) |
+| `risk-refresh-ms` (`REPORTING_RISK_REFRESH_MS`) | `3600000` | Recálculo periódico del riesgo de todos los cursos |
+| `t02-roster-enabled` (`REPORTING_PROJECTION_T02_ROSTER_ENABLED`) | `false` | Activa la proyección del padrón de T02 cuando cierre el contrato C3. Como tiene su propio checkpoint, al encenderla proyecta también las matrículas recibidas mientras estuvo apagada |
+
+### Frescura de los reportes
+
+- **`DataFreshnessProvider`**: para los reportes que leen la ingesta directo (por ejemplo, los KPIs de HU13). Mide cada fuente por su último evento ingerido contra PAR-23.
+- **`ReadModelFreshnessProvider`**: para los reportes que leen el read model (panel docente, riesgo). Parte de la frescura de ingesta y además fecha cada fuente proyectada (T03, y T02 con el padrón encendido) por el evento más viejo que todavía no se proyectó. Si el proyector se atrasa más que PAR-23, está apagado o se trabó, el reporte figura desactualizado aunque la fuente siga publicando. Usar **`freshness()`**, sin parámetros: toma las fuentes que alimentan el read model (T03, y T02 solo con `t02-roster-enabled`). Pasar `T02` a mano mientras el padrón está apagado deja el reporte siempre desactualizado, porque T02 no alimenta el read model y figura `NO_EVENTS`.
+
+### 🔁 Reproceso de read models (Replay HU10/HU11)
+
+El proyector opera de forma **estrictamente incremental**: acumula contadores (`attempts += 1`, `passed += 1`) a medida que consume eventos `CHALLENGE_COMPLETED` y actualiza la última actividad con `CHALLENGE_ABORTED` (que no suma intentos), avanzando los checkpoints descriptos arriba (`cohort-read-model` y `cohort-roster`).
+
+El proyector **no** almacena una bitácora granular de IDs de eventos en `reporting.student_activity_summary`. Por lo tanto, si se reinicia un checkpoint sin limpiar previamente el read model, los eventos reprocesados **duplicarán los contadores** (validado en `ReadModelProjectorReprocessingTest`).
+
+#### Procedimiento operativo para replay completo:
+
+1. **Detener el proyector en todas las instancias:** Establecer `reporting.projection.enabled=false` (`REPORTING_PROJECTION_ENABLED=false`) y reiniciar o detener las instancias de la aplicación para asegurar que ningún lote esté en ejecución concurrente.
+2. **Ejecutar la limpieza y reseteo en una sola transacción:**
+   Debido a que `student_activity_summary` y `cohort_roster` tienen RLS forzada (V20), un `DELETE` requiere establecer el contexto de todos los cursos (`app.current_course = 'ALL'`) para visualizar y purgar todas las filas (salvo conexión como superusuario). Se eliminan los resúmenes agregados, el roster derivado (`source = 'T03_DERIVED'`), y se devuelven los checkpoints a su posición inicial:
+
+```sql
+BEGIN;
+-- Habilitar visibilidad de todos los cursos bajo RLS
+SELECT set_config('app.current_course', 'ALL', true);
+
+-- Limpiar resúmenes agregados y padrón derivado
+DELETE FROM reporting.student_activity_summary;
+DELETE FROM reporting.cohort_roster WHERE source = 'T03_DERIVED';
+
+-- Reiniciar checkpoints de las proyecciones a su estado inicial de semilla (V26)
+UPDATE reporting.projection_checkpoint
+   SET last_received_at = TIMESTAMPTZ '1970-01-01 00:00:00+00',
+       last_event_row_id = '00000000-0000-0000-0000-000000000000';
+-- (Alternativamente, `DELETE FROM reporting.projection_checkpoint WHERE projector = 'cohort-read-model';` permite que el proyector arranque desde ProjectionCheckpoint.initial)
+COMMIT;
+```
+
+3. **Reanudar la ejecución:** Reactivar `REPORTING_PROJECTION_ENABLED=true` e iniciar las instancias. El proyector procesará secuencialmente el histórico de eventos desde el principio sin duplicar registros.
+4. **Impacto en alertas de riesgo:** Como el estado de riesgo vive en `student_activity_summary`, durante el reproceso las alertas se recalculan como primera evaluación de los alumnos y no se reemiten duplicados de eventos `STUDENT_AT_HIGH_RISK`.
+5. **Eventos de Desafíos (T03) guardados antes de v8:** `ChallengeOutcomeParser` y `AttemptFactParser` leen los nombres de `contratos-kafka` v8 (`id_user`, `id_course`, `challenge_id`, `result.completed_at`, etc.). Las filas de `ingested_event` guardadas con los nombres viejos (`userId`, `courseId`, `completedAt`, `resultado`...) solo se proyectan si se define `ingestion.challenge.v8-cutover` (ISO-8601) con el instante en que el Motor empezó a publicar v8: los eventos con `occurred_at` anterior también se leen con los nombres viejos, que viven únicamente en `ChallengeField`. Sin la propiedad, esas filas se omiten (se registra un warning por cada una).
 
 ---
 
@@ -243,13 +426,15 @@ Antes de enviar un Pull Request o solicitar revisión:
 git clone <url-repo>
 cd tpi-backoffice
 
-# 2. Opción A – Desarrollo rápido (H2 en memoria, sin Docker)
+# 2. Opción A – Desarrollo rápido (Postgres/Kafka en Docker, app en el IDE)
+docker compose -f .compose/docker-compose.yml up -d postgres kafka
 # Windows
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
 # Linux / macOS
 ./mvnw spring-boot:run "-Dspring-boot.run.profiles=dev"
 
 # 2. Opción B – Todo en Docker (App + PostgreSQL multi-esquema + Kafka KRaft)
+mvn clean package -DskipTests
 docker compose -f .compose/docker-compose.yml up -d --build
 ```
 
@@ -304,4 +489,18 @@ docker compose -f .compose/docker-compose.yml logs postgres
 # 3. Probar conexión manual con psql dentro del contenedor
 docker exec -it backoffice-postgres psql -U postgres -d backoffice_db
 ```
+
+**`docker compose up --build` falla con `lstat /target: no such file or directory`:**
+
+El `Dockerfile` no es multi-stage: no compila el proyecto, solo copia un jar ya existente (`COPY target/*.jar /app.jar`). Corré `mvn clean package -DskipTests` antes de `docker compose up --build` para que `target/*.jar` exista.
+
+**La app arranca contra Postgres real pero falla con `Schema-validation: missing table [administration.<algo>]`:**
+
+Significa que **Flyway nunca corrió** — no es un problema de la migración en sí. Confirmalo entrando al contenedor y chequeando si existe el historial:
+
+```bash
+docker exec backoffice-postgres psql -U postgres -d backoffice_db -c "SELECT version, description, success FROM administration.flyway_schema_history;"
+```
+
+Si la tabla ni existe, revisá que el `pom.xml` tenga la dependencia `org.springframework.boot:spring-boot-flyway` (Spring Boot 4 movió `FlywayAutoConfiguration` a ese módulo separado — solo con `flyway-core` + `flyway-database-postgresql` en el classpath, Flyway queda inactivo sin ningún error visible).
 

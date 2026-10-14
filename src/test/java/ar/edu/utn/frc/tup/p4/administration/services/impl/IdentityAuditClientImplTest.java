@@ -48,15 +48,23 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 public class IdentityAuditClientImplTest {
 
     private static final String PAGE_JSON = """
+            {"items":[{"event_id":"evt-1","event_type":"ParameterChanged",
+            "occurred_at":"2026-09-12T14:00:00Z","correlation_id":"corr-1",
+            "actor_id":"usr-admin","role":"ADMIN","source":"administration-service",
+            "payload":{"operation":"UPDATE_PARAMETER","resource":"PAR-01"}}],
+            "total":1,"next_offset":50}
+            """;
+
+    private static final String CAMEL_CASE_PAGE_JSON = """
             {"items":[{"eventId":"evt-1","eventType":"ParameterChanged",
             "occurredAt":"2026-09-12T14:00:00Z","correlationId":"corr-1",
             "actorId":"usr-admin","role":"ADMIN","source":"administration-service",
             "payload":{"operation":"UPDATE_PARAMETER","resource":"PAR-01"}}],
-            "total":1,"nextOffset":null}
+            "total":1,"nextOffset":50}
             """;
 
     private static final String ENTRY_JSON = """
-            {"eventId":"evt-1","eventType":"ParameterChanged","actorId":"usr-admin"}
+            {"event_id":"evt-1","event_type":"ParameterChanged","actor_id":"usr-admin"}
             """;
 
     private static final String ERROR_API_JSON = """
@@ -110,7 +118,7 @@ public class IdentityAuditClientImplTest {
     }
 
     @Test
-    @DisplayName("findAuditEvents maps the {items, total, nextOffset} page")
+    @DisplayName("findAuditEvents maps the snake_case {items, total, next_offset} page")
     public void findAuditEvents_withValidResponse_mapsThePage() {
         // GIVEN
         server.expect(method(HttpMethod.GET))
@@ -124,9 +132,30 @@ public class IdentityAuditClientImplTest {
         // THEN
         assertNotNull(page);
         assertEquals(1L, page.getTotal());
+        assertEquals(50, page.getNextOffset());
         assertEquals(1, page.getItems().size());
         assertEquals("evt-1", page.getItems().get(0).getEventId());
+        assertEquals("ParameterChanged", page.getItems().get(0).getEventType());
+        assertEquals("corr-1", page.getItems().get(0).getCorrelationId());
         assertEquals("ADMIN", page.getItems().get(0).getRole());
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findAuditEvents still maps a camelCase page while T01 has not shipped snake_case")
+    public void findAuditEvents_camelCaseResponse_stillMapsThePage() {
+        // GIVEN
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withSuccess(CAMEL_CASE_PAGE_JSON, MediaType.APPLICATION_JSON));
+
+        // WHEN
+        AuditPageDto page = client.findAuditEvents(null);
+
+        // THEN
+        assertEquals(50, page.getNextOffset());
+        assertEquals("evt-1", page.getItems().get(0).getEventId());
+        assertEquals("2026-09-12T14:00:00Z", page.getItems().get(0).getOccurredAt());
+        assertEquals("usr-admin", page.getItems().get(0).getActorId());
         server.verify();
     }
 
@@ -491,5 +520,72 @@ public class IdentityAuditClientImplTest {
         // THEN
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, thrown.getStatusCode());
         assertEquals("The identity service is not available", thrown.getReason());
+    }
+
+    @Test
+    @DisplayName("findAuditEvents still calls T01 when there is no current request context")
+    public void findAuditEvents_withoutRequestContext_stillCallsT01() {
+        // GIVEN there is no servlet request bound to the thread
+        RequestContextHolder.resetRequestAttributes();
+        server.expect(method(HttpMethod.GET))
+                .andExpect(headerDoesNotExist(HttpHeaders.AUTHORIZATION))
+                .andRespond(withSuccess(PAGE_JSON, MediaType.APPLICATION_JSON));
+
+        // WHEN
+        AuditPageDto page = client.findAuditEvents(null);
+
+        // THEN the call succeeds without a propagated Authorization header
+        assertNotNull(page);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("A 4xx with an unreadable body falls back to the generic rejection message")
+    public void findAuditEvents_withUnreadable4xxBody_usesGenericMessage() {
+        // GIVEN T01 rejects with a body that cannot be parsed
+        server.expect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("not-json"));
+
+        // WHEN
+        IdentityServiceException thrown = assertThrows(IdentityServiceException.class,
+                () -> client.findAuditEvents(null));
+
+        // THEN the generic message is used
+        assertEquals(HttpStatus.BAD_REQUEST, thrown.getStatusCode());
+        assertEquals(REJECTED_MESSAGE, thrown.getReason());
+    }
+
+    @Test
+    @DisplayName("findAuditEvents keeps the limit at both the minimum and the maximum boundary")
+    public void findAuditEvents_withBoundaryLimits_sendsThemUnchanged() {
+        // GIVEN the smallest and the largest accepted limits
+        AuditQueryDto minQuery = AuditQueryDto.builder().limit(AuditQueryDto.MIN_LIMIT).build();
+        server.expect(method(HttpMethod.GET))
+                .andExpect(queryParam("limit", String.valueOf(AuditQueryDto.MIN_LIMIT)))
+                .andRespond(withSuccess(PAGE_JSON, MediaType.APPLICATION_JSON));
+        AuditQueryDto maxQuery = AuditQueryDto.builder().limit(AuditQueryDto.MAX_LIMIT).build();
+        server.expect(method(HttpMethod.GET))
+                .andExpect(queryParam("limit", String.valueOf(AuditQueryDto.MAX_LIMIT)))
+                .andRespond(withSuccess(PAGE_JSON, MediaType.APPLICATION_JSON));
+
+        // WHEN both boundaries are queried
+        client.findAuditEvents(minQuery);
+        client.findAuditEvents(maxQuery);
+
+        // THEN both are forwarded untouched
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("findAuditEventById rejects a null identifier before calling T01")
+    public void findAuditEventById_withNullId_throwsIllegalArgumentException() {
+        // WHEN the identifier is null
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+                () -> client.findAuditEventById(null));
+
+        // THEN it is rejected before any call
+        assertEquals("The event identifier is required", thrown.getMessage());
     }
 }

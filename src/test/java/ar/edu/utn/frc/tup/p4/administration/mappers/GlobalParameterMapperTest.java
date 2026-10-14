@@ -106,6 +106,42 @@ class GlobalParameterMapperTest {
     }
 
     @Test
+    @DisplayName("toDto drops the consumer segments left blank between commas")
+    void toDto_consumersWithBlankSegments_filtersThemOut() {
+        // GIVEN a consumer list with empty segments between commas
+        GlobalParameter entity = GlobalParameter.builder()
+                .paramKey("PAR-07")
+                .name("Market fee")
+                .consumers("T03, ,T07,, T09 ")
+                .build();
+
+        // WHEN
+        ParameterResponseDto dto = mapper.toDto(entity);
+
+        // THEN the blank segments are dropped
+        assertNotNull(dto);
+        assertEquals(List.of("T03", "T07", "T09"), dto.getConsumers());
+    }
+
+    @Test
+    @DisplayName("toDto_consumersWithASingleValue_mapsOneElement")
+    void toDto_consumersWithASingleValue_mapsOneElement() {
+        // GIVEN a consumer list with a single value
+        GlobalParameter entity = GlobalParameter.builder()
+                .paramKey("PAR-18")
+                .name("Course coefficient")
+                .consumers("T02")
+                .build();
+
+        // WHEN
+        ParameterResponseDto dto = mapper.toDto(entity);
+
+        // THEN the single value is mapped
+        assertNotNull(dto);
+        assertEquals(List.of("T02"), dto.getConsumers());
+    }
+
+    @Test
     @DisplayName("toHistoryDto_validEntity_mapsAllFieldsCorrectly")
     void toHistoryDto_validEntity_mapsAllFieldsCorrectly() {
         // GIVEN

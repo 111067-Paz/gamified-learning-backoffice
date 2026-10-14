@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.llm.model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -24,9 +25,11 @@ public class LlmModelDto {
     private String provider;
 
     /** Model name, e.g. "claude-sonnet". */
+    @JsonProperty("model_name")
     private String modelName;
 
     /** Model version, e.g. "2026-06". */
+    @JsonProperty("model_version")
     private String modelVersion;
 
     /** Function this model is configured for. */
@@ -39,5 +42,6 @@ public class LlmModelDto {
     private BigDecimal temperature;
 
     /** Maximum tokens per call. */
+    @JsonProperty("max_tokens")
     private Integer maxTokens;
 }

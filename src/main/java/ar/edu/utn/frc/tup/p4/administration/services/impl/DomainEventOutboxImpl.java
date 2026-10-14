@@ -102,9 +102,9 @@ public class DomainEventOutboxImpl implements DomainEventOutbox {
      */
     private String buildEnvelope(OutboxEventRequestDto event) {
         Map<String, Object> envelope = new LinkedHashMap<>();
-        envelope.put("eventId", UUID.randomUUID().toString());
-        envelope.put("eventType", event.getEventType());
-        envelope.put("eventVersion", EVENT_VERSION);
+        envelope.put("event_id", UUID.randomUUID().toString());
+        envelope.put("event_type", event.getEventType());
+        envelope.put("event_version", EVENT_VERSION);
         envelope.put("timestamp", Instant.now().toString());
         envelope.put("producer", PRODUCER);
         envelope.put("payload", event.getPayload());

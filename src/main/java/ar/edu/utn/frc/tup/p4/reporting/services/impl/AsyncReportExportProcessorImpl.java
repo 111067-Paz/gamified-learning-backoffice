@@ -1,0 +1,164 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.impl;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
+import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
+import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Asynchronous worker executing report export jobs in the background.
+ */
+@Service
+@Slf4j
+@RequiredArgsConstructor
+public class AsyncReportExportProcessorImpl implements AsyncReportExportProcessor {
+
+    /** DateTime formatter for file naming timestamps. */
+    private static final DateTimeFormatter FILE_TS_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
+
+    /** Repository for managing export job entities. */
+    private final ExportJobRepository exportJobRepository;
+
+    /** Generator for RFC 4180 compliant CSV buffers. */
+    private final CsvStreamGenerator csvStreamGenerator;
+
+    /** Helper formatter for report datasets into tabular rows. */
+    private final ReportDatasetFormatter datasetFormatter;
+
+    /** Transactional outbox writer for platform domain events. */
+    private final DomainEventOutbox domainEventOutbox;
+
+    /** Platform transaction manager for demarcating short transactions. */
+    private final PlatformTransactionManager transactionManager;
+
+    /** Row level security scope of the reporting reads (#311, V20). */
+    private final TenantContext tenantContext;
+
+    /** Destination topic of the EXPORT_READY notifications. */
+    private final ExportNotificationProperties notificationProperties;
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Async("exportTaskExecutor")
+    public void processExportAsync(final UUID jobId) {
+        final TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        // 1. Mark as PROCESSING in a short, isolated transaction
+        final ExportJob job = tx.execute(status -> {
+            final Optional<ExportJob> optionalJob = exportJobRepository.findById(jobId);
+            if (optionalJob.isEmpty()) {
+                return null;
+            }
+            final ExportJob currentJob = optionalJob.get();
+            currentJob.setStatus(ExportStatus.PROCESSING);
+            return exportJobRepository.save(currentJob);
+        });
+
+        if (job == null) {
+            log.warn("Export job {} not found for background execution", jobId);
+            return;
+        }
+
+        try {
+            // 2. Read the rows under the job's scope; build the CSV outside transactions
+            final String timestamp = OffsetDateTime.now(ZoneOffset.UTC).format(FILE_TS_FORMATTER);
+            final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
+            final List<List<String>> rows = readRows(job, timestamp);
+
+            final byte[] csvBytes = csvStreamGenerator.generateCsvBytes(headers, rows);
+            final String coursePrefix = job.getCourseId() != null ? job.getCourseId() + "_" : "";
+            final String typeName = job.getExportType().name().toLowerCase(Locale.ROOT);
+            final String fileName = "export_" + typeName + "_" + coursePrefix + timestamp + ".csv";
+
+            // 3. Atomically persist completed status, binary content, and domain outbox event
+            tx.executeWithoutResult(status -> {
+                final ExportJob completedJob = exportJobRepository.findById(jobId).orElse(job);
+                completedJob.setFileContent(csvBytes);
+                completedJob.setFileName(fileName);
+                completedJob.setStatus(ExportStatus.COMPLETED);
+                completedJob.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
+                exportJobRepository.save(completedJob);
+
+                publishExportReadyEvent(completedJob);
+            });
+        } catch (Exception ex) {
+            log.error("Failed to execute background export job {}", jobId, ex);
+            try {
+                tx.executeWithoutResult(status -> {
+                    final ExportJob failedJob = exportJobRepository.findById(jobId).orElse(job);
+                    failedJob.setStatus(ExportStatus.FAILED);
+                    failedJob.setErrorMessage(ex.getMessage());
+                    failedJob.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
+                    exportJobRepository.save(failedJob);
+                });
+            } catch (Exception persistenceEx) {
+                log.error("Failed to persist FAILED status for export job {}", jobId, persistenceEx);
+            }
+        }
+    }
+
+    // This thread has no request: the scope comes from the job, authorized
+    // when it was requested. A read-only transaction gets the RLS role too, so
+    // the V20 policies apply even when the application user is a superuser.
+    private List<List<String>> readRows(final ExportJob job, final String timestamp) {
+        final TransactionTemplate readTx = new TransactionTemplate(transactionManager);
+        readTx.setReadOnly(true);
+        final ReportScope scope = job.getCourseId() != null
+                ? ReportScope.ofCourse(job.getCourseId())
+                : ReportScope.all();
+        return readTx.execute(status -> {
+            tenantContext.apply(scope);
+            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), timestamp);
+        });
+    }
+
+    private void publishExportReadyEvent(final ExportJob job) {
+        final ExportReadyEventPayload payload = ExportReadyEventPayload.builder()
+                .studentId(job.getRequesterId())
+                .exportId(job.getId())
+                .requesterId(job.getRequesterId())
+                .courseId(job.getCourseId())
+                .exportType(job.getFormat().name())
+                .fileUrl(job.getDownloadUrl())
+                .expiresAt(job.getExpiresAt())
+                .build();
+
+        final String partitionKey = job.getCourseId() != null ? job.getCourseId() : job.getId().toString();
+
+        domainEventOutbox.append(OutboxEventRequestDto.builder()
+                .aggregateType("ReportExport")
+                .aggregateId(job.getId().toString())
+                .partitionKey(partitionKey)
+                .eventType("EXPORT_READY")
+                .payload(payload)
+                .topic(notificationProperties.getTopic())
+                .build());
+
+        log.info("Published EXPORT_READY outbox event for exportId {}", job.getId());
+    }
+}

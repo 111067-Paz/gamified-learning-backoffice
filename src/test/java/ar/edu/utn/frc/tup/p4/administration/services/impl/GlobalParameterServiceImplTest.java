@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryR
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -25,13 +26,18 @@ import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TimeZone;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -189,7 +195,7 @@ class GlobalParameterServiceImplTest {
         assertEquals(actorId, savedHistory.getUpdatedBy());
 
         // Verificar outbox y auditoria
-        verify(parameterChangeRecorder).record(sampleParameter, 1);
+        verify(parameterChangeRecorder).record(sampleParameter, 3);
         ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
                 ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
         verify(administrativeAuditPublisher).publish(auditCaptor.capture());
@@ -202,6 +208,97 @@ class GlobalParameterServiceImplTest {
         assertEquals(Map.of("value", 3), capturedAudit.getOldValue());
         assertEquals(Map.of("value", 5), capturedAudit.getNewValue());
         verify(idempotencyKeyGuard).remember(idempotencyKey, key, result);
+    }
+
+    @Test
+    @DisplayName("update stores an empty history reason when the admin omits the reason")
+    void update_nullReason_savesEmptyStringInHistory() {
+        // GIVEN an update without a reason (the reason is optional)
+        String key = "PAR-13";
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).build();
+        when(idempotencyKeyGuard.findCached("uuid-idem-noreason")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.update(key, request, "uuid-idem-noreason", "USR-ADMIN-10");
+
+        // THEN the history row keeps an empty string, never null (the column is NOT NULL, V7)
+        ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
+        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        assertEquals("", historyCaptor.getValue().getReason());
+    }
+
+    @Test
+    @DisplayName("update trims a blank reason to an empty string before saving history")
+    void update_blankReason_trimsAndStoresEmptyString() {
+        // GIVEN an update whose reason is only whitespace
+        when(idempotencyKeyGuard.findCached("uuid-idem-blank")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.update("PAR-13",
+                UpdateParameterRequestDto.builder().value(5).reason("   ").build(),
+                "uuid-idem-blank", "USR-ADMIN-10");
+
+        // THEN
+        ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
+        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        assertEquals("", historyCaptor.getValue().getReason());
+    }
+
+    @Test
+    @DisplayName("update trims a real reason and keeps its content when it only carries padding spaces")
+    void update_paddedReason_trimsAndKeepsContent() {
+        // GIVEN an update whose reason has surrounding spaces, which are padding only
+        when(idempotencyKeyGuard.findCached("uuid-idem-padded")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.update("PAR-13",
+                UpdateParameterRequestDto.builder().value(5).reason("  Curva ajustada por feedback  ").build(),
+                "uuid-idem-padded", "USR-ADMIN-10");
+
+        // THEN the history keeps the trimmed content, without leading or trailing spaces
+        ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
+        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        assertEquals("Curva ajustada por feedback", historyCaptor.getValue().getReason());
+    }
+
+    @Test
+    @DisplayName("update writes the change instant in UTC even when the JVM runs in another zone")
+    void update_jvmInAnotherZone_writesUpdatedAtInUtc() {
+        // GIVEN a JVM three hours behind UTC, like a developer machine in Argentina
+        TimeZone original = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("America/Argentina/Buenos_Aires"));
+        try {
+            when(idempotencyKeyGuard.findCached("uuid-idem-utc")).thenReturn(Optional.empty());
+            when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+            when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+            LocalDateTime before = LocalDateTime.now(ZoneOffset.UTC);
+
+            // WHEN
+            globalParameterService.update("PAR-13",
+                    UpdateParameterRequestDto.builder().value(5).reason("UTC check").build(),
+                    "uuid-idem-utc", "USR-ADMIN-10");
+
+            // THEN
+            LocalDateTime after = LocalDateTime.now(ZoneOffset.UTC);
+            ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
+            verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+            LocalDateTime written = historyCaptor.getValue().getUpdatedAt();
+            assertTrue(!written.isBefore(before) && !written.isAfter(after),
+                    "updated_at " + written + " is not between " + before + " and " + after + " (UTC)");
+            assertEquals(written, sampleParameter.getUpdatedAt());
+        } finally {
+            TimeZone.setDefault(original);
+        }
     }
 
     @Test
@@ -370,15 +467,70 @@ class GlobalParameterServiceImplTest {
         when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
 
         // WHEN
-        List<Map<String, Object>> newLevels = List.of(
-                Map.of("nivel", 1, "xpRequerida", 0),
-                Map.of("nivel", 2, "xpRequerida", 500));
+        List<Map<String, Object>> newLevels = new ArrayList<>();
+        for (int level = 1; level <= 10; level++) {
+            newLevels.add(Map.of("nivel", level, "xpRequerida", level * 500));
+        }
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(newLevels).reason("Curva actualizada").build();
         ParameterResponseDto response = globalParameterService.update(key, request, "k", "admin");
 
         // THEN
         assertNotNull(response);
         assertEquals(newLevels, response.getValue());
+    }
+
+    @Test
+    @DisplayName("update should reject difficulties whose XP does not grow and save nothing (PAR-01)")
+    void update_difficultiesOutOfOrder_throwsBusinessRuleViolation() {
+        // GIVEN
+        String key = "PAR-01";
+        GlobalParameter param01 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(Map.of("easy", 100, "medium", 250, "hard", 500))
+                .version(1)
+                .build();
+
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
+
+        // WHEN: easy is raised to 1000 while medium and hard keep 250 and 500
+        Map<String, Integer> sent = new LinkedHashMap<>();
+        sent.put("easy", 1000);
+        sent.put("medium", 250);
+        sent.put("hard", 500);
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(sent).reason("Mas XP").build();
+
+        // THEN: it is rejected as is, never reordered
+        assertThrows(BusinessRuleViolationException.class,
+                () -> globalParameterService.update(key, request, "k", "admin"));
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("update should save whole decimals as integers (PAR-01)")
+    void update_wholeDecimals_savesIntegers() {
+        // GIVEN
+        String key = "PAR-01";
+        GlobalParameter param01 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(Map.of("easy", 100, "medium", 250, "hard", 500))
+                .version(1)
+                .build();
+
+        when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
+        when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        Map<String, Double> sent = new LinkedHashMap<>();
+        sent.put("easy", 100.0);
+        sent.put("medium", 250.0);
+        sent.put("hard", 500.0);
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(sent).reason("Decimales").build();
+        ParameterResponseDto response = globalParameterService.update(key, request, "k", "admin");
+
+        // THEN
+        assertEquals(Map.of("easy", 100L, "medium", 250L, "hard", 500L), response.getValue());
     }
 
     @Test
@@ -564,5 +716,123 @@ class GlobalParameterServiceImplTest {
         InvalidParameterValueException ex23High = assertThrows(InvalidParameterValueException.class,
                 () -> globalParameterService.update("PAR-23", new UpdateParameterRequestDto(121, "Above max"), "k", "admin"));
         assertEquals("Value for PAR-23 must be an integer between 1 and 120", ex23High.getMessage());
+    }
+
+    @Test
+    @DisplayName("update with a composite value snapshots both the old and the new map")
+    void update_compositeValue_snapshotsBothMaps() {
+        // GIVEN a PAR-12 lives parameter updated with another map
+        String key = "PAR-12";
+        GlobalParameter param12 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(Map.of("initial_lives", 3, "max_lives", 3))
+                .version(1)
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(Map.of("initial_lives", 5, "max_lives", 5))
+                .reason("Lives rebalanced")
+                .build();
+        when(idempotencyKeyGuard.findCached("idem-map")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param12));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> {
+            GlobalParameter parameter = invocation.getArgument(0);
+            parameter.setVersion(2);
+            return parameter;
+        });
+
+        // WHEN
+        globalParameterService.update(key, request, "idem-map", "admin");
+
+        // THEN both composite snapshots keep every entry
+        ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
+                ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        AdministrativeAuditEventDto capturedAudit = auditCaptor.getValue();
+        assertEquals(Map.of("initial_lives", 3, "max_lives", 3), capturedAudit.getOldValue());
+        assertEquals(Map.of("initial_lives", 5, "max_lives", 5), capturedAudit.getNewValue());
+    }
+
+    @Test
+    @DisplayName("update stores PAR-12 sent as 3.0 as the integer 3")
+    void update_par12WholeDecimals_storesIntegers() {
+        // GIVEN a PAR-12 update whose lives arrive as decimals
+        String key = "PAR-12";
+        GlobalParameter param12 = GlobalParameter.builder()
+                .paramKey(key)
+                .value(Map.of("initial_lives", 3, "max_lives", 3))
+                .version(1)
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(Map.of("initial_lives", 2.0, "max_lives", 5.0))
+                .reason("Lives as decimals")
+                .build();
+        when(idempotencyKeyGuard.findCached("idem-whole")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param12));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.update(key, request, "idem-whole", "admin");
+
+        // THEN the saved value holds integers, so the GET and the event serve the same type
+        ArgumentCaptor<GlobalParameter> savedCaptor = ArgumentCaptor.forClass(GlobalParameter.class);
+        verify(globalParameterRepository).saveAndFlush(savedCaptor.capture());
+        assertEquals(Map.of("initial_lives", 2L, "max_lives", 5L), savedCaptor.getValue().getValue());
+    }
+
+    @Test
+    @DisplayName("update with a null previous value snapshots a null old value")
+    void update_nullPreviousValue_snapshotsNullOldValue() {
+        // GIVEN a parameter whose current value is null
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key)
+                .value(null)
+                .version(1)
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(5)
+                .reason("Initial value")
+                .build();
+        when(idempotencyKeyGuard.findCached("idem-null")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.update(key, request, "idem-null", "admin");
+
+        // THEN the old value is null and the new one is the scalar snapshot
+        ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
+                ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        assertNull(auditCaptor.getValue().getOldValue());
+        assertEquals(Map.of("value", 5), auditCaptor.getValue().getNewValue());
+    }
+
+    @Test
+    @DisplayName("update tolerates a saved value that came back null and snapshots an empty map")
+    void update_savedValueNull_snapshotsEmptyMap() {
+        // GIVEN the repository returns an entity whose value is null after the flush
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder().paramKey(key).value(3).version(1).build();
+        GlobalParameter flushedWithoutValue = GlobalParameter.builder().paramKey(key).value(null).version(2).build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(5)
+                .reason("Defensive snapshot")
+                .build();
+        when(idempotencyKeyGuard.findCached("idem-empty")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenReturn(flushedWithoutValue);
+
+        // WHEN
+        globalParameterService.update(key, request, "idem-empty", "admin");
+
+        // THEN the null new value is snapshotted as an empty map
+        ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
+                ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        assertEquals(Map.of("value", 3), auditCaptor.getValue().getOldValue());
+        assertNotNull(auditCaptor.getValue().getNewValue());
+        assertTrue(auditCaptor.getValue().getNewValue().isEmpty());
     }
 }

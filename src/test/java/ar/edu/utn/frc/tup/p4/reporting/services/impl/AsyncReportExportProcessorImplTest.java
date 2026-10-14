@@ -1,0 +1,317 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.impl;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
+import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@Tag("unit")
+@ExtendWith(MockitoExtension.class)
+class AsyncReportExportProcessorImplTest {
+
+    private static final String COURSE_ID = "CS-101";
+    private static final String TOPIC = "notifications.test";
+
+    @Mock
+    private ExportJobRepository exportJobRepository;
+
+    @Mock
+    private CsvStreamGenerator csvStreamGenerator;
+
+    @Mock
+    private ReportDatasetFormatter datasetFormatter;
+
+    @Mock
+    private DomainEventOutbox domainEventOutbox;
+
+    @Mock
+    private TenantContext tenantContext;
+
+    private AsyncReportExportProcessorImpl asyncProcessor;
+
+    @BeforeEach
+    void setUp() {
+        PlatformTransactionManager transactionManager = new AbstractPlatformTransactionManager() {
+            @Override
+            protected Object doGetTransaction() {
+                return new Object();
+            }
+
+            @Override
+            protected void doBegin(Object transaction, TransactionDefinition definition) {
+            }
+
+            @Override
+            protected void doCommit(DefaultTransactionStatus status) {
+            }
+
+            @Override
+            protected void doRollback(DefaultTransactionStatus status) {
+            }
+        };
+
+        asyncProcessor = new AsyncReportExportProcessorImpl(
+                exportJobRepository,
+                csvStreamGenerator,
+                datasetFormatter,
+                domainEventOutbox,
+                transactionManager,
+                tenantContext,
+                notificationProperties()
+        );
+    }
+
+    private static ExportNotificationProperties notificationProperties() {
+        ExportNotificationProperties properties = new ExportNotificationProperties();
+        properties.setTopic(TOPIC);
+        return properties;
+    }
+
+    @Test
+    @DisplayName("processExportAsync when job exists generates CSV, marks COMPLETED and emits EXPORT_READY")
+    void processExportAsync_validJob_completesSuccessfully() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setRequesterId("user-1");
+        job.setRequesterRole("PROFESSOR");
+        job.setCourseId(COURSE_ID);
+        job.setExportType(ExportType.COHORT_SUMMARY);
+        job.setFormat(ExportFormat.CSV);
+        job.setStatus(ExportStatus.PENDING);
+        job.setDownloadUrl("/api/backoffice/reports/exports/" + jobId + "/download");
+        job.setExpiresAt(OffsetDateTime.now(ZoneOffset.UTC).plusHours(24));
+
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        // A real JPA save returns the entity; null would read as "job not found"
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h1", "h2"));
+        when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), anyString()))
+                .thenReturn(List.of(List.of("v1", "v2")));
+
+        byte[] fakeCsv = "h1,h2\r\nv1,v2\r\n".getBytes(StandardCharsets.UTF_8);
+        when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenReturn(fakeCsv);
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
+        assertNotNull(job.getFileContent());
+        assertNotNull(job.getCompletedAt());
+
+        ArgumentCaptor<OutboxEventRequestDto> outboxCaptor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
+        verify(domainEventOutbox).append(outboxCaptor.capture());
+        OutboxEventRequestDto event = outboxCaptor.getValue();
+        assertEquals("EXPORT_READY", event.getEventType());
+        assertEquals(COURSE_ID, event.getPartitionKey());
+        assertEquals(TOPIC, event.getTopic());
+        assertTrue(event.getPayload() instanceof ExportReadyEventPayload);
+        ExportReadyEventPayload payload = (ExportReadyEventPayload) event.getPayload();
+        assertEquals("user-1", payload.getStudentId());
+        assertEquals("CSV", payload.getExportType());
+        assertEquals("/api/backoffice/reports/exports/" + jobId + "/download", payload.getFileUrl());
+    }
+
+    @Test
+    @DisplayName("processExportAsync when error occurs marks job as FAILED and skips outbox")
+    void processExportAsync_generatorFails_marksFailed() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setStatus(ExportStatus.PENDING);
+        job.setExportType(ExportType.DYNAMIC_METRICS);
+
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        // A real JPA save returns the entity; null would read as "job not found"
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(datasetFormatter.getHeaders(any())).thenReturn(List.of("metric"));
+        when(datasetFormatter.getRows(any(), any(), any())).thenReturn(List.of(List.of("row")));
+        when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenThrow(new RuntimeException("CSV error"));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals("CSV error", job.getErrorMessage());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("processExportAsync when job not found exits gracefully")
+    void processExportAsync_jobNotFound_noAction() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.empty());
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        verify(csvStreamGenerator, never()).generateCsvBytes(anyList(), anyList());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("processExportAsync when the failure itself cannot be persisted logs and does not propagate")
+    void processExportAsync_persistingFailureFails_swallowsTheError() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setStatus(ExportStatus.PENDING);
+        job.setExportType(ExportType.DYNAMIC_METRICS);
+
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0))
+                .thenThrow(new RuntimeException("Failed to persist FAILED status"));
+        when(csvStreamGenerator.generateCsvBytes(anyList(), anyList()))
+                .thenThrow(new RuntimeException("CSV error"));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("processExportAsync reads a course export under that course's scope, in a read-only transaction")
+    void processExportAsync_courseJob_readsRowsUnderTheCourseScope() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setCourseId(COURSE_ID);
+        job.setExportType(ExportType.COHORT_SUMMARY);
+        job.setFormat(ExportFormat.CSV);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        doAnswer(invocation -> {
+            assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+            return null;
+        }).when(tenantContext).apply(ReportScope.ofCourse(COURSE_ID));
+        when(csvStreamGenerator.generateCsvBytes(any(), any())).thenReturn(new byte[0]);
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        verify(tenantContext).apply(ReportScope.ofCourse(COURSE_ID));
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
+    }
+
+    @Test
+    @DisplayName("processExportAsync reads a platform export without course under the ALL scope")
+    void processExportAsync_jobWithoutCourse_readsRowsUnderAllScope() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setFormat(ExportFormat.CSV);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(csvStreamGenerator.generateCsvBytes(any(), any())).thenReturn(new byte[0]);
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        verify(tenantContext).apply(ReportScope.all());
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
+    }
+
+    @Test
+    @DisplayName("processExportAsync for a course job builds a file name with the course prefix")
+    void processExportAsync_courseJob_buildsFileNameWithCoursePrefix() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setCourseId(COURSE_ID);
+        job.setExportType(ExportType.COHORT_SUMMARY);
+        job.setFormat(ExportFormat.CSV);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(csvStreamGenerator.generateCsvBytes(any(), any())).thenReturn(new byte[0]);
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertNotNull(job.getFileName());
+        assertTrue(job.getFileName().startsWith("export_cohort_summary_" + COURSE_ID + "_"));
+        assertTrue(job.getFileName().endsWith(".csv"));
+    }
+
+    @Test
+    @DisplayName("processExportAsync for a platform job uses the job id as partition key")
+    void processExportAsync_jobWithoutCourse_usesJobIdAsPartitionKey() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setRequesterId("user-1");
+        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setFormat(ExportFormat.CSV);
+        job.setExpiresAt(OffsetDateTime.now(ZoneOffset.UTC).plusHours(24));
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(csvStreamGenerator.generateCsvBytes(any(), any())).thenReturn(new byte[0]);
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        ArgumentCaptor<OutboxEventRequestDto> outboxCaptor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
+        verify(domainEventOutbox).append(outboxCaptor.capture());
+        assertEquals(jobId.toString(), outboxCaptor.getValue().getPartitionKey());
+        assertEquals("EXPORT_READY", outboxCaptor.getValue().getEventType());
+    }
+}

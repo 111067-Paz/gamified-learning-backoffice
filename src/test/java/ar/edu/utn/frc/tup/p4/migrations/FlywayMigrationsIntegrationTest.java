@@ -4,6 +4,7 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -12,13 +13,18 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -26,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * with Flyway disabled, so this is the only test that proves the SQL scripts are valid.
  * It uses the Flyway API directly (no Spring context), so it does not depend on Kafka.
  */
+@Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("Integration tests for the Flyway migrations on PostgreSQL")
 class FlywayMigrationsIntegrationTest {
@@ -53,13 +60,192 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V18")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV18() {
-        // GIVEN / WHEN: migrated in @BeforeAll
+    @DisplayName("Every migration applies on an empty database, up to V33")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV33() {
+        // GIVEN: the empty database was migrated in @BeforeAll
+
+        // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("18", migrateResult.targetSchemaVersion);
+        assertEquals("33", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V32 aligns PAR-09 with the ten PRD levels as version 2 and records it in the history")
+    void migrate_v32_alignsPar09WithTenPrdLevels() throws SQLException {
+        // GIVEN
+        String current = "SELECT value ->> 'level_1' AS level_1, value ->> 'level_10' AS level_10, "
+                + "(SELECT count(*) FROM jsonb_object_keys(value)) AS total_levels, version "
+                + "FROM administration.global_parameter WHERE param_key = 'PAR-09'";
+        String history = "SELECT version, reason FROM administration.global_parameter_history "
+                + "WHERE param_key = 'PAR-09' ORDER BY version";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(current)) {
+                assertTrue(resultSet.next(), "PAR-09 must stay seeded");
+                assertEquals("0", resultSet.getString("level_1"));
+                assertEquals("12000", resultSet.getString("level_10"));
+                assertEquals(10, resultSet.getInt("total_levels"));
+                assertEquals(2, resultSet.getInt("version"));
+            }
+            try (ResultSet resultSet = statement.executeQuery(history)) {
+                assertTrue(resultSet.next(), "the V2 seed keeps its history row");
+                assertEquals(1, resultSet.getInt("version"));
+                assertTrue(resultSet.next(), "V32 must record the new version in the history");
+                assertEquals(2, resultSet.getInt("version"));
+                assertFalse(resultSet.next(), "V32 records exactly one new version");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("V31 renames the PAR-12 keys to snake_case as version 2 and records it in the history")
+    void migrate_v31_renamesPar12KeysAsNewVersion() throws SQLException {
+        // GIVEN
+        String current = "SELECT value ->> 'initial_lives' AS initial_lives, value ->> 'max_lives' AS max_lives, "
+                + "value ? 'initialLives' OR value ? 'maxLives' AS has_camel_case, version "
+                + "FROM administration.global_parameter WHERE param_key = 'PAR-12'";
+        String history = "SELECT version, value ? 'initial_lives' AS snake_case "
+                + "FROM administration.global_parameter_history WHERE param_key = 'PAR-12' ORDER BY version";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(current)) {
+                assertTrue(resultSet.next(), "PAR-12 must stay seeded");
+                assertEquals("3", resultSet.getString("initial_lives"));
+                assertEquals("3", resultSet.getString("max_lives"));
+                assertFalse(resultSet.getBoolean("has_camel_case"), "V31 must drop the camelCase keys");
+                assertEquals(2, resultSet.getInt("version"));
+            }
+            try (ResultSet resultSet = statement.executeQuery(history)) {
+                assertTrue(resultSet.next(), "the V24 seed keeps its history row");
+                assertEquals(1, resultSet.getInt("version"));
+                assertFalse(resultSet.getBoolean("snake_case"), "the history keeps the old value as it was");
+                assertTrue(resultSet.next(), "V31 must record the new version in the history");
+                assertEquals(2, resultSet.getInt("version"));
+                assertTrue(resultSet.getBoolean("snake_case"));
+                assertFalse(resultSet.next(), "V31 records exactly one new version");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("V30 creates student_challenge_outcome with forced RLS, its checks, and the challenge counters")
+    void migrate_v30_createsChallengeOutcomeWithRlsAndCounters() throws SQLException {
+        // GIVEN
+        String rls = "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                + "WHERE oid = 'reporting.student_challenge_outcome'::regclass";
+        String redundantIndex = "SELECT count(*) FROM pg_indexes WHERE schemaname = 'reporting' "
+                + "AND indexname = 'idx_challenge_outcome_course_id'";
+        String validOutcome = "INSERT INTO reporting.student_challenge_outcome "
+                + "(course_id, student_id, challenge_id, status) VALUES ('c-v30', 'u-1', 'ch-1', 'APPROVED')";
+        String unknownStatus = "INSERT INTO reporting.student_challenge_outcome "
+                + "(course_id, student_id, challenge_id, status) VALUES ('c-v30', 'u-1', 'ch-2', 'PENDING')";
+        String scopeMarker = "INSERT INTO reporting.student_challenge_outcome "
+                + "(course_id, student_id, challenge_id, status) VALUES ('ALL', 'u-1', 'ch-3', 'FAILED')";
+        String summary = "INSERT INTO reporting.student_activity_summary (course_id, student_id) "
+                + "VALUES ('c-v30', 'u-1') RETURNING challenges_passed, challenges_failed";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(rls)) {
+                assertTrue(resultSet.next());
+                assertTrue(resultSet.getBoolean("relrowsecurity"), "V30 must enable RLS");
+                assertTrue(resultSet.getBoolean("relforcerowsecurity"), "V30 must force RLS on the owner");
+            }
+            try (ResultSet resultSet = statement.executeQuery(redundantIndex)) {
+                assertTrue(resultSet.next());
+                assertEquals(0, resultSet.getInt(1), "the primary key already starts with course_id");
+            }
+            statement.execute(validOutcome);
+            try (ResultSet resultSet = statement.executeQuery(summary)) {
+                assertTrue(resultSet.next());
+                assertEquals(0, resultSet.getInt("challenges_passed"));
+                assertEquals(0, resultSet.getInt("challenges_failed"));
+            }
+        }
+        for (String rejected : List.of(unknownStatus, scopeMarker)) {
+            assertThrows(SQLException.class, () -> {
+                try (Connection connection = openConnection();
+                     Statement statement = connection.createStatement()) {
+                    statement.execute(rejected);
+                }
+            }, rejected);
+        }
+    }
+
+    @Test
+    @DisplayName("V25 creates the export_job table and enforces status and format check constraints")
+    void migrate_v25_createsExportJobTableAndConstraints() throws SQLException {
+        // GIVEN
+        String validInsert = "INSERT INTO reporting.export_job "
+                + "(id, requester_id, requester_role, export_type, format, status, expires_at, created_at) "
+                + "VALUES ('" + UUID.randomUUID() + "', 'user-1', 'ADMIN', 'COHORT_SUMMARY', 'CSV', 'PENDING', NOW(), NOW())";
+        String invalidStatus = "INSERT INTO reporting.export_job "
+                + "(id, requester_id, requester_role, export_type, format, status, expires_at, created_at) "
+                + "VALUES ('" + UUID.randomUUID() + "', 'user-1', 'ADMIN', 'COHORT_SUMMARY', 'CSV', 'INVALID_STATUS', NOW(), NOW())";
+
+        // WHEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.execute(validInsert);
+        }
+
+        // THEN
+        assertThrows(SQLException.class, () -> {
+            try (Connection connection = openConnection();
+                 Statement statement = connection.createStatement()) {
+                statement.execute(invalidStatus);
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("V26 seeds the challenge and roster projection checkpoints at the beginning")
+    void migrate_v26_seedsProjectorCheckpointsAtTheBeginning() throws SQLException {
+        // GIVEN
+        String sql = "SELECT projector, last_received_at, last_event_row_id FROM reporting.projection_checkpoint "
+                + "ORDER BY projector";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            for (String projector : List.of("cohort-read-model", "cohort-roster")) {
+                assertTrue(resultSet.next(), "V26 must seed the " + projector + " checkpoint");
+                assertEquals(projector, resultSet.getString("projector"));
+                assertEquals(0L, resultSet.getTimestamp("last_received_at").getTime());
+                assertEquals("00000000-0000-0000-0000-000000000000", resultSet.getString("last_event_row_id"));
+            }
+            assertFalse(resultSet.next(), "V26 seeds exactly two checkpoints");
+        }
+    }
+
+    @Test
+    @DisplayName("V24 seeds the Skill Hub parameters and renames PAR-14 to average")
+    void migrate_v24_seedsSkillHubParameters() throws SQLException {
+        // GIVEN
+        String sql = "SELECT param_key, value FROM administration.global_parameter "
+                + "WHERE param_key IN ('PAR-03', 'PAR-06', 'PAR-07', 'PAR-12', 'PAR-14', 'PAR-24')";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            Map<String, String> values = new HashMap<>();
+            while (resultSet.next()) {
+                values.put(resultSet.getString("param_key"), resultSet.getString("value"));
+            }
+            assertEquals(6, values.size(), "V24 must leave every Skill Hub parameter seeded");
+            assertEquals("{\"average\": 5, \"dimension\": 10}", values.get("PAR-14"),
+                    "PAR-14 must keep the seed numbers under the average key, without promedio");
+            assertEquals("T10", getConsumers("PAR-08", connection));
+        }
     }
 
     @Test
@@ -123,5 +309,24 @@ class FlywayMigrationsIntegrationTest {
      */
     private static Connection openConnection() throws SQLException {
         return DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    }
+
+    /**
+     * Reads the consumers column of a parameter.
+     *
+     * @param paramKey   the parameter key
+     * @param connection an open connection
+     * @return the consumers value
+     * @throws SQLException if the database is not reachable
+     */
+    private static String getConsumers(String paramKey, Connection connection) throws SQLException {
+        String sql = "SELECT consumers FROM administration.global_parameter WHERE param_key = ?";
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, paramKey);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                assertTrue(resultSet.next(), "Missing parameter " + paramKey);
+                return resultSet.getString(1);
+            }
+        }
     }
 }

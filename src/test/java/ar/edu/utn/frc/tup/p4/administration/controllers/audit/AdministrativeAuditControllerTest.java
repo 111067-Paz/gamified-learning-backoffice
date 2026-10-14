@@ -3,8 +3,7 @@ package ar.edu.utn.frc.tup.p4.administration.controllers.audit;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
-import ar.edu.utn.frc.tup.p4.administration.exceptions.IdentityServiceException;
-import ar.edu.utn.frc.tup.p4.administration.services.IdentityAuditClient;
+import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -17,14 +16,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.time.Instant;
@@ -47,8 +44,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Integration tests of the administrative audit endpoint (S2 2.2 and 2.5).
  * Requests go through the real Gateway filter, SecurityConfig and the
- * ErrorApi handlers; only the T01 client is mocked, because T01 has not
- * published GET /api/users/audit yet.
+ * ErrorApi handlers; only the audit query service is mocked, at the boundary
+ * of the controller.
  */
 @Tag("integration")
 @SpringBootTest(properties = {
@@ -66,9 +63,9 @@ class AdministrativeAuditControllerTest {
     @Autowired
     private Environment environment;
 
-    /** T01 client behind the controller, mocked at the contract boundary. */
+    /** Audit reader behind the controller, mocked at its boundary. */
     @MockitoBean
-    private IdentityAuditClient identityAuditClient;
+    private AdministrativeAuditQueryService auditQueryService;
 
     private MockMvc mockMvc;
 
@@ -103,7 +100,7 @@ class AdministrativeAuditControllerTest {
                 .occurredAt("2026-09-26T15:00:00Z")
                 .actorId(ADMIN_ID)
                 .role("ADMIN")
-                .source("tema-12-backoffice-service")
+                .source("backoffice-service")
                 .payload(Map.of("resource", "PAR-13"))
                 .build();
         return AuditPageDto.builder().items(List.of(entry)).total(1L).nextOffset(null).build();
@@ -111,15 +108,15 @@ class AdministrativeAuditControllerTest {
 
     private AuditQueryDto capturedQuery() {
         ArgumentCaptor<AuditQueryDto> captor = ArgumentCaptor.forClass(AuditQueryDto.class);
-        verify(identityAuditClient).findAuditEvents(captor.capture());
+        verify(auditQueryService).findAuditEvents(captor.capture());
         return captor.getValue();
     }
 
     @Test
-    @DisplayName("GET audit as ADMIN returns the T01 page and forwards every filter")
+    @DisplayName("GET audit as ADMIN returns the page and forwards every filter")
     void findAuditEvents_asAdminWithFilters_returnsPageAndForwardsQuery() throws Exception {
         // GIVEN
-        when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
+        when(auditQueryService.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
         MockHttpServletRequestBuilder request = getAuditAs("ADMIN")
                 .param("resource", "PAR-13")
                 .param("actorId", ADMIN_ID)
@@ -134,8 +131,8 @@ class AdministrativeAuditControllerTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].eventId").value("evt-1"))
-                .andExpect(jsonPath("$.items[0].eventType").value("PARAMETER_CHANGED"))
+                .andExpect(jsonPath("$.items[0].event_id").value("evt-1"))
+                .andExpect(jsonPath("$.items[0].event_type").value("PARAMETER_CHANGED"))
                 .andExpect(jsonPath("$.items[0].payload.resource").value("PAR-13"))
                 .andExpect(jsonPath("$.total").value(1));
         AuditQueryDto query = capturedQuery();
@@ -152,7 +149,7 @@ class AdministrativeAuditControllerTest {
     @DisplayName("GET audit accepts dates with an explicit offset and keeps the instant")
     void findAuditEvents_withOffsetDate_convertsItToTheSameInstant() throws Exception {
         // GIVEN
-        when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
+        when(auditQueryService.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
         MockHttpServletRequestBuilder request = getAuditAs("ADMIN").param("from", "2026-09-26T12:00:00-03:00");
 
         // WHEN
@@ -164,10 +161,10 @@ class AdministrativeAuditControllerTest {
     }
 
     @Test
-    @DisplayName("GET audit as ADMIN without filters leaves the defaults to the T01 client")
+    @DisplayName("GET audit as ADMIN without filters leaves the defaults to the service")
     void findAuditEvents_asAdminWithoutFilters_forwardsEmptyQuery() throws Exception {
         // GIVEN
-        when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
+        when(auditQueryService.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
 
         // WHEN
         ResultActions result = mockMvc.perform(getAuditAs("ADMIN"));
@@ -183,7 +180,7 @@ class AdministrativeAuditControllerTest {
 
     @ParameterizedTest(name = "GET audit as {0} is rejected with 403")
     @ValueSource(strings = {"PROFESSOR", "STUDENT", "GESTOR"})
-    @DisplayName("GET audit with a non-ADMIN person role returns 403 ErrorApi without calling T01")
+    @DisplayName("GET audit with a non-ADMIN person role returns 403 ErrorApi without reading the audit")
     void findAuditEvents_asNonAdminRole_returns403(String role) throws Exception {
         // GIVEN
         MockHttpServletRequestBuilder request = getAuditAs(role);
@@ -196,7 +193,7 @@ class AdministrativeAuditControllerTest {
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.error").value("Forbidden"))
                 .andExpect(jsonPath("$.message").value("Access denied: insufficient permissions"));
-        verifyNoInteractions(identityAuditClient);
+        verifyNoInteractions(auditQueryService);
     }
 
     @Test
@@ -213,7 +210,7 @@ class AdministrativeAuditControllerTest {
 
         // THEN
         result.andExpect(status().isForbidden()).andExpect(jsonPath("$.status").value(403));
-        verifyNoInteractions(identityAuditClient);
+        verifyNoInteractions(auditQueryService);
     }
 
     @Test
@@ -230,43 +227,7 @@ class AdministrativeAuditControllerTest {
                 .andExpect(jsonPath("$.status").value(401))
                 .andExpect(jsonPath("$.error").value("Unauthorized"))
                 .andExpect(jsonPath("$.message").value("Missing or invalid credentials"));
-        verifyNoInteractions(identityAuditClient);
-    }
-
-    @Test
-    @DisplayName("GET audit returns 503 ErrorApi when T01 is unreachable")
-    void findAuditEvents_whenT01Unavailable_returns503() throws Exception {
-        // GIVEN
-        when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenThrow(
-                new IdentityServiceException(HttpStatus.SERVICE_UNAVAILABLE,
-                        "The identity service is not available",
-                        new ResourceAccessException("connection refused")));
-
-        // WHEN
-        ResultActions result = mockMvc.perform(getAuditAs("ADMIN"));
-
-        // THEN
-        result.andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.status").value(503))
-                .andExpect(jsonPath("$.error").value("Service Unavailable"))
-                .andExpect(jsonPath("$.message").value("The identity service is not available"));
-    }
-
-    @Test
-    @DisplayName("GET audit returns 502, never 401, when T01 rejects the Backoffice call")
-    void findAuditEvents_whenT01RejectsTheCall_returns502() throws Exception {
-        // GIVEN
-        when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenThrow(
-                new IdentityServiceException(HttpStatus.BAD_GATEWAY,
-                        "The identity service rejected the Backoffice request", null));
-
-        // WHEN
-        ResultActions result = mockMvc.perform(getAuditAs("ADMIN"));
-
-        // THEN
-        result.andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.status").value(502))
-                .andExpect(jsonPath("$.message").value("The identity service rejected the Backoffice request"));
+        verifyNoInteractions(auditQueryService);
     }
 
     @ParameterizedTest(name = "{0}={1} returns 400")
@@ -277,7 +238,7 @@ class AdministrativeAuditControllerTest {
             "limit, 0, limit must be between 1 and 100",
             "limit, 101, limit must be between 1 and 100",
             "offset, -1, offset must be zero or positive"})
-    @DisplayName("GET audit with an invalid filter returns 400 ErrorApi without calling T01")
+    @DisplayName("GET audit with an invalid filter returns 400 ErrorApi without reading the audit")
     void findAuditEvents_withInvalidFilter_returns400(String name, String value, String message) throws Exception {
         // GIVEN
         MockHttpServletRequestBuilder request = getAuditAs("ADMIN").param(name, value);
@@ -289,7 +250,7 @@ class AdministrativeAuditControllerTest {
         result.andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value(message));
-        verifyNoInteractions(identityAuditClient);
+        verifyNoInteractions(auditQueryService);
     }
 
     @ParameterizedTest(name = "limit={0} is accepted")
@@ -297,7 +258,7 @@ class AdministrativeAuditControllerTest {
     @DisplayName("GET audit accepts the limit boundaries")
     void findAuditEvents_withLimitBoundary_returns200(String limit) throws Exception {
         // GIVEN
-        when(identityAuditClient.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
+        when(auditQueryService.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
 
         // WHEN
         ResultActions result = mockMvc.perform(getAuditAs("ADMIN").param("limit", limit));
@@ -321,7 +282,7 @@ class AdministrativeAuditControllerTest {
                 .andExpect(header().string(HttpHeaders.ALLOW, "GET"))
                 .andExpect(jsonPath("$.status").value(405))
                 .andExpect(jsonPath("$.message").value("HTTP method POST is not supported by this resource"));
-        verifyNoInteractions(identityAuditClient);
+        verifyNoInteractions(auditQueryService);
     }
 
     @Test

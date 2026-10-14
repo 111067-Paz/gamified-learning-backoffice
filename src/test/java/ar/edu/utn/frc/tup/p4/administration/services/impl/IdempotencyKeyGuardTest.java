@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.IdempotencyKey;
 import ar.edu.utn.frc.tup.p4.administration.repositories.IdempotencyKeyRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,8 +19,14 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -57,6 +65,48 @@ class IdempotencyKeyGuardTest {
         assertTrue(result.isPresent());
         assertEquals(99, result.get().getValue());
         assertEquals(7, result.get().getVersion());
+    }
+
+    @Test
+    @DisplayName("findCached still reads a response cached with the camelCase names before the snake_case wire")
+    void findCached_responseCachedBeforeSnakeCase_keepsValueTypeAndUpdatedAt() {
+        // GIVEN: a body cached by the previous version, within the TTL
+        IdempotencyKeyGuard guard = new IdempotencyKeyGuard(idempotencyKeyRepository,
+                JsonMapper.builder().findAndAddModules().build());
+        IdempotencyKey entrada = IdempotencyKey.builder()
+                .id("uuid-idem-legacy")
+                .paramKey("PAR-13")
+                .responseBody("{\"key\":\"PAR-13\",\"value\":3,\"version\":2,"
+                        + "\"valueType\":\"INTEGER\",\"updatedAt\":\"2026-09-01T10:00:00\"}")
+                .createdAt(LocalDateTime.now().minusHours(1))
+                .build();
+        when(idempotencyKeyRepository.findById("uuid-idem-legacy")).thenReturn(Optional.of(entrada));
+
+        // WHEN
+        Optional<ParameterResponseDto> result = guard.findCached("uuid-idem-legacy");
+
+        // THEN
+        assertTrue(result.isPresent());
+        assertEquals("INTEGER", result.get().getValueType());
+        assertEquals(LocalDateTime.of(2026, 9, 1, 10, 0), result.get().getUpdatedAt());
+    }
+
+    @Test
+    @DisplayName("remember caches the response with the snake_case names of the HTTP wire")
+    void remember_responseWithValueType_cachesSnakeCaseNames() {
+        // GIVEN
+        ParameterResponseDto response = ParameterResponseDto.builder()
+                .key("PAR-13").value(8).version(2).valueType("INTEGER").build();
+
+        // WHEN
+        idempotencyKeyGuard.remember("uuid-idem-snake", "PAR-13", response);
+
+        // THEN
+        ArgumentCaptor<IdempotencyKey> captor = ArgumentCaptor.forClass(IdempotencyKey.class);
+        verify(idempotencyKeyRepository).save(captor.capture());
+        String body = captor.getValue().getResponseBody();
+        assertTrue(body.contains("\"value_type\":\"INTEGER\""));
+        assertFalse(body.contains("valueType"));
     }
 
     @Test
@@ -115,5 +165,43 @@ class IdempotencyKeyGuardTest {
         assertEquals(paramKey, guardada.getParamKey());
         assertNotNull(guardada.getCreatedAt());
         assertTrue(guardada.getResponseBody().contains("\"value\":8"));
+    }
+
+    @Test
+    @DisplayName("remember wraps a serialization failure into an IllegalStateException")
+    void remember_serializationFails_throwsIllegalStateException() throws Exception {
+        // GIVEN an ObjectMapper that cannot serialize the response
+        doThrow(new JsonProcessingException("boom") {
+        }).when(objectMapper).writeValueAsString(any());
+        ParameterResponseDto response = ParameterResponseDto.builder().key("PAR-13").value(8).build();
+
+        // WHEN the response is cached
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> idempotencyKeyGuard.remember("uuid-idem-fail", "PAR-13", response));
+
+        // THEN the serialization failure is wrapped
+        assertEquals("No se pudo serializar la respuesta para la Idempotency-Key", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("findCached wraps an unreadable cached body into an IllegalStateException")
+    void findCached_unreadableBody_throwsIllegalStateException() throws Exception {
+        // GIVEN a live key whose cached body cannot be parsed
+        IdempotencyKey input = IdempotencyKey.builder()
+                .id("uuid-idem-bad")
+                .paramKey("PAR-13")
+                .responseBody("{not-json")
+                .createdAt(LocalDateTime.now().minusHours(1))
+                .build();
+        when(idempotencyKeyRepository.findById("uuid-idem-bad")).thenReturn(Optional.of(input));
+        doThrow(new JsonProcessingException("boom") {
+        }).when(objectMapper).readValue(anyString(), eq(ParameterResponseDto.class));
+
+        // WHEN the cached response is read
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> idempotencyKeyGuard.findCached("uuid-idem-bad"));
+
+        // THEN the parsing failure is wrapped
+        assertEquals("No se pudo leer la respuesta cacheada de la Idempotency-Key", exception.getMessage());
     }
 }

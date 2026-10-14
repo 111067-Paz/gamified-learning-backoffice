@@ -1,10 +1,15 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ProjectionCheckpoint;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -30,4 +35,37 @@ public interface IngestedEventRepository extends JpaRepository<IngestedEvent, UU
      * @return the events, empty when the team never published
      */
     List<IngestedEvent> findBySourceTeamOrderByReceivedAtDesc(String sourceTeam, Pageable limit);
+
+    // Keyset over (receivedAt, id) instead of an offset: the projector resumes
+    // right after its checkpoint, and the upper bound leaves out the events
+    // whose consumer transaction may still be committing. The receivedAt >=
+    // bound is redundant with the OR, but it is what lets PostgreSQL start the
+    // index scan at the checkpoint instead of filtering every older event.
+    // Events of the given team and types received after a checkpoint, oldest
+    // first. The source team is part of the filter because a topic can carry
+    // the same event type from two teams: practice-service (T05) publishes on
+    // challenges.events next to the engine (T03).
+    /**
+     * @param sourceTeam team the projection reads, e.g. T03
+     * @param eventTypes event types to project
+     * @param after checkpoint: last projected receivedAt and row id
+     * @param receivedUntil latest receivedAt to include
+     * @param limit page holding the maximum number of events to return
+     * @return the events, empty when nothing new arrived
+     */
+    @Query("""
+            select e from IngestedEvent e
+            where e.sourceTeam = :sourceTeam
+              and e.eventType in :eventTypes
+              and e.receivedAt >= :#{#after.lastReceivedAt}
+              and (e.receivedAt > :#{#after.lastReceivedAt}
+                   or (e.receivedAt = :#{#after.lastReceivedAt} and e.id > :#{#after.lastEventRowId}))
+              and e.receivedAt <= :receivedUntil
+            order by e.receivedAt asc, e.id asc
+            """)
+    List<IngestedEvent> findProjectableAfter(@Param("sourceTeam") String sourceTeam,
+            @Param("eventTypes") Collection<String> eventTypes,
+            @Param("after") ProjectionCheckpoint after,
+            @Param("receivedUntil") OffsetDateTime receivedUntil,
+            Pageable limit);
 }

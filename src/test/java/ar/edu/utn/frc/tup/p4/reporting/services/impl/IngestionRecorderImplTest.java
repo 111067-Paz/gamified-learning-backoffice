@@ -176,4 +176,17 @@ class IngestionRecorderImplTest {
         assertEquals(IngestionRecorderImpl.UNKNOWN_PRODUCER, event.getProducer());
         assertNull(event.getPayload());
     }
+
+    @Test
+    @DisplayName("An empty JSON object payload is stored as an empty object")
+    void record_processedWithEmptyObjectPayload_storesEmptyJson() {
+        // GIVEN
+        JsonNode empty = JsonNodeFactory.instance.objectNode();
+
+        // WHEN
+        IngestedEvent event = recordProcessedAndCaptureEvent(envelope(TIMESTAMP, "tema-03-desafios", empty));
+
+        // THEN
+        assertEquals("{}", event.getPayload());
+    }
 }

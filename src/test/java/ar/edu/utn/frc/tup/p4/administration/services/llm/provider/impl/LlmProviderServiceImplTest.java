@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -35,6 +36,7 @@ import static org.mockito.Mockito.when;
  * Unit tests for {@link LlmProviderServiceImpl}.
  */
 @ExtendWith(MockitoExtension.class)
+@Tag("unit")
 public class LlmProviderServiceImplTest {
 
     @Mock
@@ -177,6 +179,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.createCredential(request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("provider_key cannot be blank", exception.getReason());
         verifyNoInteractions(client);
     }
 
@@ -193,6 +196,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.createCredential(request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("display_name cannot be blank", exception.getReason());
         verifyNoInteractions(client);
     }
 
@@ -220,6 +224,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.disableCredential(credentialId));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("credential_id cannot be null", exception.getReason());
         verifyNoInteractions(client);
     }
 
@@ -269,6 +274,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.discoverModels(credentialId));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("credential_id cannot be null", exception.getReason());
         verifyNoInteractions(client);
     }
 
@@ -310,6 +316,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.testModel(credentialId, request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("credential_id cannot be null", exception.getReason());
         verifyNoInteractions(client);
     }
 
@@ -324,6 +331,7 @@ public class LlmProviderServiceImplTest {
         LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
                 service.testModel(credentialId, request));
         assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("model_id cannot be blank", exception.getReason());
         verifyNoInteractions(client);
     }
 
@@ -346,5 +354,68 @@ public class LlmProviderServiceImplTest {
         assertNotNull(result);
         assertFalse(result.contains(rawSecret), "toString must never expose raw secrets");
         assertTrue(result.contains("[PROTECTED]"));
+    }
+
+    @Test
+    @DisplayName("createCredential throws exception when providerKey is null")
+    public void createCredential_whenProviderKeyIsNull_shouldThrowException() {
+        // GIVEN
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey(null)
+                .displayName("DisplayName")
+                .build();
+
+        // WHEN & THEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
+                service.createCredential(request));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("provider_key cannot be blank", exception.getReason());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("createCredential throws exception when displayName is null")
+    public void createCredential_whenDisplayNameIsNull_shouldThrowException() {
+        // GIVEN
+        CreateProviderCredentialRequestDto request = CreateProviderCredentialRequestDto.builder()
+                .providerKey("anthropic")
+                .displayName(null)
+                .build();
+
+        // WHEN & THEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
+                service.createCredential(request));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("display_name cannot be blank", exception.getReason());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("testModel throws exception when request is null")
+    public void testModel_whenRequestIsNull_shouldThrowException() {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+
+        // WHEN & THEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
+                service.testModel(credentialId, null));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("model_id cannot be blank", exception.getReason());
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    @DisplayName("testModel throws exception when modelId is null")
+    public void testModel_whenModelIdIsNull_shouldThrowException() {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        TestModelRequestDto request = TestModelRequestDto.builder().modelId(null).build();
+
+        // WHEN & THEN
+        LlmProviderException exception = assertThrows(LlmProviderException.class, () ->
+                service.testModel(credentialId, request));
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals("model_id cannot be blank", exception.getReason());
+        verifyNoInteractions(client);
     }
 }

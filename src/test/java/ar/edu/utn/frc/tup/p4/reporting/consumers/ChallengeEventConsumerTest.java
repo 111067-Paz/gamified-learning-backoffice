@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -15,6 +16,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,30 +38,47 @@ class ChallengeEventConsumerTest {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new JavaTimeModule());
     private static final String TOPIC = "challenges.events";
+    private static final Set<String> T05_TYPES = Set.of("CHALLENGE_COMPLETED");
     private static final String CONSUMER_NAME = "challenges-results-consumer";
     private static final String VALID_ENVELOPE = "{"
-            + "\"eventId\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
-            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"eventVersion\":1,"
-            + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-desafios\","
-            + "\"payload\":{\"intentoId\":\"int-77412\",\"desafioId\":\"des-prog4-001\","
-            + "\"studentId\":\"alu-9843\",\"courseId\":\"cur-2026-2w2\",\"resultado\":\"APROBADO\","
-            + "\"tiempoResolucionSegundos\":420,\"intentosRealizados\":2,\"usoTutorIa\":true,"
-            + "\"cantidadConsultasIa\":3,\"xpGanada\":240,"
-            + "\"parametrosAplicados\":{\"xpBase\":250,\"versionXpBase\":2}}}";
+            + "\"event_id\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
+            + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,"
+            + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-challenges-service\","
+            + "\"payload\":{\"intento_id\":\"int-77412\",\"desafio_id\":\"des-prog4-001\","
+            + "\"student_id\":\"alu-9843\",\"course_id\":\"cur-2026-2w2\",\"resultado\":\"APROBADO\","
+            + "\"tiempo_resolucion_segundos\":420,\"intentos_realizados\":2,\"uso_tutor_ia\":true,"
+            + "\"cantidad_consultas_ia\":3,\"xp_ganada\":240,"
+            + "\"parametros_aplicados\":{\"xp_base\":250,\"version_xp_base\":2}}}";
     private static final String LEGACY_ENVELOPE_NO_VERSION = "{"
-            + "\"eventId\":\"4b1e2c3d-0001-4a5b-8c6d-000000000001\",\"eventType\":\"CHALLENGE_COMPLETED\","
-            + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-desafios\","
-            + "\"payload\":{\"intentoId\":\"int-1\",\"studentId\":\"alu-1\",\"courseId\":\"cur-1\","
-            + "\"xpGanada\":100}}";
+            + "\"event_id\":\"4b1e2c3d-0001-4a5b-8c6d-000000000001\",\"event_type\":\"CHALLENGE_COMPLETED\","
+            + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-challenges-service\","
+            + "\"payload\":{\"intento_id\":\"int-1\",\"student_id\":\"alu-1\",\"course_id\":\"cur-1\","
+            + "\"xp_ganada\":100}}";
     private static final String UNHANDLED_EVENT_TYPE = "{"
-            + "\"eventId\":\"4b1e2c3d-0002-4a5b-8c6d-000000000002\",\"eventType\":\"CHALLENGE_STARTED\","
-            + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-desafios\",\"payload\":{}}";
+            + "\"event_id\":\"4b1e2c3d-0002-4a5b-8c6d-000000000002\",\"event_type\":\"CHALLENGE_STARTED\","
+            + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-challenges-service\",\"payload\":{}}";
+    private static final String ABORTED_ENVELOPE = "{"
+            + "\"event_id\":\"4b1e2c3d-0006-4a5b-8c6d-000000000006\",\"event_type\":\"CHALLENGE_ABORTED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-10-04T16:05:00Z\","
+            + "\"producer\":\"tema-03-challenges-service\","
+            + "\"payload\":{\"user_id\":\"alu-1\",\"course_id\":\"cur-1\","
+            + "\"result\":{\"status\":null,\"closure_reason\":\"CANCELLED\"}}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
-    private static final String MISSING_EVENT_ID = "{\"eventType\":\"CHALLENGE_COMPLETED\",\"payload\":{}}";
-    private static final String MALFORMED_PAYLOAD = "{\"eventId\":\"4b1e2c3d-0003-4a5b-8c6d-000000000003\","
-            + "\"eventType\":\"CHALLENGE_COMPLETED\",\"payload\":\"not-an-object\"}";
-    private static final String NON_UUID_EVENT_ID = "{\"eventId\":\"evt-1\",\"eventType\":\"CHALLENGE_COMPLETED\","
-            + "\"eventVersion\":1,\"timestamp\":\"2026-09-19T15:20:00Z\",\"payload\":{}}";
+    private static final String MISSING_EVENT_ID = "{\"event_type\":\"CHALLENGE_COMPLETED\","
+            + "\"producer\":\"tema-03-challenges-service\",\"payload\":{}}";
+    private static final String MISSING_PRODUCER = "{\"event_id\":\"4b1e2c3d-0007-4a5b-8c6d-000000000007\","
+            + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,\"timestamp\":\"2026-10-04T15:20:00Z\","
+            + "\"payload\":{\"user_id\":\"alu-1\",\"course_id\":\"cur-1\"}}";
+    private static final String MALFORMED_PAYLOAD = "{\"event_id\":\"4b1e2c3d-0003-4a5b-8c6d-000000000003\","
+            + "\"event_type\":\"CHALLENGE_COMPLETED\",\"producer\":\"tema-03-challenges-service\","
+            + "\"payload\":\"not-an-object\"}";
+    private static final String NON_UUID_EVENT_ID = "{\"event_id\":\"evt-1\",\"event_type\":\"CHALLENGE_COMPLETED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-09-19T15:20:00Z\",\"payload\":{}}";
+    private static final String MISSING_EVENT_TYPE = "{\"event_id\":\"4b1e2c3d-0008-4a5b-8c6d-000000000008\","
+            + "\"producer\":\"tema-03-challenges-service\",\"payload\":{}}";
+    private static final String BLANK_PRODUCER = "{\"event_id\":\"4b1e2c3d-0009-4a5b-8c6d-000000000009\","
+            + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,\"timestamp\":\"2026-10-04T15:20:00Z\","
+            + "\"producer\":\"   \",\"payload\":{\"user_id\":\"alu-1\",\"course_id\":\"cur-1\"}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
@@ -68,16 +89,158 @@ class ChallengeEventConsumerTest {
     @Mock
     private IngestionRecorder ingestionRecorder;
 
+    @Mock
+    private RawEnvelopeIngestor rawEnvelopeIngestor;
+
     private ChallengeEventConsumer challengeEventConsumer;
 
     @BeforeEach
     void setUp() {
-        challengeEventConsumer = new ChallengeEventConsumer(
-                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder);
+        challengeEventConsumer = consumerWithT05(true);
+    }
+
+    private ChallengeEventConsumer consumerWithT05(boolean t05Enabled) {
+        return new ChallengeEventConsumer(OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher,
+                ingestionRecorder, new PracticeChallengeIngestor(rawEnvelopeIngestor, t05Enabled, T05_TYPES,
+                        new SimpleMeterRegistry()));
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
         return new ConsumerRecord<>(TOPIC, 0, 0L, key, value);
+    }
+
+    private static String envelopeFrom(String producer) {
+        return "{\"event_id\":\"4b1e2c3d-0005-4a5b-8c6d-000000000005\",\"event_type\":\"CHALLENGE_COMPLETED\","
+                + "\"event_version\":1,\"timestamp\":\"2026-10-04T15:20:00Z\",\"producer\":\"" + producer + "\","
+                + "\"payload\":{\"id_user\":\"alu-1\",\"id_course\":\"cur-1\"}}";
+    }
+
+    @Test
+    @DisplayName("A practice-service record goes to the T05 ingestion and is never counted as T03")
+    void onChallengeEvent_practiceProducer_goesToT05() {
+        // GIVEN
+        ConsumerRecord<String, String> record = record("alu-1", envelopeFrom("tema-05-practice-service"));
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record);
+
+        // THEN
+        verify(rawEnvelopeIngestor).ingest(record, PracticeChallengeIngestor.SOURCE_TEAM,
+                PracticeChallengeIngestor.CONSUMER_NAME, T05_TYPES);
+        verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
+    }
+
+    @Test
+    @DisplayName("With T05 off a practice-service record is dropped without touching the T03 counters")
+    void onChallengeEvent_practiceProducerWithT05Off_isDropped() {
+        // GIVEN
+        ChallengeEventConsumer consumer = consumerWithT05(false);
+
+        // WHEN
+        consumer.onChallengeEvent(record("alu-1", envelopeFrom("THEME-05-PRACTICE-SERVICE")));
+
+        // THEN
+        verifyNoInteractions(rawEnvelopeIngestor, processedEventRegistry, ingestionRecorder, deadLetterPublisher);
+    }
+
+    @Test
+    @DisplayName("A challenge engine record is still handled as T03")
+    void onChallengeEvent_engineProducer_staysT03() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", envelopeFrom("THEME-02-CHALLENGE-ENGINE")));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+        verifyNoInteractions(rawEnvelopeIngestor);
+    }
+
+    @Test
+    @DisplayName("A record of the engine's current producer is handled as T03")
+    void onChallengeEvent_currentEngineProducer_staysT03() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", envelopeFrom("tema-03-challenges-service")));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A record of an unknown producer is skipped: not counted as T03 and not dead-lettered")
+    void onChallengeEvent_unknownProducer_isSkipped() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", envelopeFrom("tema-10-roadmap-service")));
+
+        // THEN
+        verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher, rawEnvelopeIngestor);
+    }
+
+    @Test
+    @DisplayName("A CHALLENGE_ABORTED is recorded as processed for T03 and never dead-lettered")
+    void onChallengeEvent_challengeAborted_recordsProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", ABORTED_ENVELOPE));
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess("4b1e2c3d-0006-4a5b-8c6d-000000000006", "CHALLENGE_ABORTED",
+                TOPIC, CONSUMER_NAME);
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+        verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("An envelope without producer cannot be attributed: sent to the DLT, never reaches the registry")
+    void onChallengeEvent_missingProducer_sendsToDlt() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", MISSING_PRODUCER));
+
+        // THEN
+        verify(deadLetterPublisher).publish(TOPIC, "alu-1", MISSING_PRODUCER, "envelope without producer");
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verifyNoInteractions(processedEventRegistry, rawEnvelopeIngestor);
+    }
+
+    @Test
+    @DisplayName("An envelope without eventType is sent to the DLT, never reaches the registry")
+    void onChallengeEvent_missingEventType_sendsToDlt() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", MISSING_EVENT_TYPE));
+
+        // THEN
+        verify(deadLetterPublisher).publish(TOPIC, "alu-1", MISSING_EVENT_TYPE,
+                "envelope without eventId/eventType");
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verifyNoInteractions(processedEventRegistry, rawEnvelopeIngestor);
+    }
+
+    @Test
+    @DisplayName("A blank producer cannot be attributed: sent to the DLT, never reaches the registry")
+    void onChallengeEvent_blankProducer_sendsToDlt() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", BLANK_PRODUCER));
+
+        // THEN
+        verify(deadLetterPublisher).publish(TOPIC, "alu-1", BLANK_PRODUCER, "envelope without producer");
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verifyNoInteractions(processedEventRegistry, rawEnvelopeIngestor);
+    }
+
+    @Test
+    @DisplayName("The engine producer is matched ignoring case and surrounding blanks")
+    void isEngineProducer_variants_matchOnlyTheEngine() {
+        // WHEN & THEN
+        assertThat(ChallengeEventConsumer.isEngineProducer(" TEMA-03-CHALLENGES-SERVICE ")).isTrue();
+        assertThat(ChallengeEventConsumer.isEngineProducer("THEME-02-CHALLENGE-ENGINE")).isTrue();
+        assertThat(ChallengeEventConsumer.isEngineProducer(null)).isFalse();
+        assertThat(ChallengeEventConsumer.isEngineProducer("tema-03-desafios")).isFalse();
     }
 
     @Test
@@ -254,5 +417,24 @@ class ChallengeEventConsumerTest {
         // WHEN / THEN
         assertThatThrownBy(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD)))
                 .isInstanceOf(DeadLetterPublishException.class);
+    }
+
+    @Test
+    @DisplayName("A blank producer is not the engine")
+    void isEngineProducer_blank_returnsFalse() {
+        assertThat(ChallengeEventConsumer.isEngineProducer("   ")).isFalse();
+    }
+
+    @Test
+    @DisplayName("An engine producer written in upper case with blanks is still handled as T03")
+    void onChallengeEvent_engineProducerWithSpacesAndCase_staysT03() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", envelopeFrom("  TEMA-03-CHALLENGES-SERVICE  ")));
+
+        // THEN
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
     }
 }

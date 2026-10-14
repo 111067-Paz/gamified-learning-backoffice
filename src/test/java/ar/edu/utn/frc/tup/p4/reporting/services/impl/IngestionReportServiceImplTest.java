@@ -86,11 +86,49 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
+    @DisplayName("Boundary: one minute under threshold is fresh")
+    void toStats_oneMinuteUnderThreshold_isFresh() {
+        // GIVEN
+        IngestionCounter counter = counter("T03", NOW.minusMinutes(14));
+
+        // WHEN
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW);
+
+        // THEN
+        assertFalse(stats.isStale());
+        assertEquals(14L, stats.getMinutesSinceLastEvent());
+        assertEquals(THRESHOLD, stats.getThresholdMinutes());
+    }
+
+    @Test
+    @DisplayName("Boundary: custom threshold evaluates stale boundary at exact cutoff")
+    void toStats_customThreshold_evaluatesAccurately() {
+        // GIVEN: Custom threshold of 10 minutes
+        int customThreshold = 10;
+        IngestionCounter atLimit = counter("T03", NOW.minusMinutes(10));
+        IngestionCounter overLimit = counter("T03", NOW.minusMinutes(11));
+
+        // WHEN
+        SourceIngestionStatsDto statsAtLimit = IngestionReportServiceImpl.toStats(
+                atLimit, customThreshold, NOW);
+        SourceIngestionStatsDto statsOverLimit = IngestionReportServiceImpl.toStats(
+                overLimit, customThreshold, NOW);
+
+        // THEN
+        assertFalse(statsAtLimit.isStale());
+        assertEquals(10L, statsAtLimit.getMinutesSinceLastEvent());
+        assertTrue(statsOverLimit.isStale());
+        assertEquals(11L, statsOverLimit.getMinutesSinceLastEvent());
+    }
+
+    @Test
     @DisplayName("Boundary: one minute over threshold is considered stale")
     void toStats_oneMinuteOverThreshold_isStale() {
+        // GIVEN
+        IngestionCounter counter = counter("T03", NOW.minusMinutes(16));
+
         // WHEN
-        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(
-                counter("T03", NOW.minusMinutes(16)), THRESHOLD, NOW);
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW);
 
         // THEN
         assertTrue(stats.isStale());

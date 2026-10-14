@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -14,6 +16,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -31,11 +36,12 @@ class RawEnvelopeIngestorTest {
     private static final String TOPIC = "accounting.events";
     private static final String TEAM = "T08";
     private static final String CONSUMER_NAME = "economy-transactions-consumer";
-    private static final String VALID_ENVELOPE = "{\"eventId\":\"" + EVENT_ID + "\",\"eventType\":\"BALANCE_CHANGED\","
-            + "\"eventVersion\":1,\"timestamp\":\"2026-09-26T12:00:00Z\",\"producer\":\"tema-08-banco\","
-            + "\"payload\":{\"studentId\":\"alu-1\",\"balance\":120}}";
+    private static final String VALID_ENVELOPE = "{\"event_id\":\"" + EVENT_ID + "\",\"event_type\":\"BALANCE_CHANGED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-09-26T12:00:00Z\",\"producer\":\"tema-08-banco\","
+            + "\"payload\":{\"student_id\":\"alu-1\",\"balance\":120}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
-    private static final String MISSING_EVENT_ID = "{\"eventType\":\"BALANCE_CHANGED\",\"payload\":{}}";
+    private static final String MISSING_EVENT_ID = "{\"event_type\":\"BALANCE_CHANGED\",\"payload\":{}}";
+    private static final String MISSING_EVENT_TYPE = "{\"event_id\":\"" + EVENT_ID + "\",\"payload\":{}}";
 
     @Mock
     private ProcessedEventRegistry processedEventRegistry;
@@ -48,10 +54,13 @@ class RawEnvelopeIngestorTest {
 
     private RawEnvelopeIngestor ingestor;
 
+    private MeterRegistry meterRegistry;
+
     @BeforeEach
     void setUp() {
+        meterRegistry = new SimpleMeterRegistry();
         ingestor = new RawEnvelopeIngestor(
-                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder);
+                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder, meterRegistry);
     }
 
     private static ConsumerRecord<String, String> record(String value) {
@@ -109,5 +118,110 @@ class RawEnvelopeIngestorTest {
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MISSING_EVENT_ID), anyString());
         verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
         verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("An envelope without eventType goes to the DLT and never reaches the deduplication")
+    void ingest_missingEventType_sendsToDltAndRecordsDeadLettered() {
+        // WHEN
+        ingestor.ingest(record(MISSING_EVENT_TYPE), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MISSING_EVENT_TYPE), anyString());
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("An accepted event type is deduplicated and recorded as processed")
+    void ingest_acceptedEventType_recordsProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, Set.of("BALANCE_CHANGED", "OTHER"));
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess(EVENT_ID, "BALANCE_CHANGED", TOPIC, CONSUMER_NAME);
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("An event type outside the accepted ones is ignored before its eventId is reserved")
+    void ingest_eventTypeNotAccepted_isIgnoredWithoutStoring() {
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, Set.of("SCORE_CALCULATED"));
+
+        // THEN
+        verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
+        assertThat(drops(RawEnvelopeIngestor.REASON_TYPE_NOT_ACCEPTED)).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("A malformed envelope of a source filtered by type is dropped, never copied to the shared DLT")
+    void ingest_malformedEnvelopeWithAcceptedTypes_isDroppedWithoutDlt() {
+        // WHEN
+        ingestor.ingest(record(MALFORMED_ENVELOPE), TEAM, CONSUMER_NAME, Set.of("SCORE_CALCULATED"));
+
+        // THEN
+        verifyNoInteractions(deadLetterPublisher, ingestionRecorder, processedEventRegistry);
+        assertThat(unreadableDrops()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("An envelope without eventId of a source filtered by type is dropped, never copied to the shared DLT")
+    void ingest_missingEventIdWithAcceptedTypes_isDroppedWithoutDlt() {
+        // WHEN
+        ingestor.ingest(record(MISSING_EVENT_ID), TEAM, CONSUMER_NAME, Set.of("SCORE_CALCULATED"));
+
+        // THEN
+        verifyNoInteractions(deadLetterPublisher, ingestionRecorder, processedEventRegistry);
+        assertThat(unreadableDrops()).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("A malformed envelope of a source without filter goes to the DLT and is not counted as dropped")
+    void ingest_malformedEnvelopeWithoutFilter_isNotCountedAsDropped() {
+        // WHEN
+        ingestor.ingest(record(MALFORMED_ENVELOPE), TEAM, CONSUMER_NAME);
+
+        // THEN
+        assertThat(meterRegistry.find(RawEnvelopeIngestor.DROPPED_METRIC).counter()).isNull();
+    }
+
+    @Test
+    @DisplayName("An empty accepted-type set behaves like no filter and processes the event")
+    void ingest_emptyAcceptedTypeSet_treatsAsNoFilter() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, Set.of());
+
+        // THEN
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("An envelope without a payload is still processed")
+    void ingest_envelopeWithoutPayload_stillProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        String withoutPayload = "{\"event_id\":\"" + EVENT_ID + "\",\"event_type\":\"BALANCE_CHANGED\"}";
+
+        // WHEN
+        ingestor.ingest(record(withoutPayload), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    private double unreadableDrops() {
+        return drops(RawEnvelopeIngestor.REASON_UNREADABLE);
+    }
+
+    private double drops(String reason) {
+        return meterRegistry.get(RawEnvelopeIngestor.DROPPED_METRIC)
+                .tag("source", TEAM).tag("reason", reason).counter().count();
     }
 }

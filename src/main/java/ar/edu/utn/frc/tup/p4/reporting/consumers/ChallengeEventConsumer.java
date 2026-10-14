@@ -17,20 +17,38 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Locale;
+import java.util.Set;
+
 /**
  * Consumer of {@code challenges.events} (T03), US-08 T2a/T3/T4 and S7 7.1.
- * Topic and group come from the {@code ingestion.*} properties.
+ * Topic and group come from the {@code ingestion.*} properties. Records of
+ * practice-service (T05) go to {@link PracticeChallengeIngestor}; records of
+ * any other producer are skipped.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class ChallengeEventConsumer {
 
-    /** Only eventType handled so far; others are logged as unhandled. */
+    /** eventType of an attempt closed with a verdict. */
     private static final String EVENT_TYPE_CHALLENGE_COMPLETED = "CHALLENGE_COMPLETED";
 
+    /** eventType of an attempt closed without a verdict. */
+    private static final String EVENT_TYPE_CHALLENGE_ABORTED = "CHALLENGE_ABORTED";
+
+    // An explicit list, not a pattern like the T05 one, so another tema-03-...
+    // service is never counted as the engine. theme-02-challenge-engine goes
+    // away with the legacy names of the parsers, once T03 signs C8.
+    /**
+     * Producers of the challenge engine (T03), lower case: the current one and
+     * the one it used until 2026-10-04.
+     */
+    private static final Set<String> ENGINE_PRODUCERS =
+            Set.of("tema-03-challenges-service", "theme-02-challenge-engine");
+
     /** Logical consumer name recorded in the idempotency registry. */
-    private static final String CONSUMER_NAME = "challenges-results-consumer";
+    static final String CONSUMER_NAME = "challenges-results-consumer";
 
     /** Source team code recorded in the ingestion counters (challenges). */
     private static final String SOURCE_TEAM = "T03";
@@ -50,6 +68,9 @@ public class ChallengeEventConsumer {
     /** Accepted events and per-team counters of the ingestion monitor. */
     private final IngestionRecorder ingestionRecorder;
 
+    /** Ingestion of the practical challenge (T05) records found on this topic (08-T1). */
+    private final PracticeChallengeIngestor practiceChallengeIngestor;
+
     // One transaction for the dedup row, the handling and the ingestion
     // counters: if the DLT publish, the processing or the recorder fails, the
     // eventId is rolled back with them and the redelivery is handled again
@@ -57,7 +78,7 @@ public class ChallengeEventConsumer {
     /**
      * Handles a raw Kafka record from {@code challenges.events}.
      *
-     * @param record the Kafka record (key = studentId, value = envelope)
+     * @param record the Kafka record (key = userId, value = envelope)
      */
     @KafkaListener(
             topics = "${ingestion.topics.challenges-events}",
@@ -71,8 +92,19 @@ public class ChallengeEventConsumer {
             log.error("Malformed envelope on {} partition={} offset={}: {}",
                     record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope malformado: " + e.getOriginalMessage());
+                    "malformed envelope: " + e.getOriginalMessage());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), null, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
+        // practice-service (T05) publishes on this topic too: its records are
+        // not challenge engine results and must not be counted as T03.
+        if (practiceChallengeIngestor.isPracticeProducer(envelope.producer())) {
+            practiceChallengeIngestor.ingest(record);
+            return;
+        }
+
+        if (!acceptsProducer(record, envelope)) {
             return;
         }
 
@@ -82,7 +114,7 @@ public class ChallengeEventConsumer {
             log.error("Envelope without eventId/eventType on {} partition={} offset={}",
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope sin eventId/eventType");
+                    "envelope without eventId/eventType");
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
             return;
         }
@@ -95,10 +127,51 @@ public class ChallengeEventConsumer {
 
         if (EVENT_TYPE_CHALLENGE_COMPLETED.equals(eventType)) {
             handleChallengeCompleted(record, envelope);
+        } else if (EVENT_TYPE_CHALLENGE_ABORTED.equals(eventType)) {
+            // Cancelled, expired or abandoned. Stored like a completed one: the
+            // projector counts it as activity without a verdict
+            log.info("Accepted {} eventId={} eventVersion={}", EVENT_TYPE_CHALLENGE_ABORTED, eventId,
+                    envelope.eventVersion());
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         } else {
             log.warn("Unhandled challenges.events eventType '{}' (eventId={})", eventType, eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         }
+    }
+
+    // The platform envelope (contratos-kafka) always names its producer, and
+    // the engine sent one before 2026-10-04 too: without it the record cannot
+    // be attributed, so it is malformed like one without eventId. Any other
+    // producer on the topic is not ours to count: it is skipped, not
+    // dead-lettered, because the record itself is not malformed.
+    private boolean acceptsProducer(ConsumerRecord<String, String> record, EventEnvelope<JsonNode> envelope) {
+        String producer = envelope.producer();
+        if (producer == null || producer.isBlank()) {
+            log.error("Envelope without producer on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(), "envelope without producer");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return false;
+        }
+        // eventType and eventId in the log make a renamed producer easy to spot,
+        // as when the engine changed its own on 2026-10-04
+        if (!isEngineProducer(producer)) {
+            log.warn("Skipped challenges.events record of unknown producer '{}' eventType={} eventId={} "
+                    + "partition={} offset={}", producer, envelope.eventType(), envelope.eventId(),
+                    record.partition(), record.offset());
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Tells whether an envelope was published by the challenge engine (T03).
+     *
+     * @param producer producer of the envelope, may be null
+     * @return true for the engine's current or legacy producer
+     */
+    static boolean isEngineProducer(String producer) {
+        return producer != null && ENGINE_PRODUCERS.contains(producer.strip().toLowerCase(Locale.ROOT));
     }
 
     private void handleChallengeCompleted(ConsumerRecord<String, String> record,
@@ -107,15 +180,16 @@ public class ChallengeEventConsumer {
         try {
             ChallengeCompletedPayload payload =
                     objectMapper.treeToValue(envelope.payload(), ChallengeCompletedPayload.class);
-            log.info("Accepted {} eventId={} eventVersion={} courseId={} xpGanada={}",
-                    EVENT_TYPE_CHALLENGE_COMPLETED, eventId, envelope.eventVersion(), payload.courseId(),
-                    payload.xpGanada());
+            // The engine payload no longer carries xpGanada (it moved to
+            // resources.xp), so only the course is logged
+            log.info("Accepted {} eventId={} eventVersion={} courseId={}",
+                    EVENT_TYPE_CHALLENGE_COMPLETED, eventId, envelope.eventVersion(), payload.courseId());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         } catch (JsonProcessingException e) {
             log.error("Malformed payload for {} eventId={}: {}", EVENT_TYPE_CHALLENGE_COMPLETED, eventId,
                     e.getOriginalMessage());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "payload malformado para eventId=" + eventId + ": " + e.getOriginalMessage());
+                    "malformed payload for eventId=" + eventId + ": " + e.getOriginalMessage());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
         }
     }
