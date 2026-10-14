@@ -195,7 +195,7 @@ class GlobalParameterServiceImplTest {
         assertEquals(actorId, savedHistory.getUpdatedBy());
 
         // Verificar outbox y auditoria
-        verify(parameterChangeRecorder).record(sampleParameter, 1);
+        verify(parameterChangeRecorder).record(sampleParameter, 3);
         ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
                 ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
         verify(administrativeAuditPublisher).publish(auditCaptor.capture());
@@ -208,6 +208,66 @@ class GlobalParameterServiceImplTest {
         assertEquals(Map.of("value", 3), capturedAudit.getOldValue());
         assertEquals(Map.of("value", 5), capturedAudit.getNewValue());
         verify(idempotencyKeyGuard).remember(idempotencyKey, key, result);
+    }
+
+    @Test
+    @DisplayName("update stores an empty history reason when the admin omits the reason")
+    void update_nullReason_savesEmptyStringInHistory() {
+        // GIVEN an update without a reason (the reason is optional)
+        String key = "PAR-13";
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).build();
+        when(idempotencyKeyGuard.findCached("uuid-idem-noreason")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.update(key, request, "uuid-idem-noreason", "USR-ADMIN-10");
+
+        // THEN the history row keeps an empty string, never null (the column is NOT NULL, V7)
+        ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
+        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        assertEquals("", historyCaptor.getValue().getReason());
+    }
+
+    @Test
+    @DisplayName("update trims a blank reason to an empty string before saving history")
+    void update_blankReason_trimsAndStoresEmptyString() {
+        // GIVEN an update whose reason is only whitespace
+        when(idempotencyKeyGuard.findCached("uuid-idem-blank")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.update("PAR-13",
+                UpdateParameterRequestDto.builder().value(5).reason("   ").build(),
+                "uuid-idem-blank", "USR-ADMIN-10");
+
+        // THEN
+        ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
+        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        assertEquals("", historyCaptor.getValue().getReason());
+    }
+
+    @Test
+    @DisplayName("update trims a real reason and keeps its content when it only carries padding spaces")
+    void update_paddedReason_trimsAndKeepsContent() {
+        // GIVEN an update whose reason has surrounding spaces, which are padding only
+        when(idempotencyKeyGuard.findCached("uuid-idem-padded")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        globalParameterService.update("PAR-13",
+                UpdateParameterRequestDto.builder().value(5).reason("  Curva ajustada por feedback  ").build(),
+                "uuid-idem-padded", "USR-ADMIN-10");
+
+        // THEN the history keeps the trimmed content, without leading or trailing spaces
+        ArgumentCaptor<GlobalParameterHistory> historyCaptor = ArgumentCaptor.forClass(GlobalParameterHistory.class);
+        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        assertEquals("Curva ajustada por feedback", historyCaptor.getValue().getReason());
     }
 
     @Test

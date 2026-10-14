@@ -31,10 +31,12 @@ public interface GlobalParameterService {
     // Throws ParameterNotFoundException for an unknown key and
     // InvalidParameterValueException when the value breaks its rule. Replaying
     // the same idempotency key returns the previous result, no new version.
+    // The change reason is optional: an omitted or blank reason is persisted as an
+    // empty string, never as null (the history column is NOT NULL, V7).
     /**
      * Applies a change going forward, creating a new version of the parameter.
      * @param key parameter identifier, e.g. "PAR-01"
-     * @param request new value and reason for the change
+     * @param request new value and optional reason for the change
      * @param idempotencyKey client generated key that deduplicates retries
      * @param actorId user who requests the change (X-User-Id)
      * @return the resulting value and version

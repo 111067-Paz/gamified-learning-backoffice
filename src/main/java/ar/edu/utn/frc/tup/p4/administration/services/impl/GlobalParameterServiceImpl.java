@@ -116,7 +116,6 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         Object newValue = ParameterValueRules.normalize(key, request.getValue());
         ParameterValueRules.validate(key, newValue);
 
-        Integer previousVersion = parameter.getVersion();
         Object previousValue = parameter.getValue();
 
         parameter.setValue(newValue);
@@ -127,19 +126,20 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         // Flush so Hibernate bumps @Version before building history and outbox.
         GlobalParameter saved = globalParameterRepository.saveAndFlush(parameter);
 
-        // Immutable history record with reason (CA1)
+        // Immutable history record with reason (CA1); an omitted reason becomes an empty
+        // string because the column is NOT NULL (V7) and the reason is optional.
         GlobalParameterHistory history = GlobalParameterHistory.builder()
                 .paramKey(saved.getParamKey())
                 .value(saved.getValue())
                 .version(saved.getVersion())
-                .reason(request.getReason())
+                .reason(request.getReason() == null ? "" : request.getReason().trim())
                 .updatedBy(actorId)
                 .updatedAt(saved.getUpdatedAt())
                 .build();
         globalParameterHistoryRepository.save(history);
 
         // Outbox and cross-team audit in the same transaction
-        parameterChangeRecorder.record(saved, previousVersion);
+        parameterChangeRecorder.record(saved, previousValue);
         publishAuditEvent(saved, previousValue, actorId);
 
         ParameterResponseDto response = parameterMapper.toDto(saved);

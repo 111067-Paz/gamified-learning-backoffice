@@ -72,8 +72,8 @@ class GlobalParameterServiceImplOutboxTest {
     }
 
     @Test
-    @DisplayName("update should record the change with the previous version, after saving and before remembering the key")
-    void update_valorValido_registraCambioEnOutboxConVersionPrevia() {
+    @DisplayName("update should record the change with the previous value, after saving and before remembering the key")
+    void update_valorValido_registraCambioEnOutboxConValorPrevio() {
         // GIVEN
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
                 .value(5)
@@ -93,17 +93,17 @@ class GlobalParameterServiceImplOutboxTest {
         InOrder order = inOrder(globalParameterRepository, parameterChangeRecorder, administrativeAuditPublisher,
                 idempotencyKeyGuard);
         order.verify(globalParameterRepository).saveAndFlush(sampleParameter);
-        order.verify(parameterChangeRecorder).record(sampleParameter, 1);
+        order.verify(parameterChangeRecorder).record(sampleParameter, 3);
         order.verify(administrativeAuditPublisher).publish(any(AdministrativeAuditEventDto.class));
         order.verify(idempotencyKeyGuard).remember(any(String.class), any(String.class),
                 any(ParameterResponseDto.class));
     }
 
     @Test
-    @DisplayName("update should record a null previous version when the parameter had no version")
-    void update_versionPreviaNula_registraCambioConVersionPreviaNula() {
+    @DisplayName("update should record a null previous value when the parameter had no value")
+    void update_valorPrevioNulo_registraCambioConValorPrevioNulo() {
         // GIVEN
-        sampleParameter.setVersion(null);
+        sampleParameter.setValue(null);
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
                 .value(4)
                 .reason("Ajuste de version inicial")
