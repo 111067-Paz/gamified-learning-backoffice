@@ -195,7 +195,7 @@ class GlobalParameterServiceImplTest {
         assertEquals(actorId, savedHistory.getUpdatedBy());
 
         // Verificar outbox y auditoria
-        verify(parameterChangeRecorder).record(sampleParameter, 1);
+        verify(parameterChangeRecorder).record(sampleParameter, 3);
         ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
                 ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
         verify(administrativeAuditPublisher).publish(auditCaptor.capture());

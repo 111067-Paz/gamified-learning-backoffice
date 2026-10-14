@@ -14,12 +14,11 @@ import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.context.request.RequestAttributes;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -56,22 +55,12 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
     public static final String PRODUCER = "tema-12-backoffice-service";
 
     /**
-     * Role of the actor. Only ADMIN can modify a parameter, so it is always ADMIN.
-     */
-    public static final String ACTOR_ROLE = "ADMIN";
-
-    /**
-     * Header of the current request that carries the correlation identifier.
-     */
-    private static final String REQUEST_ID_HEADER = "X-Request-Id";
-
-    /**
      * Outbox rows repository.
      */
     private final OutboxMessageRepository outboxMessageRepository;
 
     /**
-     * JSON mapper used to serialize the envelope.
+     * JSON mapper used to serialize the envelope and the parameter values.
      */
     private final ObjectMapper objectMapper;
 
@@ -83,19 +72,17 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
      */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void record(GlobalParameter savedParameter, Integer previousVersion) {
+    public void record(GlobalParameter savedParameter, Object previousValue) {
         if (savedParameter == null) {
             throw new IllegalArgumentException("The saved parameter must not be null");
         }
 
         GlobalConfigurationChangedPayloadDto payload = GlobalConfigurationChangedPayloadDto.builder()
                 .paramKey(savedParameter.getParamKey())
-                .value(savedParameter.getValue())
-                .version(savedParameter.getVersion())
-                .previousVersion(previousVersion)
-                .actorId(savedParameter.getUpdatedBy())
-                .role(ACTOR_ROLE)
-                .correlationId(currentRequestId())
+                .oldValue(toContractString(previousValue))
+                .newValue(toContractString(savedParameter.getValue()))
+                .changedBy(savedParameter.getUpdatedBy())
+                .changedAt(changedAtOf(savedParameter))
                 .build();
 
         OutboxMessage message = new OutboxMessage();
@@ -136,15 +123,38 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
     }
 
     /**
-     * Reads the correlation identifier from the current HTTP request.
+     * Instant of the change: the same {@code updatedAt} that the history row keeps
+     * (stored in UTC). Falls back to now when the parameter does not carry it.
      *
-     * @return the X-Request-Id header, or null outside a request
+     * @param savedParameter parameter after the change
+     * @return the instant in ISO-8601 UTC
      */
-    private String currentRequestId() {
-        RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
-        if (requestAttributes instanceof ServletRequestAttributes servletAttributes) {
-            return servletAttributes.getRequest().getHeader(REQUEST_ID_HEADER);
+    private String changedAtOf(GlobalParameter savedParameter) {
+        LocalDateTime updatedAt = savedParameter.getUpdatedAt();
+        return updatedAt == null
+                ? Instant.now().toString()
+                : updatedAt.toInstant(ZoneOffset.UTC).toString();
+    }
+
+    /**
+     * Converts a parameter value to the string that contratos-kafka v8 requires for
+     * old_value and new_value. Text is sent as is; numbers, lists and objects are sent
+     * as their JSON text (e.g. 5 becomes "5").
+     *
+     * @param value parameter value, possibly null
+     * @return the value as a string, or null when there is no value
+     */
+    private String toContractString(Object value) {
+        if (value == null) {
+            return null;
         }
-        return null;
+        if (value instanceof String text) {
+            return text;
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("The parameter value could not be serialized", e);
+        }
     }
 }

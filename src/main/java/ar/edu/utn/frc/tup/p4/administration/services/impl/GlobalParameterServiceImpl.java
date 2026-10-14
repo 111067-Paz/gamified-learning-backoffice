@@ -116,7 +116,6 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         Object newValue = ParameterValueRules.normalize(key, request.getValue());
         ParameterValueRules.validate(key, newValue);
 
-        Integer previousVersion = parameter.getVersion();
         Object previousValue = parameter.getValue();
 
         parameter.setValue(newValue);
@@ -140,7 +139,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         globalParameterHistoryRepository.save(history);
 
         // Outbox and cross-team audit in the same transaction
-        parameterChangeRecorder.record(saved, previousVersion);
+        parameterChangeRecorder.record(saved, previousValue);
         publishAuditEvent(saved, previousValue, actorId);
 
         ParameterResponseDto response = parameterMapper.toDto(saved);
