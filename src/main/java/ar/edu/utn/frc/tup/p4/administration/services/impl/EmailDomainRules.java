@@ -7,13 +7,17 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Rule of the PAR-26 institutional email domains, read by T01 on self-registration (issue #181). */
+/**
+ * Rule of the PAR-26 institutional email domains, read by T01 on
+ * self-registration (issue #181).
+ */
 final class EmailDomainRules {
 
     /**
-     * A lowercase host name with at least one dot, e.g. frc.utn.edu.ar: labels of
-     * letters, digits and inner hyphens, up to 63 characters each and 253 in total.
-     * It rejects an address (@), a scheme, a path, spaces and uppercase.
+     * A lowercase host name with at least one dot, e.g. frc.utn.edu.ar:
+     * labels of letters, digits and inner hyphens, up to 63 characters
+     * each and 253 in total. It rejects an address (@), a scheme, a path,
+     * spaces and uppercase.
      */
     private static final Pattern DOMAIN = Pattern.compile(
             "^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$");
