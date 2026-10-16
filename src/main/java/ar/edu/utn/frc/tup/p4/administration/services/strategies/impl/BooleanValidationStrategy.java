@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.p4.administration.services.strategies.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
 import org.springframework.stereotype.Component;
 
 /**
@@ -10,31 +12,41 @@ import org.springframework.stereotype.Component;
 @Component
 public class BooleanValidationStrategy implements ParameterValidationStrategy {
 
+    private static final String FIELD_NAME = "value";
+
     @Override
     public boolean supports(String valueType) {
         return "BOOLEAN".equalsIgnoreCase(valueType);
     }
 
     @Override
-    public void validate(String paramKey, Object value, Object validationRules) {
+    public ValidationResult validate(String paramKey, Object value, Object validationRules) {
         if (value == null) {
-            throw new InvalidParameterValueException("Parameter value cannot be null for " + paramKey);
+            return ValidationResult.invalid(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.EMPTY_VALUE,
+                    "Parameter value cannot be null for " + paramKey));
         }
 
         if (value instanceof Boolean) {
-            return;
+            return ValidationResult.valid();
         }
 
         if (value instanceof String str) {
             String trimmed = str.trim();
             if ("true".equalsIgnoreCase(trimmed) || "false".equalsIgnoreCase(trimmed)) {
-                return;
+                return ValidationResult.valid();
             }
-            throw new InvalidParameterValueException(
-                    "Value for " + paramKey + " must be a boolean (true/false), got: '" + str + "'");
+            return ValidationResult.invalid(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.WRONG_TYPE,
+                    "Value for " + paramKey + " must be a boolean (true/false), got: '" + str + "'"));
         }
 
-        throw new InvalidParameterValueException(
-                "Value for " + paramKey + " must be a boolean, got: " + value.getClass().getSimpleName());
+        return ValidationResult.invalid(new ValidationError(
+                FIELD_NAME,
+                ValidationErrorCode.WRONG_TYPE,
+                "Value for " + paramKey + " must be a boolean, got: " + value.getClass().getSimpleName()));
     }
 }
+

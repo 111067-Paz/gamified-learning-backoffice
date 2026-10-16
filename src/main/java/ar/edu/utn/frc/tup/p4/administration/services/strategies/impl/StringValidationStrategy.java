@@ -1,63 +1,86 @@
 package ar.edu.utn.frc.tup.p4.administration.services.strategies.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.StrategyValidationHelper;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * Validation strategy for STRING parameter values (SL-02).
+ * Validation strategy for STRING/TEXT parameter values (SL-02).
  * Enforces text validity, non-blank default, length limits and optional regex patterns.
  */
 @Component
 public class StringValidationStrategy implements ParameterValidationStrategy {
 
+    private static final String FIELD_NAME = "value";
+
     @Override
     public boolean supports(String valueType) {
-        return "STRING".equalsIgnoreCase(valueType);
+        return "STRING".equalsIgnoreCase(valueType) || "TEXT".equalsIgnoreCase(valueType);
     }
 
     @Override
-    public void validate(String paramKey, Object value, Object validationRules) {
+    public ValidationResult validate(String paramKey, Object value, Object validationRules) {
         if (value == null) {
-            throw new InvalidParameterValueException("Parameter value cannot be null for " + paramKey);
+            return ValidationResult.invalid(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.EMPTY_VALUE,
+                    "Parameter value cannot be null for " + paramKey));
         }
 
         if (!(value instanceof String str)) {
-            throw new InvalidParameterValueException(
-                    "Value for " + paramKey + " must be a text string, got: " + value.getClass().getSimpleName());
+            return ValidationResult.invalid(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.WRONG_TYPE,
+                    "Value for " + paramKey + " must be a text string, got: " + value.getClass().getSimpleName()));
         }
 
+        List<ValidationError> errors = new ArrayList<>();
         Map<String, Object> rules = StrategyValidationHelper.asMap(validationRules);
 
         boolean allowBlank = Boolean.TRUE.equals(rules.get("allow_blank"));
         if (!allowBlank && str.isBlank()) {
-            throw new InvalidParameterValueException(
-                    "Value for " + paramKey + " must be a non-blank string");
+            errors.add(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.EMPTY_VALUE,
+                    "Value for " + paramKey + " must be a non-blank string"));
         }
 
         Optional<Long> minLengthOpt = StrategyValidationHelper.extractLong(rules, "min_length");
         if (minLengthOpt.isPresent() && str.length() < minLengthOpt.get()) {
-            throw new InvalidParameterValueException(
-                    "Value for " + paramKey + " must have at least " + minLengthOpt.get() + " characters");
+            errors.add(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.OUT_OF_RANGE,
+                    "Value for " + paramKey + " must have at least " + minLengthOpt.get() + " characters"));
         }
 
         Optional<Long> maxLengthOpt = StrategyValidationHelper.extractLong(rules, "max_length");
         if (maxLengthOpt.isPresent() && str.length() > maxLengthOpt.get()) {
-            throw new InvalidParameterValueException(
-                    "Value for " + paramKey + " must not exceed " + maxLengthOpt.get() + " characters");
+            errors.add(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.OUT_OF_RANGE,
+                    "Value for " + paramKey + " must not exceed " + maxLengthOpt.get() + " characters"));
         }
 
         Object patternObj = rules.get("pattern");
         if (patternObj instanceof String patternStr && !patternStr.isBlank()) {
             if (!Pattern.compile(patternStr).matcher(str).matches()) {
-                throw new InvalidParameterValueException(
-                        "Value for " + paramKey + " does not match required pattern: " + patternStr);
+                errors.add(new ValidationError(
+                        FIELD_NAME,
+                        ValidationErrorCode.INVALID_STRUCTURE,
+                        "Value for " + paramKey + " does not match required pattern: " + patternStr));
             }
         }
+
+        return errors.isEmpty() ? ValidationResult.valid() : ValidationResult.invalid(errors);
     }
 }
+

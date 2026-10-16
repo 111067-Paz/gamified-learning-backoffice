@@ -102,7 +102,7 @@ class ParameterDefinitionServiceImplTest {
         assertEquals("ACTIVE", response.getStatus());
         assertEquals(50, response.getDefaultValue());
 
-        verify(parameterValidationService).validate(any(ParameterDefinition.class), eq(50));
+        verify(parameterValidationService).validateOrThrow(any(ParameterDefinition.class), eq(50));
         verify(parameterDefinitionRepository).save(any(ParameterDefinition.class));
         verify(globalParameterRepository).save(any(GlobalParameter.class));
     }
@@ -149,7 +149,7 @@ class ParameterDefinitionServiceImplTest {
 
         when(parameterDefinitionRepository.existsById("t10.unit.limit")).thenReturn(false);
         doThrow(new InvalidParameterValueException("Value must be positive"))
-                .when(parameterValidationService).validate(any(ParameterDefinition.class), eq(-5));
+                .when(parameterValidationService).validateOrThrow(any(ParameterDefinition.class), eq(-5));
 
         // WHEN
         InvalidParameterValueException ex = assertThrows(

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.strategies.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -8,10 +9,8 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("unit")
@@ -26,11 +25,13 @@ class StringValidationStrategyTest {
     }
 
     @Test
-    @DisplayName("supports should return true for STRING")
-    void supports_stringType_returnsTrue() {
+    @DisplayName("supports should return true for STRING and TEXT synonym")
+    void supports_stringAndTextTypes_returnsTrue() {
         // GIVEN / WHEN / THEN
         assertTrue(strategy.supports("STRING"));
         assertTrue(strategy.supports("string"));
+        assertTrue(strategy.supports("TEXT"));
+        assertTrue(strategy.supports("text"));
         assertFalse(strategy.supports("INTEGER"));
     }
 
@@ -40,40 +41,44 @@ class StringValidationStrategyTest {
         // GIVEN
         String key = "test.string";
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> strategy.validate(key, "Hello World", null));
+        // WHEN
+        ValidationResult result = strategy.validate(key, "Hello World", null);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
     }
 
     @Test
     @DisplayName("validate should reject null")
-    void validate_nullValue_throwsException() {
+    void validate_nullValue_returnsInvalid() {
         // GIVEN
         String key = "test.string";
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, null, null)
-        );
+        ValidationResult result = strategy.validate(key, null, null);
 
         // THEN
-        assertEquals("Parameter value cannot be null for test.string", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.EMPTY_VALUE, result.getErrors().get(0).getCode());
+        assertEquals("Parameter value cannot be null for test.string", result.getErrors().get(0).getMessage());
     }
 
     @Test
     @DisplayName("validate should reject blank strings by default")
-    void validate_blankString_throwsException() {
+    void validate_blankString_returnsInvalid() {
         // GIVEN
         String key = "test.string";
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, "   ", null)
-        );
+        ValidationResult result = strategy.validate(key, "   ", null);
 
         // THEN
-        assertEquals("Value for test.string must be a non-blank string", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.EMPTY_VALUE, result.getErrors().get(0).getCode());
+        assertEquals("Value for test.string must be a non-blank string", result.getErrors().get(0).getMessage());
     }
 
     @Test
@@ -83,59 +88,63 @@ class StringValidationStrategyTest {
         String key = "test.string";
         Map<String, Object> rules = Map.of("allow_blank", true);
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> strategy.validate(key, "  ", rules));
+        // WHEN
+        ValidationResult result = strategy.validate(key, "  ", rules);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
     }
 
     @Test
     @DisplayName("validate should enforce minimum length")
-    void validate_tooShort_throwsException() {
+    void validate_tooShort_returnsInvalid() {
         // GIVEN
         String key = "test.string";
         Map<String, Object> rules = Map.of("min_length", 5);
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, "abc", rules)
-        );
+        ValidationResult result = strategy.validate(key, "abc", rules);
 
         // THEN
-        assertEquals("Value for test.string must have at least 5 characters", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.OUT_OF_RANGE, result.getErrors().get(0).getCode());
+        assertEquals("Value for test.string must have at least 5 characters", result.getErrors().get(0).getMessage());
     }
 
     @Test
     @DisplayName("validate should enforce maximum length")
-    void validate_tooLong_throwsException() {
+    void validate_tooLong_returnsInvalid() {
         // GIVEN
         String key = "test.string";
         Map<String, Object> rules = Map.of("max_length", 3);
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, "abcd", rules)
-        );
+        ValidationResult result = strategy.validate(key, "abcd", rules);
 
         // THEN
-        assertEquals("Value for test.string must not exceed 3 characters", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.OUT_OF_RANGE, result.getErrors().get(0).getCode());
+        assertEquals("Value for test.string must not exceed 3 characters", result.getErrors().get(0).getMessage());
     }
 
     @Test
     @DisplayName("validate should enforce regex pattern")
-    void validate_patternMismatch_throwsException() {
+    void validate_patternMismatch_returnsInvalid() {
         // GIVEN
         String key = "test.string";
         Map<String, Object> rules = Map.of("pattern", "^[A-Z]{3}$");
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, "ab1", rules)
-        );
+        ValidationResult result = strategy.validate(key, "ab1", rules);
 
         // THEN
-        assertTrue(ex.getMessage().contains("does not match required pattern"));
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, result.getErrors().get(0).getCode());
+        assertTrue(result.getErrors().get(0).getMessage().contains("does not match required pattern"));
     }
 
     @Test
@@ -145,7 +154,28 @@ class StringValidationStrategyTest {
         String key = "test.string";
         Map<String, Object> rules = Map.of("pattern", "^[A-Z]{3}$");
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> strategy.validate(key, "ABC", rules));
+        // WHEN
+        ValidationResult result = strategy.validate(key, "ABC", rules);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
+    }
+
+    @Test
+    @DisplayName("validate should reject non-string object")
+    void validate_nonStringObject_returnsInvalid() {
+        // GIVEN
+        String key = "test.string";
+
+        // WHEN
+        ValidationResult result = strategy.validate(key, 12345, null);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
+        assertTrue(result.getErrors().get(0).getMessage().contains("must be a text string, got: Integer"));
     }
 }
+

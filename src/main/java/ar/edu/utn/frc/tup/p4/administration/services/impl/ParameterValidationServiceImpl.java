@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
@@ -22,7 +24,7 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
     private final ParameterDefinitionRepository parameterDefinitionRepository;
 
     @Override
-    public void validate(ParameterDefinition definition, Object value) {
+    public ValidationResult validate(ParameterDefinition definition, Object value) {
         if (definition == null) {
             throw new IllegalArgumentException("Parameter definition cannot be null");
         }
@@ -34,15 +36,36 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
                 .orElseThrow(() -> new IllegalStateException(
                         "No validation strategy found for value type: " + valueType));
 
-        strategy.validate(definition.getParamKey(), value, definition.getValidationRules());
+        return strategy.validate(definition.getParamKey(), value, definition.getValidationRules());
     }
 
     @Override
-    public void validate(String paramKey, Object value) {
+    public ValidationResult validate(String paramKey, Object value) {
         ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
                 .orElseThrow(() -> new ParameterNotFoundException(
                         "Parameter definition not found for key: " + paramKey));
 
-        validate(definition, value);
+        return validate(definition, value);
+    }
+
+    @Override
+    public void validateOrThrow(ParameterDefinition definition, Object value) {
+        ValidationResult result = validate(definition, value);
+        if (!result.isValid()) {
+            String message = result.getErrors().isEmpty()
+                    ? "Invalid parameter value for " + definition.getParamKey()
+                    : result.getErrors().get(0).getMessage();
+            throw new InvalidParameterValueException(message);
+        }
+    }
+
+    @Override
+    public void validateOrThrow(String paramKey, Object value) {
+        ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
+                .orElseThrow(() -> new ParameterNotFoundException(
+                        "Parameter definition not found for key: " + paramKey));
+
+        validateOrThrow(definition, value);
     }
 }
+

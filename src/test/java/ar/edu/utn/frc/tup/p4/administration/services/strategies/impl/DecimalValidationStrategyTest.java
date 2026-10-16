@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.strategies.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -9,10 +10,8 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("unit")
@@ -42,91 +41,112 @@ class DecimalValidationStrategyTest {
         String key = "test.decimal";
 
         // WHEN / THEN
-        assertDoesNotThrow(() -> strategy.validate(key, 12.34, null));
-        assertDoesNotThrow(() -> strategy.validate(key, new BigDecimal("99.99"), null));
-        assertDoesNotThrow(() -> strategy.validate(key, "50.5", null));
+        ValidationResult res1 = strategy.validate(key, 12.34, null);
+        assertTrue(res1.isValid());
+
+        ValidationResult res2 = strategy.validate(key, new BigDecimal("99.99"), null);
+        assertTrue(res2.isValid());
+
+        ValidationResult res3 = strategy.validate(key, "50.5", null);
+        assertTrue(res3.isValid());
     }
 
     @Test
     @DisplayName("validate should reject null")
-    void validate_nullValue_throwsException() {
+    void validate_nullValue_returnsInvalid() {
         // GIVEN
         String key = "test.decimal";
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, null, null)
-        );
+        ValidationResult result = strategy.validate(key, null, null);
 
         // THEN
-        assertEquals("Parameter value cannot be null for test.decimal", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.EMPTY_VALUE, result.getErrors().get(0).getCode());
+        assertEquals("Parameter value cannot be null for test.decimal", result.getErrors().get(0).getMessage());
     }
 
     @Test
     @DisplayName("validate should enforce minimum decimal boundary")
-    void validate_belowMin_throwsException() {
+    void validate_belowMin_returnsInvalid() {
         // GIVEN
         String key = "test.decimal";
         Map<String, Object> rules = Map.of("min", 10.0);
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, 9.99, rules)
-        );
+        ValidationResult result = strategy.validate(key, 9.99, rules);
 
         // THEN
-        assertEquals("Value for test.decimal must be greater than or equal to 10.0", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.OUT_OF_RANGE, result.getErrors().get(0).getCode());
+        assertEquals("Value for test.decimal must be greater than or equal to 10.0", result.getErrors().get(0).getMessage());
     }
 
     @Test
     @DisplayName("validate should enforce maximum decimal boundary")
-    void validate_aboveMax_throwsException() {
+    void validate_aboveMax_returnsInvalid() {
         // GIVEN
         String key = "test.decimal";
         Map<String, Object> rules = Map.of("max", 100.0);
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, 100.01, rules)
-        );
+        ValidationResult result = strategy.validate(key, 100.01, rules);
 
         // THEN
-        assertEquals("Value for test.decimal must be less than or equal to 100.0", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.OUT_OF_RANGE, result.getErrors().get(0).getCode());
+        assertEquals("Value for test.decimal must be less than or equal to 100.0", result.getErrors().get(0).getMessage());
     }
 
     @Test
     @DisplayName("validate should enforce decimal scale limit")
-    void validate_scaleExceeded_throwsException() {
+    void validate_scaleExceeded_returnsInvalid() {
         // GIVEN
         String key = "test.decimal";
         Map<String, Object> rules = Map.of("scale", 2);
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, new BigDecimal("1.234"), rules)
-        );
+        ValidationResult result = strategy.validate(key, new BigDecimal("1.234"), rules);
 
         // THEN
-        assertEquals("Value for test.decimal must not exceed 2 decimal places", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.OUT_OF_RANGE, result.getErrors().get(0).getCode());
+        assertEquals("Value for test.decimal must not exceed 2 decimal places", result.getErrors().get(0).getMessage());
     }
 
     @Test
     @DisplayName("validate should reject invalid non-numeric string")
-    void validate_invalidString_throwsException() {
+    void validate_invalidString_returnsInvalid() {
         // GIVEN
         String key = "test.decimal";
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, "invalid_num", null)
-        );
+        ValidationResult result = strategy.validate(key, "invalid_num", null);
 
         // THEN
-        assertTrue(ex.getMessage().contains("must be a valid decimal number"));
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
+        assertTrue(result.getErrors().get(0).getMessage().contains("must be a valid decimal number"));
+    }
+
+    @Test
+    @DisplayName("validate should reject unsupported object type")
+    void validate_unsupportedObjectType_returnsInvalid() {
+        // GIVEN
+        String key = "test.decimal";
+        Object value = Boolean.TRUE;
+
+        // WHEN
+        ValidationResult result = strategy.validate(key, value, null);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
     }
 }
+

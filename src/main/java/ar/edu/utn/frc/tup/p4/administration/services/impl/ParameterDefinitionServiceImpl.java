@@ -53,7 +53,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .build();
 
         // Validate that the factory default value conforms to its own declared rules
-        parameterValidationService.validate(transientDef, request.getDefaultValue());
+        parameterValidationService.validateOrThrow(transientDef, request.getDefaultValue());
 
         ParameterDefinition saved = parameterDefinitionRepository.save(transientDef);
 

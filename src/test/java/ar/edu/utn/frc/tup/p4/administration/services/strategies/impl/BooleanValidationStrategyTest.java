@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.strategies.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -8,10 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("unit")
@@ -41,8 +40,11 @@ class BooleanValidationStrategyTest {
         String key = "test.bool";
 
         // WHEN / THEN
-        assertDoesNotThrow(() -> strategy.validate(key, true, null));
-        assertDoesNotThrow(() -> strategy.validate(key, false, null));
+        ValidationResult resTrue = strategy.validate(key, true, null);
+        assertTrue(resTrue.isValid());
+
+        ValidationResult resFalse = strategy.validate(key, false, null);
+        assertTrue(resFalse.isValid());
     }
 
     @ParameterizedTest
@@ -52,56 +54,61 @@ class BooleanValidationStrategyTest {
         // GIVEN
         String key = "test.bool";
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> strategy.validate(key, value, null));
+        // WHEN
+        ValidationResult result = strategy.validate(key, value, null);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
     }
 
     @Test
     @DisplayName("validate should reject null")
-    void validate_nullValue_throwsException() {
+    void validate_nullValue_returnsInvalid() {
         // GIVEN
         String key = "test.bool";
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, null, null)
-        );
+        ValidationResult result = strategy.validate(key, null, null);
 
         // THEN
-        assertEquals("Parameter value cannot be null for test.bool", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.EMPTY_VALUE, result.getErrors().get(0).getCode());
+        assertEquals("Parameter value cannot be null for test.bool", result.getErrors().get(0).getMessage());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"yes", "no", "1", "0", "maybe"})
     @DisplayName("validate should reject invalid boolean strings")
-    void validate_invalidStrings_throwsException(String invalid) {
+    void validate_invalidStrings_returnsInvalid(String invalid) {
         // GIVEN
         String key = "test.bool";
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, invalid, null)
-        );
+        ValidationResult result = strategy.validate(key, invalid, null);
 
         // THEN
-        assertTrue(ex.getMessage().contains("must be a boolean (true/false)"));
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
+        assertTrue(result.getErrors().get(0).getMessage().contains("must be a boolean (true/false)"));
     }
 
     @Test
     @DisplayName("validate should reject non-boolean object")
-    void validate_nonBooleanObject_throwsException() {
+    void validate_nonBooleanObject_returnsInvalid() {
         // GIVEN
         String key = "test.bool";
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, 123, null)
-        );
+        ValidationResult result = strategy.validate(key, 123, null);
 
         // THEN
-        assertTrue(ex.getMessage().contains("must be a boolean, got: Integer"));
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
+        assertTrue(result.getErrors().get(0).getMessage().contains("must be a boolean, got: Integer"));
     }
 }
+

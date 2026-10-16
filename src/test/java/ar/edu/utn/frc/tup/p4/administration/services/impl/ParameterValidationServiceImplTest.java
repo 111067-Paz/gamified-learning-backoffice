@@ -1,9 +1,13 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -15,10 +19,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -42,7 +47,7 @@ class ParameterValidationServiceImplTest {
     }
 
     @Test
-    @DisplayName("validate(definition, value) should delegate to matching strategy")
+    @DisplayName("validate(definition, value) should delegate to matching strategy and return result")
     void validate_matchingStrategy_delegates() {
         // GIVEN
         ParameterDefinition definition = ParameterDefinition.builder()
@@ -52,11 +57,13 @@ class ParameterValidationServiceImplTest {
                 .build();
 
         when(strategy.supports("INTEGER")).thenReturn(true);
+        when(strategy.validate(eq("test.param"), eq(100), any())).thenReturn(ValidationResult.valid());
 
         // WHEN
-        service.validate(definition, 100);
+        ValidationResult result = service.validate(definition, 100);
 
         // THEN
+        assertTrue(result.isValid());
         verify(strategy).validate(eq("test.param"), eq(100), any());
     }
 
@@ -106,11 +113,13 @@ class ParameterValidationServiceImplTest {
 
         when(repository.findById(key)).thenReturn(Optional.of(definition));
         when(strategy.supports("INTEGER")).thenReturn(true);
+        when(strategy.validate(eq(key), eq(50), any())).thenReturn(ValidationResult.valid());
 
         // WHEN
-        service.validate(key, 50);
+        ValidationResult result = service.validate(key, 50);
 
         // THEN
+        assertTrue(result.isValid());
         verify(strategy).validate(eq(key), eq(50), any());
     }
 
@@ -130,4 +139,69 @@ class ParameterValidationServiceImplTest {
         // THEN
         assertEquals("Parameter definition not found for key: missing.key", ex.getMessage());
     }
+
+    @Test
+    @DisplayName("validateOrThrow(definition, value) should not throw when valid")
+    void validateOrThrow_valid_doesNotThrow() {
+        // GIVEN
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("test.param")
+                .valueType("INTEGER")
+                .build();
+
+        when(strategy.supports("INTEGER")).thenReturn(true);
+        when(strategy.validate(eq("test.param"), eq(100), any())).thenReturn(ValidationResult.valid());
+
+        // WHEN / THEN
+        assertDoesNotThrow(() -> service.validateOrThrow(definition, 100));
+    }
+
+    @Test
+    @DisplayName("validateOrThrow(definition, value) should throw InvalidParameterValueException when invalid")
+    void validateOrThrow_invalid_throwsException() {
+        // GIVEN
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("test.param")
+                .valueType("INTEGER")
+                .build();
+
+        ValidationError error = new ValidationError("value", ValidationErrorCode.OUT_OF_RANGE, "Out of bounds");
+        when(strategy.supports("INTEGER")).thenReturn(true);
+        when(strategy.validate(eq("test.param"), eq(999), any())).thenReturn(ValidationResult.invalid(error));
+
+        // WHEN
+        InvalidParameterValueException ex = assertThrows(
+                InvalidParameterValueException.class,
+                () -> service.validateOrThrow(definition, 999)
+        );
+
+        // THEN
+        assertEquals("Out of bounds", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("validateOrThrow(key, value) should throw when invalid")
+    void validateOrThrowByKey_invalid_throwsException() {
+        // GIVEN
+        String key = "test.key";
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key)
+                .valueType("INTEGER")
+                .build();
+
+        ValidationError error = new ValidationError("value", ValidationErrorCode.OUT_OF_RANGE, "Invalid key value");
+        when(repository.findById(key)).thenReturn(Optional.of(definition));
+        when(strategy.supports("INTEGER")).thenReturn(true);
+        when(strategy.validate(eq(key), eq(-1), any())).thenReturn(ValidationResult.invalid(error));
+
+        // WHEN
+        InvalidParameterValueException ex = assertThrows(
+                InvalidParameterValueException.class,
+                () -> service.validateOrThrow(key, -1)
+        );
+
+        // THEN
+        assertEquals("Invalid key value", ex.getMessage());
+    }
 }
+

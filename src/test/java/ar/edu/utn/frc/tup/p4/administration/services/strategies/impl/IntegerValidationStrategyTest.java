@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.strategies.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -10,10 +11,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("unit")
@@ -44,8 +43,12 @@ class IntegerValidationStrategyTest {
         String key = "test.param";
         int value = 42;
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> strategy.validate(key, value, null));
+        // WHEN
+        ValidationResult result = strategy.validate(key, value, null);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
     }
 
     @ParameterizedTest
@@ -55,76 +58,80 @@ class IntegerValidationStrategyTest {
         // GIVEN
         String key = "test.param";
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> strategy.validate(key, stringValue, null));
+        // WHEN
+        ValidationResult result = strategy.validate(key, stringValue, null);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
     }
 
     @Test
     @DisplayName("validate should reject null value")
-    void validate_nullValue_throwsException() {
+    void validate_nullValue_returnsInvalid() {
         // GIVEN
         String key = "test.param";
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, null, null)
-        );
+        ValidationResult result = strategy.validate(key, null, null);
 
         // THEN
-        assertEquals("Parameter value cannot be null for test.param", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.EMPTY_VALUE, result.getErrors().get(0).getCode());
+        assertEquals("Parameter value cannot be null for test.param", result.getErrors().get(0).getMessage());
     }
 
     @Test
     @DisplayName("validate should reject floating point numbers with decimal part")
-    void validate_decimalNumber_throwsException() {
+    void validate_decimalNumber_returnsInvalid() {
         // GIVEN
         String key = "test.param";
         double value = 12.34;
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, value, null)
-        );
+        ValidationResult result = strategy.validate(key, value, null);
 
         // THEN
-        assertTrue(ex.getMessage().contains("must be a whole integer number"));
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.NOT_WHOLE_NUMBER, result.getErrors().get(0).getCode());
+        assertTrue(result.getErrors().get(0).getMessage().contains("must be a whole integer number"));
     }
 
     @Test
     @DisplayName("validate should reject non-numeric string")
-    void validate_nonNumericString_throwsException() {
+    void validate_nonNumericString_returnsInvalid() {
         // GIVEN
         String key = "test.param";
         String value = "abc";
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, value, null)
-        );
+        ValidationResult result = strategy.validate(key, value, null);
 
         // THEN
-        assertTrue(ex.getMessage().contains("must be an integer, got string"));
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
+        assertTrue(result.getErrors().get(0).getMessage().contains("must be an integer, got string"));
     }
 
     @Test
     @DisplayName("validate should enforce minimum boundary")
-    void validate_valueBelowMin_throwsException() {
+    void validate_valueBelowMin_returnsInvalid() {
         // GIVEN
         String key = "test.min";
         long value = 0L;
         Map<String, Object> rules = Map.of("min", 1L);
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, value, rules)
-        );
+        ValidationResult result = strategy.validate(key, value, rules);
 
         // THEN
-        assertEquals("Value for test.min must be greater than or equal to 1", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.OUT_OF_RANGE, result.getErrors().get(0).getCode());
+        assertEquals("Value for test.min must be greater than or equal to 1", result.getErrors().get(0).getMessage());
     }
 
     @Test
@@ -135,26 +142,30 @@ class IntegerValidationStrategyTest {
         long value = 1L;
         Map<String, Object> rules = Map.of("min", 1L);
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> strategy.validate(key, value, rules));
+        // WHEN
+        ValidationResult result = strategy.validate(key, value, rules);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
     }
 
     @Test
     @DisplayName("validate should enforce maximum boundary")
-    void validate_valueAboveMax_throwsException() {
+    void validate_valueAboveMax_returnsInvalid() {
         // GIVEN
         String key = "test.max";
         long value = 101L;
         Map<String, Object> rules = Map.of("max", 100L);
 
         // WHEN
-        InvalidParameterValueException ex = assertThrows(
-                InvalidParameterValueException.class,
-                () -> strategy.validate(key, value, rules)
-        );
+        ValidationResult result = strategy.validate(key, value, rules);
 
         // THEN
-        assertEquals("Value for test.max must be less than or equal to 100", ex.getMessage());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.OUT_OF_RANGE, result.getErrors().get(0).getCode());
+        assertEquals("Value for test.max must be less than or equal to 100", result.getErrors().get(0).getMessage());
     }
 
     @Test
@@ -165,7 +176,27 @@ class IntegerValidationStrategyTest {
         long value = 100L;
         Map<String, Object> rules = Map.of("max", 100L);
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> strategy.validate(key, value, rules));
+        // WHEN
+        ValidationResult result = strategy.validate(key, value, rules);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
+    }
+
+    @Test
+    @DisplayName("validate should reject unsupported object type")
+    void validate_unsupportedObjectType_returnsInvalid() {
+        // GIVEN
+        String key = "test.param";
+        Object value = Boolean.TRUE;
+
+        // WHEN
+        ValidationResult result = strategy.validate(key, value, null);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
     }
 }
+

@@ -1,71 +1,93 @@
 package ar.edu.utn.frc.tup.p4.administration.services.strategies.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.StrategyValidationHelper;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * Validation strategy for OBJECT/JSON structured parameter values (SL-02).
+ * Validation strategy for OBJECT/JSON_STRUCTURE parameter values (SL-02).
  * Validates JSON structures, required keys, property counts, numeric value bounds,
  * and relational constraints (e.g. initial_lives <= max_lives).
  */
 @Component
 public class JsonStructureValidationStrategy implements ParameterValidationStrategy {
 
+    private static final String FIELD_NAME = "value";
+
     @Override
     public boolean supports(String valueType) {
-        return "OBJECT".equalsIgnoreCase(valueType);
+        return "OBJECT".equalsIgnoreCase(valueType) || "JSON_STRUCTURE".equalsIgnoreCase(valueType);
     }
 
     @Override
-    public void validate(String paramKey, Object value, Object validationRules) {
+    public ValidationResult validate(String paramKey, Object value, Object validationRules) {
         if (value == null) {
-            throw new InvalidParameterValueException("Parameter value cannot be null for " + paramKey);
+            return ValidationResult.invalid(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.EMPTY_VALUE,
+                    "Parameter value cannot be null for " + paramKey));
         }
 
         if (!(value instanceof Map<?, ?> map)) {
-            throw new InvalidParameterValueException(
-                    "Value for " + paramKey + " must be a JSON object/map, got: " + value.getClass().getSimpleName());
+            return ValidationResult.invalid(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.WRONG_TYPE,
+                    "Value for " + paramKey + " must be a JSON object/map, got: " + value.getClass().getSimpleName()));
         }
 
+        List<ValidationError> errors = new ArrayList<>();
         Map<String, Object> rules = StrategyValidationHelper.asMap(validationRules);
 
-        validatePropertyCount(paramKey, map, rules);
-        validateRequiredKeys(paramKey, map, rules);
-        validateNumericValues(paramKey, map, rules);
-        validateRelations(paramKey, map, rules);
+        validatePropertyCount(paramKey, map, rules, errors);
+        validateRequiredKeys(paramKey, map, rules, errors);
+        validateNumericValues(paramKey, map, rules, errors);
+        validateRelations(paramKey, map, rules, errors);
+
+        return errors.isEmpty() ? ValidationResult.valid() : ValidationResult.invalid(errors);
     }
 
-    private void validatePropertyCount(String paramKey, Map<?, ?> map, Map<String, Object> rules) {
+    private void validatePropertyCount(String paramKey, Map<?, ?> map, Map<String, Object> rules,
+                                       List<ValidationError> errors) {
         Optional<Long> minProps = StrategyValidationHelper.extractLong(rules, "min_properties");
         if (minProps.isPresent() && map.size() < minProps.get()) {
-            throw new InvalidParameterValueException(
-                    "Value for " + paramKey + " requires at least " + minProps.get() + " properties, got: " + map.size());
+            errors.add(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.OUT_OF_RANGE,
+                    "Value for " + paramKey + " requires at least " + minProps.get() + " properties, got: " + map.size()));
         }
 
         Optional<Long> maxProps = StrategyValidationHelper.extractLong(rules, "max_properties");
         if (maxProps.isPresent() && map.size() > maxProps.get()) {
-            throw new InvalidParameterValueException(
-                    "Value for " + paramKey + " allows at most " + maxProps.get() + " properties, got: " + map.size());
+            errors.add(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.OUT_OF_RANGE,
+                    "Value for " + paramKey + " allows at most " + maxProps.get() + " properties, got: " + map.size()));
         }
     }
 
-    private void validateRequiredKeys(String paramKey, Map<?, ?> map, Map<String, Object> rules) {
+    private void validateRequiredKeys(String paramKey, Map<?, ?> map, Map<String, Object> rules,
+                                      List<ValidationError> errors) {
         List<String> requiredKeys = StrategyValidationHelper.extractStringList(rules, "required_keys");
         for (String reqKey : requiredKeys) {
             if (!map.containsKey(reqKey)) {
-                throw new InvalidParameterValueException(
-                        "Value for " + paramKey + " is missing required key: '" + reqKey + "'");
+                errors.add(new ValidationError(
+                        reqKey,
+                        ValidationErrorCode.REQUIRED_FIELD_MISSING,
+                        "Value for " + paramKey + " is missing required key: '" + reqKey + "'"));
             }
         }
     }
 
-    private void validateNumericValues(String paramKey, Map<?, ?> map, Map<String, Object> rules) {
+    private void validateNumericValues(String paramKey, Map<?, ?> map, Map<String, Object> rules,
+                                       List<ValidationError> errors) {
         Optional<Double> valueMin = StrategyValidationHelper.extractDouble(rules, "value_min");
         Optional<Double> valueMax = StrategyValidationHelper.extractDouble(rules, "value_max");
 
@@ -77,65 +99,81 @@ public class JsonStructureValidationStrategy implements ParameterValidationStrat
             if (entry.getValue() instanceof Number num) {
                 double val = num.doubleValue();
                 if (valueMin.isPresent() && val < valueMin.get()) {
-                    throw new InvalidParameterValueException(
+                    errors.add(new ValidationError(
+                            String.valueOf(entry.getKey()),
+                            ValidationErrorCode.OUT_OF_RANGE,
                             "Property '" + entry.getKey() + "' for " + paramKey
-                                    + " must be greater than or equal to " + valueMin.get());
+                                    + " must be greater than or equal to " + valueMin.get()));
                 }
                 if (valueMax.isPresent() && val > valueMax.get()) {
-                    throw new InvalidParameterValueException(
+                    errors.add(new ValidationError(
+                            String.valueOf(entry.getKey()),
+                            ValidationErrorCode.OUT_OF_RANGE,
                             "Property '" + entry.getKey() + "' for " + paramKey
-                                    + " must be less than or equal to " + valueMax.get());
+                                    + " must be less than or equal to " + valueMax.get()));
                 }
             }
         }
     }
 
-    private void validateRelations(String paramKey, Map<?, ?> map, Map<String, Object> rules) {
+    private void validateRelations(String paramKey, Map<?, ?> map, Map<String, Object> rules,
+                                   List<ValidationError> errors) {
         Object relationObj = rules.get("relation");
         String relation = relationObj instanceof String s ? s : "";
 
         if (relation.contains("initial_lives <= max_lives")
                 || (map.containsKey("initial_lives") && map.containsKey("max_lives"))) {
-            validateLivesRelation(paramKey, map);
+            validateLivesRelation(paramKey, map, errors);
         } else if (relation.contains("average <= dimension")
                 || (map.containsKey("average") && map.containsKey("dimension"))) {
-            validateToleranceRelation(paramKey, map);
+            validateToleranceRelation(paramKey, map, errors);
         }
     }
 
-    private void validateLivesRelation(String paramKey, Map<?, ?> map) {
+    private void validateLivesRelation(String paramKey, Map<?, ?> map, List<ValidationError> errors) {
         Object initialObj = map.get("initial_lives");
         Object maxObj = map.get("max_lives");
 
         if (!(initialObj instanceof Number initialNum) || !(maxObj instanceof Number maxNum)) {
-            throw new InvalidParameterValueException(
-                    "Properties initial_lives and max_lives for " + paramKey + " must be numbers");
+            errors.add(new ValidationError(
+                    "lives",
+                    ValidationErrorCode.WRONG_TYPE,
+                    "Properties initial_lives and max_lives for " + paramKey + " must be numbers"));
+            return;
         }
 
         long initial = initialNum.longValue();
         long max = maxNum.longValue();
 
         if (initial < 0 || max < 0 || initial > max) {
-            throw new InvalidParameterValueException(
-                    "Value for " + paramKey + " must satisfy 0 <= initial_lives <= max_lives");
+            errors.add(new ValidationError(
+                    "lives",
+                    ValidationErrorCode.INVALID_STRUCTURE,
+                    "Value for " + paramKey + " must satisfy 0 <= initial_lives <= max_lives"));
         }
     }
 
-    private void validateToleranceRelation(String paramKey, Map<?, ?> map) {
+    private void validateToleranceRelation(String paramKey, Map<?, ?> map, List<ValidationError> errors) {
         Object avgObj = map.get("average");
         Object dimObj = map.get("dimension");
 
         if (!(avgObj instanceof Number avgNum) || !(dimObj instanceof Number dimNum)) {
-            throw new InvalidParameterValueException(
-                    "Properties average and dimension for " + paramKey + " must be numbers");
+            errors.add(new ValidationError(
+                    "tolerance",
+                    ValidationErrorCode.WRONG_TYPE,
+                    "Properties average and dimension for " + paramKey + " must be numbers"));
+            return;
         }
 
         double average = avgNum.doubleValue();
         double dimension = dimNum.doubleValue();
 
         if (average <= 0 || dimension <= 0 || average > dimension || dimension > 100) {
-            throw new InvalidParameterValueException(
-                    "Value for " + paramKey + " must satisfy 0 < average <= dimension <= 100");
+            errors.add(new ValidationError(
+                    "tolerance",
+                    ValidationErrorCode.INVALID_STRUCTURE,
+                    "Value for " + paramKey + " must satisfy 0 < average <= dimension <= 100"));
         }
     }
 }
+

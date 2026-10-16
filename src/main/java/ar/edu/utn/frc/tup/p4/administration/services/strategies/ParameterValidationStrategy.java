@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.strategies;
 
-import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 
 /**
  * Strategy interface for validating parameter values according to their data type
@@ -17,12 +17,12 @@ public interface ParameterValidationStrategy {
     boolean supports(String valueType);
 
     /**
-     * Validates a candidate value against declarative validation rules.
+     * Validates a candidate value against declarative validation rules without throwing exceptions.
      *
      * @param paramKey identifier of the parameter (e.g. PAR-12)
      * @param value candidate value to validate
      * @param validationRules declarative constraints (min, max, required keys, schema) or null
-     * @throws InvalidParameterValueException if the value violates any rule
+     * @return validation result containing boolean flag and list of error items with stable codes
      */
-    void validate(String paramKey, Object value, Object validationRules);
+    ValidationResult validate(String paramKey, Object value, Object validationRules);
 }
