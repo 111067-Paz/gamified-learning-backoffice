@@ -60,15 +60,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V33")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV33() {
+    @DisplayName("Every migration applies on an empty database, up to V34")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV34() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("33", migrateResult.targetSchemaVersion);
+        assertEquals("34", migrateResult.targetSchemaVersion);
     }
 
     @Test
@@ -245,6 +245,29 @@ class FlywayMigrationsIntegrationTest {
             assertEquals("{\"average\": 5, \"dimension\": 10}", values.get("PAR-14"),
                     "PAR-14 must keep the seed numbers under the average key, without promedio");
             assertEquals("T10", getConsumers("PAR-08", connection));
+        }
+    }
+
+    @Test
+    @DisplayName("V34 seeds PAR-26 as a CONFIRMED array for T01, version 1, with its v1 history row")
+    void migrate_v34_seedsPar26InstitutionalEmailDomains() throws SQLException {
+        // GIVEN
+        String sql = "SELECT p.value::text AS value, p.version, p.status, p.value_type, p.consumers, "
+                + "(SELECT count(*) FROM administration.global_parameter_history h "
+                + "WHERE h.param_key = p.param_key AND h.version = 1) AS history_rows "
+                + "FROM administration.global_parameter p WHERE p.param_key = 'PAR-26'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            assertTrue(resultSet.next(), "V34 must seed PAR-26");
+            assertEquals("[\"frc.utn.edu.ar\"]", resultSet.getString("value"));
+            assertEquals(1, resultSet.getInt("version"));
+            assertEquals("CONFIRMED", resultSet.getString("status"));
+            assertEquals("ARRAY", resultSet.getString("value_type"));
+            assertEquals("T01", resultSet.getString("consumers"));
+            assertEquals(1, resultSet.getInt("history_rows"), "PAR-26 needs exactly one v1 history row");
         }
     }
 

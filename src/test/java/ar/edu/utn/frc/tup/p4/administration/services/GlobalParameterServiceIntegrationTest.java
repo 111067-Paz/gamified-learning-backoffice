@@ -94,20 +94,20 @@ class GlobalParameterServiceIntegrationTest {
 
     /**
      * GET catalog: the seed must expose the 23 parameters of the Skill Hub alignment (V24),
-     * including the ones that were once considered external (PAR-03/06/07/12/24).
+     * including the ones that were once considered external (PAR-03/06/07/12/24), plus PAR-26 (V34).
      */
     @Test
-    @DisplayName("The seeded catalog exposes 23 parameters including the Skill Hub PARs")
-    void findAll_seededCatalog_returnsTwentyThreeParameters() {
+    @DisplayName("The seeded catalog exposes 24 parameters including the Skill Hub PARs and PAR-26")
+    void findAll_seededCatalog_returnsTwentyFourParameters() {
         // GIVEN the Flyway seed ran on the PostgreSQL container
 
         // WHEN
         List<ParameterResponseDto> catalog = parameterService.findAll();
 
         // THEN
-        assertThat(catalog).hasSize(23);
+        assertThat(catalog).hasSize(24);
         assertThat(catalog).extracting(ParameterResponseDto::getKey)
-                .contains("PAR-01", "PAR-13", "PAR-03", "PAR-06", "PAR-07", "PAR-12", "PAR-24");
+                .contains("PAR-01", "PAR-13", "PAR-03", "PAR-06", "PAR-07", "PAR-12", "PAR-24", "PAR-26");
     }
 
     /**
