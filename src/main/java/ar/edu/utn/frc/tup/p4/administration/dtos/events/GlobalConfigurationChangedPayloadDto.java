@@ -6,7 +6,9 @@ import lombok.Getter;
 
 /**
  * Payload of the event that announces the change of a global parameter.
- * It follows section 4.10 of contratos-kafka v8 (SkillHub) field by field.
+ * It carries the fields of section 4.10 of contratos-kafka v8 (SkillHub) plus
+ * value and version, added without a new event_version (issue #181): a
+ * consumer that ignores unknown fields keeps working.
  */
 @Getter
 @Builder
@@ -18,6 +20,18 @@ public final class GlobalConfigurationChangedPayloadDto {
      */
     @JsonProperty("param_key")
     private final String paramKey;
+
+    /**
+     * Value after the change as JSON (number, text, array or object), the
+     * same shape the GET of the parameter returns.
+     */
+    private final Object value;
+
+    /**
+     * Version of the parameter after the change. It only grows, so a consumer
+     * drops an event whose version is not greater than the one it applied.
+     */
+    private final Integer version;
 
     /**
      * Value before the change, as a string, or null when there was none
