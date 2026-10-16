@@ -40,6 +40,35 @@ Los siguientes parámetros fueron descartados de nuestro dominio y **NO deben ex
 
 **H2 ya no se usa en ningún perfil de ejecución** — solo lo usa Maven automáticamente durante `mvn test` / `mvn verify` (vía `src/test/resources/application.properties`), con Flyway deshabilitado ahí a propósito. El perfil `dev` de la aplicación (`application-dev.properties`) se conecta a **PostgreSQL real**, igual que `prod`; la diferencia entre ambos es solo Eureka y algunos timeouts, no el motor de base de datos.
 
+### Perfiles `dev` y `prod`
+
+El perfil **no está hardcodeado** en `application.properties`: lo define el entorno. Sin ningún perfil la app no tiene datasource y no arranca, a propósito.
+
+| | `dev` | `prod` |
+|---|---|---|
+| Cómo se activa | `-Dspring-boot.run.profiles=dev`, o `SPRING_PROFILES_ACTIVE=dev` en el IDE | `SPRING_PROFILES_ACTIVE=prod` en el compose (nunca dentro del jar) |
+| Datasource, Kafka | Defaults a `localhost` (Postgres `5432`, Kafka `9094`) | **Sin defaults**: hay que pasarlos |
+| Flyway | `baseline-on-migrate=true` y `out-of-order=true` (comodidad de desarrollo) | Valores estrictos (`false`): una migración con versión menor a las aplicadas falla el arranque en vez de colarse, y un esquema sin historial no se adopta en silencio |
+
+> Los dos compose de este repo (`.compose/` y `.tpi/platform/`) son de desarrollo pero corren el perfil `prod`, así que pasan `SPRING_FLYWAY_OUT_OF_ORDER` y `SPRING_FLYWAY_BASELINE_ON_MIGRATE` en `true` (con PRs en paralelo, V35 desplegada antes que V34 haría fallar el arranque). Un compose de prod real **no** debe pasarlas.
+| Datos | Lo que migra Flyway | Lo que migra Flyway (parámetros de plataforma y contratos de fuentes, sin datos de ejemplo); además `spring.sql.init.mode=never` |
+
+**Variables obligatorias en `prod`.** Si falta alguna, o llega vacía, el servicio no arranca y el mensaje nombra la propiedad y la variable (nunca su valor):
+
+| Variable | Propiedad |
+|---|---|
+| `SPRING_DATASOURCE_URL` (o `DB_URL`) | `spring.datasource.url` |
+| `SPRING_DATASOURCE_USERNAME` (o `DB_USER`) | `spring.datasource.username` |
+| `SPRING_DATASOURCE_PASSWORD` (o `DB_PASSWORD`) | `spring.datasource.password` |
+| `SPRING_KAFKA_BOOTSTRAP_SERVERS` | `spring.kafka.bootstrap-servers` |
+| `GATEWAY_URL` | `app.integration.gateway.base-url` |
+| `EUREKA_URL` (salvo `EUREKA_CLIENT_ENABLED=false`) | `eureka.client.service-url.defaultZone` |
+| `GATEWAY_SHARED_SECRET` | `app.security.gateway.shared-secret` |
+
+`GATEWAY_SHARED_SECRET` es un caso aparte: tiene que **existir**, pero vacío es válido. T01 confirmó (2026-10-06) que el Gateway no envía ningún secreto, así que la confianza hacia él es el aislamiento de red y la verificación de origen queda apagada. Si se le pone un valor se enciende, y desde ese momento el filtro descarta la identidad de toda petición que no traiga el header `X-Gateway-Auth` con ese valor: no ponerlo hasta que el Gateway lo envíe. Si queda vacío, `ProdRequiredSettingsConfig` deja un `WARN` al arrancar avisando que la verificación de origen está apagada y que el puerto no debe exponerse fuera de la red del Gateway. Es una decisión de seguridad del equipo y de T01, no de este servicio.
+
+`APP_URL` es opcional: URL pública para la entrada `servers` de OpenAPI. Vacía (default en `prod`) la deja afuera y Swagger llama al host que lo sirve; en `dev` es `http://localhost:8080`.
+
 Usamos dos escenarios principales de desarrollo:
 - 💻 **Desarrollo rápido** (Postgres + Kafka en Docker, app desde el IDE o `mvnw`)
 - 🐳 **Entorno completo con Docker** (App + PostgreSQL multi-esquema + Apache Kafka, todo containerizado)
@@ -98,11 +127,11 @@ docker compose -f .compose/docker-compose.yml up -d --build
 - Levanta el broker de **Apache Kafka 7.6.0** (modo KRaft) para eventos asíncronos y Transactional Outbox.
 - Construye la imagen de **backoffice-service** copiando el jar de `target/` (por eso el `mvn package` previo es obligatorio) y la levanta como contenedor separado.
 - Todos los componentes se comunican por la red interna `backoffice-network`.
-- La app arranca con el perfil `${SPRING_PROFILES_ACTIVE:-prod}` conectándose a Postgres y Kafka.
+- La app arranca con el perfil `${SPRING_PROFILES_ACTIVE:-prod}` conectándose a Postgres y Kafka. Este compose pasa por sí mismo todas las variables que `prod` exige (ver "Perfiles `dev` y `prod`"); si lo copiás a otro entorno, tenés que pasarlas todas.
 - `docker compose up` (sin `--build`) **no** vuelve a compilar/reconstruir la imagen si ya existe, aunque hayas cambiado código: para que un cambio se refleje siempre hay que repetir `mvn clean package -DskipTests` + `up --build`.
 
 > [!NOTE]
-> **Credenciales de desarrollo:** Se mantienen contraseñas y valores por defecto (`postgres/postgres`) de forma temporal para facilitar el desarrollo local e integración del equipo. Se reemplazarán por variables de entorno seguras una vez definidos los secretos de producción.
+> **Credenciales de desarrollo:** `postgres/postgres` son defaults de **este compose local** (y del perfil `dev`), para facilitar el desarrollo del equipo. El perfil `prod` de la app no trae ningún valor por defecto: en un despliegue real las credenciales llegan solo por variables de entorno o Vault.
 
 > [!WARNING]
 > **Kafka es un servicio externo (a modo de prueba local):**
