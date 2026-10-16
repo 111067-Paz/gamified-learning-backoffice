@@ -1,5 +1,9 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -7,6 +11,7 @@ import java.nio.file.Path;
 import java.util.Properties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.mock.env.MockEnvironment;
@@ -116,6 +121,53 @@ class ProdRequiredSettingsConfigTest {
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> ProdRequiredSettingsConfig.verify(undeclared));
         assertThat(failure.getMessage()).contains("app.security.gateway.shared-secret");
+    }
+
+    @Test
+    @DisplayName("An empty secret starts but warns, in prod terms, that the Gateway origin check is off")
+    void verify_emptySecret_warnsThatTheOriginCheckIsOff() {
+        Logger guardLogger = (Logger) LoggerFactory.getLogger(ProdRequiredSettingsConfig.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        guardLogger.addAppender(appender);
+        try {
+            ProdRequiredSettingsConfig.verify(completeEnvironment());
+        } finally {
+            guardLogger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).anyMatch(event -> event.getLevel() == Level.WARN
+                && event.getFormattedMessage().contains("origin check is OFF")
+                && event.getFormattedMessage().contains("GATEWAY_SHARED_SECRET"));
+    }
+
+    @Test
+    @DisplayName("With a secret the guard stays silent and never logs its value")
+    void verify_secretSet_doesNotWarnNorLogTheValue() {
+        Logger guardLogger = (Logger) LoggerFactory.getLogger(ProdRequiredSettingsConfig.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        guardLogger.addAppender(appender);
+        try {
+            ProdRequiredSettingsConfig.verify(
+                    completeEnvironment().withProperty("app.security.gateway.shared-secret", "s3cr3t-value"));
+        } finally {
+            guardLogger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).isEmpty();
+    }
+
+    @Test
+    @DisplayName("The hint says that an empty SPRING_DATASOURCE_URL wins over DB_URL")
+    void verify_emptyPrimaryVariable_hintExplainsThatItWinsOverTheFallback() {
+        MockEnvironment environment = completeEnvironment().withProperty("spring.datasource.url", "");
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> ProdRequiredSettingsConfig.verify(environment));
+
+        assertThat(failure.getMessage()).contains("an empty SPRING_DATASOURCE_URL wins over DB_URL",
+                "DB_URL with SPRING_DATASOURCE_URL unset");
     }
 
     @Test

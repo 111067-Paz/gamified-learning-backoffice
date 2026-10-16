@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.configs;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,11 +24,15 @@ import org.springframework.util.StringUtils;
 @Profile("prod")
 public class ProdRequiredSettingsConfig {
 
+    /** Logger of the guard. */
+    private static final Logger LOG =
+            LoggerFactory.getLogger(ProdRequiredSettingsConfig.class);
+
     /** Settings that must be non-blank in prod, with the variables behind. */
     static final Map<String, String> REQUIRED_SETTINGS = Map.of(
-            "spring.datasource.url", "SPRING_DATASOURCE_URL or DB_URL",
-            "spring.datasource.username", "SPRING_DATASOURCE_USERNAME or DB_USER",
-            "spring.datasource.password", "SPRING_DATASOURCE_PASSWORD or DB_PASSWORD",
+            "spring.datasource.url", eitherOf("SPRING_DATASOURCE_URL", "DB_URL"),
+            "spring.datasource.username", eitherOf("SPRING_DATASOURCE_USERNAME", "DB_USER"),
+            "spring.datasource.password", eitherOf("SPRING_DATASOURCE_PASSWORD", "DB_PASSWORD"),
             "spring.kafka.bootstrap-servers", "SPRING_KAFKA_BOOTSTRAP_SERVERS",
             "app.integration.gateway.base-url", "GATEWAY_URL");
 
@@ -82,6 +88,25 @@ public class ProdRequiredSettingsConfig {
                     + "settings are missing or blank: " + String.join("; ", missing)
                     + ". prod has no defaults on purpose.");
         }
+        if (!StringUtils.hasText(environment.getProperty(GATEWAY_SHARED_SECRET))) {
+            LOG.warn("Profile prod: the Gateway origin check is OFF because "
+                    + "GATEWAY_SHARED_SECRET is empty (T01: the Gateway sends none). "
+                    + "Network isolation is the only trust boundary: do not expose "
+                    + "this service's port outside the Gateway network.");
+        }
+    }
+
+    /**
+     * Describes two variables that feed one setting, the first one winning.
+     * Spring takes a variable that is present but empty, so the second one is
+     * used only while the first does not exist at all.
+     * @param first the variable that wins when it exists
+     * @param second the fallback variable
+     * @return the text shown in the failure message
+     */
+    private static String eitherOf(String first, String second) {
+        return first + ", or " + second + " with " + first
+                + " unset (an empty " + first + " wins over " + second + ")";
     }
 
     /**

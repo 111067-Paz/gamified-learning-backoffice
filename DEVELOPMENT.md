@@ -49,6 +49,8 @@ El perfil **no está hardcodeado** en `application.properties`: lo define el ent
 | Cómo se activa | `-Dspring-boot.run.profiles=dev`, o `SPRING_PROFILES_ACTIVE=dev` en el IDE | `SPRING_PROFILES_ACTIVE=prod` en el compose (nunca dentro del jar) |
 | Datasource, Kafka | Defaults a `localhost` (Postgres `5432`, Kafka `9094`) | **Sin defaults**: hay que pasarlos |
 | Flyway | `baseline-on-migrate=true` y `out-of-order=true` (comodidad de desarrollo) | Valores estrictos (`false`): una migración con versión menor a las aplicadas falla el arranque en vez de colarse, y un esquema sin historial no se adopta en silencio |
+
+> Los dos compose de este repo (`.compose/` y `.tpi/platform/`) son de desarrollo pero corren el perfil `prod`, así que pasan `SPRING_FLYWAY_OUT_OF_ORDER` y `SPRING_FLYWAY_BASELINE_ON_MIGRATE` en `true` (con PRs en paralelo, V35 desplegada antes que V34 haría fallar el arranque). Un compose de prod real **no** debe pasarlas.
 | Datos | Lo que migra Flyway | Lo que migra Flyway (parámetros de plataforma y contratos de fuentes, sin datos de ejemplo); además `spring.sql.init.mode=never` |
 
 **Variables obligatorias en `prod`.** Si falta alguna, o llega vacía, el servicio no arranca y el mensaje nombra la propiedad y la variable (nunca su valor):
@@ -63,7 +65,9 @@ El perfil **no está hardcodeado** en `application.properties`: lo define el ent
 | `EUREKA_URL` (salvo `EUREKA_CLIENT_ENABLED=false`) | `eureka.client.service-url.defaultZone` |
 | `GATEWAY_SHARED_SECRET` | `app.security.gateway.shared-secret` |
 
-`GATEWAY_SHARED_SECRET` es un caso aparte: tiene que **existir**, pero vacío es válido. T01 confirmó (2026-10-06) que el Gateway no envía ningún secreto, así que la confianza hacia él es el aislamiento de red y la verificación de origen queda apagada. Si se le pone un valor se enciende, y desde ese momento el filtro descarta la identidad de toda petición que no traiga el header `X-Gateway-Auth` con ese valor: no ponerlo hasta que el Gateway lo envíe. La verificación vive en `ProdRequiredSettingsConfig`.
+`GATEWAY_SHARED_SECRET` es un caso aparte: tiene que **existir**, pero vacío es válido. T01 confirmó (2026-10-06) que el Gateway no envía ningún secreto, así que la confianza hacia él es el aislamiento de red y la verificación de origen queda apagada. Si se le pone un valor se enciende, y desde ese momento el filtro descarta la identidad de toda petición que no traiga el header `X-Gateway-Auth` con ese valor: no ponerlo hasta que el Gateway lo envíe. Si queda vacío, `ProdRequiredSettingsConfig` deja un `WARN` al arrancar avisando que la verificación de origen está apagada y que el puerto no debe exponerse fuera de la red del Gateway. Es una decisión de seguridad del equipo y de T01, no de este servicio.
+
+`APP_URL` es opcional: URL pública para la entrada `servers` de OpenAPI. Vacía (default en `prod`) la deja afuera y Swagger llama al host que lo sirve; en `dev` es `http://localhost:8080`.
 
 Usamos dos escenarios principales de desarrollo:
 - 💻 **Desarrollo rápido** (Postgres + Kafka en Docker, app desde el IDE o `mvnw`)
