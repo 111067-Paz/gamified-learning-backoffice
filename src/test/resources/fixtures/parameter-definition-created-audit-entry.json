@@ -1,0 +1,33 @@
+{
+  "event_id": "b1a2c3d4-5678-90ef-ab12-cd34ef567890",
+  "event_type": "PARAMETER_DEFINITION_CREATED",
+  "occurred_at": "2026-10-16T12:00:00Z",
+  "correlation_id": "req-987654321",
+  "actor_id": "user-admin-123",
+  "role": "ADMIN",
+  "source": "tema-12-backoffice-service",
+  "payload": {
+    "action": "PARAMETER_DEFINITION_CREATED",
+    "target": "PARAMETER_DEFINITION",
+    "target_key": "t10.unit.characters_limit",
+    "summary_label": "Creación de definición para parámetro de curso 't10.unit.characters_limit'",
+    "entity_type": "PARAMETER_DEFINITION",
+    "old_value": null,
+    "new_value": {
+      "param_key": "t10.unit.characters_limit",
+      "name": "Límite de caracteres por unidad",
+      "description": "Cantidad máxima de caracteres permitidos en el enunciado de la unidad didáctica",
+      "owner_microservice": "T10_ROADMAP",
+      "parameter_type": "COURSE",
+      "value_type": "INTEGER",
+      "validation_rules": {
+        "min": 1,
+        "max": 500
+      },
+      "default_value": 250,
+      "status": "ACTIVE"
+    },
+    "actor_id": "user-admin-123",
+    "actor_role": "ADMIN"
+  }
+}
