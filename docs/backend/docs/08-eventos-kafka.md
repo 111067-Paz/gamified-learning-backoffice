@@ -8,14 +8,16 @@ Todos los eventos de la plataforma se publican en el Value de Kafka serializados
 
 ```json
 {
-  "eventId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-  "eventType": "GLOBAL_CONFIGURATION_CHANGED",
-  "eventVersion": 1,
+  "event_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "event_type": "GLOBAL_CONFIGURATION_CHANGED",
+  "event_version": 1,
   "timestamp": "2026-09-20T14:30:00Z",
-  "producer": "tema-12-backoffice",
+  "producer": "tema-12-backoffice-service",
   "payload": {}
 }
 ```
+
+El sobre viaja en `snake_case` (`contratos-kafka`) y `event_version` es siempre `1`. El payload de `GLOBAL_CONFIGURATION_CHANGED` está en `docs/Contracts/CONTRATOS_JSON.md` §2.1.
 
 > **Metadatos de Transporte (Headers de Kafka):** `traceparent`, `X-Request-Id`, `actorId` y `role` no van en el body; viajan en los **headers del registro de Kafka** para separar contexto de transporte de la carga útil de negocio.
 
