@@ -78,6 +78,21 @@ public class ParameterResponseDto {
     private List<String> consumers;
 
     /**
+     * Classification: COURSE or SYSTEM.
+     */
+    @Schema(description = "Parameter classification: COURSE or SYSTEM", example = "COURSE")
+    @JsonProperty("parameter_type")
+    @JsonAlias("parameterType")
+    private String parameterType;
+
+    /**
+     * Informative constraints / validation rules of the definition.
+     */
+    @Schema(description = "Informative constraints and validation rules")
+    @JsonProperty("constraints")
+    private Object constraints;
+
+    /**
      * Timestamp of the last update.
      */
     @Schema(description = "Timestamp of the last update")

@@ -1,0 +1,113 @@
+package ar.edu.utn.frc.tup.p4.administration.services.impl;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * Implementation of {@link ParameterDefinitionService} (SL-02).
+ */
+@Service
+@RequiredArgsConstructor
+public class ParameterDefinitionServiceImpl implements ParameterDefinitionService {
+
+    private final ParameterDefinitionRepository parameterDefinitionRepository;
+    private final GlobalParameterRepository globalParameterRepository;
+    private final ParameterValidationService parameterValidationService;
+
+    @Override
+    @Transactional
+    public ParameterDefinitionResponseDto createDefinition(ParameterDefinitionRequestDto request, String actorId) {
+        String key = request.getParamKey().trim();
+
+        if (parameterDefinitionRepository.existsById(key)) {
+            throw new BackofficeException(HttpStatus.CONFLICT, "Parameter definition already exists: " + key);
+        }
+
+        ParameterDefinition transientDef = ParameterDefinition.builder()
+                .paramKey(key)
+                .name(request.getName().trim())
+                .description(request.getDescription())
+                .ownerMicroservice(request.getOwnerMicroservice().trim())
+                .parameterType(request.getParameterType())
+                .valueType(request.getValueType())
+                .validationRules(request.getValidationRules())
+                .defaultValue(request.getDefaultValue())
+                .status("ACTIVE")
+                .createdAt(LocalDateTime.now())
+                .createdBy(actorId != null && !actorId.isBlank() ? actorId : "SYSTEM")
+                .build();
+
+        // Validate that the factory default value conforms to its own declared rules
+        parameterValidationService.validate(transientDef, request.getDefaultValue());
+
+        ParameterDefinition saved = parameterDefinitionRepository.save(transientDef);
+
+        // Keep runtime global_parameter table synchronized with new definition
+        if (!globalParameterRepository.existsByParamKey(key)) {
+            GlobalParameter globalParam = GlobalParameter.builder()
+                    .paramKey(key)
+                    .name(saved.getName())
+                    .description(saved.getDescription())
+                    .value(saved.getDefaultValue())
+                    .version(1)
+                    .status("CONFIRMED")
+                    .valueType(saved.getValueType())
+                    .consumers(saved.getOwnerMicroservice())
+                    .parameterType(saved.getParameterType())
+                    .updatedBy(saved.getCreatedBy())
+                    .updatedAt(saved.getCreatedAt())
+                    .build();
+            globalParameterRepository.save(globalParam);
+        }
+
+        return mapToDto(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ParameterDefinitionResponseDto> getAllDefinitions() {
+        return parameterDefinitionRepository.findAll().stream()
+                .map(this::mapToDto)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ParameterDefinitionResponseDto getDefinitionByKey(String paramKey) {
+        ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
+                .orElseThrow(() -> new ParameterNotFoundException(
+                        "Parameter definition not found for key: " + paramKey));
+        return mapToDto(definition);
+    }
+
+    private ParameterDefinitionResponseDto mapToDto(ParameterDefinition entity) {
+        return ParameterDefinitionResponseDto.builder()
+                .paramKey(entity.getParamKey())
+                .name(entity.getName())
+                .description(entity.getDescription())
+                .ownerMicroservice(entity.getOwnerMicroservice())
+                .parameterType(entity.getParameterType())
+                .valueType(entity.getValueType())
+                .validationRules(entity.getValidationRules())
+                .defaultValue(entity.getDefaultValue())
+                .status(entity.getStatus())
+                .createdAt(entity.getCreatedAt())
+                .createdBy(entity.getCreatedBy())
+                .build();
+    }
+}

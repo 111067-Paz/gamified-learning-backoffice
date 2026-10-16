@@ -89,6 +89,10 @@ public class GlobalParameter {
     @Column(name = "consumers", columnDefinition = "TEXT")
     private String consumers;
 
+    /** Classification: COURSE or SYSTEM (added in V34). */
+    @Column(name = "parameter_type", length = CODE_LENGTH)
+    private String parameterType;
+
     /** Author of the last change. */
     @Column(name = "updated_by", length = NAME_LENGTH)
     private String updatedBy;
