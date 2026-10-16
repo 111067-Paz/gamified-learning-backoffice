@@ -1,141 +1,105 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.UpdateSystemSettingRequestDto;
-import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.Mockito;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.expression.EvaluationContext;
+import org.springframework.expression.Expression;
+import org.springframework.security.access.expression.ExpressionUtils;
+import org.springframework.security.access.expression.method.DefaultMethodSecurityExpressionHandler;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.util.SimpleMethodInvocation;
 
-import java.util.List;
+import java.lang.reflect.Method;
+import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * Tests the role rules of {@link SystemSettingController} (@PreAuthorize) over a minimal
- * context with method security enabled only for the test.
+ * Evaluates the {@code @PreAuthorize} rule of each {@link SystemSettingController} endpoint with
+ * the real Spring Security SpEL engine, as {@code SecurityExpressionsTest} does for the shared
+ * expressions. It reads the annotation from the controller itself, so a changed rule fails here.
+ *
+ * <p>No Spring context on purpose: every {@code @SpringBootTest} shares one H2 database with
+ * {@code create-drop}, and one more cached context made the cache evict a JPA context whose
+ * shutdown dropped the reporting schema under the CSAT integration tests.
  */
 @Tag("security")
-@SpringJUnitConfig(SystemSettingControllerSecurityTest.TestConfig.class)
+@DisplayName("SystemSettingController roles")
 class SystemSettingControllerSecurityTest {
 
+    /** Same expression handler that method security uses at runtime. */
+    private final DefaultMethodSecurityExpressionHandler expressionHandler =
+            new DefaultMethodSecurityExpressionHandler();
+
     /**
-     * Minimal context: method security, the controller and a mocked port.
+     * Who may call each endpoint, with the Gateway roles.
+     *
+     * @return method name, granted role and expected decision
      */
-    @Configuration
-    @EnableMethodSecurity
-    static class TestConfig {
-
-        /**
-         * Mocked use case port.
-         * @return the mock
-         */
-        @Bean
-        SystemSettingService systemSettingService() {
-            return Mockito.mock(SystemSettingService.class);
-        }
-
-        /**
-         * Controller under test.
-         * @param systemSettingService the mocked port
-         * @return the controller
-         */
-        @Bean
-        SystemSettingController systemSettingController(SystemSettingService systemSettingService) {
-            return new SystemSettingController(systemSettingService);
-        }
+    static Stream<Arguments> authorizationMatrix() {
+        return Stream.of(
+                Arguments.of("findAll", "ROLE_ADMIN", true),
+                Arguments.of("findAll", "ROLE_PROFESSOR", true),
+                Arguments.of("findAll", "ROLE_STUDENT", true),
+                Arguments.of("findAll", "ROLE_GESTOR", true),
+                Arguments.of("findAll", "ROLE_MS", true),
+                Arguments.of("update", "ROLE_ADMIN", true),
+                Arguments.of("update", "ROLE_PROFESSOR", false),
+                Arguments.of("update", "ROLE_STUDENT", false),
+                Arguments.of("update", "ROLE_GESTOR", false),
+                Arguments.of("update", "ROLE_MS", false));
     }
 
-    /** Controller proxied with method security. */
-    @Autowired
-    private SystemSettingController controller;
-
-    /** Mocked use case port. */
-    @Autowired
-    private SystemSettingService systemSettingService;
-
-    /** Resets the mock before each test. */
-    @BeforeEach
-    void resetMock() {
-        Mockito.reset(systemSettingService);
-    }
-
-    /** Clears the security context after each test. */
-    @AfterEach
-    void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
-    }
-
-    private static void authenticateAs(String role) {
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(
-                        "usr-1", null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
-    }
-
-    private static UpdateSystemSettingRequestDto body() {
-        return new UpdateSystemSettingRequestDto("yyyy-MM-dd");
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"ADMIN", "PROFESSOR", "STUDENT", "GESTOR", "MS"})
-    @DisplayName("GET is open to any authenticated role")
-    void findAll_anyAuthenticatedRole_isAllowed(String role) {
+    @ParameterizedTest(name = "{0} with {1} -> {2}")
+    @MethodSource("authorizationMatrix")
+    @DisplayName("GET is open to any authenticated caller and PUT only to ADMIN")
+    void preAuthorize_gatewayRole_matchesMatrix(String methodName, String role, boolean expected)
+            throws NoSuchMethodException {
         // GIVEN
-        authenticateAs(role);
+        Authentication caller = UsernamePasswordAuthenticationToken.authenticated(
+                "caller", null, AuthorityUtils.createAuthorityList(role));
 
         // WHEN
-        controller.findAll();
+        boolean granted = isGranted(methodName, caller);
 
         // THEN
-        verify(systemSettingService).findAll();
+        assertEquals(expected, granted);
     }
 
     @Test
-    @DisplayName("GET without authentication is rejected")
-    void findAll_anonymous_isRejected() {
-        // WHEN / THEN
-        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> controller.findAll());
-        verifyNoInteractions(systemSettingService);
-    }
-
-    @Test
-    @DisplayName("PUT is allowed to ADMIN")
-    void update_admin_isAllowed() {
+    @DisplayName("Neither endpoint lets an anonymous caller in")
+    void preAuthorize_anonymousCaller_isRejected() throws NoSuchMethodException {
         // GIVEN
-        authenticateAs("ADMIN");
-
-        // WHEN
-        controller.update("SYS-03", "admin-1", body());
-
-        // THEN
-        verify(systemSettingService).update("SYS-03", "yyyy-MM-dd", "admin-1");
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"PROFESSOR", "STUDENT", "GESTOR", "MS"})
-    @DisplayName("PUT is forbidden to any role but ADMIN")
-    void update_nonAdmin_isForbidden(String role) {
-        // GIVEN
-        authenticateAs(role);
+        Authentication anonymous = new AnonymousAuthenticationToken(
+                "key", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.update("SYS-03", "usr-1", body()));
-        verifyNoInteractions(systemSettingService);
+        assertFalse(isGranted("findAll", anonymous));
+        assertFalse(isGranted("update", anonymous));
+    }
+
+    private boolean isGranted(String methodName, Authentication caller) throws NoSuchMethodException {
+        Method method = "update".equals(methodName)
+                ? SystemSettingController.class.getMethod(
+                        methodName, String.class, String.class, UpdateSystemSettingRequestDto.class)
+                : SystemSettingController.class.getMethod(methodName);
+        PreAuthorize rule = method.getAnnotation(PreAuthorize.class);
+        assertNotNull(rule, methodName + " must declare @PreAuthorize");
+
+        EvaluationContext context = expressionHandler.createEvaluationContext(
+                () -> caller, new SimpleMethodInvocation(new Object(), method));
+        Expression expression = expressionHandler.getExpressionParser().parseExpression(rule.value());
+        return ExpressionUtils.evaluateAsBoolean(expression, context);
     }
 }

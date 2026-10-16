@@ -55,6 +55,11 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     /** Reads the JSON values stored as text. */
     private final ObjectMapper objectMapper;
 
+    /**
+     * Lists every system setting in key order.
+     *
+     * @return the current value and version of each setting, never null
+     */
     @Override
     @Transactional(readOnly = true)
     public List<SystemSettingResponseDto> findAll() {
@@ -63,6 +68,14 @@ public class SystemSettingServiceImpl implements SystemSettingService {
                 .toList();
     }
 
+    /**
+     * Saves a value checked by its rule and audits it; a repeat is a no-op.
+     *
+     * @param key setting key, e.g. SYS-03
+     * @param value new value as it arrived on the wire
+     * @param actorId identifier of the acting user
+     * @return the setting with its current version
+     */
     @Override
     @Transactional
     public SystemSettingResponseDto update(String key, Object value, String actorId) {
@@ -84,6 +97,12 @@ public class SystemSettingServiceImpl implements SystemSettingService {
         return toDto(saved);
     }
 
+    /**
+     * Reads SYS-05, falling back to {@link ReportLimits#DEFAULTS}
+     * when it is missing or invalid.
+     *
+     * @return the current report day limits
+     */
     @Override
     @Transactional(readOnly = true)
     public ReportLimits findReportLimits() {
@@ -114,6 +133,9 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     /**
      * Answers the value as it travels: the text itself, or the object a JSON
      * value holds. A JSON value that cannot be read travels as its raw text.
+     *
+     * @param setting the stored setting
+     * @return the value as it travels on the wire
      */
     private Object readValue(SystemSetting setting) {
         if (!SystemSetting.TYPE_JSON.equals(setting.getValueType())) {

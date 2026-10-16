@@ -17,9 +17,7 @@ public interface SystemSettingService {
     List<SystemSettingResponseDto> findAll();
 
     /**
-     * Saves a new value for one setting and audits the change on identity.audit.events.
-     * An unknown key answers 404 (ParameterNotFoundException) and a value that
-     * breaks the rule of its key answers 400 (InvalidParameterValueException).
+     * Saves and audits a value; unknown key answers 404, broken rule 400.
      *
      * @param key setting key, e.g. SYS-03
      * @param value new value as it arrived on the wire
@@ -29,8 +27,9 @@ public interface SystemSettingService {
     SystemSettingResponseDto update(String key, Object value, String actorId);
 
     /**
-     * Reads the report day limits (SYS-05). Falls back to {@link ReportLimits#DEFAULTS}
-     * when the setting is missing or cannot be read, so a report never fails over it.
+     * Reads the report day limits (SYS-05). Falls back to
+     * {@link ReportLimits#DEFAULTS} when the setting cannot be read,
+     * so a report never fails over it.
      *
      * @return the current limits
      */
