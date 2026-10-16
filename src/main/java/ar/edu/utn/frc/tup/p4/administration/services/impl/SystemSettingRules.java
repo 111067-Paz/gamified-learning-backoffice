@@ -72,11 +72,11 @@ final class SystemSettingRules {
 
     /** The rule of each key. */
     private static final Map<String, BiFunction<String, Object, String>> RULES = Map.of(
-            LANGUAGE, SystemSettingRules::language,
-            TIME_ZONE, SystemSettingRules::timeZone,
-            DATE_TIME_FORMAT, SystemSettingRules::dateTimeFormat,
-            NUMBER_LOCALE, SystemSettingRules::numberLocale,
-            REPORT_LIMITS, SystemSettingRules::reportLimits);
+            LANGUAGE, SystemSettingRules::checkLanguage,
+            TIME_ZONE, SystemSettingRules::checkTimeZone,
+            DATE_TIME_FORMAT, SystemSettingRules::checkDateTimeFormat,
+            NUMBER_LOCALE, SystemSettingRules::checkNumberLocale,
+            REPORT_LIMITS, SystemSettingRules::checkReportLimits);
 
     /** Constants and static rules only: it must not be instantiated. */
     private SystemSettingRules() {
@@ -93,12 +93,12 @@ final class SystemSettingRules {
     }
 
     /**
-     * Checks a new value against the rule of its key.
+     * Checks a new value against the rule of its key; an unknown key or a
+     * broken rule throws InvalidParameterValueException.
      *
      * @param key setting key, e.g. SYS-03
      * @param value new value as it arrived on the wire
      * @return the text to store
-     * @throws InvalidParameterValueException if the key is unknown or the value breaks its rule
      */
     static String toStoredValue(String key, Object value) {
         BiFunction<String, Object, String> rule = RULES.get(key);
@@ -108,7 +108,7 @@ final class SystemSettingRules {
         return rule.apply(key, value);
     }
 
-    private static String language(String key, Object value) {
+    private static String checkLanguage(String key, Object value) {
         String text = requireText(key, value);
         if (!LANGUAGES.contains(text)) {
             throw new InvalidParameterValueException(VALUE_FOR + key + " must be es or en");
@@ -116,7 +116,7 @@ final class SystemSettingRules {
         return text;
     }
 
-    private static String timeZone(String key, Object value) {
+    private static String checkTimeZone(String key, Object value) {
         String text = requireText(key, value);
         if (!ZoneId.getAvailableZoneIds().contains(text)) {
             throw new InvalidParameterValueException(VALUE_FOR + key
@@ -125,7 +125,7 @@ final class SystemSettingRules {
         return text;
     }
 
-    private static String dateTimeFormat(String key, Object value) {
+    private static String checkDateTimeFormat(String key, Object value) {
         String text = requireText(key, value);
         if (text.length() > MAX_PATTERN_LENGTH
                 || !DATE_TIME_PATTERN.matcher(text).matches()
@@ -145,7 +145,7 @@ final class SystemSettingRules {
         }
     }
 
-    private static String numberLocale(String key, Object value) {
+    private static String checkNumberLocale(String key, Object value) {
         String text = requireText(key, value);
         if (!LOCALE_TAG.matcher(text).matches() || !NUMBER_LOCALES.contains(Locale.forLanguageTag(text))) {
             throw new InvalidParameterValueException(VALUE_FOR + key + " must be a supported locale, e.g. es-AR");
@@ -153,7 +153,7 @@ final class SystemSettingRules {
         return text;
     }
 
-    private static String reportLimits(String key, Object value) {
+    private static String checkReportLimits(String key, Object value) {
         if (!(value instanceof Map<?, ?> limits)) {
             throw new InvalidParameterValueException(VALUE_FOR + key
                     + " must be an object with " + MIN_DAYS + ", " + DEFAULT_DAYS + " and " + MAX_DAYS);
@@ -195,8 +195,8 @@ final class SystemSettingRules {
             return true;
         }
         try {
-            new BigDecimal(number.toString()).longValueExact();
-            return true;
+            // Exact or not at all: 1.0 is a whole day, 7.5 or a value beyond a long is not.
+            return new BigDecimal(number.toString()).longValueExact() == number.longValue();
         } catch (ArithmeticException | NumberFormatException ex) {
             return false;
         }
