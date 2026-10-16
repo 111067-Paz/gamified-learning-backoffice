@@ -51,7 +51,7 @@ Las carpetas concretas se crean a medida que cada historia las necesita (no se g
 
 ### Perfil `prod` — PostgreSQL vía variables de entorno
 
-Requiere `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` seteadas (nunca hardcodeadas en `application.properties`).
+Sin valores por defecto: el servicio **no arranca** si falta alguna variable obligatoria (o llega vacía): `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_KAFKA_BOOTSTRAP_SERVERS`, `GATEWAY_URL`, `EUREKA_URL` (salvo `EUREKA_CLIENT_ENABLED=false`) y `GATEWAY_SHARED_SECRET` (debe existir; vacía es válida). Detalle en [`DEVELOPMENT.md`](DEVELOPMENT.md#perfiles-dev-y-prod). El perfil nunca va hardcodeado en el jar: lo define el compose con `SPRING_PROFILES_ACTIVE`.
 
 ```bash
 ./mvnw spring-boot:run "-Dspring-boot.run.profiles=prod"
