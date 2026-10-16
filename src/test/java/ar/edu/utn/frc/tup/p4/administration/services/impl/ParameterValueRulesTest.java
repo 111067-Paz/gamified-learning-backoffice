@@ -11,6 +11,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -416,6 +417,66 @@ class ParameterValueRulesTest {
                 Arguments.of(Map.of("initial_lives", 3.5, "max_lives", 4), expected),
                 Arguments.of(Map.of("initial_lives", 0, "max_lives", 4.5), expected),
                 Arguments.of(Map.of("initial_lives", 5, "max_lives", 4), expected));
+    }
+
+    @ParameterizedTest(name = "PAR-26 on {0} -> {1}")
+    @MethodSource("emailDomainCases")
+    @DisplayName("PAR-26 accepts a non-empty list of distinct lowercase email domains and rejects anything else")
+    void validate_par26EmailDomains_isEnforced(Object value, String expectedMessage) {
+        // WHEN / THEN
+        assertOutcome(expectedMessage, () -> ParameterValueRules.validate("PAR-26", value));
+    }
+
+    private static Stream<Arguments> emailDomainCases() {
+        String notAList = "Value for PAR-26 must be a non-empty list of email domains";
+        String invalidSuffix = "' (lowercase, e.g. frc.utn.edu.ar)";
+        String invalidPrefix = "Value for PAR-26 has an invalid email domain '";
+        String longestLabel = "a".repeat(63);
+        return Stream.of(
+                Arguments.of(List.of("frc.utn.edu.ar"), null),
+                Arguments.of(List.of("frc.utn.edu.ar", "utn.edu.ar", "sub-domain.utn.edu.ar"), null),
+                Arguments.of(List.of(longestLabel + ".ar"), null),
+                Arguments.of(List.of(), notAList),
+                Arguments.of("frc.utn.edu.ar", notAList),
+                Arguments.of(Map.of("domain", "frc.utn.edu.ar"), notAList),
+                Arguments.of(List.of("FRC.utn.edu.ar"), invalidPrefix + "FRC.utn.edu.ar" + invalidSuffix),
+                Arguments.of(List.of("alumno@frc.utn.edu.ar"),
+                        invalidPrefix + "alumno@frc.utn.edu.ar" + invalidSuffix),
+                Arguments.of(List.of("https://frc.utn.edu.ar"),
+                        invalidPrefix + "https://frc.utn.edu.ar" + invalidSuffix),
+                Arguments.of(List.of("frc.utn.edu.ar/"), invalidPrefix + "frc.utn.edu.ar/" + invalidSuffix),
+                Arguments.of(List.of(" frc.utn.edu.ar"), invalidPrefix + " frc.utn.edu.ar" + invalidSuffix),
+                Arguments.of(List.of("localhost"), invalidPrefix + "localhost" + invalidSuffix),
+                Arguments.of(List.of("-utn.edu.ar"), invalidPrefix + "-utn.edu.ar" + invalidSuffix),
+                Arguments.of(List.of("utn..edu.ar"), invalidPrefix + "utn..edu.ar" + invalidSuffix),
+                Arguments.of(List.of(longestLabel + "a.ar"), invalidPrefix + longestLabel + "a.ar" + invalidSuffix),
+                Arguments.of(List.of(""), invalidPrefix + invalidSuffix),
+                Arguments.of(List.of(3), invalidPrefix + "3" + invalidSuffix),
+                Arguments.of(List.of("frc.utn.edu.ar", "frc.utn.edu.ar"),
+                        "Value for PAR-26 repeats the email domain 'frc.utn.edu.ar'"));
+    }
+
+    @Test
+    @DisplayName("PAR-26 rejects a null element inside the list")
+    void validate_par26NullElement_isRejected() {
+        // GIVEN
+        List<String> domains = new ArrayList<>();
+        domains.add("frc.utn.edu.ar");
+        domains.add(null);
+
+        // WHEN / THEN
+        assertRejected("Value for PAR-26 has an invalid email domain 'null' (lowercase, e.g. frc.utn.edu.ar)",
+                () -> ParameterValueRules.validate("PAR-26", domains));
+    }
+
+    @Test
+    @DisplayName("PAR-26 is not normalized: the list reaches the rule unchanged")
+    void normalize_par26_returnsSameList() {
+        // GIVEN
+        List<String> domains = List.of("frc.utn.edu.ar");
+
+        // WHEN / THEN
+        assertEquals(domains, ParameterValueRules.normalize("PAR-26", domains));
     }
 
     @ParameterizedTest(name = "Par14ToleranceRules on {0} -> {1}")
