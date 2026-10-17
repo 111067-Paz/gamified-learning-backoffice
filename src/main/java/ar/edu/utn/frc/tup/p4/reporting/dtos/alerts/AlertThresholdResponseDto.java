@@ -43,6 +43,10 @@ public class AlertThresholdResponseDto {
     /** Whether the threshold is enabled. */
     private boolean enabled;
 
+    /** Evaluation frequency or duration in minutes (S3-27). */
+    @JsonProperty("duration_minutes")
+    private Integer durationMinutes;
+
     /** Timestamp of creation. */
     @JsonProperty("created_at")
     private OffsetDateTime createdAt;
