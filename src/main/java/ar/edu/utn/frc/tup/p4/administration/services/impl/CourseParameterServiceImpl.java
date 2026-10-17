@@ -30,11 +30,19 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     /** Classification of the parameters a cohort may override. */
     private static final String COURSE_TYPE = "COURSE";
 
+    /** Repository of parameter definitions. */
     private final ParameterDefinitionRepository parameterDefinitionRepository;
+
+    /** Repository of current global values. */
     private final GlobalParameterRepository globalParameterRepository;
+
+    /** Maps entities to response DTOs. */
     private final GlobalParameterMapper parameterMapper;
+
+    /** Strategy-based value validation. */
     private final ParameterValidationService parameterValidationService;
 
+    /** {@inheritDoc} */
     @Override
     @Transactional(readOnly = true)
     public List<ParameterResponseDto> getCourseDefaults() {
@@ -49,6 +57,7 @@ public class CourseParameterServiceImpl implements CourseParameterService {
                 .toList();
     }
 
+    /** {@inheritDoc} */
     @Override
     @Transactional(readOnly = true)
     public ParameterResponseDto getCourseDefault(String paramKey) {
@@ -58,6 +67,7 @@ public class CourseParameterServiceImpl implements CourseParameterService {
         return toCourseDefault(definition, global);
     }
 
+    /** {@inheritDoc} */
     @Override
     @Transactional(readOnly = true)
     public ValidationResult validateCourseOverride(String paramKey, Object value) {

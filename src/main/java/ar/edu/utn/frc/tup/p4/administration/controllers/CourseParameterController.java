@@ -34,12 +34,18 @@ import java.util.List;
 @Tag(name = "Course Parameters", description = "Course parameter defaults and override validation for Courses (T02)")
 public class CourseParameterController {
 
+    /** Forbidden status code. */
     private static final String FORBIDDEN = "403";
+    /** Not found status code. */
     private static final String NOT_FOUND = "404";
+    /** Forbidden response description. */
     private static final String FORBIDDEN_DESCRIPTION = "Forbidden: insufficient permissions";
+    /** Not found response description. */
     private static final String NOT_FOUND_DESCRIPTION = "Parameter does not exist or is a SYSTEM parameter";
+    /** Path key description. */
     private static final String KEY_DESCRIPTION = "Parameter identifier in registry (PAR-XX)";
 
+    /** Course parameter use cases. */
     private final CourseParameterService courseParameterService;
 
     /**
