@@ -183,13 +183,13 @@ class CourseParameterServiceImplTest {
     @DisplayName("validateCourseOverride returns valid result with the global version")
     void validateCourseOverride_validValue_returnsValidWithVersion() {
         // GIVEN
-        ParameterDefinition def = definition(KEY, "COURSE");
-        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+        ParameterDefinition def = definition("PAR-13", "COURSE");
+        when(parameterDefinitionRepository.findById("PAR-13")).thenReturn(Optional.of(def));
         when(parameterValidationService.validate(def, 5)).thenReturn(ValidationResult.valid());
-        when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.of(global(KEY, 4)));
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(global("PAR-13", 4)));
 
         // WHEN
-        ValidationResult result = service.validateCourseOverride(KEY, 5);
+        ValidationResult result = service.validateCourseOverride("PAR-13", 5);
 
         // THEN
         assertTrue(result.isValid());
