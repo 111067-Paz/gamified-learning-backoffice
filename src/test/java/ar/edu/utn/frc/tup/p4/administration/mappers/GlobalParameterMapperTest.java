@@ -45,6 +45,7 @@ class GlobalParameterMapperTest {
                 .status("ACTIVE")
                 .valueType("JSON")
                 .consumers("T03, T05 , T07")
+                .parameterType("COURSE")
                 .updatedBy("admin-123")
                 .updatedAt(now)
                 .build();
@@ -62,6 +63,7 @@ class GlobalParameterMapperTest {
         assertEquals("ACTIVE", dto.getStatus());
         assertEquals("JSON", dto.getValueType());
         assertEquals(List.of("T03", "T05", "T07"), dto.getConsumers());
+        assertEquals("COURSE", dto.getParameterType());
         assertEquals(now, dto.getUpdatedAt());
     }
 
