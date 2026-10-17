@@ -1,0 +1,38 @@
+package ar.edu.utn.frc.tup.p4.administration.repositories;
+
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+
+/**
+ * Spring Data JPA repository for {@link ParameterDefinition}.
+ */
+@Repository
+public interface ParameterDefinitionRepository extends JpaRepository<ParameterDefinition, String> {
+
+    /**
+     * Finds definitions filtered by classification (COURSE or SYSTEM).
+     *
+     * @param parameterType classification to filter by
+     * @return list of matching parameter definitions
+     */
+    List<ParameterDefinition> findByParameterType(String parameterType);
+
+    /**
+     * Finds definitions filtered by owning microservice.
+     *
+     * @param ownerMicroservice microservice code (e.g. T03_CHALLENGES)
+     * @return list of matching parameter definitions
+     */
+    List<ParameterDefinition> findByOwnerMicroservice(String ownerMicroservice);
+
+    /**
+     * Finds definitions filtered by status (ACTIVE or DEPRECATED).
+     *
+     * @param status status to filter by
+     * @return list of matching parameter definitions
+     */
+    List<ParameterDefinition> findByStatus(String status);
+}
