@@ -125,14 +125,18 @@ public class JsonStructureValidationStrategy implements ParameterValidationStrat
                                    List<ValidationError> errors) {
         Object relationObj = rules.get("relation");
         String relation = relationObj instanceof String s ? s : "";
+        Object ruleObj = rules.get("rule");
+        String rule = ruleObj instanceof String s ? s : "";
 
         if (relation.contains("initial_lives <= max_lives")
                 || "lives".equalsIgnoreCase(relation)
+                || "lives".equalsIgnoreCase(rule)
                 || (map.containsKey("initial_lives") && map.containsKey("max_lives"))) {
             validateLivesRelation(paramKey, map, errors);
         }
         if (relation.contains("average <= dimension")
                 || "tolerance".equalsIgnoreCase(relation)
+                || "tolerance".equalsIgnoreCase(rule)
                 || (map.containsKey("average") && map.containsKey("dimension"))) {
             validateToleranceRelation(paramKey, map, errors);
         }

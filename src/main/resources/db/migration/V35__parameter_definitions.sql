@@ -41,17 +41,17 @@ VALUES
     -- ==========================================
     ('PAR-01', 'XP base por dificultad', 'XP base según dificultad (fácil, medio, difícil)',
      'T03_CHALLENGES', 'COURSE', 'OBJECT',
-     '{"type": "object", "max_properties": 10, "value_min": 1, "value_max": 10000}'::jsonb,
+     '{"type": "object", "rule": "difficulty_xp"}'::jsonb,
      '{"easy": 100, "medium": 250, "hard": 500}'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-02', 'XP de desafíos personalizados', 'XP otorgada por desafíos personalizados según complejidad',
      'T03_CHALLENGES', 'COURSE', 'OBJECT',
-     '{"type": "object", "max_properties": 10, "value_min": 1, "value_max": 10000}'::jsonb,
+     '{"type": "object", "rule": "difficulty_xp"}'::jsonb,
      '{"low": 10, "medium": 20, "high": 30}'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-03', 'Monedas por desafío', 'Monedas otorgadas por desafío obligatorio/opcional',
      'T03_CHALLENGES', 'COURSE', 'OBJECT',
-     '{"type": "object", "required_keys": ["mandatory", "optional"], "value_min": 1}'::jsonb,
+     '{"type": "object", "rule": "catalog_amount"}'::jsonb,
      '{"mandatory": 100, "optional": 50}'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-04', 'Variación por calidad y tiempo', 'Porcentaje de variación aplicado por calidad del código y tiempo de resolución',
@@ -66,23 +66,23 @@ VALUES
 
     ('PAR-08', 'XP por defecto para desbloqueo', 'Cantidad de XP requerida por defecto para desbloquear contenido',
      'T10_ROADMAP', 'COURSE', 'INTEGER',
-     '{"min": 1}'::jsonb,
+     '{"min": 1, "max": 2147483647}'::jsonb,
      '500'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-09', 'Curva de niveles', 'Escala de XP requerida para alcanzar cada nivel (curva PRD)',
      'T10_ROADMAP', 'COURSE', 'OBJECT',
-     '{"type": "object", "min_properties": 10, "value_min": 0}'::jsonb,
+     '{"type": "object", "rule": "level_curve"}'::jsonb,
      '{"level_1": 0, "level_2": 250, "level_3": 600, "level_4": 1100, "level_5": 1800, "level_6": 2800, "level_7": 4200, "level_8": 6000, "level_9": 8500, "level_10": 12000}'::jsonb,
      'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-12', 'Vidas iniciales y máximo', 'Vidas iniciales y máximo del tanque',
      'T08_BANK', 'COURSE', 'OBJECT',
-     '{"type": "object", "required_keys": ["initial_lives", "max_lives"], "relation": "0 <= initial_lives <= max_lives"}'::jsonb,
+     '{"type": "object", "rule": "lives"}'::jsonb,
      '{"initial_lives": 3, "max_lives": 3}'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-13', 'Máximo de reintentos', 'Cantidad máxima de intentos permitidos para resolver un desafío',
      'T03_CHALLENGES', 'COURSE', 'INTEGER',
-     '{"min": 1}'::jsonb,
+     '{"min": 1, "max": 2147483647}'::jsonb,
      '3'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-19', 'Penalidad por entrega tardía', 'Porcentaje de penalidad aplicado a la recompensa por entrega tardía',
@@ -100,12 +100,12 @@ VALUES
     -- ==========================================
     ('PAR-06', 'Precio de una vida', 'Precio en monedas de una vida',
      'T09_MARKET', 'SYSTEM', 'INTEGER',
-     '{"min": 1}'::jsonb,
+     '{"min": 1, "max": 2147483647}'::jsonb,
      '300'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-07', 'Precio de equipamiento', 'Precios cosméticos del catálogo',
      'T09_MARKET', 'SYSTEM', 'OBJECT',
-     '{"type": "object", "value_min": 1}'::jsonb,
+     '{"type": "object", "rule": "catalog_amount"}'::jsonb,
      '{"avatarBorder": 150, "badgeGlow": 300, "titleColor": 500}'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-10', 'Muestreo de auditoría de IA', 'Porcentaje de respuestas de IA seleccionadas para auditoría humana',
@@ -120,7 +120,7 @@ VALUES
 
     ('PAR-14', 'Tolerancia de calibración', 'Margen de tolerancia aceptable en calibración de evaluadores',
      'T07_LLM', 'SYSTEM', 'OBJECT',
-     '{"type": "object", "required_keys": ["average", "dimension"], "relation": "0 < average <= dimension <= 100"}'::jsonb,
+     '{"type": "object", "rule": "tolerance"}'::jsonb,
      '{"average": 5, "dimension": 10}'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-15', 'Recalibración periódica', 'Frecuencia o evento de recalibración de modelos evaluadores',
@@ -130,17 +130,17 @@ VALUES
 
     ('PAR-16', 'Retención académica', 'Años de retención de registros académicos antes de archivado o anonimización',
      'T01_USERS', 'SYSTEM', 'INTEGER',
-     '{"min": 1}'::jsonb,
+     '{"min": 1, "max": 2147483647}'::jsonb,
      '5'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-17', 'Preaviso de retención', 'Días de anticipación para notificación de políticas de retención',
      'T01_USERS', 'SYSTEM', 'INTEGER',
-     '{"min": 1}'::jsonb,
+     '{"min": 1, "max": 2147483647}'::jsonb,
      '90'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-18', 'Mínimo de respuestas para encuesta', 'Cantidad mínima de respuestas necesarias para consolidar métricas de encuesta CSAT',
      'T02_COURSES', 'SYSTEM', 'INTEGER',
-     '{"min": 1}'::jsonb,
+     '{"min": 1, "max": 2147483647}'::jsonb,
      '5'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-22', 'Límite de desafíos personalizados IA', 'Cantidad máxima diaria de desafíos personalizados generados por IA por alumno',
@@ -155,7 +155,7 @@ VALUES
 
     ('PAR-24', 'Timeout de sesión', 'Minutos de inactividad para cerrar la sesión',
      'T01_USERS', 'SYSTEM', 'INTEGER',
-     '{"min": 1}'::jsonb,
+     '{"min": 1, "max": 2147483647}'::jsonb,
      '30'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
 
     ('PAR-26', 'Dominios de mail institucional', 'Dominios de mail institucional aceptados en el auto-registro de usuarios',
