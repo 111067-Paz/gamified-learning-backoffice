@@ -60,15 +60,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V34")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV34() {
+    @DisplayName("Every migration applies on an empty database, up to V39")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV39() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("34", migrateResult.targetSchemaVersion);
+        assertEquals("39", migrateResult.targetSchemaVersion);
     }
 
     @Test
@@ -268,6 +268,32 @@ class FlywayMigrationsIntegrationTest {
             assertEquals("ARRAY", resultSet.getString("value_type"));
             assertEquals("T01", resultSet.getString("consumers"));
             assertEquals(1, resultSet.getInt("history_rows"), "PAR-26 needs exactly one v1 history row");
+        }
+    }
+
+    @Test
+    @DisplayName("V39 allows one global Git integration and one flow per state hash")
+    void migrate_v39_enforcesSingleIntegrationAndUniqueStateHash() throws SQLException {
+        // GIVEN
+        String integration = "INSERT INTO administration.git_integration (scope, provider, organization, "
+                + "api_base_url, installation_id, enabled, status) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'GITHUB', 'org-a', 'https://api.github.com', 1, true, 'ACTIVE')";
+        String flow = "INSERT INTO administration.git_installation_flow (integration_scope, "
+                + "requested_organization, state_hash, expires_at) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-1', now())";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate(integration);
+            SQLException secondIntegration = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(integration));
+            assertEquals("23505", secondIntegration.getSQLState(), "scope must be unique");
+            statement.executeUpdate(flow);
+            SQLException secondFlow = assertThrows(SQLException.class, () -> statement.executeUpdate(flow));
+            assertEquals("23505", secondFlow.getSQLState(), "state_hash must be unique");
+            statement.executeUpdate("DELETE FROM administration.git_installation_flow");
+            statement.executeUpdate("DELETE FROM administration.git_integration");
         }
     }
 
