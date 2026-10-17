@@ -101,7 +101,7 @@ de código, sin reproducir (§7).
 | Validación al editar | Objeto con `average` y `dimension` numéricos y `0 < average <= dimension <= 100`. Si no cumple: `400` con `ErrorApi` |
 | Quién lo cambia | Solo `ADMIN` (`PUT /api/backoffice/parameters/PAR-14`, con `Idempotency-Key`) |
 | Quién lo lee | `ADMIN`, `PROFESSOR`, o un servicio (`MS`) con el scope `backoffice.parameters.read` |
-| Evento al cambiar | `GLOBAL_CONFIGURATION_CHANGED` en `administration.events`, por Outbox en la misma transacción; payload con `paramKey`, `value`, `version`, `previousVersion` |
+| Evento al cambiar | `GLOBAL_CONFIGURATION_CHANGED` en `administration.events`, por Outbox en la misma transacción; payload con `param_key`, `value`, `version`, `old_value`, `new_value`, `changed_by` y `changed_at` (detalle en `docs/Contracts/CONTRATOS_JSON.md` §2.1) |
 
 ### Correspondencia de las claves
 

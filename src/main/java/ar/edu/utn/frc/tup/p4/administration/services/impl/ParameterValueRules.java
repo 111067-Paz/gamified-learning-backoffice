@@ -7,7 +7,7 @@ import java.util.Set;
 /**
  * Dispatcher of the global parameter value rules (US-01 CA4). The rule
  * families live in {@link ScalarRules}, {@link StructureRules},
- * {@link LivesRules} and {@link Par14ToleranceRules}.
+ * {@link LivesRules}, {@link Par14ToleranceRules} and {@link EmailDomainRules}.
  */
 public final class ParameterValueRules {
 
@@ -64,6 +64,7 @@ public final class ParameterValueRules {
             case "PAR-01", "PAR-02", "PAR-03", "PAR-07", "PAR-09" -> StructureRules.validate(key, value);
             case "PAR-14" -> Par14ToleranceRules.validate(key, value);
             case "PAR-12" -> LivesRules.validate(key, value);
+            case "PAR-26" -> EmailDomainRules.validate(key, value);
             default -> {
                 // No rule: any non-null value is accepted.
             }

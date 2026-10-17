@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * Validation strategy for STRING/TEXT parameter values (SL-02).
@@ -72,11 +73,18 @@ public class StringValidationStrategy implements ParameterValidationStrategy {
 
         Object patternObj = rules.get("pattern");
         if (patternObj instanceof String patternStr && !patternStr.isBlank()) {
-            if (!Pattern.compile(patternStr).matcher(str).matches()) {
+            try {
+                if (!Pattern.compile(patternStr).matcher(str).matches()) {
+                    errors.add(new ValidationError(
+                            FIELD_NAME,
+                            ValidationErrorCode.INVALID_STRUCTURE,
+                            "Value for " + paramKey + " does not match required pattern: " + patternStr));
+                }
+            } catch (PatternSyntaxException e) {
                 errors.add(new ValidationError(
                         FIELD_NAME,
                         ValidationErrorCode.INVALID_STRUCTURE,
-                        "Value for " + paramKey + " does not match required pattern: " + patternStr));
+                        "Invalid regex pattern configured for " + paramKey + ": " + patternStr));
             }
         }
 

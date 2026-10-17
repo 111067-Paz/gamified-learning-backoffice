@@ -96,22 +96,27 @@ public class JsonStructureValidationStrategy implements ParameterValidationStrat
         }
 
         for (Map.Entry<?, ?> entry : map.entrySet()) {
-            if (entry.getValue() instanceof Number num) {
-                double val = num.doubleValue();
-                if (valueMin.isPresent() && val < valueMin.get()) {
-                    errors.add(new ValidationError(
-                            String.valueOf(entry.getKey()),
-                            ValidationErrorCode.OUT_OF_RANGE,
-                            "Property '" + entry.getKey() + "' for " + paramKey
-                                    + " must be greater than or equal to " + valueMin.get()));
-                }
-                if (valueMax.isPresent() && val > valueMax.get()) {
-                    errors.add(new ValidationError(
-                            String.valueOf(entry.getKey()),
-                            ValidationErrorCode.OUT_OF_RANGE,
-                            "Property '" + entry.getKey() + "' for " + paramKey
-                                    + " must be less than or equal to " + valueMax.get()));
-                }
+            if (!(entry.getValue() instanceof Number num)) {
+                errors.add(new ValidationError(
+                        String.valueOf(entry.getKey()),
+                        ValidationErrorCode.WRONG_TYPE,
+                        "Property '" + entry.getKey() + "' for " + paramKey + " must be a numeric value"));
+                continue;
+            }
+            double val = num.doubleValue();
+            if (valueMin.isPresent() && val < valueMin.get()) {
+                errors.add(new ValidationError(
+                        String.valueOf(entry.getKey()),
+                        ValidationErrorCode.OUT_OF_RANGE,
+                        "Property '" + entry.getKey() + "' for " + paramKey
+                                + " must be greater than or equal to " + valueMin.get()));
+            }
+            if (valueMax.isPresent() && val > valueMax.get()) {
+                errors.add(new ValidationError(
+                        String.valueOf(entry.getKey()),
+                        ValidationErrorCode.OUT_OF_RANGE,
+                        "Property '" + entry.getKey() + "' for " + paramKey
+                                + " must be less than or equal to " + valueMax.get()));
             }
         }
     }
@@ -122,9 +127,12 @@ public class JsonStructureValidationStrategy implements ParameterValidationStrat
         String relation = relationObj instanceof String s ? s : "";
 
         if (relation.contains("initial_lives <= max_lives")
+                || "lives".equalsIgnoreCase(relation)
                 || (map.containsKey("initial_lives") && map.containsKey("max_lives"))) {
             validateLivesRelation(paramKey, map, errors);
-        } else if (relation.contains("average <= dimension")
+        }
+        if (relation.contains("average <= dimension")
+                || "tolerance".equalsIgnoreCase(relation)
                 || (map.containsKey("average") && map.containsKey("dimension"))) {
             validateToleranceRelation(paramKey, map, errors);
         }
@@ -142,8 +150,17 @@ public class JsonStructureValidationStrategy implements ParameterValidationStrat
             return;
         }
 
-        long initial = initialNum.longValue();
-        long max = maxNum.longValue();
+        if (initialNum.doubleValue() != Math.floor(initialNum.doubleValue())
+                || maxNum.doubleValue() != Math.floor(maxNum.doubleValue())) {
+            errors.add(new ValidationError(
+                    "lives",
+                    ValidationErrorCode.NOT_WHOLE_NUMBER,
+                    "Properties initial_lives and max_lives for " + paramKey + " must be whole numbers"));
+            return;
+        }
+
+        double initial = initialNum.doubleValue();
+        double max = maxNum.doubleValue();
 
         if (initial < 0 || max < 0 || initial > max) {
             errors.add(new ValidationError(

@@ -180,6 +180,11 @@ class JsonStructureValidationStrategyTest {
         assertFalse(negativeRes.isValid());
         assertEquals(ValidationErrorCode.INVALID_STRUCTURE, negativeRes.getErrors().get(0).getCode());
         assertEquals("Value for PAR-12 must satisfy 0 <= initial_lives <= max_lives", negativeRes.getErrors().get(0).getMessage());
+
+        Map<String, Object> decimalMap = Map.of("initial_lives", 2.5, "max_lives", 5);
+        ValidationResult decimalRes = strategy.validate(key, decimalMap, null);
+        assertFalse(decimalRes.isValid());
+        assertEquals(ValidationErrorCode.NOT_WHOLE_NUMBER, decimalRes.getErrors().get(0).getCode());
     }
 
     @Test

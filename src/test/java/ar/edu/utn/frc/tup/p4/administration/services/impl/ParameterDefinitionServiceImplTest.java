@@ -3,9 +3,11 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
@@ -46,6 +48,9 @@ class ParameterDefinitionServiceImplTest {
     private GlobalParameterRepository globalParameterRepository;
 
     @Mock
+    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
+
+    @Mock
     private ParameterValidationService parameterValidationService;
 
     private ParameterDefinitionServiceImpl service;
@@ -55,6 +60,7 @@ class ParameterDefinitionServiceImplTest {
         service = new ParameterDefinitionServiceImpl(
                 parameterDefinitionRepository,
                 globalParameterRepository,
+                globalParameterHistoryRepository,
                 parameterValidationService
         );
     }
@@ -105,6 +111,7 @@ class ParameterDefinitionServiceImplTest {
         verify(parameterValidationService).validateOrThrow(any(ParameterDefinition.class), eq(50));
         verify(parameterDefinitionRepository).save(any(ParameterDefinition.class));
         verify(globalParameterRepository).save(any(GlobalParameter.class));
+        verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
     }
 
     @Test

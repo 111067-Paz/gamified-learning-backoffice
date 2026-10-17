@@ -3,8 +3,10 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
@@ -16,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 /**
@@ -27,6 +30,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
 
     private final ParameterDefinitionRepository parameterDefinitionRepository;
     private final GlobalParameterRepository globalParameterRepository;
+    private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
     private final ParameterValidationService parameterValidationService;
 
     @Override
@@ -38,6 +42,8 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
             throw new BackofficeException(HttpStatus.CONFLICT, "Parameter definition already exists: " + key);
         }
 
+        LocalDateTime nowUtc = LocalDateTime.now(ZoneOffset.UTC);
+
         ParameterDefinition transientDef = ParameterDefinition.builder()
                 .paramKey(key)
                 .name(request.getName().trim())
@@ -48,7 +54,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .validationRules(request.getValidationRules())
                 .defaultValue(request.getDefaultValue())
                 .status("ACTIVE")
-                .createdAt(LocalDateTime.now())
+                .createdAt(nowUtc)
                 .createdBy(actorId != null && !actorId.isBlank() ? actorId : "SYSTEM")
                 .build();
 
@@ -57,7 +63,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
 
         ParameterDefinition saved = parameterDefinitionRepository.save(transientDef);
 
-        // Keep runtime global_parameter table synchronized with new definition
+        // Keep runtime global_parameter table and its immutable history synchronized with new definition
         if (!globalParameterRepository.existsByParamKey(key)) {
             GlobalParameter globalParam = GlobalParameter.builder()
                     .paramKey(key)
@@ -73,6 +79,16 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                     .updatedAt(saved.getCreatedAt())
                     .build();
             globalParameterRepository.save(globalParam);
+
+            GlobalParameterHistory initialHistory = GlobalParameterHistory.builder()
+                    .paramKey(key)
+                    .value(saved.getDefaultValue())
+                    .version(1)
+                    .reason("Initial dynamic parameter definition creation")
+                    .updatedBy(saved.getCreatedBy())
+                    .updatedAt(saved.getCreatedAt())
+                    .build();
+            globalParameterHistoryRepository.save(initialHistory);
         }
 
         return mapToDto(saved);

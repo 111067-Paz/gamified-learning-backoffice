@@ -10,6 +10,7 @@ import io.swagger.v3.oas.models.servers.Server;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.util.StringUtils;
 
 /**
  * Spring Doc configuration class.
@@ -52,14 +53,14 @@ public class SpringDocConfig {
                                 .name(devName)
                                 .email(devEmail));
 
-        Server server = new Server()
-                .url(url)
-                .description(appDescription);
-
-        return new OpenAPI()
+        OpenAPI openApi = new OpenAPI()
                 .components(new Components())
-                .info(info)
-                .addServersItem(server);
+                .info(info);
+        // Blank (prod without APP_URL): no server, so the UI calls the host that serves it
+        if (StringUtils.hasText(url)) {
+            openApi.addServersItem(new Server().url(url).description(appDescription));
+        }
+        return openApi;
     }
 
     /**

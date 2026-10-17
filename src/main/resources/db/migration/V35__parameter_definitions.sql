@@ -29,7 +29,7 @@ CREATE INDEX IF NOT EXISTS idx_param_def_type ON administration.parameter_defini
 
 -- 2. Incorporar columna parameter_type en administration.global_parameter
 ALTER TABLE administration.global_parameter
-    ADD COLUMN IF NOT EXISTS parameter_type VARCHAR(20) NOT NULL DEFAULT 'SYSTEM';
+    ADD COLUMN IF NOT EXISTS parameter_type VARCHAR(20) NOT NULL DEFAULT 'SYSTEM' CHECK (parameter_type IN ('COURSE', 'SYSTEM'));
 
 -- 3. Backfill de PAR-01..24 en administration.parameter_definition
 INSERT INTO administration.parameter_definition (
