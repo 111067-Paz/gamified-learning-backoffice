@@ -17,8 +17,11 @@ import java.util.Optional;
  * Enforces whole numbers and optional min/max boundaries.
  */
 @Component
-public class IntegerValidationStrategy implements ParameterValidationStrategy {
+public final class IntegerValidationStrategy implements ParameterValidationStrategy {
 
+    /**
+     * Default field name for validation error reports.
+     */
     private static final String FIELD_NAME = "value";
 
     @Override
@@ -74,21 +77,15 @@ public class IntegerValidationStrategy implements ParameterValidationStrategy {
             }
             return number.longValue();
         }
-        if (value instanceof String str) {
-            try {
-                return Long.parseLong(str.trim());
-            } catch (NumberFormatException e) {
-                throw new NumberExtractionException(
-                        ValidationErrorCode.WRONG_TYPE,
-                        "Value for " + paramKey + " must be an integer, got string: '" + str + "'");
-            }
-        }
         throw new NumberExtractionException(
                 ValidationErrorCode.WRONG_TYPE,
                 "Value for " + paramKey + " must be an integer number, got: " + value.getClass().getSimpleName());
     }
 
-    private static class NumberExtractionException extends RuntimeException {
+    private static final class NumberExtractionException extends RuntimeException {
+        /**
+         * Stable validation error code.
+         */
         private final String errorCode;
 
         NumberExtractionException(String errorCode, String message) {

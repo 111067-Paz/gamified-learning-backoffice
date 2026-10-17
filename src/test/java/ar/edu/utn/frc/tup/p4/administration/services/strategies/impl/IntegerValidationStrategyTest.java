@@ -53,8 +53,8 @@ class IntegerValidationStrategyTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"10", " 25 ", "-5"})
-    @DisplayName("validate should accept integer string representations")
-    void validate_integerString_accepts(String stringValue) {
+    @DisplayName("validate should reject integer string representations")
+    void validate_integerString_rejects(String stringValue) {
         // GIVEN
         String key = "test.param";
 
@@ -62,8 +62,9 @@ class IntegerValidationStrategyTest {
         ValidationResult result = strategy.validate(key, stringValue, null);
 
         // THEN
-        assertTrue(result.isValid());
-        assertTrue(result.getErrors().isEmpty());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
     }
 
     @Test

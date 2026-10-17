@@ -240,5 +240,80 @@ class JsonStructureValidationStrategyTest {
         assertFalse(result.isValid());
         assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
     }
+
+    @Test
+    @DisplayName("validate should accept default values for all structural seed rules")
+    void validate_structuralSeedRules_acceptsValidDefaultValues() {
+        // GIVEN: canonical seeds for PAR-01, PAR-02, PAR-03, PAR-07, PAR-09, PAR-12, PAR-14
+        Map<String, Object> diffXpRule = Map.of("rule", "difficulty_xp");
+        Map<String, Object> par01Default = Map.of("easy", 100, "medium", 250, "hard", 500);
+        Map<String, Object> par02Default = Map.of("low", 10, "medium", 20, "high", 30);
+
+        Map<String, Object> catalogRule = Map.of("rule", "catalog_amount");
+        Map<String, Object> par03Default = Map.of("mandatory", 100, "optional", 50);
+        Map<String, Object> par07Default = Map.of("avatarBorder", 150, "badgeGlow", 300, "titleColor", 500);
+
+        Map<String, Object> levelCurveRule = Map.of("rule", "level_curve");
+        Map<String, Object> par09Default = Map.of(
+                "level_1", 0, "level_2", 250, "level_3", 600, "level_4", 1100, "level_5", 1800,
+                "level_6", 2800, "level_7", 4200, "level_8", 6000, "level_9", 8500, "level_10", 12000
+        );
+
+        Map<String, Object> livesRule = Map.of("rule", "lives");
+        Map<String, Object> par12Default = Map.of("initial_lives", 3, "max_lives", 3);
+
+        Map<String, Object> toleranceRule = Map.of("rule", "tolerance");
+        Map<String, Object> par14Default = Map.of("average", 5, "dimension", 10);
+
+        // WHEN / THEN: all valid seeds pass
+        assertTrue(strategy.validate("PAR-01", par01Default, diffXpRule).isValid());
+        assertTrue(strategy.validate("PAR-02", par02Default, diffXpRule).isValid());
+        assertTrue(strategy.validate("PAR-03", par03Default, catalogRule).isValid());
+        assertTrue(strategy.validate("PAR-07", par07Default, catalogRule).isValid());
+        assertTrue(strategy.validate("PAR-09", par09Default, levelCurveRule).isValid());
+        assertTrue(strategy.validate("PAR-12", par12Default, livesRule).isValid());
+        assertTrue(strategy.validate("PAR-14", par14Default, toleranceRule).isValid());
+    }
+
+    @Test
+    @DisplayName("validate should reject invalid values for each structural seed rule")
+    void validate_structuralSeedRules_rejectsInvalidValues() {
+        // GIVEN: rules and invalid values
+        Map<String, Object> diffXpRule = Map.of("rule", "difficulty_xp");
+        Map<String, Object> invalidDiffOrder = Map.of("easy", 500, "medium", 250, "hard", 100);
+
+        Map<String, Object> catalogRule = Map.of("rule", "catalog_amount");
+        Map<String, Object> invalidCatalogNegative = Map.of("mandatory", -10, "optional", 50);
+
+        Map<String, Object> levelCurveRule = Map.of("rule", "level_curve");
+        Map<String, Object> invalidLevelFewer = Map.of("level_1", 0, "level_2", 100);
+
+        Map<String, Object> livesRule = Map.of("rule", "lives");
+        Map<String, Object> invalidLivesInitialExceeds = Map.of("initial_lives", 5, "max_lives", 3);
+
+        Map<String, Object> toleranceRule = Map.of("rule", "tolerance");
+        Map<String, Object> invalidToleranceAvgExceeds = Map.of("average", 25, "dimension", 10);
+
+        // WHEN / THEN: each invalid value is rejected with INVALID_STRUCTURE
+        ValidationResult resDiff = strategy.validate("PAR-01", invalidDiffOrder, diffXpRule);
+        assertFalse(resDiff.isValid());
+        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, resDiff.getErrors().get(0).getCode());
+
+        ValidationResult resCat = strategy.validate("PAR-03", invalidCatalogNegative, catalogRule);
+        assertFalse(resCat.isValid());
+        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, resCat.getErrors().get(0).getCode());
+
+        ValidationResult resLvl = strategy.validate("PAR-09", invalidLevelFewer, levelCurveRule);
+        assertFalse(resLvl.isValid());
+        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, resLvl.getErrors().get(0).getCode());
+
+        ValidationResult resLives = strategy.validate("PAR-12", invalidLivesInitialExceeds, livesRule);
+        assertFalse(resLives.isValid());
+        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, resLives.getErrors().get(0).getCode());
+
+        ValidationResult resTol = strategy.validate("PAR-14", invalidToleranceAvgExceeds, toleranceRule);
+        assertFalse(resTol.isValid());
+        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, resTol.getErrors().get(0).getCode());
+    }
 }
 

@@ -28,11 +28,29 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ParameterDefinitionServiceImpl implements ParameterDefinitionService {
 
+    /**
+     * Repository for accessing parameter definitions metadata.
+     */
     private final ParameterDefinitionRepository parameterDefinitionRepository;
+
+    /**
+     * Repository for accessing runtime global parameter entities.
+     */
     private final GlobalParameterRepository globalParameterRepository;
+
+    /**
+     * Repository for writing immutable parameter history audits.
+     */
     private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
+
+    /**
+     * Engine for validating parameter candidate values against defined rules.
+     */
     private final ParameterValidationService parameterValidationService;
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     @Transactional
     public ParameterDefinitionResponseDto createDefinition(ParameterDefinitionRequestDto request, String actorId) {
@@ -73,7 +91,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                     .version(1)
                     .status("CONFIRMED")
                     .valueType(saved.getValueType())
-                    .consumers(saved.getOwnerMicroservice())
+                    .consumers(extractShortConsumer(saved.getOwnerMicroservice()))
                     .parameterType(saved.getParameterType())
                     .updatedBy(saved.getCreatedBy())
                     .updatedAt(saved.getCreatedAt())
@@ -94,6 +112,9 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         return mapToDto(saved);
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     @Transactional(readOnly = true)
     public List<ParameterDefinitionResponseDto> getAllDefinitions() {
@@ -102,13 +123,23 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .toList();
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     @Transactional(readOnly = true)
     public ParameterDefinitionResponseDto getDefinitionByKey(String paramKey) {
         ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
-                .orElseThrow(() -> new ParameterNotFoundException(
-                        "Parameter definition not found for key: " + paramKey));
+                .orElseThrow(() -> new ParameterNotFoundException(paramKey));
         return mapToDto(definition);
+    }
+
+    private String extractShortConsumer(String owner) {
+        if (owner == null) {
+            return null;
+        }
+        int idx = owner.indexOf('_');
+        return idx > 0 ? owner.substring(0, idx) : owner;
     }
 
     private ParameterDefinitionResponseDto mapToDto(ParameterDefinition entity) {

@@ -218,6 +218,6 @@ class ParameterDefinitionServiceImplTest {
         );
 
         // THEN
-        assertEquals("Parameter definition not found for key: PAR-99", ex.getMessage());
+        assertEquals("Parameter not found with key: PAR-99", ex.getMessage());
     }
 }
