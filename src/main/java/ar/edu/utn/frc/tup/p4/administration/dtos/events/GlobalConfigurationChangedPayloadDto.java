@@ -34,6 +34,14 @@ public final class GlobalConfigurationChangedPayloadDto {
     private final Integer version;
 
     /**
+     * Classification of the parameter ("COURSE" or "SYSTEM"), added without a
+     * new event_version (S3-04). The Courses service (T02) processes only
+     * COURSE and ignores the rest. Null for a legacy parameter without type.
+     */
+    @JsonProperty("parameter_type")
+    private final String parameterType;
+
+    /**
      * Value before the change, as a string, or null when there was none
      * (first version).
      */
