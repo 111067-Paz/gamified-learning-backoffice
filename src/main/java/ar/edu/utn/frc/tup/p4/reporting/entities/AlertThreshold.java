@@ -69,6 +69,10 @@ public class AlertThreshold {
     @Column(name = "enabled", nullable = false)
     private boolean enabled;
 
+    /** Evaluation frequency or duration in minutes (>= 15 and multiple of 15) (S3-27). */
+    @Column(name = "duration_minutes")
+    private Integer durationMinutes;
+
     /** Creation timestamp in UTC. */
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
@@ -80,6 +84,15 @@ public class AlertThreshold {
     /** Soft deletion timestamp in UTC. */
     @Column(name = "deleted_at")
     private OffsetDateTime deletedAt;
+
+    /**
+     * Backwards-compatible constructor without durationMinutes.
+     */
+    public AlertThreshold(UUID id, AlertIndicator indicator, String courseId, BigDecimal minValue,
+                          BigDecimal maxValue, boolean enabled, OffsetDateTime createdAt,
+                          OffsetDateTime updatedAt, OffsetDateTime deletedAt) {
+        this(id, indicator, courseId, minValue, maxValue, enabled, null, createdAt, updatedAt, deletedAt);
+    }
 
     /**
      * Initializes timestamps and generates ID if not present before persisting.

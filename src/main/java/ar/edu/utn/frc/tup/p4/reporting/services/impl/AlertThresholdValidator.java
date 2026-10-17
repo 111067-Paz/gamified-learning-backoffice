@@ -37,6 +37,20 @@ public class AlertThresholdValidator {
                     "At least one boundary (min_value or max_value) must be provided");
         }
         validateBoundaries(request.getMinValue(), request.getMaxValue());
+        validateDuration(request.getDurationMinutes());
+    }
+
+    /**
+     * Validates duration minutes if provided: must be >= 15 and multiple of 15.
+     * @param durationMinutes duration in minutes
+     */
+    public void validateDuration(final Integer durationMinutes) {
+        if (durationMinutes != null) {
+            if (durationMinutes < 15 || durationMinutes % 15 != 0) {
+                throw new IllegalArgumentException(
+                        "Duration minutes must be at least 15 and a multiple of 15");
+            }
+        }
     }
 
     /**

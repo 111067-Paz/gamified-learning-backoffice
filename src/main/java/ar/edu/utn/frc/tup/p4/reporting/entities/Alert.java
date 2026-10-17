@@ -91,6 +91,18 @@ public class Alert {
     @Column(name = "details", length = DETAILS_LENGTH)
     private String details;
 
+    /** Duration in minutes of the alert condition; must be >= 15 and multiple of 15 (S3-27). */
+    @Column(name = "duration_minutes")
+    private Integer durationMinutes;
+
+    /** Timestamp when students affected by this alert were notified (S3-27). */
+    @Column(name = "notified_at")
+    private OffsetDateTime notifiedAt;
+
+    /** Identifier of the user who dispatched the student notification (S3-27). */
+    @Column(name = "notified_by", length = COURSE_ID_LENGTH)
+    private String notifiedBy;
+
     /**
      * Initializes default values before persisting.
      */

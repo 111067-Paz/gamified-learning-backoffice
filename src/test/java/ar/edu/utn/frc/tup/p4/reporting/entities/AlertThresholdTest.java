@@ -100,4 +100,17 @@ class AlertThresholdTest {
         assertNotNull(threshold.getCreatedAt());
         assertEquals(threshold.getCreatedAt(), threshold.getUpdatedAt());
     }
+
+    @Test
+    @DisplayName("durationMinutes getter and setter store expected value")
+    void gettersAndSetters_durationMinutes_storesValue() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+
+        // WHEN
+        threshold.setDurationMinutes(45);
+
+        // THEN
+        assertEquals(45, threshold.getDurationMinutes());
+    }
 }
