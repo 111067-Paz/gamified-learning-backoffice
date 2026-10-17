@@ -91,7 +91,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                     .version(1)
                     .status("CONFIRMED")
                     .valueType(saved.getValueType())
-                    .consumers(saved.getOwnerMicroservice())
+                    .consumers(extractShortConsumer(saved.getOwnerMicroservice()))
                     .parameterType(saved.getParameterType())
                     .updatedBy(saved.getCreatedBy())
                     .updatedAt(saved.getCreatedAt())
@@ -132,6 +132,14 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
         return mapToDto(definition);
+    }
+
+    private String extractShortConsumer(String owner) {
+        if (owner == null) {
+            return null;
+        }
+        int idx = owner.indexOf('_');
+        return idx > 0 ? owner.substring(0, idx) : owner;
     }
 
     private ParameterDefinitionResponseDto mapToDto(ParameterDefinition entity) {
