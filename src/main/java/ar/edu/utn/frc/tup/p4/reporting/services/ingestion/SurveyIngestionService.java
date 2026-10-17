@@ -1,14 +1,16 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.ingestion;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveyAnswered;
+
 /**
- * Records one survey answer into the aggregated
- * {@code survey_summary} table (HU24 / S3-32).
+ * Service that ingests survey answers into the summary table.
  */
 public interface SurveyIngestionService {
 
     /**
-     * Increments the answer counter inside its course and dimension.
-     * @param answered normalized answer
+     * Records one survey answer into the aggregated counts.
+     *
+     * @param answered normalized survey answer
      */
-    void record(SurveySubmittedParser.SurveyAnswered answered);
+    void record(SurveyAnswered answered);
 }

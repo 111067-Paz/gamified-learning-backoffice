@@ -1,17 +1,22 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveyAnswered;
+import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
-import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummaryId;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
-import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Default {@link SurveyIngestionService} implementation.
+ * Uses atomic DB increments to prevent lost updates during ingestion.
+ * Assumes T02 partitions events by courseId to maintain order.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SurveyIngestionServiceImpl implements SurveyIngestionService {
@@ -33,35 +38,54 @@ public class SurveyIngestionServiceImpl implements SurveyIngestionService {
      */
     @Override
     @Transactional
-    public void record(SurveySubmittedParser.SurveyAnswered answered) {
+    public void record(SurveyAnswered answered) {
         if (answered == null || answered.courseId() == null || answered.dimension() == null) {
             return;
         }
-        SurveySummaryId id = new SurveySummaryId(answered.courseId(), answered.dimension());
-        SurveySummary summary = surveySummaryRepository.findById(id).orElseGet(() -> newSummary(id));
-        increment(summary, answered);
-        surveySummaryRepository.save(summary);
-    }
-
-    private SurveySummary newSummary(SurveySummaryId id) {
-        SurveySummary summary = new SurveySummary();
-        summary.setCourseId(id.getCourseId());
-        summary.setDimension(id.getDimension());
-        return summary;
-    }
-
-    private void increment(SurveySummary summary, SurveySubmittedParser.SurveyAnswered answered) {
-        if (answered.abstention()) {
-            summary.setAbstentions(summary.getAbstentions() + 1);
-            return;
+        String courseId = answered.courseId();
+        SurveyDimension dimension = answered.dimension();
+        int updated = applyAtomicIncrement(courseId, dimension, answered.stars(), answered.abstention());
+        if (updated == 0) {
+            insertInitial(courseId, dimension, answered.stars(), answered.abstention());
         }
-        switch (answered.stars()) {
-            case 1 -> summary.setOneStar(summary.getOneStar() + 1);
-            case 2 -> summary.setTwoStars(summary.getTwoStars() + 1);
-            case THREE_STARS -> summary.setThreeStars(summary.getThreeStars() + 1);
-            case FOUR_STARS -> summary.setFourStars(summary.getFourStars() + 1);
-            case FIVE_STARS -> summary.setFiveStars(summary.getFiveStars() + 1);
-            default -> summary.setAbstentions(summary.getAbstentions() + 1);
+    }
+
+    private int applyAtomicIncrement(String courseId, SurveyDimension dimension, int stars, boolean abstention) {
+        if (abstention) {
+            return surveySummaryRepository.incrementAbstentions(courseId, dimension);
+        }
+        return switch (stars) {
+            case 1 -> surveySummaryRepository.incrementOneStar(courseId, dimension);
+            case 2 -> surveySummaryRepository.incrementTwoStars(courseId, dimension);
+            case THREE_STARS -> surveySummaryRepository.incrementThreeStars(courseId, dimension);
+            case FOUR_STARS -> surveySummaryRepository.incrementFourStars(courseId, dimension);
+            case FIVE_STARS -> surveySummaryRepository.incrementFiveStars(courseId, dimension);
+            default -> 0;
+        };
+    }
+
+    private void insertInitial(String courseId, SurveyDimension dimension, int stars, boolean abstention) {
+        SurveySummary summary = new SurveySummary();
+        summary.setCourseId(courseId);
+        summary.setDimension(dimension);
+        if (abstention) {
+            summary.setAbstentions(1);
+        } else {
+            switch (stars) {
+                case 1 -> summary.setOneStar(1);
+                case 2 -> summary.setTwoStars(1);
+                case THREE_STARS -> summary.setThreeStars(1);
+                case FOUR_STARS -> summary.setFourStars(1);
+                case FIVE_STARS -> summary.setFiveStars(1);
+                default -> { }
+            }
+        }
+        try {
+            surveySummaryRepository.saveAndFlush(summary);
+        } catch (DataIntegrityViolationException ex) {
+            log.debug("Concurrent insert for courseId={} dimension={}: retrying atomic increment",
+                    courseId, dimension);
+            applyAtomicIncrement(courseId, dimension, stars, abstention);
         }
     }
 }

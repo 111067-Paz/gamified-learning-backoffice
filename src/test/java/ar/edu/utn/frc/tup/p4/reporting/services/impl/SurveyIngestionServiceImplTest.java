@@ -1,60 +1,44 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
-import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummaryId;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
-import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-
-import java.lang.reflect.Proxy;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests for {@link SurveyIngestionServiceImpl}.
  */
+@ExtendWith(MockitoExtension.class)
 @Tag("unit")
 @DisplayName("SurveyIngestionServiceImpl unit tests")
 class SurveyIngestionServiceImplTest {
 
-    private Map<SurveySummaryId, SurveySummary> storedById;
-    private List<SurveySummary> savedSummaries;
+    @Mock
+    private SurveySummaryRepository repository;
+
     private SurveyIngestionServiceImpl ingestionService;
 
     @BeforeEach
     void setUp() {
-        storedById = new HashMap<>();
-        savedSummaries = new ArrayList<>();
-
-        SurveySummaryRepository repository = (SurveySummaryRepository) Proxy.newProxyInstance(
-                SurveySummaryRepository.class.getClassLoader(),
-                new Class<?>[]{SurveySummaryRepository.class},
-                (proxy, method, args) -> {
-                    if ("findById".equals(method.getName())) {
-                        SurveySummaryId id = (SurveySummaryId) args[0];
-                        return Optional.ofNullable(storedById.get(id));
-                    }
-                    if ("save".equals(method.getName())) {
-                        SurveySummary entity = (SurveySummary) args[0];
-                        savedSummaries.add(entity);
-                        storedById.put(new SurveySummaryId(entity.getCourseId(), entity.getDimension()), entity);
-                        return entity;
-                    }
-                    return null;
-                }
-        );
-
         ingestionService = new SurveyIngestionServiceImpl(repository);
     }
 
@@ -62,117 +46,161 @@ class SurveyIngestionServiceImplTest {
     @DisplayName("record with null answer does nothing")
     void record_whenAnswerIsNull_doesNothing() {
         // GIVEN
-        SurveySubmittedParser.SurveyAnswered answered = null;
+        SurveyAnswered answered = null;
 
         // WHEN
         ingestionService.record(answered);
 
         // THEN
-        assertEquals(0, savedSummaries.size());
+        verifyNoInteractions(repository);
     }
 
     @Test
     @DisplayName("record with null courseId or dimension does nothing")
     void record_whenCourseOrDimensionNull_doesNothing() {
         // GIVEN
-        SurveySubmittedParser.SurveyAnswered nullCourse =
-                new SurveySubmittedParser.SurveyAnswered(null, SurveyDimension.COURSE, 5, false);
-        SurveySubmittedParser.SurveyAnswered nullDim =
-                new SurveySubmittedParser.SurveyAnswered("COH-1", null, 5, false);
+        SurveyAnswered nullCourse = new SurveyAnswered(null, SurveyDimension.COURSE, 5, false);
+        SurveyAnswered nullDim = new SurveyAnswered("COH-1", null, 5, false);
 
         // WHEN
         ingestionService.record(nullCourse);
         ingestionService.record(nullDim);
 
         // THEN
-        assertEquals(0, savedSummaries.size());
+        verifyNoInteractions(repository);
     }
 
     @Test
-    @DisplayName("record on non-existing row initializes counts and increments corresponding star")
-    void record_whenRowDoesNotExist_createsNewRowAndIncrementsStar() {
-        for (int star = 1; star <= 5; star++) {
-            // GIVEN
-            String course = "COH-" + star;
-            SurveySubmittedParser.SurveyAnswered ans =
-                    new SurveySubmittedParser.SurveyAnswered(course, SurveyDimension.COURSE, star, false);
-
-            // WHEN
-            ingestionService.record(ans);
-
-            // THEN
-            SurveySummary saved = storedById.get(new SurveySummaryId(course, SurveyDimension.COURSE));
-            assertNotNull(saved);
-            assertEquals(star == 1 ? 1 : 0, saved.getOneStar());
-            assertEquals(star == 2 ? 1 : 0, saved.getTwoStars());
-            assertEquals(star == 3 ? 1 : 0, saved.getThreeStars());
-            assertEquals(star == 4 ? 1 : 0, saved.getFourStars());
-            assertEquals(star == 5 ? 1 : 0, saved.getFiveStars());
-            assertEquals(0, saved.getAbstentions());
-            assertFalse(saved.isSurveyClosed());
-        }
-    }
-
-    @Test
-    @DisplayName("record on existing row increments existing star counters")
-    void record_whenRowExists_incrementsExistingCounts() {
+    @DisplayName("record when row exists performs atomic increment for stars")
+    void record_whenRowExists_performsAtomicIncrementForStars() {
         // GIVEN
-        SurveySummary existing = new SurveySummary();
-        existing.setCourseId("COH-EXISTING");
-        existing.setDimension(SurveyDimension.CONTENT);
-        existing.setOneStar(1);
-        existing.setTwoStars(2);
-        existing.setThreeStars(3);
-        existing.setFourStars(4);
-        existing.setFiveStars(5);
-        existing.setAbstentions(6);
-        storedById.put(new SurveySummaryId("COH-EXISTING", SurveyDimension.CONTENT), existing);
-
-        SurveySubmittedParser.SurveyAnswered ans =
-                new SurveySubmittedParser.SurveyAnswered("COH-EXISTING", SurveyDimension.CONTENT, 5, false);
+        when(repository.incrementOneStar("COH-1", SurveyDimension.COURSE)).thenReturn(1);
+        when(repository.incrementTwoStars("COH-2", SurveyDimension.COURSE)).thenReturn(1);
+        when(repository.incrementThreeStars("COH-3", SurveyDimension.COURSE)).thenReturn(1);
+        when(repository.incrementFourStars("COH-4", SurveyDimension.COURSE)).thenReturn(1);
+        when(repository.incrementFiveStars("COH-5", SurveyDimension.COURSE)).thenReturn(1);
 
         // WHEN
-        ingestionService.record(ans);
+        ingestionService.record(new SurveyAnswered("COH-1", SurveyDimension.COURSE, 1, false));
+        ingestionService.record(new SurveyAnswered("COH-2", SurveyDimension.COURSE, 2, false));
+        ingestionService.record(new SurveyAnswered("COH-3", SurveyDimension.COURSE, 3, false));
+        ingestionService.record(new SurveyAnswered("COH-4", SurveyDimension.COURSE, 4, false));
+        ingestionService.record(new SurveyAnswered("COH-5", SurveyDimension.COURSE, 5, false));
 
         // THEN
-        assertEquals(1, existing.getOneStar());
-        assertEquals(2, existing.getTwoStars());
-        assertEquals(3, existing.getThreeStars());
-        assertEquals(4, existing.getFourStars());
-        assertEquals(6, existing.getFiveStars());
-        assertEquals(6, existing.getAbstentions());
+        verify(repository).incrementOneStar("COH-1", SurveyDimension.COURSE);
+        verify(repository).incrementTwoStars("COH-2", SurveyDimension.COURSE);
+        verify(repository).incrementThreeStars("COH-3", SurveyDimension.COURSE);
+        verify(repository).incrementFourStars("COH-4", SurveyDimension.COURSE);
+        verify(repository).incrementFiveStars("COH-5", SurveyDimension.COURSE);
+        verify(repository, never()).saveAndFlush(any());
     }
 
     @Test
-    @DisplayName("record with abstention increments abstentions counter")
-    void record_whenAbstentionTrue_incrementsAbstentions() {
+    @DisplayName("record when row exists performs atomic increment for abstention")
+    void record_whenRowExists_performsAtomicIncrementForAbstention() {
         // GIVEN
-        SurveySubmittedParser.SurveyAnswered ans =
-                new SurveySubmittedParser.SurveyAnswered("COH-ABS", SurveyDimension.COURSE, 0, true);
+        when(repository.incrementAbstentions("COH-1", SurveyDimension.COURSE)).thenReturn(1);
 
         // WHEN
-        ingestionService.record(ans);
+        ingestionService.record(new SurveyAnswered("COH-1", SurveyDimension.COURSE, 0, true));
 
         // THEN
-        SurveySummary saved = storedById.get(new SurveySummaryId("COH-ABS", SurveyDimension.COURSE));
-        assertNotNull(saved);
+        verify(repository).incrementAbstentions("COH-1", SurveyDimension.COURSE);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("record when row does not exist inserts initial row for stars")
+    void record_whenRowDoesNotExist_insertsInitialRowForStars() {
+        // GIVEN
+        when(repository.incrementThreeStars("COH-3", SurveyDimension.COURSE)).thenReturn(0);
+        ArgumentCaptor<SurveySummary> captor = ArgumentCaptor.forClass(SurveySummary.class);
+
+        // WHEN
+        ingestionService.record(new SurveyAnswered("COH-3", SurveyDimension.COURSE, 3, false));
+
+        // THEN
+        verify(repository).saveAndFlush(captor.capture());
+        SurveySummary saved = captor.getValue();
+        assertEquals("COH-3", saved.getCourseId());
+        assertEquals(SurveyDimension.COURSE, saved.getDimension());
+        assertEquals(1, saved.getThreeStars());
+        assertEquals(0, saved.getAbstentions());
+        assertFalse(saved.isSurveyClosed());
+    }
+
+    @Test
+    @DisplayName("record when row does not exist inserts initial row for one and two stars")
+    void record_whenRowDoesNotExist_insertsInitialRowForOneAndTwoStars() {
+        // GIVEN
+        when(repository.incrementOneStar("COH-1", SurveyDimension.COURSE)).thenReturn(0);
+        when(repository.incrementTwoStars("COH-2", SurveyDimension.COURSE)).thenReturn(0);
+        ArgumentCaptor<SurveySummary> captor = ArgumentCaptor.forClass(SurveySummary.class);
+
+        // WHEN
+        ingestionService.record(new SurveyAnswered("COH-1", SurveyDimension.COURSE, 1, false));
+        ingestionService.record(new SurveyAnswered("COH-2", SurveyDimension.COURSE, 2, false));
+
+        // THEN
+        verify(repository, times(2)).saveAndFlush(captor.capture());
+        SurveySummary saved1 = captor.getAllValues().get(0);
+        assertEquals(1, saved1.getOneStar());
+        SurveySummary saved2 = captor.getAllValues().get(1);
+        assertEquals(1, saved2.getTwoStars());
+    }
+
+    @Test
+    @DisplayName("record when row does not exist inserts initial row for four and five stars")
+    void record_whenRowDoesNotExist_insertsInitialRowForFourAndFiveStars() {
+        // GIVEN
+        when(repository.incrementFourStars("COH-4", SurveyDimension.COURSE)).thenReturn(0);
+        when(repository.incrementFiveStars("COH-5", SurveyDimension.COURSE)).thenReturn(0);
+        ArgumentCaptor<SurveySummary> captor = ArgumentCaptor.forClass(SurveySummary.class);
+
+        // WHEN
+        ingestionService.record(new SurveyAnswered("COH-4", SurveyDimension.COURSE, 4, false));
+        ingestionService.record(new SurveyAnswered("COH-5", SurveyDimension.COURSE, 5, false));
+
+        // THEN
+        verify(repository, times(2)).saveAndFlush(captor.capture());
+        SurveySummary saved4 = captor.getAllValues().get(0);
+        assertEquals(1, saved4.getFourStars());
+        SurveySummary saved5 = captor.getAllValues().get(1);
+        assertEquals(1, saved5.getFiveStars());
+    }
+
+    @Test
+    @DisplayName("record when row does not exist inserts initial row for abstentions")
+    void record_whenRowDoesNotExist_insertsInitialRowForAbstentions() {
+        // GIVEN
+        when(repository.incrementAbstentions("COH-1", SurveyDimension.CONTENT)).thenReturn(0);
+        ArgumentCaptor<SurveySummary> captor = ArgumentCaptor.forClass(SurveySummary.class);
+
+        // WHEN
+        ingestionService.record(new SurveyAnswered("COH-1", SurveyDimension.CONTENT, 0, true));
+
+        // THEN
+        verify(repository).saveAndFlush(captor.capture());
+        SurveySummary saved = captor.getValue();
+        assertEquals("COH-1", saved.getCourseId());
+        assertEquals(SurveyDimension.CONTENT, saved.getDimension());
         assertEquals(1, saved.getAbstentions());
         assertEquals(0, saved.getOneStar());
     }
 
     @Test
-    @DisplayName("record with unexpected star value defaults to incrementing abstentions")
-    void record_whenInvalidStars_incrementsAbstentions() {
+    @DisplayName("record when concurrent insert collides catches exception and retries atomic increment")
+    void record_whenConcurrentInsertCollision_retriesAtomicIncrement() {
         // GIVEN
-        SurveySubmittedParser.SurveyAnswered ans =
-                new SurveySubmittedParser.SurveyAnswered("COH-INV", SurveyDimension.COURSE, 99, false);
+        when(repository.incrementFiveStars("COH-1", SurveyDimension.COURSE)).thenReturn(0, 1);
+        when(repository.saveAndFlush(any(SurveySummary.class)))
+                .thenThrow(new DataIntegrityViolationException("duplicate key violation"));
 
         // WHEN
-        ingestionService.record(ans);
+        ingestionService.record(new SurveyAnswered("COH-1", SurveyDimension.COURSE, 5, false));
 
         // THEN
-        SurveySummary saved = storedById.get(new SurveySummaryId("COH-INV", SurveyDimension.COURSE));
-        assertNotNull(saved);
-        assertEquals(1, saved.getAbstentions());
+        verify(repository, times(2)).incrementFiveStars("COH-1", SurveyDimension.COURSE);
     }
 }

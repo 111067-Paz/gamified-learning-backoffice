@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
@@ -18,6 +19,8 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
 
 /**
  * Consumer of {@code courses.events} (T02), US-08 T2a/T3/T4 and S7 7.1.
@@ -109,19 +112,27 @@ public class CourseEventConsumer {
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
 
         if (SURVEY_SUBMITTED_EVENT_TYPE.equals(eventType)) {
-            handleSurvey(envelope.payload());
+            handleSurvey(eventId, envelope.payload());
         }
     }
 
     /**
      * Ingests survey submission payload if enabled.
+     *
+     * @param eventId the event identifier for tracing
      * @param payload survey event payload
      */
-    private void handleSurvey(JsonNode payload) {
+    private void handleSurvey(String eventId, JsonNode payload) {
         if (!surveyIngestionProperties.isT02SurveyEnabled()) {
             log.debug("SURVEY_SUBMITTED ignored: reporting.ingestion.t02-survey-enabled is off");
             return;
         }
-        surveyParser.parse(payload).ifPresent(surveyIngestion::record);
+        Optional<SurveyAnswered> parsed = surveyParser.parse(payload);
+        if (parsed.isPresent()) {
+            surveyIngestion.record(parsed.get());
+        } else {
+            log.warn("Discarded invalid or unparseable SURVEY_SUBMITTED payload for eventId={}: {}",
+                    eventId, payload);
+        }
     }
 }

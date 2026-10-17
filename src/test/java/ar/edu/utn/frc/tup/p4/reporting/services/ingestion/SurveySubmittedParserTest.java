@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.ingestion;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,15 +32,29 @@ class SurveySubmittedParserTest {
     }
 
     @Test
-    @DisplayName("parse with null or isNull payload returns empty")
+    @DisplayName("parse with null payload returns empty")
     void parse_whenPayloadIsNull_returnsEmpty() {
         // GIVEN
         JsonNode nullNode = null;
+
+        // WHEN
+        Optional<SurveyAnswered> result = parser.parse(nullNode);
+
+        // THEN
+        assertFalse(result.isPresent());
+    }
+
+    @Test
+    @DisplayName("parse with JsonNull node returns empty")
+    void parse_whenPayloadIsJsonNull_returnsEmpty() {
+        // GIVEN
         JsonNode jsonNull = objectMapper.nullNode();
 
-        // WHEN / THEN
-        assertFalse(parser.parse(nullNode).isPresent());
-        assertFalse(parser.parse(jsonNull).isPresent());
+        // WHEN
+        Optional<SurveyAnswered> result = parser.parse(jsonNull);
+
+        // THEN
+        assertFalse(result.isPresent());
     }
 
     @Test
@@ -49,9 +64,13 @@ class SurveySubmittedParserTest {
         JsonNode missingCourse = objectMapper.readTree("{\"dimension\":\"COURSE\",\"stars\":5}");
         JsonNode blankCourse = objectMapper.readTree("{\"course_id\":\"   \",\"dimension\":\"COURSE\",\"stars\":5}");
 
-        // WHEN / THEN
-        assertFalse(parser.parse(missingCourse).isPresent());
-        assertFalse(parser.parse(blankCourse).isPresent());
+        // WHEN
+        Optional<SurveyAnswered> resMissing = parser.parse(missingCourse);
+        Optional<SurveyAnswered> resBlank = parser.parse(blankCourse);
+
+        // THEN
+        assertFalse(resMissing.isPresent());
+        assertFalse(resBlank.isPresent());
     }
 
     @Test
@@ -62,10 +81,15 @@ class SurveySubmittedParserTest {
         JsonNode blankDimension = objectMapper.readTree("{\"course_id\":\"COH-1\",\"dimension\":\"  \",\"stars\":5}");
         JsonNode unknownDimension = objectMapper.readTree("{\"course_id\":\"COH-1\",\"dimension\":\"TEACHER\",\"stars\":5}");
 
-        // WHEN / THEN
-        assertFalse(parser.parse(missingDimension).isPresent());
-        assertFalse(parser.parse(blankDimension).isPresent());
-        assertFalse(parser.parse(unknownDimension).isPresent());
+        // WHEN
+        Optional<SurveyAnswered> resMissing = parser.parse(missingDimension);
+        Optional<SurveyAnswered> resBlank = parser.parse(blankDimension);
+        Optional<SurveyAnswered> resUnknown = parser.parse(unknownDimension);
+
+        // THEN
+        assertFalse(resMissing.isPresent());
+        assertFalse(resBlank.isPresent());
+        assertFalse(resUnknown.isPresent());
     }
 
     @Test
@@ -73,11 +97,11 @@ class SurveySubmittedParserTest {
     void parse_whenValidDimensions_parsesCorrectly() throws Exception {
         // GIVEN
         JsonNode courseNode = objectMapper.readTree("{\"course_id\":\"  COH-1  \",\"dimension\":\"course\",\"stars\":4}");
-        JsonNode contentNode = objectMapper.readTree("{\"course_id\":\"COH-2\",\"dimension\":\"CONTENT\",\"stars\":3}");
+        JsonNode contentNode = objectMapper.readTree("{\"courseId\":\"COH-2\",\"dimension\":\"CONTENT\",\"stars\":3}");
 
         // WHEN
-        Optional<SurveySubmittedParser.SurveyAnswered> courseAns = parser.parse(courseNode);
-        Optional<SurveySubmittedParser.SurveyAnswered> contentAns = parser.parse(contentNode);
+        Optional<SurveyAnswered> courseAns = parser.parse(courseNode);
+        Optional<SurveyAnswered> contentAns = parser.parse(contentNode);
 
         // THEN
         assertTrue(courseAns.isPresent());
@@ -94,55 +118,46 @@ class SurveySubmittedParserTest {
     }
 
     @Test
-    @DisplayName("parse clamps stars above 5 down to 5")
-    void parse_whenStarsAbove5_clampsTo5() throws Exception {
+    @DisplayName("parse with stars above 5 discards event as invalid data")
+    void parse_whenStarsAbove5_returnsEmpty() throws Exception {
         // GIVEN
         JsonNode payload = objectMapper.readTree("{\"course_id\":\"COH-1\",\"dimension\":\"COURSE\",\"stars\":9}");
 
         // WHEN
-        Optional<SurveySubmittedParser.SurveyAnswered> result = parser.parse(payload);
+        Optional<SurveyAnswered> result = parser.parse(payload);
 
         // THEN
-        assertTrue(result.isPresent());
-        assertEquals(5, result.get().stars());
-        assertFalse(result.get().abstention());
+        assertFalse(result.isPresent());
     }
 
     @Test
-    @DisplayName("parse with null, zero or negative stars treats as abstention")
-    void parse_whenStarsNullOrZeroOrNegative_treatsAsAbstention() throws Exception {
+    @DisplayName("parse with null, zero or negative stars without abstention discards event")
+    void parse_whenStarsNullOrZeroOrNegativeWithoutAbstention_returnsEmpty() throws Exception {
         // GIVEN
         JsonNode nullStars = objectMapper.readTree("{\"course_id\":\"COH-1\",\"dimension\":\"COURSE\"}");
         JsonNode zeroStars = objectMapper.readTree("{\"course_id\":\"COH-1\",\"dimension\":\"COURSE\",\"stars\":0}");
         JsonNode negativeStars = objectMapper.readTree("{\"course_id\":\"COH-1\",\"dimension\":\"COURSE\",\"stars\":-2}");
 
         // WHEN
-        Optional<SurveySubmittedParser.SurveyAnswered> resNull = parser.parse(nullStars);
-        Optional<SurveySubmittedParser.SurveyAnswered> resZero = parser.parse(zeroStars);
-        Optional<SurveySubmittedParser.SurveyAnswered> resNeg = parser.parse(negativeStars);
+        Optional<SurveyAnswered> resNull = parser.parse(nullStars);
+        Optional<SurveyAnswered> resZero = parser.parse(zeroStars);
+        Optional<SurveyAnswered> resNeg = parser.parse(negativeStars);
 
         // THEN
-        assertTrue(resNull.isPresent());
-        assertTrue(resNull.get().abstention());
-        assertEquals(0, resNull.get().stars());
-
-        assertTrue(resZero.isPresent());
-        assertTrue(resZero.get().abstention());
-        assertEquals(0, resZero.get().stars());
-
-        assertTrue(resNeg.isPresent());
-        assertTrue(resNeg.get().abstention());
-        assertEquals(0, resNeg.get().stars());
+        assertFalse(resNull.isPresent());
+        assertFalse(resZero.isPresent());
+        assertFalse(resNeg.isPresent());
     }
 
     @Test
     @DisplayName("parse with explicit abstention true ignores stars and treats as abstention")
     void parse_whenExplicitAbstentionTrue_treatsAsAbstention() throws Exception {
         // GIVEN
-        JsonNode payload = objectMapper.readTree("{\"course_id\":\"COH-1\",\"dimension\":\"COURSE\",\"stars\":5,\"abstention\":true}");
+        JsonNode payload = objectMapper.readTree(
+                "{\"course_id\":\"COH-1\",\"dimension\":\"COURSE\",\"stars\":5,\"abstention\":true}");
 
         // WHEN
-        Optional<SurveySubmittedParser.SurveyAnswered> result = parser.parse(payload);
+        Optional<SurveyAnswered> result = parser.parse(payload);
 
         // THEN
         assertTrue(result.isPresent());
@@ -156,7 +171,10 @@ class SurveySubmittedParserTest {
         // GIVEN
         JsonNode arrayNode = objectMapper.readTree("[\"item1\"]");
 
-        // WHEN / THEN
-        assertFalse(parser.parse(arrayNode).isPresent());
+        // WHEN
+        Optional<SurveyAnswered> result = parser.parse(arrayNode);
+
+        // THEN
+        assertFalse(result.isPresent());
     }
 }

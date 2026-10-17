@@ -1,20 +1,26 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.ingestion;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveySubmittedPayload;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
 
 /**
- * Parses the proposed {@code SURVEY_SUBMITTED} payload into a normalized answer.
+ * Parses proposed {@code SURVEY_SUBMITTED} payload into normalized answer.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class SurveySubmittedParser {
+
+    /** Minimum allowed star rating. */
+    public static final int MIN_STARS = 1;
 
     /** Maximum allowed star rating. */
     public static final int MAX_STARS = 5;
@@ -23,9 +29,11 @@ public class SurveySubmittedParser {
     private final ObjectMapper objectMapper;
 
     /**
-     * Reads a survey answer, or empty when the payload cannot be used.
+     * Reads a survey answer, or empty when payload cannot be used.
+     * Discards invalid ratings outside 1..5 without abstention.
+     *
      * @param payload raw payload of the event
-     * @return the parsed answer, or empty when incomplete or invalid
+     * @return parsed answer, or empty when incomplete or invalid
      */
     public Optional<SurveyAnswered> parse(JsonNode payload) {
         if (payload == null || payload.isNull()) {
@@ -35,22 +43,31 @@ public class SurveySubmittedParser {
         try {
             dto = objectMapper.convertValue(payload, SurveySubmittedPayload.class);
         } catch (IllegalArgumentException e) {
+            log.warn("Failed to convert SURVEY_SUBMITTED payload: {}", e.getMessage());
             return Optional.empty();
         }
         if (dto == null || dto.getCourseId() == null || dto.getCourseId().isBlank()
                 || dto.getDimension() == null || dto.getDimension().isBlank()) {
+            log.warn("SURVEY_SUBMITTED payload missing mandatory courseId or dimension");
             return Optional.empty();
         }
         SurveyDimension dimension = toDimension(dto.getDimension());
         if (dimension == null) {
+            log.warn("SURVEY_SUBMITTED payload has unknown dimension: {}", dto.getDimension());
             return Optional.empty();
         }
 
+        if (Boolean.TRUE.equals(dto.getAbstention())) {
+            return Optional.of(new SurveyAnswered(dto.getCourseId().trim(), dimension, 0, true));
+        }
+
         Integer rawStars = dto.getStars();
-        boolean abstention = Boolean.TRUE.equals(dto.getAbstention())
-                || rawStars == null || rawStars <= 0;
-        int stars = abstention ? 0 : Math.min(rawStars, MAX_STARS);
-        return Optional.of(new SurveyAnswered(dto.getCourseId().trim(), dimension, stars, abstention));
+        if (rawStars == null || rawStars < MIN_STARS || rawStars > MAX_STARS) {
+            log.warn("SURVEY_SUBMITTED payload has invalid stars ({}): discarding event", rawStars);
+            return Optional.empty();
+        }
+
+        return Optional.of(new SurveyAnswered(dto.getCourseId().trim(), dimension, rawStars, false));
     }
 
     private SurveyDimension toDimension(String raw) {
@@ -64,14 +81,4 @@ public class SurveySubmittedParser {
         }
         return null;
     }
-
-    /**
-     * Normalized answer record.
-     *
-     * @param courseId course identifier
-     * @param dimension survey dimension
-     * @param stars clamped stars 1 to 5, or 0 if abstained
-     * @param abstention whether the student abstained
-     */
-    public record SurveyAnswered(String courseId, SurveyDimension dimension, int stars, boolean abstention) { }
 }
