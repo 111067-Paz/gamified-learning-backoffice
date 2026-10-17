@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
+import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.Collection;
@@ -12,6 +13,7 @@ import java.util.Optional;
  * switched on. It knows nobody, so the exports fall back to anonymous labels.
  */
 @Component
+@NoArgsConstructor
 public class NoOpExportNameResolver implements ExportNameResolver {
 
     /**
