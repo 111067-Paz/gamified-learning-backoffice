@@ -1,4 +1,4 @@
-package ar.edu.utn.frc.tup.p4.reporting.dtos.events;
+package ar.edu.utn.frc.tup.p4.reporting.services.ingestion;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 

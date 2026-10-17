@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.ingestion;
 
-import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveySubmittedPayload;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -43,17 +42,17 @@ public class SurveySubmittedParser {
         try {
             dto = objectMapper.convertValue(payload, SurveySubmittedPayload.class);
         } catch (IllegalArgumentException e) {
-            log.warn("Failed to convert SURVEY_SUBMITTED payload: {}", e.getMessage());
+            log.debug("Failed to convert SURVEY_SUBMITTED payload: {}", e.getMessage());
             return Optional.empty();
         }
         if (dto == null || dto.getCourseId() == null || dto.getCourseId().isBlank()
                 || dto.getDimension() == null || dto.getDimension().isBlank()) {
-            log.warn("SURVEY_SUBMITTED payload missing mandatory courseId or dimension");
+            log.debug("SURVEY_SUBMITTED payload missing mandatory courseId or dimension");
             return Optional.empty();
         }
         SurveyDimension dimension = toDimension(dto.getDimension());
         if (dimension == null) {
-            log.warn("SURVEY_SUBMITTED payload has unknown dimension: {}", dto.getDimension());
+            log.debug("SURVEY_SUBMITTED payload has unknown dimension: {}", dto.getDimension());
             return Optional.empty();
         }
 
@@ -63,7 +62,7 @@ public class SurveySubmittedParser {
 
         Integer rawStars = dto.getStars();
         if (rawStars == null || rawStars < MIN_STARS || rawStars > MAX_STARS) {
-            log.warn("SURVEY_SUBMITTED payload has invalid stars ({}): discarding event", rawStars);
+            log.debug("SURVEY_SUBMITTED payload has invalid stars ({}): discarding event", rawStars);
             return Optional.empty();
         }
 

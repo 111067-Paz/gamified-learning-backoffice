@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.ingestion;
 
-import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

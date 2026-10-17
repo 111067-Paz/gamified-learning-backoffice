@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.repositories;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummaryId;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -38,74 +39,26 @@ public interface SurveySummaryRepository extends JpaRepository<SurveySummary, Su
     List<SurveySummary> findByDimensionOrderByCourseIdAsc(SurveyDimension dimension);
 
     /**
-     * Atomically increments one-star counter for a course and dimension.
-     *
-     * @param courseId course identifier
-     * @param dimension survey dimension
-     * @return number of updated rows
+     * Atomically upserts aggregate counts for a survey answer.
+     * @param answered normalized survey answer
+     * @return number of affected rows
      */
-    @Modifying
-    @Query("UPDATE SurveySummary s SET s.oneStar = s.oneStar + 1 "
-            + "WHERE s.courseId = :courseId AND s.dimension = :dimension")
-    int incrementOneStar(@Param("courseId") String courseId, @Param("dimension") SurveyDimension dimension);
-
-    /**
-     * Atomically increments two-star counter for a course and dimension.
-     *
-     * @param courseId course identifier
-     * @param dimension survey dimension
-     * @return number of updated rows
-     */
-    @Modifying
-    @Query("UPDATE SurveySummary s SET s.twoStars = s.twoStars + 1 "
-            + "WHERE s.courseId = :courseId AND s.dimension = :dimension")
-    int incrementTwoStars(@Param("courseId") String courseId, @Param("dimension") SurveyDimension dimension);
-
-    /**
-     * Atomically increments three-star counter for a course and dimension.
-     *
-     * @param courseId course identifier
-     * @param dimension survey dimension
-     * @return number of updated rows
-     */
-    @Modifying
-    @Query("UPDATE SurveySummary s SET s.threeStars = s.threeStars + 1 "
-            + "WHERE s.courseId = :courseId AND s.dimension = :dimension")
-    int incrementThreeStars(@Param("courseId") String courseId, @Param("dimension") SurveyDimension dimension);
-
-    /**
-     * Atomically increments four-star counter for a course and dimension.
-     *
-     * @param courseId course identifier
-     * @param dimension survey dimension
-     * @return number of updated rows
-     */
-    @Modifying
-    @Query("UPDATE SurveySummary s SET s.fourStars = s.fourStars + 1 "
-            + "WHERE s.courseId = :courseId AND s.dimension = :dimension")
-    int incrementFourStars(@Param("courseId") String courseId, @Param("dimension") SurveyDimension dimension);
-
-    /**
-     * Atomically increments five-star counter for a course and dimension.
-     *
-     * @param courseId course identifier
-     * @param dimension survey dimension
-     * @return number of updated rows
-     */
-    @Modifying
-    @Query("UPDATE SurveySummary s SET s.fiveStars = s.fiveStars + 1 "
-            + "WHERE s.courseId = :courseId AND s.dimension = :dimension")
-    int incrementFiveStars(@Param("courseId") String courseId, @Param("dimension") SurveyDimension dimension);
-
-    /**
-     * Atomically increments abstentions counter for a course and dimension.
-     *
-     * @param courseId course identifier
-     * @param dimension survey dimension
-     * @return number of updated rows
-     */
-    @Modifying
-    @Query("UPDATE SurveySummary s SET s.abstentions = s.abstentions + 1 "
-            + "WHERE s.courseId = :courseId AND s.dimension = :dimension")
-    int incrementAbstentions(@Param("courseId") String courseId, @Param("dimension") SurveyDimension dimension);
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query(value = "INSERT INTO reporting.survey_summary "
+            + "(course_id, dimension, one_star, two_stars, three_stars, four_stars, five_stars, abstentions, survey_closed) "
+            + "VALUES (:#{#answered.courseId}, :#{#answered.dimension.name()}, "
+            + ":#{!#answered.abstention && #answered.stars == 1 ? 1 : 0}, "
+            + ":#{!#answered.abstention && #answered.stars == 2 ? 1 : 0}, "
+            + ":#{!#answered.abstention && #answered.stars == 3 ? 1 : 0}, "
+            + ":#{!#answered.abstention && #answered.stars == 4 ? 1 : 0}, "
+            + ":#{!#answered.abstention && #answered.stars == 5 ? 1 : 0}, "
+            + ":#{#answered.abstention ? 1 : 0}, false) "
+            + "ON CONFLICT (course_id, dimension) DO UPDATE SET "
+            + "one_star = reporting.survey_summary.one_star + EXCLUDED.one_star, "
+            + "two_stars = reporting.survey_summary.two_stars + EXCLUDED.two_stars, "
+            + "three_stars = reporting.survey_summary.three_stars + EXCLUDED.three_stars, "
+            + "four_stars = reporting.survey_summary.four_stars + EXCLUDED.four_stars, "
+            + "five_stars = reporting.survey_summary.five_stars + EXCLUDED.five_stars, "
+            + "abstentions = reporting.survey_summary.abstentions + EXCLUDED.abstentions", nativeQuery = true)
+    int upsertAnswer(@Param("answered") SurveyAnswered answered);
 }

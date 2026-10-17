@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
-import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveyAnswered;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
@@ -131,8 +131,7 @@ public class CourseEventConsumer {
         if (parsed.isPresent()) {
             surveyIngestion.record(parsed.get());
         } else {
-            log.warn("Discarded invalid or unparseable SURVEY_SUBMITTED payload for eventId={}: {}",
-                    eventId, payload);
+            log.warn("Discarded unparseable SURVEY_SUBMITTED payload for eventId={}", eventId);
         }
     }
 }

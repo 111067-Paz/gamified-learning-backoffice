@@ -1,12 +1,12 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
-import ar.edu.utn.frc.tup.p4.reporting.dtos.events.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -102,10 +102,13 @@ class CourseEventConsumerTest {
         // GIVEN
         when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
+        ConsumerRecord<String, String> eventRecord = record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE);
 
-        // WHEN / THEN
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE)))
-                .doesNotThrowAnyException();
+        // WHEN
+        courseEventConsumer.onCourseEvent(eventRecord);
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess(anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -113,10 +116,13 @@ class CourseEventConsumerTest {
     void onCourseEvent_duplicateEventId_doesNotThrow() {
         // GIVEN
         when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        ConsumerRecord<String, String> duplicateRecord = record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE);
 
-        // WHEN / THEN
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE)))
-                .doesNotThrowAnyException();
+        // WHEN
+        courseEventConsumer.onCourseEvent(duplicateRecord);
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess(anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -126,8 +132,7 @@ class CourseEventConsumerTest {
         ConsumerRecord<String, String> malformedRecord = record(null, MALFORMED_ENVELOPE);
 
         // WHEN
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(malformedRecord))
-                .doesNotThrowAnyException();
+        courseEventConsumer.onCourseEvent(malformedRecord);
 
         // THEN
         verifyNoInteractions(processedEventRegistry);
@@ -141,8 +146,7 @@ class CourseEventConsumerTest {
         ConsumerRecord<String, String> missingTypeRecord = record(null, MISSING_EVENT_TYPE);
 
         // WHEN
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(missingTypeRecord))
-                .doesNotThrowAnyException();
+        courseEventConsumer.onCourseEvent(missingTypeRecord);
 
         // THEN
         verifyNoInteractions(processedEventRegistry);
@@ -156,8 +160,7 @@ class CourseEventConsumerTest {
         ConsumerRecord<String, String> missingIdRecord = record(null, MISSING_EVENT_ID);
 
         // WHEN
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(missingIdRecord))
-                .doesNotThrowAnyException();
+        courseEventConsumer.onCourseEvent(missingIdRecord);
 
         // THEN
         verifyNoInteractions(processedEventRegistry);
