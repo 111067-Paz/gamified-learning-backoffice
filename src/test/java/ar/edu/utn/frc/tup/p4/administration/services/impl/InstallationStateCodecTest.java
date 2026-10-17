@@ -20,10 +20,15 @@ class InstallationStateCodecTest {
 
     @Test
     @DisplayName("generate returns a URL-safe state of 256 bits that never repeats")
-    void generate_returnsUrlSafeUniqueStates() {
+    void generate_twoInvocations_returnsUrlSafeUniqueStates() {
+        // GIVEN
+        // A codec with no prior state
+
+        // WHEN
         String first = codec.generate();
         String second = codec.generate();
 
+        // THEN
         assertTrue(first.matches("[A-Za-z0-9_-]{43}"), "32 bytes in unpadded base64url are 43 characters");
         assertNotEquals(first, second);
     }
@@ -31,8 +36,15 @@ class InstallationStateCodecTest {
     @Test
     @DisplayName("hash is a deterministic SHA-256 hex that does not contain the input")
     void hash_knownVector_matchesSha256() {
-        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", codec.hash("abc"));
-        assertEquals(codec.hash("abc"), codec.hash("abc"));
-        assertNotEquals(codec.hash("abc"), codec.hash("abd"));
+        // GIVEN
+        String input = "abc";
+
+        // WHEN
+        String hashed = codec.hash(input);
+
+        // THEN
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hashed);
+        assertEquals(hashed, codec.hash(input));
+        assertNotEquals(hashed, codec.hash("abd"));
     }
 }
