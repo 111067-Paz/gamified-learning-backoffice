@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
-import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.CourseParameterDefaultDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.CourseParameterService;
@@ -141,7 +141,7 @@ class CourseParameterControllerSecurityTest {
     void getCourseDefault_adminRole_allows() {
         // GIVEN
         authenticateWith("ROLE_ADMIN");
-        when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new ParameterResponseDto());
+        when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new CourseParameterDefaultDto());
 
         // WHEN / THEN
         assertDoesNotThrow(() -> controller.getCourseDefault("PAR-12"));
@@ -153,7 +153,7 @@ class CourseParameterControllerSecurityTest {
     void getCourseDefault_serviceWithReadScope_allows() {
         // GIVEN
         authenticateWith("ROLE_MS", "backoffice.parameters.read");
-        when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new ParameterResponseDto());
+        when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new CourseParameterDefaultDto());
 
         // WHEN / THEN
         assertDoesNotThrow(() -> controller.getCourseDefault("PAR-12"));
@@ -164,7 +164,7 @@ class CourseParameterControllerSecurityTest {
     void getCourseDefault_professorRole_allows() {
         // GIVEN
         authenticateWith("ROLE_PROFESSOR");
-        when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new ParameterResponseDto());
+        when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new CourseParameterDefaultDto());
 
         // WHEN / THEN
         assertDoesNotThrow(() -> controller.getCourseDefault("PAR-12"));
@@ -175,7 +175,7 @@ class CourseParameterControllerSecurityTest {
     void getCourseDefault_serviceWithLegacyScope_allows() {
         // GIVEN
         authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
-        when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new ParameterResponseDto());
+        when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new CourseParameterDefaultDto());
 
         // WHEN / THEN
         assertDoesNotThrow(() -> controller.getCourseDefault("PAR-12"));

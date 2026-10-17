@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.CourseParameterDefaultDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
@@ -53,7 +54,7 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     /** {@inheritDoc} */
     @Override
     @Transactional(readOnly = true)
-    public List<ParameterResponseDto> getCourseDefaults() {
+    public List<CourseParameterDefaultDto> getCourseDefaults() {
         List<ParameterDefinition> definitions = parameterDefinitionRepository
                 .findByParameterTypeAndStatusOrderByParamKeyAsc(COURSE_TYPE, STATUS_ACTIVE);
         if (definitions.isEmpty()) {
@@ -72,7 +73,7 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     /** {@inheritDoc} */
     @Override
     @Transactional(readOnly = true)
-    public ParameterResponseDto getCourseDefault(String paramKey) {
+    public CourseParameterDefaultDto getCourseDefault(String paramKey) {
         ParameterDefinition definition = findCourseDefinition(paramKey);
         GlobalParameter global = globalParameterRepository.findByParamKey(paramKey)
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
@@ -117,8 +118,18 @@ public class CourseParameterServiceImpl implements CourseParameterService {
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
     }
 
-    private ParameterResponseDto toCourseDefault(ParameterDefinition definition, GlobalParameter global) {
-        ParameterResponseDto dto = parameterMapper.toDto(global);
+    private CourseParameterDefaultDto toCourseDefault(ParameterDefinition definition, GlobalParameter global) {
+        ParameterResponseDto base = parameterMapper.toDto(global);
+        CourseParameterDefaultDto dto = new CourseParameterDefaultDto();
+        dto.setKey(base.getKey());
+        dto.setName(base.getName());
+        dto.setDescription(base.getDescription());
+        dto.setValue(base.getValue());
+        dto.setVersion(base.getVersion());
+        dto.setStatus(base.getStatus());
+        dto.setValueType(base.getValueType());
+        dto.setConsumers(base.getConsumers());
+        dto.setUpdatedAt(base.getUpdatedAt());
         dto.setParameterType(definition.getParameterType());
         dto.setConstraints(definition.getValidationRules());
         return dto;

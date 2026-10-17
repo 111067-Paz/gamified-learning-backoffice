@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
-import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.CourseParameterDefaultDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -49,12 +50,21 @@ class CourseParameterControllerTest {
                 .build();
     }
 
+    private CourseParameterDefaultDto courseDefault() {
+        CourseParameterDefaultDto dto = new CourseParameterDefaultDto();
+        dto.setKey("PAR-12");
+        dto.setVersion(4);
+        dto.setValueType("OBJECT");
+        dto.setParameterType("COURSE");
+        dto.setConstraints(Map.of("min", 1, "max", 10));
+        return dto;
+    }
+
     @Test
     @DisplayName("GET course-defaults returns 200 with snake_case fields")
     void getCourseDefaults_courseParameters_returnsOkSnakeCase() throws Exception {
         // GIVEN
-        ParameterResponseDto dto = ParameterResponseDto.builder()
-                .key("PAR-12").version(4).valueType("OBJECT").parameterType("COURSE").build();
+        CourseParameterDefaultDto dto = courseDefault();
         when(courseParameterService.getCourseDefaults()).thenReturn(List.of(dto));
 
         // WHEN / THEN
@@ -62,7 +72,9 @@ class CourseParameterControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].key").value("PAR-12"))
                 .andExpect(jsonPath("$[0].value_type").value("OBJECT"))
-                .andExpect(jsonPath("$[0].parameter_type").value("COURSE"));
+                .andExpect(jsonPath("$[0].parameter_type").value("COURSE"))
+                .andExpect(jsonPath("$[0].constraints.min").value(1))
+                .andExpect(jsonPath("$[0].constraints.max").value(10));
     }
 
     @Test
@@ -70,12 +82,14 @@ class CourseParameterControllerTest {
     void getCourseDefault_courseKey_returnsOk() throws Exception {
         // GIVEN
         when(courseParameterService.getCourseDefault("PAR-12"))
-                .thenReturn(ParameterResponseDto.builder().key("PAR-12").parameterType("COURSE").build());
+                .thenReturn(courseDefault());
 
         // WHEN / THEN
         mockMvc.perform(get(BASE_URL + "/course-defaults/PAR-12"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.key").value("PAR-12"));
+                .andExpect(jsonPath("$.key").value("PAR-12"))
+                .andExpect(jsonPath("$.parameter_type").value("COURSE"))
+                .andExpect(jsonPath("$.constraints.max").value(10));
     }
 
     @Test

@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
-import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.CourseParameterDefaultDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.CourseParameterService;
@@ -60,7 +60,7 @@ public class CourseParameterController {
     })
     @GetMapping("/course-defaults")
     @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
-    public List<ParameterResponseDto> getCourseDefaults() {
+    public List<CourseParameterDefaultDto> getCourseDefaults() {
         return courseParameterService.getCourseDefaults();
     }
 
@@ -83,7 +83,7 @@ public class CourseParameterController {
     })
     @GetMapping("/course-defaults/{key}")
     @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
-    public ParameterResponseDto getCourseDefault(
+    public CourseParameterDefaultDto getCourseDefault(
             @Parameter(description = KEY_DESCRIPTION, example = "PAR-12")
             @PathVariable("key") String key) {
         return courseParameterService.getCourseDefault(key);

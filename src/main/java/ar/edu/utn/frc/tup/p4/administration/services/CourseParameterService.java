@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services;
 
-import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.CourseParameterDefaultDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 
 import java.util.List;
@@ -16,7 +16,7 @@ public interface CourseParameterService {
      *
      * @return course parameters, never containing SYSTEM ones
      */
-    List<ParameterResponseDto> getCourseDefaults();
+    List<CourseParameterDefaultDto> getCourseDefaults();
 
     /**
      * Gets one course parameter with its current global value.
@@ -25,7 +25,7 @@ public interface CourseParameterService {
      * @return the course parameter
      * @throws ParameterNotFoundException if the key does not exist or is a SYSTEM parameter
      */
-    ParameterResponseDto getCourseDefault(String paramKey);
+    CourseParameterDefaultDto getCourseDefault(String paramKey);
 
     /**
      * Validates a candidate override value without persisting anything.

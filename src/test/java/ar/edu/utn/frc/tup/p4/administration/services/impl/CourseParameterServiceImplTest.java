@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.CourseParameterDefaultDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
@@ -85,13 +86,14 @@ class CourseParameterServiceImplTest {
         when(parameterMapper.toDto(global2)).thenReturn(ParameterResponseDto.builder().key("PAR-12").version(4).build());
 
         // WHEN
-        List<ParameterResponseDto> result = service.getCourseDefaults();
+        List<CourseParameterDefaultDto> result = service.getCourseDefaults();
 
         // THEN
         assertEquals(2, result.size());
         assertEquals("PAR-01", result.get(0).getKey());
         assertEquals("PAR-12", result.get(1).getKey());
         assertEquals("COURSE", result.get(0).getParameterType());
+        assertEquals(Map.of("min", 1, "max", 10), result.get(0).getConstraints());
         verify(parameterDefinitionRepository).findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "ACTIVE");
     }
 
@@ -104,7 +106,7 @@ class CourseParameterServiceImplTest {
         when(globalParameterRepository.findByParamKeyIn(List.of(KEY))).thenReturn(List.of());
 
         // WHEN
-        List<ParameterResponseDto> result = service.getCourseDefaults();
+        List<CourseParameterDefaultDto> result = service.getCourseDefaults();
 
         // THEN
         assertTrue(result.isEmpty());
@@ -119,7 +121,7 @@ class CourseParameterServiceImplTest {
                 .thenReturn(List.of());
 
         // WHEN
-        List<ParameterResponseDto> result = service.getCourseDefaults();
+        List<CourseParameterDefaultDto> result = service.getCourseDefaults();
 
         // THEN
         assertTrue(result.isEmpty());
@@ -136,7 +138,7 @@ class CourseParameterServiceImplTest {
         when(parameterMapper.toDto(global)).thenReturn(ParameterResponseDto.builder().key(KEY).version(4).build());
 
         // WHEN
-        ParameterResponseDto result = service.getCourseDefault(KEY);
+        CourseParameterDefaultDto result = service.getCourseDefault(KEY);
 
         // THEN
         assertEquals(KEY, result.getKey());
