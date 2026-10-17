@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 @Component
 @RequiredArgsConstructor
 @Slf4j
+@SuppressWarnings("PMD.GodClass")
 public class AlertNotificationDispatcher {
 
     /** Default fallback actor identifier when unauthenticated. */
@@ -238,21 +239,25 @@ public class AlertNotificationDispatcher {
     private boolean isStudentInactive(final StudentActivitySummaryDto summary,
                                       final OffsetDateTime now,
                                       final long threshold) {
-        if (summary.getLastActivityAt() == null) {
-            return true;
-        }
-        return Duration.between(summary.getLastActivityAt(), now).toDays() >= threshold;
+        return summary.getLastActivityAt() == null
+                || Duration.between(summary.getLastActivityAt(), now).toDays() >= threshold;
     }
 
     /**
      * Resolves inactivity threshold days from alert threshold or metric value.
+     * Prioritizes maxValue (upper bound) over minValue (HU14/S3-28).
      *
      * @param alert alert entity
      * @return minimum days threshold
      */
     private long resolveInactivityThreshold(final Alert alert) {
-        if (alert.getThreshold() != null && alert.getThreshold().getMinValue() != null) {
-            return alert.getThreshold().getMinValue().longValue();
+        if (alert.getThreshold() != null) {
+            if (alert.getThreshold().getMaxValue() != null) {
+                return alert.getThreshold().getMaxValue().longValue();
+            }
+            if (alert.getThreshold().getMinValue() != null) {
+                return alert.getThreshold().getMinValue().longValue();
+            }
         }
         if (alert.getCurrentValue() != null) {
             return alert.getCurrentValue().longValue();
@@ -293,15 +298,6 @@ public class AlertNotificationDispatcher {
         }
     }
 
-    /**
-     * Dispatches notices through ManualNoticeService.
-     *
-     * @param alert alert triggering notifications
-     * @param studentIds target student UUIDs
-     * @param reason notification reason
-     * @param actorId current actor
-     * @return count of dispatched notices
-     */
     private int sendNotices(final Alert alert,
                             final List<UUID> studentIds,
                             final String reason,

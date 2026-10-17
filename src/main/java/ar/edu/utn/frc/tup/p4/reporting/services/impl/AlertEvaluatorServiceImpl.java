@@ -220,6 +220,11 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only active alerts can be notified");
         }
 
+        if (alert.getCourseId() == null || alert.getCourseId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Alert must be associated with a course to notify students");
+        }
+
         if (alert.getNotifiedAt() != null) {
             throw new BusinessConflictException(
                     "Alert has already been notified on " + alert.getNotifiedAt());

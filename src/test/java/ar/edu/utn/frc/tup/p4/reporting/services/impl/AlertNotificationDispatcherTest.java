@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.notices.ManualNoticeRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.notices.ManualNoticeResultDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualNoticeService;
@@ -330,27 +331,99 @@ class AlertNotificationDispatcherTest {
     }
 
     @Test
-    @DisplayName("dispatchAlertNotifications: invalid student UUID string in cohort is ignored")
+    @DisplayName("dispatchAlertNotifications: invalid student UUID string in cohort is ignored gracefully")
     void dispatchAlertNotifications_invalidUuidInCohort_ignoredGracefully() {
         // GIVEN
+        final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
-        alert.setId(UUID.randomUUID());
+        alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
 
+        final UUID validStudentId = UUID.randomUUID();
+        final StudentActivitySummaryDto validSummary = StudentActivitySummaryDto.builder()
+                .studentId(validStudentId.toString())
+                .riskLevel(RiskLevel.RED)
+                .build();
         final StudentActivitySummaryDto invalidSummary = StudentActivitySummaryDto.builder()
                 .studentId("not-a-valid-uuid")
                 .riskLevel(RiskLevel.RED)
                 .build();
 
-        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(invalidSummary));
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(validSummary, invalidSummary));
+        when(manualNoticeService.notify(any(), any(), any()))
+                .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
-        final Executable action = () -> dispatcher.dispatchAlertNotifications(alert, null);
+        final int count = dispatcher.dispatchAlertNotifications(alert, null);
 
         // THEN
-        final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
-        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertEquals(1, count);
+        verify(manualNoticeService, times(1)).notify(
+                any(ManualNoticeRequestDto.class),
+                eq("alert-" + alertId + "-student-" + validStudentId),
+                eq("system")
+        );
+    }
+
+    @Test
+    @DisplayName("dispatchAlertNotifications: INACTIVITY_DAYS resolves threshold from maxValue")
+    void dispatchAlertNotifications_inactivityThresholdFromMaxValue_dispatchesNotices() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setMaxValue(BigDecimal.valueOf(7));
+        threshold.setMinValue(null);
+
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setCourseId(COURSE_ID);
+        alert.setIndicator(AlertIndicator.INACTIVITY_DAYS);
+        alert.setThreshold(threshold);
+        alert.setCurrentValue(BigDecimal.valueOf(35));
+
+        final UUID overdueStudentId = UUID.randomUUID();
+        final UUID recentStudentId = UUID.randomUUID();
+        final StudentActivitySummaryDto overdueSummary = StudentActivitySummaryDto.builder()
+                .studentId(overdueStudentId.toString())
+                .lastActivityAt(OffsetDateTime.now(ZoneOffset.UTC).minusDays(8))
+                .build();
+        final StudentActivitySummaryDto recentSummary = StudentActivitySummaryDto.builder()
+                .studentId(recentStudentId.toString())
+                .lastActivityAt(OffsetDateTime.now(ZoneOffset.UTC).minusDays(6))
+                .build();
+
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(overdueSummary, recentSummary));
+        when(manualNoticeService.notify(any(), any(), any()))
+                .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
+
+        // WHEN
+        final int count = dispatcher.dispatchAlertNotifications(alert, null);
+
+        // THEN
+        assertEquals(1, count);
+        verify(manualNoticeService).notify(
+                any(ManualNoticeRequestDto.class),
+                eq("alert-" + alertId + "-student-" + overdueStudentId),
+                eq("system")
+        );
+    }
+
+    @Test
+    @DisplayName("resolveCurrentActor: username exceeding 64 characters is truncated to 64")
+    void resolveCurrentActor_longActorName_truncatedTo64Characters() {
+        // GIVEN
+        final String longUsername = "a".repeat(100);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(longUsername, "pwd")
+        );
+
+        // WHEN
+        final String resolved = dispatcher.resolveCurrentActor();
+
+        // THEN
+        assertEquals(64, resolved.length());
+        assertEquals("a".repeat(64), resolved);
     }
 
     @Test
