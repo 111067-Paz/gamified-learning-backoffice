@@ -24,10 +24,25 @@ import lombok.Setter;
 public class ParameterDefinitionRequestDto {
 
     /**
+     * Maximum character length allowed for parameter keys.
+     */
+    public static final int KEY_MAX_LENGTH = 50;
+
+    /**
+     * Maximum character length allowed for parameter names.
+     */
+    public static final int NAME_MAX_LENGTH = 100;
+
+    /**
+     * Maximum character length allowed for owner microservice identifier.
+     */
+    public static final int OWNER_MAX_LENGTH = 50;
+
+    /**
      * Unique parameter key identifier.
      */
     @NotBlank(message = "param_key cannot be blank")
-    @Size(max = 50, message = "param_key must not exceed 50 characters")
+    @Size(max = KEY_MAX_LENGTH, message = "param_key must not exceed 50 characters")
     @Pattern(regexp = "^[a-zA-Z0-9_.-]+$", message = "param_key must contain only letters, digits, dots, dashes or underscores")
     @Schema(description = "Unique parameter key identifier", example = "t10.unit.characters_limit")
     @JsonProperty("param_key")
@@ -37,7 +52,7 @@ public class ParameterDefinitionRequestDto {
      * Human-readable name.
      */
     @NotBlank(message = "name cannot be blank")
-    @Size(max = 100, message = "name must not exceed 100 characters")
+    @Size(max = NAME_MAX_LENGTH, message = "name must not exceed 100 characters")
     @Schema(description = "Human-readable descriptive name", example = "Character limit per unit")
     private String name;
 
@@ -51,7 +66,7 @@ public class ParameterDefinitionRequestDto {
      * Owning or target microservice.
      */
     @NotBlank(message = "owner_microservice cannot be blank")
-    @Size(max = 50, message = "owner_microservice must not exceed 50 characters")
+    @Size(max = OWNER_MAX_LENGTH, message = "owner_microservice must not exceed 50 characters")
     @Schema(description = "Owning microservice", example = "T10_ROADMAP")
     @JsonProperty("owner_microservice")
     private String ownerMicroservice;

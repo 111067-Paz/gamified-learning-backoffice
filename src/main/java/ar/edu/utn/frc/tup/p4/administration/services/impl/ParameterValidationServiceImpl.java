@@ -18,9 +18,16 @@ import java.util.List;
  */
 @Service
 @RequiredArgsConstructor
-public class ParameterValidationServiceImpl implements ParameterValidationService {
+public final class ParameterValidationServiceImpl implements ParameterValidationService {
 
+    /**
+     * Injected list of available parameter validation strategies.
+     */
     private final List<ParameterValidationStrategy> strategies;
+
+    /**
+     * Repository for querying parameter definitions metadata.
+     */
     private final ParameterDefinitionRepository parameterDefinitionRepository;
 
     @Override

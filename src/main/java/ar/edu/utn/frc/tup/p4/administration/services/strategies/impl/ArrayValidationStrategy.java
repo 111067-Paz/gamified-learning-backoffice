@@ -19,8 +19,11 @@ import java.util.Optional;
  * Enforces list data type, element boundaries and structural rules like email domains.
  */
 @Component
-public class ArrayValidationStrategy implements ParameterValidationStrategy {
+public final class ArrayValidationStrategy implements ParameterValidationStrategy {
 
+    /**
+     * Default field name for validation error reports.
+     */
     private static final String FIELD_NAME = "value";
 
     @Override

@@ -26,11 +26,26 @@ import java.util.List;
  */
 @Service
 @RequiredArgsConstructor
-public class ParameterDefinitionServiceImpl implements ParameterDefinitionService {
+public final class ParameterDefinitionServiceImpl implements ParameterDefinitionService {
 
+    /**
+     * Repository for accessing parameter definitions metadata.
+     */
     private final ParameterDefinitionRepository parameterDefinitionRepository;
+
+    /**
+     * Repository for accessing runtime global parameter entities.
+     */
     private final GlobalParameterRepository globalParameterRepository;
+
+    /**
+     * Repository for writing immutable parameter history audits.
+     */
     private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
+
+    /**
+     * Engine for validating parameter candidate values against defined rules.
+     */
     private final ParameterValidationService parameterValidationService;
 
     @Override

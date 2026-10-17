@@ -33,6 +33,9 @@ import java.util.List;
 @Tag(name = "Parameter Definitions", description = "Dynamic catalog and creation of parameter definitions")
 public class ParameterDefinitionController {
 
+    /**
+     * Service handling parameter definitions catalog and validation.
+     */
     private final ParameterDefinitionService parameterDefinitionService;
 
     /**

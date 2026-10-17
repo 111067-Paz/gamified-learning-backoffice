@@ -17,8 +17,11 @@ import java.util.Optional;
  * Enforces whole numbers and optional min/max boundaries.
  */
 @Component
-public class IntegerValidationStrategy implements ParameterValidationStrategy {
+public final class IntegerValidationStrategy implements ParameterValidationStrategy {
 
+    /**
+     * Default field name for validation error reports.
+     */
     private static final String FIELD_NAME = "value";
 
     @Override
@@ -89,6 +92,9 @@ public class IntegerValidationStrategy implements ParameterValidationStrategy {
     }
 
     private static class NumberExtractionException extends RuntimeException {
+        /**
+         * Stable validation error code.
+         */
         private final String errorCode;
 
         NumberExtractionException(String errorCode, String message) {

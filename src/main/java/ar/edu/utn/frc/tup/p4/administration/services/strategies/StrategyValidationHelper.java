@@ -13,6 +13,9 @@ import java.util.Optional;
  */
 public final class StrategyValidationHelper {
 
+    /**
+     * Shared ObjectMapper instance for converting rules objects into typed Maps.
+     */
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private StrategyValidationHelper() {
