@@ -1,9 +1,9 @@
 -- ============================================================================
--- V34__parameter_definitions.sql
+-- V35__parameter_definitions.sql
 -- Catálogo dinámico de parámetros (Metadata), clasificación COURSE / SYSTEM y
 -- alineación con el modelo híbrido acordado con Tema 02 (Cursos).
 --
--- Tarea: Sprint 3 / SL-02 (Team Member 05)
+-- Tarea: Sprint 3 / S3-01 (Team Member 05)
 -- Referencias:
 --   - acuerdo-integracion-t02-cursos-parametros.md v2 (modelo híbrido)
 --   - propuesta-motor-dinamico-parametros.md
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS administration.parameter_definition (
     description TEXT,
     owner_microservice VARCHAR(50) NOT NULL,
     parameter_type VARCHAR(20) NOT NULL CHECK (parameter_type IN ('COURSE', 'SYSTEM')),
-    value_type VARCHAR(20) NOT NULL CHECK (value_type IN ('INTEGER', 'DECIMAL', 'BOOLEAN', 'STRING', 'OBJECT')),
+    value_type VARCHAR(20) NOT NULL CHECK (value_type IN ('INTEGER', 'DECIMAL', 'BOOLEAN', 'STRING', 'OBJECT', 'ARRAY')),
     validation_rules JSONB,
     default_value JSONB NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'DEPRECATED')),
@@ -156,7 +156,12 @@ VALUES
     ('PAR-24', 'Timeout de sesión', 'Minutos de inactividad para cerrar la sesión',
      'T01_USERS', 'SYSTEM', 'INTEGER',
      '{"min": 1}'::jsonb,
-     '30'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP)
+     '30'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP),
+
+    ('PAR-26', 'Dominios de mail institucional', 'Dominios de mail institucional aceptados en el auto-registro de usuarios',
+     'T01_USERS', 'SYSTEM', 'ARRAY',
+     '{"type": "array", "min_items": 1, "rule": "email_domains"}'::jsonb,
+     '["frc.utn.edu.ar"]'::jsonb, 'ACTIVE', 'SYSTEM_SEED', CURRENT_TIMESTAMP)
 ON CONFLICT (param_key) DO UPDATE SET
     parameter_type = EXCLUDED.parameter_type,
     owner_microservice = EXCLUDED.owner_microservice,
@@ -176,5 +181,6 @@ SET parameter_type = 'SYSTEM'
 WHERE param_key IN (
     'PAR-06', 'PAR-07', 'PAR-10', 'PAR-11', 'PAR-14',
     'PAR-15', 'PAR-16', 'PAR-17', 'PAR-18', 'PAR-22',
-    'PAR-23', 'PAR-24'
+    'PAR-23', 'PAR-24', 'PAR-26'
 );
+
