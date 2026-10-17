@@ -462,4 +462,66 @@ class AlertThresholdValidatorTest {
         final IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, call);
         assertEquals("Minimum value cannot be negative", ex.getMessage());
     }
+
+    @Test
+    @DisplayName("validateRequest: duration less than 15 throws IllegalArgumentException")
+    void validateRequest_durationLessThan15_throwsException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .minValue(BigDecimal.valueOf(10))
+                .durationMinutes(10)
+                .build();
+
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
+        final IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, call);
+        assertEquals("Duration minutes must be at least 15 and a multiple of 15", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("validateRequest: duration not multiple of 15 throws IllegalArgumentException")
+    void validateRequest_durationNotMultipleOf15_throwsException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .minValue(BigDecimal.valueOf(10))
+                .durationMinutes(20)
+                .build();
+
+        // WHEN
+        final Executable call = () -> validator.validateRequest(request);
+
+        // THEN
+        final IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, call);
+        assertEquals("Duration minutes must be at least 15 and a multiple of 15", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("validateRequest: duration null or valid multiple of 15 succeeds")
+    void validateRequest_validDuration_succeeds() {
+        // GIVEN
+        final AlertThresholdRequestDto requestNull = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .minValue(BigDecimal.valueOf(10))
+                .durationMinutes(null)
+                .build();
+        final AlertThresholdRequestDto request15 = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .minValue(BigDecimal.valueOf(10))
+                .durationMinutes(15)
+                .build();
+        final AlertThresholdRequestDto request60 = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .minValue(BigDecimal.valueOf(10))
+                .durationMinutes(60)
+                .build();
+
+        // WHEN / THEN
+        assertDoesNotThrow(() -> validator.validateRequest(requestNull));
+        assertDoesNotThrow(() -> validator.validateRequest(request15));
+        assertDoesNotThrow(() -> validator.validateRequest(request60));
+    }
 }
