@@ -62,11 +62,9 @@ public interface AlertEvaluatorService {
     List<AlertResponseDto> evaluateAll();
 
     /**
-     * Dispatches pedagogical notices to students affected by an internal alert
-     * and sets notified_at and notified_by (S3-28 / HU23).
-     *
+     * Dispatches pedagogical notices to affected students (S3-28).
      * @param alertId alert identifier
-     * @param request optional notification request with explicit student IDs and custom reason
+     * @param request optional request with student IDs and reason
      * @return updated alert response
      */
     AlertResponseDto notifyAlert(UUID alertId, AlertNotificationRequestDto request);

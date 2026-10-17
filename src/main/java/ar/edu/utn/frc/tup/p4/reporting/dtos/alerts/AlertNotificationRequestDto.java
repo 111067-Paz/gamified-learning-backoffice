@@ -13,7 +13,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Request payload for dispatching student notifications from an internal alert (S3-28 / HU23).
+ * Request payload for dispatching student notifications from an internal
+ * alert (S3-28 / HU23).
  */
 @Getter
 @Setter
@@ -28,7 +29,8 @@ public class AlertNotificationRequestDto {
 
     /**
      * Optional list of student identifiers to notify.
-     * When omitted or empty, students in risk within the alert course are notified automatically.
+     * When omitted or empty, students in risk within the alert course
+     * are notified automatically.
      */
     @JsonProperty("student_ids")
     @Schema(description = "List of student identifiers to notify. When empty, students at risk are resolved automatically.")
@@ -36,7 +38,8 @@ public class AlertNotificationRequestDto {
 
     /**
      * Optional notification reason typed by the teacher or administrator.
-     * When omitted, the alert details or indicator summary are used as default reason.
+     * When omitted, the alert details or indicator summary are used
+     * as default reason.
      */
     @Size(max = REASON_MAX_LENGTH, message = "reason must contain at most {max} characters")
     @JsonProperty("reason")

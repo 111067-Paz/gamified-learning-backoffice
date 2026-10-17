@@ -88,6 +88,10 @@ class AlertEvaluatorServiceImplTest {
     @BeforeEach
     void setUp() {
         modelMapper = new ModelMapper();
+        final AlertNotificationDispatcher alertNotificationDispatcher = new AlertNotificationDispatcher(
+                cohortSummaryQuery,
+                Optional.of(manualNoticeService)
+        );
         alertEvaluatorService = new AlertEvaluatorServiceImpl(
                 alertThresholdRepository,
                 alertRepository,
@@ -95,8 +99,7 @@ class AlertEvaluatorServiceImplTest {
                 modelMapper,
                 new AlertEvaluationEngine(alertRepository),
                 alertSystemEvaluator,
-                cohortSummaryQuery,
-                Optional.of(manualNoticeService)
+                alertNotificationDispatcher
         );
     }
 
@@ -1000,6 +1003,10 @@ class AlertEvaluatorServiceImplTest {
     @DisplayName("notifyAlert: empty ManualNoticeService optional updates alert gracefully")
     void notifyAlert_emptyManualNoticeService_updatesAlertWithoutFailing() {
         // GIVEN
+        final AlertNotificationDispatcher dispatcherWithoutNotice = new AlertNotificationDispatcher(
+                cohortSummaryQuery,
+                Optional.empty()
+        );
         final AlertEvaluatorServiceImpl serviceWithoutNotice = new AlertEvaluatorServiceImpl(
                 alertThresholdRepository,
                 alertRepository,
@@ -1007,8 +1014,7 @@ class AlertEvaluatorServiceImplTest {
                 modelMapper,
                 new AlertEvaluationEngine(alertRepository),
                 alertSystemEvaluator,
-                cohortSummaryQuery,
-                Optional.empty()
+                dispatcherWithoutNotice
         );
 
         final UUID alertId = UUID.randomUUID();

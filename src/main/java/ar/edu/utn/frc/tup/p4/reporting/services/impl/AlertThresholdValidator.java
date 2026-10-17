@@ -48,12 +48,11 @@ public class AlertThresholdValidator {
      * @param durationMinutes duration in minutes
      */
     public void validateDuration(final Integer durationMinutes) {
-        if (durationMinutes != null) {
-            if (durationMinutes < DURATION_INTERVAL_MINUTES
-                    || durationMinutes % DURATION_INTERVAL_MINUTES != 0) {
-                throw new IllegalArgumentException(
-                        "Duration minutes must be at least 15 and a multiple of 15");
-            }
+        if (durationMinutes != null
+                && (durationMinutes < DURATION_INTERVAL_MINUTES
+                || durationMinutes % DURATION_INTERVAL_MINUTES != 0)) {
+            throw new IllegalArgumentException(
+                    "Duration minutes must be at least 15 and a multiple of 15");
         }
     }
 

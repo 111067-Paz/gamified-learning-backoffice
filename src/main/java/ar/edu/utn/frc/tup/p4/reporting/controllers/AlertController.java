@@ -121,11 +121,9 @@ public class AlertController {
     }
 
     /**
-     * Dispatches pedagogical notices to students affected by an internal alert
-     * and records notified_at and notified_by (S3-28 / HU23).
-     *
+     * Dispatches pedagogical notices to students affected by an alert (S3-28).
      * @param id alert identifier
-     * @param request optional notification request with explicit student IDs and reason
+     * @param request optional request with student IDs and reason
      * @return updated alert response
      */
     @Operation(summary = "Notify affected students of an alert",
