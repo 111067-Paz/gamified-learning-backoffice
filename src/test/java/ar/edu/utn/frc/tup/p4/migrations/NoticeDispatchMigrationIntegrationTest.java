@@ -52,23 +52,29 @@ class NoticeDispatchMigrationIntegrationTest {
     @DisplayName("V38 creates notice_dispatch table with all expected columns")
     void migrate_v38_tableHasExpectedColumns() throws SQLException {
         // GIVEN
-        String sql = "SELECT column_name FROM information_schema.columns "
+        String sql = "SELECT column_name, character_maximum_length FROM information_schema.columns "
                 + "WHERE table_schema = 'reporting' AND table_name = 'notice_dispatch' "
                 + "ORDER BY ordinal_position";
         List<String> names = new ArrayList<>();
+        int idempotencyKeyLength = 0;
 
         // WHEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
             while (resultSet.next()) {
-                names.add(resultSet.getString(1));
+                String name = resultSet.getString(1);
+                names.add(name);
+                if ("idempotency_key".equals(name)) {
+                    idempotencyKeyLength = resultSet.getInt(2);
+                }
             }
         }
 
         // THEN
         assertEquals(List.of("id", "idempotency_key", "course_id", "student_id", "reason",
                 "requested_by", "created_at"), names);
+        assertEquals(200, idempotencyKeyLength);
     }
 
     @Test

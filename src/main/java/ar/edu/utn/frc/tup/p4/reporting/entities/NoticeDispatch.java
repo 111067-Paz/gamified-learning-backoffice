@@ -23,7 +23,10 @@ import java.util.UUID;
 @NoArgsConstructor
 public class NoticeDispatch {
 
-    /** Maximum character length of the idempotency key and course ID. */
+    /** Maximum character length of the idempotency key. */
+    public static final int IDEMPOTENCY_KEY_MAX_LENGTH = 200;
+
+    /** Maximum character length of the course ID and user identifier. */
     public static final int IDENTIFIER_LENGTH = 64;
 
     /** Maximum character length of the notice reason. */
@@ -35,7 +38,7 @@ public class NoticeDispatch {
     private UUID id;
 
     /** Client key that makes the notice idempotent. */
-    @Column(name = "idempotency_key", nullable = false, updatable = false, length = IDENTIFIER_LENGTH)
+    @Column(name = "idempotency_key", nullable = false, updatable = false, length = IDEMPOTENCY_KEY_MAX_LENGTH)
     private String idempotencyKey;
 
     /** Course the student belongs to. */

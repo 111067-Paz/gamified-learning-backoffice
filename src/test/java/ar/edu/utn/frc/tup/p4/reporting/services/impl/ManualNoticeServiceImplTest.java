@@ -11,14 +11,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
-import java.lang.reflect.Proxy;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -27,11 +27,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests for {@link ManualNoticeServiceImpl}.
  */
 @Tag("unit")
+@ExtendWith(MockitoExtension.class)
 @DisplayName("ManualNoticeServiceImpl unit tests")
 class ManualNoticeServiceImplTest {
 
@@ -40,38 +45,19 @@ class ManualNoticeServiceImplTest {
     private static final String REASON = "Refuerzo pedagogico de practica";
     private static final String IDEMPOTENCY_KEY = "client-key-123";
     private static final String ACTOR_ID = "teacher-user-456";
+    private static final String TOPIC = "notifications.events";
 
-    private Map<String, NoticeDispatch> storedByKey;
-    private List<NoticeDispatch> savedNotices;
-    private List<OutboxEventRequestDto> appendedEvents;
+    @Mock
+    private NoticeDispatchRepository noticeDispatchRepository;
+
+    @Mock
+    private DomainEventOutbox domainEventOutbox;
+
     private ManualNoticeServiceImpl manualNoticeService;
 
     @BeforeEach
     void setUp() {
-        storedByKey = new HashMap<>();
-        savedNotices = new ArrayList<>();
-        appendedEvents = new ArrayList<>();
-
-        NoticeDispatchRepository repository = (NoticeDispatchRepository) Proxy.newProxyInstance(
-                NoticeDispatchRepository.class.getClassLoader(),
-                new Class<?>[]{NoticeDispatchRepository.class},
-                (proxy, method, args) -> {
-                    if ("findByIdempotencyKey".equals(method.getName())) {
-                        String key = (String) args[0];
-                        return Optional.ofNullable(storedByKey.get(key));
-                    }
-                    if ("save".equals(method.getName())) {
-                        NoticeDispatch entity = (NoticeDispatch) args[0];
-                        savedNotices.add(entity);
-                        storedByKey.put(entity.getIdempotencyKey(), entity);
-                        return entity;
-                    }
-                    return null;
-                }
-        );
-
-        DomainEventOutbox outbox = appendedEvents::add;
-        manualNoticeService = new ManualNoticeServiceImpl(repository, outbox);
+        manualNoticeService = new ManualNoticeServiceImpl(noticeDispatchRepository, domainEventOutbox, TOPIC);
     }
 
     @Test
@@ -83,6 +69,8 @@ class ManualNoticeServiceImplTest {
                 .studentId(STUDENT_ID)
                 .reason(REASON)
                 .build();
+        when(noticeDispatchRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.empty());
+        when(noticeDispatchRepository.saveAndFlush(any(NoticeDispatch.class))).thenAnswer(inv -> inv.getArgument(0));
 
         // WHEN
         ManualNoticeResultDto result = manualNoticeService.notify(request, IDEMPOTENCY_KEY, ACTOR_ID);
@@ -93,8 +81,9 @@ class ManualNoticeServiceImplTest {
         assertNotNull(result.getCreatedAt());
         assertFalse(result.isReplayed());
 
-        assertEquals(1, savedNotices.size());
-        NoticeDispatch saved = savedNotices.getFirst();
+        ArgumentCaptor<NoticeDispatch> noticeCaptor = ArgumentCaptor.forClass(NoticeDispatch.class);
+        verify(noticeDispatchRepository).saveAndFlush(noticeCaptor.capture());
+        NoticeDispatch saved = noticeCaptor.getValue();
         assertEquals(IDEMPOTENCY_KEY, saved.getIdempotencyKey());
         assertEquals(COURSE_ID, saved.getCourseId());
         assertEquals(STUDENT_ID, saved.getStudentId());
@@ -102,13 +91,14 @@ class ManualNoticeServiceImplTest {
         assertEquals(ACTOR_ID, saved.getRequestedBy());
         assertNotNull(saved.getCreatedAt());
 
-        assertEquals(1, appendedEvents.size());
-        OutboxEventRequestDto outboxEvent = appendedEvents.getFirst();
+        ArgumentCaptor<OutboxEventRequestDto> outboxCaptor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
+        verify(domainEventOutbox).append(outboxCaptor.capture());
+        OutboxEventRequestDto outboxEvent = outboxCaptor.getValue();
         assertEquals("NoticeDispatch", outboxEvent.getAggregateType());
         assertEquals(STUDENT_ID.toString(), outboxEvent.getAggregateId());
         assertEquals(STUDENT_ID.toString(), outboxEvent.getPartitionKey());
         assertEquals("MANUAL_STUDENT_NOTICE_REQUESTED", outboxEvent.getEventType());
-        assertEquals("notifications.events", outboxEvent.getTopic());
+        assertEquals(TOPIC, outboxEvent.getTopic());
         assertTrue(outboxEvent.getPayload() instanceof ManualStudentNoticeRequestedPayloadDto);
 
         ManualStudentNoticeRequestedPayloadDto payload =
@@ -139,7 +129,7 @@ class ManualNoticeServiceImplTest {
         stored.setReason(REASON);
         stored.setRequestedBy(ACTOR_ID);
         stored.setCreatedAt(existingCreatedAt);
-        storedByKey.put(IDEMPOTENCY_KEY, stored);
+        when(noticeDispatchRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.of(stored));
 
         // WHEN
         ManualNoticeResultDto result = manualNoticeService.notify(request, IDEMPOTENCY_KEY, ACTOR_ID);
@@ -149,8 +139,45 @@ class ManualNoticeServiceImplTest {
         assertEquals(existingId, result.getNoticeId());
         assertEquals(existingCreatedAt, result.getCreatedAt());
         assertTrue(result.isReplayed());
-        assertEquals(0, savedNotices.size());
-        assertEquals(0, appendedEvents.size());
+        verify(noticeDispatchRepository, never()).saveAndFlush(any());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("notify when concurrent duplicate key occurs catches DataIntegrityViolation and returns replayed")
+    void notify_whenConcurrentDuplicateKey_catchesDataIntegrityViolationAndReturnsReplayed() {
+        // GIVEN
+        ManualNoticeRequestDto request = ManualNoticeRequestDto.builder()
+                .courseId(COURSE_ID)
+                .studentId(STUDENT_ID)
+                .reason(REASON)
+                .build();
+        UUID existingId = UUID.randomUUID();
+        OffsetDateTime existingCreatedAt = OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(5);
+        NoticeDispatch stored = new NoticeDispatch();
+        stored.setId(existingId);
+        stored.setIdempotencyKey(IDEMPOTENCY_KEY);
+        stored.setCourseId(COURSE_ID);
+        stored.setStudentId(STUDENT_ID);
+        stored.setReason(REASON);
+        stored.setRequestedBy(ACTOR_ID);
+        stored.setCreatedAt(existingCreatedAt);
+
+        when(noticeDispatchRepository.findByIdempotencyKey(IDEMPOTENCY_KEY))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(stored));
+        when(noticeDispatchRepository.saveAndFlush(any(NoticeDispatch.class)))
+                .thenThrow(new DataIntegrityViolationException("duplicate key violates uq_notice_dispatch_idempotency"));
+
+        // WHEN
+        ManualNoticeResultDto result = manualNoticeService.notify(request, IDEMPOTENCY_KEY, ACTOR_ID);
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(existingId, result.getNoticeId());
+        assertEquals(existingCreatedAt, result.getCreatedAt());
+        assertTrue(result.isReplayed());
+        verify(domainEventOutbox, never()).append(any());
     }
 
     @Test
@@ -201,6 +228,24 @@ class ManualNoticeServiceImplTest {
 
         // THEN
         assertEquals("The course_id is mandatory", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("notify with courseId exceeding 64 characters throws IllegalArgumentException")
+    void notify_whenCourseIdExceeds64Chars_throwsIllegalArgumentException() {
+        // GIVEN
+        ManualNoticeRequestDto request = ManualNoticeRequestDto.builder()
+                .courseId("c".repeat(65))
+                .studentId(STUDENT_ID)
+                .reason(REASON)
+                .build();
+
+        // WHEN
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> manualNoticeService.notify(request, IDEMPOTENCY_KEY, ACTOR_ID));
+
+        // THEN
+        assertEquals("The course_id must contain at most 64 characters", exception.getMessage());
     }
 
     @Test
@@ -286,6 +331,8 @@ class ManualNoticeServiceImplTest {
                 .studentId(STUDENT_ID)
                 .reason(exactReason)
                 .build();
+        when(noticeDispatchRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.empty());
+        when(noticeDispatchRepository.saveAndFlush(any(NoticeDispatch.class))).thenAnswer(inv -> inv.getArgument(0));
 
         // WHEN
         ManualNoticeResultDto result = manualNoticeService.notify(request, IDEMPOTENCY_KEY, ACTOR_ID);
@@ -293,8 +340,9 @@ class ManualNoticeServiceImplTest {
         // THEN
         assertNotNull(result);
         assertFalse(result.isReplayed());
-        assertEquals(1, savedNotices.size());
-        assertEquals(500, savedNotices.getFirst().getReason().length());
+        ArgumentCaptor<NoticeDispatch> captor = ArgumentCaptor.forClass(NoticeDispatch.class);
+        verify(noticeDispatchRepository).saveAndFlush(captor.capture());
+        assertEquals(500, captor.getValue().getReason().length());
     }
 
     @Test
@@ -334,6 +382,48 @@ class ManualNoticeServiceImplTest {
     }
 
     @Test
+    @DisplayName("notify with idempotency key exceeding 200 characters throws IllegalArgumentException")
+    void notify_whenIdempotencyKeyExceeds200Chars_throwsIllegalArgumentException() {
+        // GIVEN
+        ManualNoticeRequestDto request = ManualNoticeRequestDto.builder()
+                .courseId(COURSE_ID)
+                .studentId(STUDENT_ID)
+                .reason(REASON)
+                .build();
+
+        // WHEN
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> manualNoticeService.notify(request, "k".repeat(201), ACTOR_ID));
+
+        // THEN
+        assertEquals("The idempotency key must contain at most 200 characters", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("notify with idempotency key exactly 200 characters persists notice successfully")
+    void notify_whenIdempotencyKeyIs200CharsExact_persistsNotice() {
+        // GIVEN
+        String exactKey = "k".repeat(200);
+        ManualNoticeRequestDto request = ManualNoticeRequestDto.builder()
+                .courseId(COURSE_ID)
+                .studentId(STUDENT_ID)
+                .reason(REASON)
+                .build();
+        when(noticeDispatchRepository.findByIdempotencyKey(exactKey)).thenReturn(Optional.empty());
+        when(noticeDispatchRepository.saveAndFlush(any(NoticeDispatch.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        ManualNoticeResultDto result = manualNoticeService.notify(request, exactKey, ACTOR_ID);
+
+        // THEN
+        assertNotNull(result);
+        assertFalse(result.isReplayed());
+        ArgumentCaptor<NoticeDispatch> captor = ArgumentCaptor.forClass(NoticeDispatch.class);
+        verify(noticeDispatchRepository).saveAndFlush(captor.capture());
+        assertEquals(200, captor.getValue().getIdempotencyKey().length());
+    }
+
+    @Test
     @DisplayName("notify with null actorId throws IllegalArgumentException")
     void notify_whenActorIdIsNull_throwsIllegalArgumentException() {
         // GIVEN
@@ -370,6 +460,24 @@ class ManualNoticeServiceImplTest {
     }
 
     @Test
+    @DisplayName("notify with actorId exceeding 64 characters throws IllegalArgumentException")
+    void notify_whenActorIdExceeds64Chars_throwsIllegalArgumentException() {
+        // GIVEN
+        ManualNoticeRequestDto request = ManualNoticeRequestDto.builder()
+                .courseId(COURSE_ID)
+                .studentId(STUDENT_ID)
+                .reason(REASON)
+                .build();
+
+        // WHEN
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> manualNoticeService.notify(request, IDEMPOTENCY_KEY, "a".repeat(65)));
+
+        // THEN
+        assertEquals("The actor must contain at most 64 characters", exception.getMessage());
+    }
+
+    @Test
     @DisplayName("notify trims courseId, reason, idempotencyKey and actorId before saving")
     void notify_whenInputsHaveSurroundingSpaces_trimsValues() {
         // GIVEN
@@ -380,14 +488,17 @@ class ManualNoticeServiceImplTest {
                 .build();
         String untrimmedKey = "  " + IDEMPOTENCY_KEY + "  ";
         String untrimmedActor = "  " + ACTOR_ID + "  ";
+        when(noticeDispatchRepository.findByIdempotencyKey(IDEMPOTENCY_KEY)).thenReturn(Optional.empty());
+        when(noticeDispatchRepository.saveAndFlush(any(NoticeDispatch.class))).thenAnswer(inv -> inv.getArgument(0));
 
         // WHEN
         ManualNoticeResultDto result = manualNoticeService.notify(request, untrimmedKey, untrimmedActor);
 
         // THEN
         assertNotNull(result);
-        assertEquals(1, savedNotices.size());
-        NoticeDispatch saved = savedNotices.getFirst();
+        ArgumentCaptor<NoticeDispatch> captor = ArgumentCaptor.forClass(NoticeDispatch.class);
+        verify(noticeDispatchRepository).saveAndFlush(captor.capture());
+        NoticeDispatch saved = captor.getValue();
         assertEquals(COURSE_ID, saved.getCourseId());
         assertEquals(REASON, saved.getReason());
         assertEquals(IDEMPOTENCY_KEY, saved.getIdempotencyKey());

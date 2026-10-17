@@ -8,23 +8,21 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.notices.ManualNoticeResultDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.NoticeDispatch;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.NoticeDispatchRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualNoticeService;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
  * Default {@link ManualNoticeService} implementation with transactional outbox.
  */
 @Service
-@RequiredArgsConstructor
 public class ManualNoticeServiceImpl implements ManualNoticeService {
-
-    /** Notification topic in contracts. */
-    private static final String NOTICE_TOPIC = "notifications.events";
 
     /** Event type routed by notifications service. */
     private static final String EVENT_TYPE = "MANUAL_STUDENT_NOTICE_REQUESTED";
@@ -41,6 +39,24 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
     /** Transactional outbox for emitting domain events. */
     private final DomainEventOutbox domainEventOutbox;
 
+    /** Notification topic configured for outbox dispatches. */
+    private final String noticeTopic;
+
+    /**
+     * Creates the service.
+     *
+     * @param repository repository for notices
+     * @param outbox outbox for event publishing
+     * @param topic notification topic name
+     */
+    public ManualNoticeServiceImpl(NoticeDispatchRepository repository,
+                                  DomainEventOutbox outbox,
+                                  @Value("${app.notifications.topic:notifications.events}") String topic) {
+        this.noticeDispatchRepository = repository;
+        this.domainEventOutbox = outbox;
+        this.noticeTopic = topic;
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -48,12 +64,22 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
     @Transactional
     public ManualNoticeResultDto notify(ManualNoticeRequestDto request, String idempotencyKey,
                                         String actorId) {
+        // Replaying with the same key returns the original dispatch as replayed=true.
         validate(request, idempotencyKey, actorId);
 
         String trimmedKey = idempotencyKey.trim();
-        return noticeDispatchRepository.findByIdempotencyKey(trimmedKey)
-                .map(notice -> toResult(notice, true))
-                .orElseGet(() -> createNotice(request, trimmedKey, actorId.trim()));
+        Optional<NoticeDispatch> existing = noticeDispatchRepository.findByIdempotencyKey(trimmedKey);
+        if (existing.isPresent()) {
+            return toResult(existing.get(), true);
+        }
+
+        try {
+            return createNotice(request, trimmedKey, actorId.trim());
+        } catch (DataIntegrityViolationException ex) {
+            return noticeDispatchRepository.findByIdempotencyKey(trimmedKey)
+                    .map(notice -> toResult(notice, true))
+                    .orElseThrow(() -> ex);
+        }
     }
 
     private ManualNoticeResultDto createNotice(ManualNoticeRequestDto request, String idempotencyKey,
@@ -68,7 +94,7 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
         notice.setReason(request.getReason().trim());
         notice.setRequestedBy(actorId);
         notice.setCreatedAt(now);
-        noticeDispatchRepository.save(notice);
+        noticeDispatchRepository.saveAndFlush(notice);
 
         domainEventOutbox.append(OutboxEventRequestDto.builder()
                 .aggregateType(AGGREGATE_TYPE)
@@ -76,7 +102,7 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
                 .partitionKey(notice.getStudentId().toString())
                 .eventType(EVENT_TYPE)
                 .payload(payloadOf(notice))
-                .topic(NOTICE_TOPIC)
+                .topic(noticeTopic)
                 .build());
 
         return toResult(notice, false);
@@ -99,6 +125,9 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
         if (request.getCourseId() == null || request.getCourseId().isBlank()) {
             throw new IllegalArgumentException("The course_id is mandatory");
         }
+        if (request.getCourseId().trim().length() > NoticeDispatch.IDENTIFIER_LENGTH) {
+            throw new IllegalArgumentException("The course_id must contain at most 64 characters");
+        }
         if (request.getStudentId() == null) {
             throw new IllegalArgumentException("The student_id is mandatory");
         }
@@ -111,8 +140,14 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new IllegalArgumentException("The idempotency key is mandatory");
         }
+        if (idempotencyKey.trim().length() > NoticeDispatch.IDEMPOTENCY_KEY_MAX_LENGTH) {
+            throw new IllegalArgumentException("The idempotency key must contain at most 200 characters");
+        }
         if (actorId == null || actorId.isBlank()) {
             throw new IllegalArgumentException("The actor is mandatory");
+        }
+        if (actorId.trim().length() > NoticeDispatch.IDENTIFIER_LENGTH) {
+            throw new IllegalArgumentException("The actor must contain at most 64 characters");
         }
     }
 
