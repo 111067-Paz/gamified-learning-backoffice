@@ -9,11 +9,11 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.notices.ManualNoticeResultDto;
 public interface ManualNoticeService {
 
     /**
-     * Registers and emits a manual notice.
+     * Emits a notice; key collision returns stored notice.
      * @param request student, course and reason
      * @param idempotencyKey client key for idempotency
      * @param actorId user who requests the notice
-     * @return the stored notice result
+     * @return stored notice with replayed flag
      */
     ManualNoticeResultDto notify(ManualNoticeRequestDto request, String idempotencyKey, String actorId);
 }
