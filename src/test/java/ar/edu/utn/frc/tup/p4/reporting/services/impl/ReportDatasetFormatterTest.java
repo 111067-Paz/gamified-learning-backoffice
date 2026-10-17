@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -13,16 +14,23 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @Tag("unit")
@@ -41,8 +49,21 @@ class ReportDatasetFormatterTest {
     /** Instant the exports of these tests are generated at: 09:00 in Cordoba. */
     private static final OffsetDateTime GENERATED_AT = OffsetDateTime.of(2026, 10, 8, 12, 0, 0, 0, ZoneOffset.UTC);
 
+    /** Identifier of a student, as T01 gives it. */
+    private static final String STUDENT_UUID = "3f2b8c1e-9d4a-4e6b-8a7c-1b2d3e4f5a6b";
+
+    /** Identifier of a course, as T02 gives it. */
+    private static final String COURSE_UUID = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
+
+    /** What a cell holding an identifier looks like. */
+    private static final String UUID_PATTERN =
+            "(?i).*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}.*";
+
     @Mock
     private CohortSummaryQuery cohortSummaryQuery;
+
+    @Mock
+    private ExportNameResolver nameResolver;
 
     private ReportEngineProperties engineProperties;
 
@@ -51,7 +72,7 @@ class ReportDatasetFormatterTest {
     @BeforeEach
     void setUp() {
         engineProperties = new ReportEngineProperties();
-        formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties);
+        formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver);
     }
 
     @Test
@@ -132,9 +153,9 @@ class ReportDatasetFormatterTest {
 
         // THEN
         assertEquals(2, rows.size());
-        assertEquals(List.of("std-1", "C-1", "10", "7", "3", "4", "1", "1", "Riesgo bajo", "08/10/2026 09:00"),
-                rows.get(0));
-        assertEquals(List.of("", "", "0", "0", "0", "0", "0", "0", "", ""), rows.get(1));
+        assertEquals(List.of("Alumno 1", "Curso sin nombre", "10", "7", "3", "4", "1", "1", "Riesgo bajo",
+                "08/10/2026 09:00"), rows.get(0));
+        assertEquals(List.of("Alumno 2", "Curso sin nombre", "0", "0", "0", "0", "0", "0", "", ""), rows.get(1));
     }
 
     @Test
@@ -155,7 +176,8 @@ class ReportDatasetFormatterTest {
         List<List<String>> rows = formatter.getRows(ExportType.DYNAMIC_METRICS, "C-1", GENERATED_AT);
 
         // THEN
-        assertEquals(List.of(List.of("Resumen de métricas dinámicas", "C-1", "Correcto", "08/10/2026 09:00")), rows);
+        assertEquals(List.of(List.of("Resumen de métricas dinámicas", "Curso sin nombre", "Correcto",
+                "08/10/2026 09:00")), rows);
     }
 
     @Test
@@ -220,6 +242,119 @@ class ReportDatasetFormatterTest {
 
         // THEN
         assertEquals(headers.size(), rows.get(0).size());
+    }
+
+    @Test
+    @DisplayName("getRows shows the names the resolver knows instead of the identifiers")
+    void getRows_knownNames_replaceTheIds() {
+        // GIVEN
+        StudentActivitySummaryDto summary = StudentActivitySummaryDto.builder()
+                .studentId(STUDENT_UUID).courseId(COURSE_UUID).build();
+        when(cohortSummaryQuery.getCohortSummary(COURSE_UUID)).thenReturn(List.of(summary));
+        when(nameResolver.studentNames(anyCollection())).thenReturn(Map.of(STUDENT_UUID, "Ana Pérez"));
+        when(nameResolver.courseName(COURSE_UUID)).thenReturn(Optional.of("Programación IV 2026"));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, COURSE_UUID, GENERATED_AT);
+
+        // THEN
+        assertEquals("Ana Pérez", rows.get(0).get(0));
+        assertEquals("Programación IV 2026", rows.get(0).get(1));
+    }
+
+    @Test
+    @DisplayName("getRows numbers the students whose name is unknown, so the rows stay apart")
+    void getRows_unknownNames_useNumberedFallback() {
+        // GIVEN: the resolver knows nobody
+        StudentActivitySummaryDto first = StudentActivitySummaryDto.builder().studentId(STUDENT_UUID).build();
+        StudentActivitySummaryDto second = StudentActivitySummaryDto.builder().studentId("other-id").build();
+        when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(first, second));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+
+        // THEN
+        assertEquals("Alumno 1", rows.get(0).get(0));
+        assertEquals("Alumno 2", rows.get(1).get(0));
+    }
+
+    @ParameterizedTest(name = "a name of \"{0}\" is replaced")
+    @ValueSource(strings = {"", "   ", STUDENT_UUID})
+    @DisplayName("getRows ignores a student name that is blank or is the identifier itself")
+    void getRows_unusableStudentName_isReplacedByFallback(String name) {
+        // GIVEN
+        StudentActivitySummaryDto summary = StudentActivitySummaryDto.builder().studentId(STUDENT_UUID).build();
+        when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(summary));
+        when(nameResolver.studentNames(anyCollection())).thenReturn(Map.of(STUDENT_UUID, name));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+
+        // THEN
+        assertEquals("Alumno 1", rows.get(0).get(0));
+    }
+
+    @Test
+    @DisplayName("getRows ignores a course name that is the identifier itself")
+    void getRows_courseNameThatIsTheId_isReplacedByFallback() {
+        // GIVEN
+        StudentActivitySummaryDto summary = StudentActivitySummaryDto.builder()
+                .studentId("std-1").courseId(COURSE_UUID).build();
+        when(cohortSummaryQuery.getCohortSummary(COURSE_UUID)).thenReturn(List.of(summary));
+        when(nameResolver.courseName(COURSE_UUID)).thenReturn(Optional.of(COURSE_UUID));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, COURSE_UUID, GENERATED_AT);
+
+        // THEN
+        assertEquals("Curso sin nombre", rows.get(0).get(1));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(ExportType.class)
+    @DisplayName("getRows never writes an identifier in any cell")
+    void getRows_everyExportType_neverContainsAnUuid(ExportType type) {
+        // GIVEN: the identifiers are UUIDs and no name is known
+        StudentActivitySummaryDto summary = StudentActivitySummaryDto.builder()
+                .studentId(STUDENT_UUID).courseId(COURSE_UUID).build();
+        lenient().when(cohortSummaryQuery.getCohortSummary(COURSE_UUID)).thenReturn(List.of(summary));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(type, COURSE_UUID, GENERATED_AT);
+
+        // THEN
+        assertFalse(rows.isEmpty());
+        rows.forEach(row -> row.forEach(cell -> assertFalse(cell.matches(UUID_PATTERN), "UUID in cell: " + cell)));
+    }
+
+    @Test
+    @DisplayName("getRows looks the students up in one call, not one by one")
+    void getRows_manyStudents_looksNamesUpInOneCall() {
+        // GIVEN
+        StudentActivitySummaryDto first = StudentActivitySummaryDto.builder().studentId("s-1").build();
+        StudentActivitySummaryDto second = StudentActivitySummaryDto.builder().studentId("s-2").build();
+        StudentActivitySummaryDto third = StudentActivitySummaryDto.builder().studentId("s-3").build();
+        when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(first, second, third));
+
+        // WHEN
+        formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+
+        // THEN
+        verify(nameResolver, times(1)).studentNames(anyCollection());
+        verify(nameResolver, times(1)).courseName("C-1");
+    }
+
+    @Test
+    @DisplayName("getRows for a dynamic report names the course when the resolver knows it")
+    void getRows_dynamicMetricsWithKnownCourse_usesItsName() {
+        // GIVEN
+        when(nameResolver.courseName("C-1")).thenReturn(Optional.of("Programación IV 2026"));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.DYNAMIC_METRICS, "C-1", GENERATED_AT);
+
+        // THEN
+        assertEquals("Programación IV 2026", rows.get(0).get(1));
     }
 
     @ParameterizedTest(name = "{0} is written as {1}")
