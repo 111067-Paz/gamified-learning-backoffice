@@ -91,7 +91,7 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
                 "Value for " + paramKey + " must be an integer number, got: " + value.getClass().getSimpleName());
     }
 
-    private static class NumberExtractionException extends RuntimeException {
+    private static final class NumberExtractionException extends RuntimeException {
         /**
          * Stable validation error code.
          */
