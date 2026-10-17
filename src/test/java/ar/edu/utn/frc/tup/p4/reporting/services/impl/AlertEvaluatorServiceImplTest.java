@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
@@ -28,6 +29,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -47,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -91,7 +94,7 @@ class AlertEvaluatorServiceImplTest {
         modelMapper = new ModelMapper();
         final AlertNotificationDispatcher alertNotificationDispatcher = new AlertNotificationDispatcher(
                 cohortSummaryQuery,
-                Optional.of(manualNoticeService)
+                manualNoticeService
         );
         alertEvaluatorService = new AlertEvaluatorServiceImpl(
                 alertThresholdRepository,
@@ -843,6 +846,28 @@ class AlertEvaluatorServiceImplTest {
     }
 
     @Test
+    @DisplayName("notifyAlert: concurrent update returns 0 rows throws BusinessConflictException")
+    void notifyAlert_concurrentConflictOnMarkNotified_throwsConflictException() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setCourseId(COURSE_ID);
+        alert.setStatus(AlertStatus.ACTIVE);
+
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+        when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(0);
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.notifyAlert(alertId, null);
+
+        // THEN
+        final BusinessConflictException ex = assertThrows(BusinessConflictException.class, action);
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        assertTrue(ex.getReason().contains("Alert has already been notified or is no longer active"));
+    }
+
+    @Test
     @DisplayName("notifyAlert: valid request with explicit student IDs dispatches notices and updates alert")
     void notifyAlert_validRequestWithExplicitStudentIds_dispatchesNoticesAndUpdatesAlert() {
         // GIVEN
@@ -862,7 +887,8 @@ class AlertEvaluatorServiceImplTest {
                 .build();
 
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
-        when(alertRepository.save(any(Alert.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
+        when(cohortSummaryQuery.isStudentEnrolled(eq(COURSE_ID), any())).thenReturn(true);
         when(manualNoticeService.notify(any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
@@ -876,7 +902,7 @@ class AlertEvaluatorServiceImplTest {
         assertEquals(2, result.getDispatchedNoticesCount());
         verify(reportScopeResolver).resolve(COURSE_ID);
         verify(manualNoticeService, times(2)).notify(any(ManualNoticeRequestDto.class), any(String.class), any(String.class));
-        verify(alertRepository).save(alert);
+        verify(alertRepository).markNotified(eq(alertId), any(), any());
     }
 
     @Test
@@ -899,8 +925,8 @@ class AlertEvaluatorServiceImplTest {
         );
 
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+        when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(summaries);
-        when(alertRepository.save(any(Alert.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(manualNoticeService.notify(any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
@@ -932,8 +958,8 @@ class AlertEvaluatorServiceImplTest {
         );
 
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+        when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(summaries);
-        when(alertRepository.save(any(Alert.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(manualNoticeService.notify(any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
@@ -957,6 +983,7 @@ class AlertEvaluatorServiceImplTest {
         alert.setStatus(AlertStatus.ACTIVE);
 
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+        when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of());
 
         // WHEN
@@ -988,6 +1015,7 @@ class AlertEvaluatorServiceImplTest {
         );
 
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+        when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(summaries);
 
         // WHEN
@@ -1001,45 +1029,88 @@ class AlertEvaluatorServiceImplTest {
     }
 
     @Test
-    @DisplayName("notifyAlert: empty ManualNoticeService optional updates alert gracefully")
-    void notifyAlert_emptyManualNoticeService_updatesAlertWithoutFailing() {
+    @DisplayName("notifyAlert: professor unauthorized for course throws AccessDeniedException")
+    void notifyAlert_professorUnauthorizedCourse_throwsAccessDeniedException() {
         // GIVEN
-        final AlertNotificationDispatcher dispatcherWithoutNotice = new AlertNotificationDispatcher(
-                cohortSummaryQuery,
-                Optional.empty()
-        );
-        final AlertEvaluatorServiceImpl serviceWithoutNotice = new AlertEvaluatorServiceImpl(
-                alertThresholdRepository,
-                alertRepository,
-                reportScopeResolver,
-                modelMapper,
-                new AlertEvaluationEngine(alertRepository),
-                alertSystemEvaluator,
-                dispatcherWithoutNotice
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setCourseId("UNAUTHORIZED-COURSE");
+        alert.setStatus(AlertStatus.ACTIVE);
+
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+        doThrow(new AccessDeniedException("Access denied: insufficient permissions"))
+                .when(reportScopeResolver).resolve("UNAUTHORIZED-COURSE");
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.notifyAlert(alertId, null);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verify(alertRepository, never()).markNotified(any(), any(), any());
+        verify(manualNoticeService, never()).notify(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("notifyAlert: notice service exception bubbles up for transactional rollback")
+    void notifyAlert_whenNoticeServiceFails_propagatesExceptionAndRollsBack() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setCourseId(COURSE_ID);
+        alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
+        alert.setStatus(AlertStatus.ACTIVE);
+
+        final UUID highRiskStudentId = UUID.randomUUID();
+        final List<StudentActivitySummaryDto> summaries = List.of(
+                StudentActivitySummaryDto.builder()
+                        .studentId(highRiskStudentId.toString())
+                        .riskLevel(RiskLevel.RED)
+                        .build()
         );
 
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+        when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(summaries);
+        doThrow(new RuntimeException("Kafka notice dispatch failure"))
+                .when(manualNoticeService).notify(any(), any(), any());
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.notifyAlert(alertId, null);
+
+        // THEN
+        final RuntimeException ex = assertThrows(RuntimeException.class, action);
+        assertEquals("Kafka notice dispatch failure", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("notifyAlert: explicit student not enrolled in cohort throws BAD_REQUEST")
+    void notifyAlert_studentNotEnrolledInCourse_throwsBadRequestException() {
+        // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.ACTIVE);
 
-        final UUID studentId = UUID.randomUUID();
+        final UUID outsideStudentId = UUID.randomUUID();
         final AlertNotificationRequestDto request = AlertNotificationRequestDto.builder()
-                .studentIds(List.of(studentId))
+                .studentIds(List.of(outsideStudentId))
                 .build();
 
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
-        when(alertRepository.save(any(Alert.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
+        when(cohortSummaryQuery.isStudentEnrolled(COURSE_ID, outsideStudentId.toString())).thenReturn(false);
 
         // WHEN
-        final AlertResponseDto result = serviceWithoutNotice.notifyAlert(alertId, request);
+        final Executable action = () -> alertEvaluatorService.notifyAlert(alertId, request);
 
         // THEN
-        assertNotNull(result);
-        assertNotNull(alert.getNotifiedAt());
-        assertEquals(1, result.getDispatchedNoticesCount());
-        verify(alertRepository).save(alert);
+        final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertTrue(ex.getReason().contains("is not enrolled in course"));
+        verify(manualNoticeService, never()).notify(any(), any(), any());
     }
 
     @Test
@@ -1060,7 +1131,10 @@ class AlertEvaluatorServiceImplTest {
                 .build();
 
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
-        when(alertRepository.save(any(Alert.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
+        when(cohortSummaryQuery.isStudentEnrolled(eq(COURSE_ID), any())).thenReturn(true);
+        when(manualNoticeService.notify(any(), any(), any()))
+                .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
         final AlertResponseDto result = alertEvaluatorService.notifyAlert(alertId, request);

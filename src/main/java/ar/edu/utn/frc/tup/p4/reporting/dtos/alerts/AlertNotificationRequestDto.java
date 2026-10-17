@@ -42,8 +42,7 @@ public class AlertNotificationRequestDto {
      * as default reason.
      */
     @Size(max = REASON_MAX_LENGTH, message = "reason must contain at most {max} characters")
-    @JsonProperty("reason")
     @Schema(description = "Optional custom reason for the pedagogical notice",
-            example = "Alerta de riesgo academico: Inactividad prolongada")
+            example = "Academic risk alert: Prolonged inactivity")
     private String reason;
 }

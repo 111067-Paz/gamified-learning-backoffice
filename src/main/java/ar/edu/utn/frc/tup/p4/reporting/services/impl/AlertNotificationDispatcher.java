@@ -16,6 +16,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -35,11 +36,11 @@ public class AlertNotificationDispatcher {
     /** Default fallback actor identifier when unauthenticated. */
     private static final String DEFAULT_ACTOR = "system";
 
-    /** Default course fallback when alert has no course id. */
-    private static final String GLOBAL_COURSE = "GLOBAL";
+    /** Maximum allowed character length for actor identifier. */
+    private static final int MAX_ACTOR_LENGTH = 64;
 
     /** Prefix for alert notification reason fallback. */
-    private static final String REASON_PREFIX = "Alerta de riesgo academico: ";
+    private static final String REASON_PREFIX = "Academic risk alert: ";
 
     /** Idempotency key prefix for student notices. */
     private static final String KEY_PREFIX = "alert-";
@@ -50,18 +51,23 @@ public class AlertNotificationDispatcher {
     /** Query port for cohort student rosters and academic risk summaries. */
     private final CohortSummaryQuery cohortSummaryQuery;
 
-    /** Optional service dispatching manual student notices (S3-28 / S3-31). */
-    private final Optional<ManualNoticeService> manualNoticeService;
+    /** Service dispatching manual student notices (S3-28 / S3-31). */
+    private final ManualNoticeService manualNoticeService;
 
     /**
-     * Resolves affected students, dispatches notices, and updates alert fields.
+     * Resolves affected students and dispatches notices to downstream service.
      *
      * @param alert alert entity to notify
-     * @param request notification request with optional student IDs and reason
+     * @param request notification payload with optional student IDs and reason
      * @return count of dispatched notices
      */
     public int dispatchAlertNotifications(final Alert alert,
                                           final AlertNotificationRequestDto request) {
+        if (alert.getCourseId() == null || alert.getCourseId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Alert must be associated with a course to notify students");
+        }
+
         final List<UUID> targetStudentIds = resolveTargetStudents(alert, request);
         if (targetStudentIds.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -70,13 +76,7 @@ public class AlertNotificationDispatcher {
 
         final String reason = resolveReason(alert, request);
         final String actorId = resolveCurrentActor();
-        final int dispatchedCount = sendNotices(alert, targetStudentIds, reason, actorId);
-
-        final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        alert.setNotifiedAt(now);
-        alert.setNotifiedBy(actorId);
-
-        return dispatchedCount;
+        return sendNotices(alert, targetStudentIds, reason, actorId);
     }
 
     /**
@@ -90,9 +90,28 @@ public class AlertNotificationDispatcher {
                                              final AlertNotificationRequestDto request) {
         final List<UUID> explicitIds = extractExplicitStudentIds(request);
         if (!explicitIds.isEmpty()) {
+            validateEnrolledStudents(alert.getCourseId(), explicitIds);
             return explicitIds;
         }
         return resolveCohortStudents(alert);
+    }
+
+    /**
+     * Validates that explicit students belong to the alert course cohort.
+     *
+     * @param courseId course identifier
+     * @param studentIds list of student identifiers
+     */
+    private void validateEnrolledStudents(final String courseId, final List<UUID> studentIds) {
+        if (cohortSummaryQuery == null) {
+            return;
+        }
+        for (UUID studentId : studentIds) {
+            if (!cohortSummaryQuery.isStudentEnrolled(courseId, studentId.toString())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Student " + studentId + " is not enrolled in course " + courseId);
+            }
+        }
     }
 
     /**
@@ -118,7 +137,7 @@ public class AlertNotificationDispatcher {
      * @return list of student UUIDs
      */
     private List<UUID> resolveCohortStudents(final Alert alert) {
-        if (cohortSummaryQuery == null || alert.getCourseId() == null || alert.getCourseId().isBlank()) {
+        if (cohortSummaryQuery == null) {
             return List.of();
         }
         final List<StudentActivitySummaryDto> summaries =
@@ -126,23 +145,35 @@ public class AlertNotificationDispatcher {
         if (summaries == null || summaries.isEmpty()) {
             return List.of();
         }
-        return filterStudentsByIndicator(alert.getIndicator(), summaries);
+        return filterStudentsByIndicator(alert, summaries);
     }
 
     /**
      * Filters student summaries by alert indicator.
      *
-     * @param indicator alert indicator
+     * @param alert alert entity
      * @param summaries student activity summaries
      * @return student UUIDs matching indicator criteria
      */
-    private List<UUID> filterStudentsByIndicator(final AlertIndicator indicator,
+    private List<UUID> filterStudentsByIndicator(final Alert alert,
                                                  final List<StudentActivitySummaryDto> summaries) {
+        final AlertIndicator indicator = alert.getIndicator();
         if (indicator == AlertIndicator.HIGH_RISK_STUDENTS_RATE) {
             return filterHighRiskStudents(summaries);
         }
         if (indicator == AlertIndicator.FAILURE_RATE) {
             return filterFailedStudents(summaries);
+        }
+        if (indicator == AlertIndicator.INACTIVITY_DAYS) {
+            return filterInactiveStudents(alert, summaries);
+        }
+        if (indicator == AlertIndicator.DROPOUT_RATE) {
+            return filterDropoutStudents(summaries);
+        }
+        if (indicator == AlertIndicator.CSAT_SATISFACTION || indicator == AlertIndicator.CSAT_DETRACTORS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Indicator " + indicator + " does not target individual students automatically; "
+                            + "explicit student_ids must be provided");
         }
         return List.of();
     }
@@ -178,6 +209,73 @@ public class AlertNotificationDispatcher {
     }
 
     /**
+     * Filters students exceeding inactivity days threshold.
+     *
+     * @param alert alert entity
+     * @param summaries cohort activity summaries
+     * @return student UUIDs with inactive days
+     */
+    private List<UUID> filterInactiveStudents(final Alert alert,
+                                              final List<StudentActivitySummaryDto> summaries) {
+        final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        final long threshold = resolveInactivityThreshold(alert);
+        return summaries.stream()
+                .filter(s -> isStudentInactive(s, now, threshold))
+                .map(s -> parseStudentUuid(s.getStudentId()))
+                .flatMap(Optional::stream)
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Checks if a student is inactive based on last activity instant.
+     *
+     * @param summary student summary
+     * @param now current UTC timestamp
+     * @param threshold inactivity days threshold
+     * @return true if inactive, false otherwise
+     */
+    private boolean isStudentInactive(final StudentActivitySummaryDto summary,
+                                      final OffsetDateTime now,
+                                      final long threshold) {
+        if (summary.getLastActivityAt() == null) {
+            return true;
+        }
+        return Duration.between(summary.getLastActivityAt(), now).toDays() >= threshold;
+    }
+
+    /**
+     * Resolves inactivity threshold days from alert threshold or metric value.
+     *
+     * @param alert alert entity
+     * @return minimum days threshold
+     */
+    private long resolveInactivityThreshold(final Alert alert) {
+        if (alert.getThreshold() != null && alert.getThreshold().getMinValue() != null) {
+            return alert.getThreshold().getMinValue().longValue();
+        }
+        if (alert.getCurrentValue() != null) {
+            return alert.getCurrentValue().longValue();
+        }
+        return 1L;
+    }
+
+    /**
+     * Filters students with 0 attempts (dropout rate indicator).
+     *
+     * @param summaries cohort activity summaries
+     * @return student UUIDs classified as dropouts
+     */
+    private List<UUID> filterDropoutStudents(final List<StudentActivitySummaryDto> summaries) {
+        return summaries.stream()
+                .filter(s -> s.getAttempts() == null || s.getAttempts() == 0)
+                .map(s -> parseStudentUuid(s.getStudentId()))
+                .flatMap(Optional::stream)
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    /**
      * Parses a raw string student identifier into a UUID.
      *
      * @param rawId raw string representation of UUID
@@ -197,6 +295,7 @@ public class AlertNotificationDispatcher {
 
     /**
      * Dispatches notices through ManualNoticeService.
+     *
      * @param alert alert triggering notifications
      * @param studentIds target student UUIDs
      * @param reason notification reason
@@ -207,13 +306,12 @@ public class AlertNotificationDispatcher {
                             final List<UUID> studentIds,
                             final String reason,
                             final String actorId) {
-        if (manualNoticeService.isEmpty()) {
-            log.warn("ManualNoticeService bean is not available; recording timestamp without outbox dispatch");
-            return studentIds.size();
+        if (manualNoticeService == null) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Manual notice service is unavailable");
         }
 
-        final ManualNoticeService noticeService = manualNoticeService.get();
-        final String courseId = alert.getCourseId() != null ? alert.getCourseId() : GLOBAL_COURSE;
+        final String courseId = alert.getCourseId();
         int count = 0;
         for (UUID studentId : studentIds) {
             final String idempotencyKey = KEY_PREFIX + alert.getId() + KEY_STUDENT_SEP + studentId;
@@ -222,7 +320,7 @@ public class AlertNotificationDispatcher {
                     .studentId(studentId)
                     .reason(reason)
                     .build();
-            noticeService.notify(noticeReq, idempotencyKey, actorId);
+            manualNoticeService.notify(noticeReq, idempotencyKey, actorId);
             count++;
         }
         return count;
@@ -259,14 +357,15 @@ public class AlertNotificationDispatcher {
     }
 
     /**
-     * Extracts username of current authenticated actor or falls back to system.
+     * Extracts username of current authenticated actor truncated to 64 chars.
      *
      * @return actor identifier
      */
-    private String resolveCurrentActor() {
+    public String resolveCurrentActor() {
         final Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getName() != null && !auth.getName().isBlank()) {
-            return auth.getName().trim();
+            final String name = auth.getName().trim();
+            return name.length() > MAX_ACTOR_LENGTH ? name.substring(0, MAX_ACTOR_LENGTH) : name;
         }
         return DEFAULT_ACTOR;
     }

@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
@@ -22,6 +23,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -218,14 +221,25 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
         }
 
         if (alert.getNotifiedAt() != null) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
+            throw new BusinessConflictException(
                     "Alert has already been notified on " + alert.getNotifiedAt());
         }
 
-        final int dispatchedCount = alertNotificationDispatcher.dispatchAlertNotifications(alert, request);
-        final Alert saved = alertRepository.save(alert);
+        final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        final String actorId = alertNotificationDispatcher.resolveCurrentActor();
 
-        final AlertResponseDto responseDto = mapToResponse(saved);
+        final int updatedRows = alertRepository.markNotified(alertId, now, actorId);
+        if (updatedRows == 0) {
+            throw new BusinessConflictException(
+                    "Alert has already been notified or is no longer active");
+        }
+
+        alert.setNotifiedAt(now);
+        alert.setNotifiedBy(actorId);
+
+        final int dispatchedCount = alertNotificationDispatcher.dispatchAlertNotifications(alert, request);
+
+        final AlertResponseDto responseDto = mapToResponse(alert);
         responseDto.setDispatchedNoticesCount(dispatchedCount);
         return responseDto;
     }

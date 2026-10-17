@@ -60,16 +60,17 @@ public class AlertController {
      * @return list of alerts
      */
     @Operation(summary = "List alerts",
-            description = "Retrieves internal alerts. Role: ADMIN only.")
+            description = "Retrieves internal alerts. Role: ADMIN or PROFESSOR.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "List of internal alerts",
                     content = @Content(array = @ArraySchema(
                             schema = @Schema(implementation = AlertResponseDto.class)))),
-            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
+            @ApiResponse(responseCode = STATUS_FORBIDDEN,
+                    description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
     public List<AlertResponseDto> getAlerts(
             @RequestParam(value = "status", required = false) final AlertStatus status,
             @RequestParam(value = "courseId", required = false) final String courseId) {
@@ -133,9 +134,16 @@ public class AlertController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "Alert successfully notified",
                     content = @Content(schema = @Schema(implementation = AlertResponseDto.class))),
+            @ApiResponse(responseCode = "400",
+                    description = "Bad Request - invalid request or no affected students found",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = "409",
+                    description = "Conflict - alert already notified or no longer active",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = STATUS_NOT_FOUND, description = DESC_NOT_FOUND,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
+            @ApiResponse(responseCode = STATUS_FORBIDDEN,
+                    description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/{id}/notify")

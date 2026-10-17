@@ -95,18 +95,18 @@ class AlertControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("getAlerts: PROFESSOR is rejected with AccessDeniedException")
-    void getAlerts_professor_isDenied() {
+    @DisplayName("getAlerts: PROFESSOR is authorized")
+    void getAlerts_professor_isAllowed() {
         // GIVEN
         authenticateAs("PROFESSOR");
+        when(alertEvaluatorService.getAlerts(AlertStatus.ACTIVE, "CS-101")).thenReturn(List.of());
 
         // WHEN
-        final Executable action =
-                () -> controller.getAlerts(AlertStatus.ACTIVE, "CS-101");
+        final List<AlertResponseDto> response = controller.getAlerts(AlertStatus.ACTIVE, "CS-101");
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
-        verifyNoInteractions(alertEvaluatorService);
+        assertNotNull(response);
+        verify(alertEvaluatorService).getAlerts(AlertStatus.ACTIVE, "CS-101");
     }
 
     @Test

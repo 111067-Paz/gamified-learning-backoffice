@@ -23,13 +23,16 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -59,9 +62,28 @@ class AlertNotificationDispatcherTest {
     void setUp() {
         dispatcher = new AlertNotificationDispatcher(
                 cohortSummaryQuery,
-                Optional.of(manualNoticeService)
+                manualNoticeService
         );
         SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("dispatchAlertNotifications: null course id throws BAD_REQUEST")
+    void dispatchAlertNotifications_nullCourseId_throwsBadRequestException() {
+        // GIVEN
+        final Alert alert = new Alert();
+        alert.setId(UUID.randomUUID());
+        alert.setCourseId(null);
+        alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
+
+        // WHEN
+        final Executable action = () -> dispatcher.dispatchAlertNotifications(alert, null);
+
+        // THEN
+        final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertTrue(ex.getReason().contains("Alert must be associated with a course"));
+        verify(manualNoticeService, never()).notify(any(), any(), any());
     }
 
     @Test
@@ -81,6 +103,7 @@ class AlertNotificationDispatcherTest {
         // THEN
         final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertTrue(ex.getReason().contains("No affected students found"));
         verify(manualNoticeService, never()).notify(any(), any(), any());
     }
 
@@ -104,6 +127,7 @@ class AlertNotificationDispatcherTest {
                 new UsernamePasswordAuthenticationToken("prof_carballo", "pass")
         );
 
+        when(cohortSummaryQuery.isStudentEnrolled(eq(COURSE_ID), any())).thenReturn(true);
         when(manualNoticeService.notify(any(ManualNoticeRequestDto.class), any(String.class), any(String.class)))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
@@ -112,9 +136,32 @@ class AlertNotificationDispatcherTest {
 
         // THEN
         assertEquals(2, count);
-        assertNotNull(alert.getNotifiedAt());
-        assertEquals("prof_carballo", alert.getNotifiedBy());
         verify(manualNoticeService, times(2)).notify(any(ManualNoticeRequestDto.class), any(String.class), eq("prof_carballo"));
+    }
+
+    @Test
+    @DisplayName("dispatchAlertNotifications: unenrolled student throws BAD_REQUEST")
+    void dispatchAlertNotifications_unenrolledStudent_throwsBadRequestException() {
+        // GIVEN
+        final Alert alert = new Alert();
+        alert.setId(UUID.randomUUID());
+        alert.setCourseId(COURSE_ID);
+
+        final UUID outsideStudent = UUID.randomUUID();
+        final AlertNotificationRequestDto request = AlertNotificationRequestDto.builder()
+                .studentIds(List.of(outsideStudent))
+                .build();
+
+        when(cohortSummaryQuery.isStudentEnrolled(COURSE_ID, outsideStudent.toString())).thenReturn(false);
+
+        // WHEN
+        final Executable action = () -> dispatcher.dispatchAlertNotifications(alert, request);
+
+        // THEN
+        final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertTrue(ex.getReason().contains("is not enrolled in course"));
+        verify(manualNoticeService, never()).notify(any(), any(), any());
     }
 
     @Test
@@ -143,7 +190,6 @@ class AlertNotificationDispatcherTest {
 
         // THEN
         assertEquals(1, count);
-        assertEquals("system", alert.getNotifiedBy());
         verify(manualNoticeService).notify(
                 any(ManualNoticeRequestDto.class),
                 eq("alert-" + alertId + "-student-" + studentId),
@@ -185,6 +231,105 @@ class AlertNotificationDispatcherTest {
     }
 
     @Test
+    @DisplayName("dispatchAlertNotifications: INACTIVITY_DAYS resolves inactive students")
+    void dispatchAlertNotifications_inactivityDays_dispatchesNotices() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setCourseId(COURSE_ID);
+        alert.setIndicator(AlertIndicator.INACTIVITY_DAYS);
+        alert.setCurrentValue(BigDecimal.valueOf(5));
+
+        final UUID inactiveStudentId = UUID.randomUUID();
+        final UUID activeStudentId = UUID.randomUUID();
+        final StudentActivitySummaryDto inactiveSummary = StudentActivitySummaryDto.builder()
+                .studentId(inactiveStudentId.toString())
+                .lastActivityAt(OffsetDateTime.now(ZoneOffset.UTC).minusDays(10))
+                .build();
+        final StudentActivitySummaryDto activeSummary = StudentActivitySummaryDto.builder()
+                .studentId(activeStudentId.toString())
+                .lastActivityAt(OffsetDateTime.now(ZoneOffset.UTC).minusDays(1))
+                .build();
+
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(inactiveSummary, activeSummary));
+        when(manualNoticeService.notify(any(), any(), any()))
+                .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
+
+        // WHEN
+        final int count = dispatcher.dispatchAlertNotifications(alert, null);
+
+        // THEN
+        assertEquals(1, count);
+        verify(manualNoticeService).notify(
+                any(ManualNoticeRequestDto.class),
+                eq("alert-" + alertId + "-student-" + inactiveStudentId),
+                eq("system")
+        );
+    }
+
+    @Test
+    @DisplayName("dispatchAlertNotifications: DROPOUT_RATE resolves students with 0 attempts")
+    void dispatchAlertNotifications_dropoutRate_dispatchesNotices() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setCourseId(COURSE_ID);
+        alert.setIndicator(AlertIndicator.DROPOUT_RATE);
+
+        final UUID dropoutStudentId = UUID.randomUUID();
+        final UUID normalStudentId = UUID.randomUUID();
+        final StudentActivitySummaryDto dropoutSummary = StudentActivitySummaryDto.builder()
+                .studentId(dropoutStudentId.toString())
+                .attempts(0)
+                .build();
+        final StudentActivitySummaryDto normalSummary = StudentActivitySummaryDto.builder()
+                .studentId(normalStudentId.toString())
+                .attempts(5)
+                .build();
+
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(dropoutSummary, normalSummary));
+        when(manualNoticeService.notify(any(), any(), any()))
+                .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
+
+        // WHEN
+        final int count = dispatcher.dispatchAlertNotifications(alert, null);
+
+        // THEN
+        assertEquals(1, count);
+        verify(manualNoticeService).notify(
+                any(ManualNoticeRequestDto.class),
+                eq("alert-" + alertId + "-student-" + dropoutStudentId),
+                eq("system")
+        );
+    }
+
+    @Test
+    @DisplayName("dispatchAlertNotifications: CSAT indicator without explicit student IDs throws BAD_REQUEST")
+    void dispatchAlertNotifications_csatWithoutExplicitStudents_throwsBadRequestException() {
+        // GIVEN
+        final Alert alert = new Alert();
+        alert.setId(UUID.randomUUID());
+        alert.setCourseId(COURSE_ID);
+        alert.setIndicator(AlertIndicator.CSAT_SATISFACTION);
+
+        final StudentActivitySummaryDto summary = StudentActivitySummaryDto.builder()
+                .studentId(UUID.randomUUID().toString())
+                .build();
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(summary));
+
+        // WHEN
+        final Executable action = () -> dispatcher.dispatchAlertNotifications(alert, null);
+
+        // THEN
+        final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertTrue(ex.getReason().contains("does not target individual students automatically"));
+        verify(manualNoticeService, never()).notify(any(), any(), any());
+    }
+
+    @Test
     @DisplayName("dispatchAlertNotifications: invalid student UUID string in cohort is ignored")
     void dispatchAlertNotifications_invalidUuidInCohort_ignoredGracefully() {
         // GIVEN
@@ -209,33 +354,6 @@ class AlertNotificationDispatcherTest {
     }
 
     @Test
-    @DisplayName("dispatchAlertNotifications: empty ManualNoticeService records timestamp without failing")
-    void dispatchAlertNotifications_emptyManualNoticeService_updatesAlertWithoutFailing() {
-        // GIVEN
-        final AlertNotificationDispatcher dispatcherNoService = new AlertNotificationDispatcher(
-                cohortSummaryQuery,
-                Optional.empty()
-        );
-
-        final Alert alert = new Alert();
-        alert.setId(UUID.randomUUID());
-        alert.setCourseId(COURSE_ID);
-
-        final UUID studentId = UUID.randomUUID();
-        final AlertNotificationRequestDto request = AlertNotificationRequestDto.builder()
-                .studentIds(List.of(studentId))
-                .build();
-
-        // WHEN
-        final int count = dispatcherNoService.dispatchAlertNotifications(alert, request);
-
-        // THEN
-        assertEquals(1, count);
-        assertNotNull(alert.getNotifiedAt());
-        assertEquals("system", alert.getNotifiedBy());
-    }
-
-    @Test
     @DisplayName("dispatchAlertNotifications: reason longer than 450 chars is truncated")
     void dispatchAlertNotifications_longReason_truncatedCleanly() {
         // GIVEN
@@ -250,6 +368,7 @@ class AlertNotificationDispatcherTest {
                 .reason(longReason)
                 .build();
 
+        when(cohortSummaryQuery.isStudentEnrolled(eq(COURSE_ID), any())).thenReturn(true);
         when(manualNoticeService.notify(any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
