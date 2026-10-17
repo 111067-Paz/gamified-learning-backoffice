@@ -48,13 +48,12 @@ public class AlertThresholdValidator {
      * @param durationMinutes duration in minutes
      */
     public void validateDuration(final Integer durationMinutes) {
-        if (durationMinutes != null) {
-            if (durationMinutes < MIN_DURATION_MINUTES
-                    || durationMinutes % MIN_DURATION_MINUTES != 0) {
-                throw new IllegalArgumentException(
-                        "Duration minutes must be at least " + MIN_DURATION_MINUTES
-                                + " and a multiple of " + MIN_DURATION_MINUTES);
-            }
+        if (durationMinutes != null
+                && (durationMinutes < MIN_DURATION_MINUTES
+                || durationMinutes % MIN_DURATION_MINUTES != 0)) {
+            throw new IllegalArgumentException(
+                    "Duration minutes must be at least " + MIN_DURATION_MINUTES
+                            + " and a multiple of " + MIN_DURATION_MINUTES);
         }
     }
 
