@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import lombok.RequiredArgsConstructor;
@@ -78,6 +79,22 @@ public class ReportDatasetFormatter {
             return STUDENT_HEADERS;
         }
         return METRIC_HEADERS;
+    }
+
+    /**
+     * Gives the course name as a fragment of a file name.
+     *
+     * @param courseId course identifier, or null for a platform export
+     * @return the slug of the course name, or empty when the name is unknown
+     */
+    public String getCourseFileLabel(final String courseId) {
+        if (courseId == null) {
+            return "";
+        }
+        return nameResolver.courseName(courseId)
+                .filter(ReportDatasetFormatter::isUsableName)
+                .map(ExportFileNames::slug)
+                .orElse("");
     }
 
     /**

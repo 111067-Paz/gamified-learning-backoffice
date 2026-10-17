@@ -31,6 +31,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Tag("unit")
@@ -355,6 +356,53 @@ class ReportDatasetFormatterTest {
 
         // THEN
         assertEquals("Programación IV 2026", rows.get(0).get(1));
+    }
+
+    @Test
+    @DisplayName("getCourseFileLabel gives the slug of the course name for the file name")
+    void getCourseFileLabel_knownName_givesSlug() {
+        // GIVEN
+        when(nameResolver.courseName(COURSE_UUID)).thenReturn(Optional.of("Programación IV 2026"));
+
+        // WHEN
+        String label = formatter.getCourseFileLabel(COURSE_UUID);
+
+        // THEN
+        assertEquals("programacion-iv-2026", label);
+    }
+
+    @Test
+    @DisplayName("getCourseFileLabel is empty when the course name is unknown")
+    void getCourseFileLabel_unknownName_isEmpty() {
+        // GIVEN / WHEN
+        String label = formatter.getCourseFileLabel(COURSE_UUID);
+
+        // THEN
+        assertEquals("", label);
+    }
+
+    @Test
+    @DisplayName("getCourseFileLabel never turns an identifier into a file name fragment")
+    void getCourseFileLabel_nameThatIsTheId_isEmpty() {
+        // GIVEN
+        when(nameResolver.courseName(COURSE_UUID)).thenReturn(Optional.of(COURSE_UUID));
+
+        // WHEN
+        String label = formatter.getCourseFileLabel(COURSE_UUID);
+
+        // THEN
+        assertEquals("", label);
+    }
+
+    @Test
+    @DisplayName("getCourseFileLabel for a platform export is empty and asks nobody")
+    void getCourseFileLabel_noCourse_isEmpty() {
+        // GIVEN / WHEN
+        String label = formatter.getCourseFileLabel(null);
+
+        // THEN
+        assertEquals("", label);
+        verifyNoInteractions(nameResolver);
     }
 
     @ParameterizedTest(name = "{0} is written as {1}")

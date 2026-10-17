@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +24,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -92,9 +92,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
             final List<List<String>> rows = readRows(job, generatedAt);
 
             final byte[] csvBytes = csvStreamGenerator.generateCsvBytes(headers, rows);
-            final String coursePrefix = job.getCourseId() != null ? job.getCourseId() + "_" : "";
-            final String typeName = job.getExportType().name().toLowerCase(Locale.ROOT);
-            final String fileName = "export_" + typeName + "_" + coursePrefix + timestamp + ".csv";
+            final String courseLabel = job.getCourseId() != null
+                    ? datasetFormatter.getCourseFileLabel(job.getCourseId()) : "";
+            final String fileName = ExportFileNames.fileName(job.getExportType(), courseLabel, timestamp);
 
             // 3. Atomically persist completed status, binary content, and domain outbox event
             tx.executeWithoutResult(status -> {
