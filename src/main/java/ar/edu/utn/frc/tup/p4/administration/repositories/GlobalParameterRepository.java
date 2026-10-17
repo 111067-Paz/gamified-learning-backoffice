@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,4 +30,12 @@ public interface GlobalParameterRepository extends JpaRepository<GlobalParameter
      * @return true si existe, false en caso contrario
      */
     boolean existsByParamKey(String paramKey);
+
+    /**
+     * Finds the global parameters whose key is in the given collection.
+     *
+     * @param paramKeys keys to look for
+     * @return matching global parameters
+     */
+    List<GlobalParameter> findByParamKeyIn(Collection<String> paramKeys);
 }
