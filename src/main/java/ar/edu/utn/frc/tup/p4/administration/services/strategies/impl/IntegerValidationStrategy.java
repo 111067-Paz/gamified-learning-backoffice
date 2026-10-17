@@ -88,9 +88,9 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
          */
         private final String errorCode;
 
-        NumberExtractionException(String errorCode, String message) {
+        NumberExtractionException(String code, String message) {
             super(message);
-            this.errorCode = errorCode;
+            this.errorCode = code;
         }
 
         String getErrorCode() {

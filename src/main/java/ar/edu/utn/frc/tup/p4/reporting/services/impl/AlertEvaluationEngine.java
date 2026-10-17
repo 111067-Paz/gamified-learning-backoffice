@@ -91,6 +91,7 @@ public class AlertEvaluationEngine {
         newAlert.setStatus(AlertStatus.ACTIVE);
         newAlert.setTriggeredAt(OffsetDateTime.now(ZoneOffset.UTC));
         newAlert.setDetails(buildBreachDetails(threshold, metricValue));
+        newAlert.setDurationMinutes(threshold.getDurationMinutes());
         final Alert saved = alertRepository.save(newAlert);
         log.info("Triggered new alert id={} for indicator={} on course={}",
                 saved.getId(), saved.getIndicator(), saved.getCourseId());

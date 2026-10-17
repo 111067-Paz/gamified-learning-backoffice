@@ -757,6 +757,6 @@ class AlertEvaluatorServiceImplTest {
                                                  final OffsetDateTime createdAt,
                                                  final OffsetDateTime updatedAt) {
         return new AlertThreshold(id, indicator, courseId, minValue, maxValue,
-                enabled, createdAt, updatedAt, null);
+                enabled, null, createdAt, updatedAt, null);
     }
 }
