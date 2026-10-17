@@ -26,14 +26,11 @@ public class SurveySubmittedPayload {
     private String courseId;
 
     /** What the survey asks about (COURSE or CONTENT). */
-    @JsonProperty("dimension")
     private String dimension;
 
     /** Stars of the answer, 1 to 5, or null when abstaining. */
-    @JsonProperty("stars")
     private Integer stars;
 
     /** Whether the student chose not to answer. */
-    @JsonProperty("abstention")
     private Boolean abstention;
 }

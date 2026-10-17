@@ -85,4 +85,18 @@ class SurveyIngestionServiceImplTest {
         // THEN
         verify(repository).upsertAnswer(answered);
     }
+
+    @Test
+    @DisplayName("record when survey is closed returns 0 affected rows and completes normally")
+    void record_whenSurveyIsClosed_completesNormally() {
+        // GIVEN
+        SurveyAnswered answered = new SurveyAnswered("COH-3", SurveyDimension.COURSE, 4, false);
+        org.mockito.Mockito.when(repository.upsertAnswer(answered)).thenReturn(0);
+
+        // WHEN
+        ingestionService.record(answered);
+
+        // THEN
+        verify(repository).upsertAnswer(answered);
+    }
 }

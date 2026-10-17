@@ -176,4 +176,37 @@ class SurveySubmittedParserTest {
         // THEN
         assertFalse(result.isPresent());
     }
+
+    @Test
+    @DisplayName("parse with courseId ALL or exceeds 64 characters returns empty")
+    void parse_whenCourseIdIsAllOrExceeds64Chars_returnsEmpty() throws Exception {
+        // GIVEN
+        JsonNode allUpper = objectMapper.readTree("{\"course_id\":\"ALL\",\"dimension\":\"COURSE\",\"stars\":5}");
+        JsonNode allLower = objectMapper.readTree("{\"course_id\":\"all\",\"dimension\":\"COURSE\",\"stars\":5}");
+        String longId = "C".repeat(65);
+        JsonNode tooLong = objectMapper.readTree("{\"course_id\":\"" + longId + "\",\"dimension\":\"COURSE\",\"stars\":5}");
+
+        // WHEN
+        Optional<SurveyAnswered> resUpper = parser.parse(allUpper);
+        Optional<SurveyAnswered> resLower = parser.parse(allLower);
+        Optional<SurveyAnswered> resTooLong = parser.parse(tooLong);
+
+        // THEN
+        assertFalse(resUpper.isPresent());
+        assertFalse(resLower.isPresent());
+        assertFalse(resTooLong.isPresent());
+    }
+
+    @Test
+    @DisplayName("parse with float stars rejects instead of truncating")
+    void parse_whenStarsIsFloat_returnsEmpty() throws Exception {
+        // GIVEN
+        JsonNode floatStars = objectMapper.readTree("{\"course_id\":\"COH-1\",\"dimension\":\"COURSE\",\"stars\":4.5}");
+
+        // WHEN
+        Optional<SurveyAnswered> result = parser.parse(floatStars);
+
+        // THEN
+        assertFalse(result.isPresent());
+    }
 }

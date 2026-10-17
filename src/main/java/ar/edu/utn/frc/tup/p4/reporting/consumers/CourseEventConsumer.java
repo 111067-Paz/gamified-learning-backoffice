@@ -109,29 +109,37 @@ public class CourseEventConsumer {
         log.info("Received courses.events eventType={} eventId={} eventVersion={} "
                         + "(schema pending T02 confirmation, see docs/Contracts/CONTRATOS_LECTURA_US08.md)",
                 eventType, eventId, envelope.eventVersion());
-        ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
 
         if (SURVEY_SUBMITTED_EVENT_TYPE.equals(eventType)) {
-            handleSurvey(eventId, envelope.payload());
+            handleSurvey(record, envelope, eventId);
+        } else {
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         }
     }
 
     /**
      * Ingests survey submission payload if enabled.
-     *
+     * @param record Kafka consumer record
+     * @param envelope parsed envelope
      * @param eventId the event identifier for tracing
-     * @param payload survey event payload
      */
-    private void handleSurvey(String eventId, JsonNode payload) {
+    private void handleSurvey(ConsumerRecord<String, String> record,
+                              EventEnvelope<JsonNode> envelope,
+                              String eventId) {
         if (!surveyIngestionProperties.isT02SurveyEnabled()) {
             log.debug("SURVEY_SUBMITTED ignored: reporting.ingestion.t02-survey-enabled is off");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
             return;
         }
-        Optional<SurveyAnswered> parsed = surveyParser.parse(payload);
+        Optional<SurveyAnswered> parsed = surveyParser.parse(envelope.payload());
         if (parsed.isPresent()) {
             surveyIngestion.record(parsed.get());
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         } else {
             log.warn("Discarded unparseable SURVEY_SUBMITTED payload for eventId={}", eventId);
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "unparseable SURVEY_SUBMITTED payload");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
         }
     }
 }

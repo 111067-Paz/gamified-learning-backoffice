@@ -290,11 +290,12 @@ class CourseEventConsumerTest {
         // THEN
         verify(surveyParser).parse(any());
         verify(surveyIngestion).record(answered);
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
     }
 
     @Test
-    @DisplayName("SURVEY_SUBMITTED with feature enabled but invalid payload does not record")
-    void onCourseEvent_surveySubmitted_whenEnabledAndInvalid_doesNotRecord() {
+    @DisplayName("SURVEY_SUBMITTED with feature enabled but invalid payload routes to DLT")
+    void onCourseEvent_surveySubmitted_whenEnabledAndInvalid_routesToDlt() {
         // GIVEN
         when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
@@ -306,5 +307,7 @@ class CourseEventConsumerTest {
         // THEN
         verify(surveyParser).parse(any());
         verifyNoInteractions(surveyIngestion);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUBMITTED_ENVELOPE), anyString());
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
     }
 }

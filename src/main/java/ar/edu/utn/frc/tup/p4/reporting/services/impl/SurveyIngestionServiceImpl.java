@@ -29,6 +29,10 @@ public class SurveyIngestionServiceImpl implements SurveyIngestionService {
         if (answered == null || answered.courseId() == null || answered.dimension() == null) {
             return;
         }
-        surveySummaryRepository.upsertAnswer(answered);
+        int affected = surveySummaryRepository.upsertAnswer(answered);
+        if (affected == 0) {
+            log.info("Survey answer ignored for closed survey courseId={} dimension={}",
+                    answered.courseId(), answered.dimension());
+        }
     }
 }

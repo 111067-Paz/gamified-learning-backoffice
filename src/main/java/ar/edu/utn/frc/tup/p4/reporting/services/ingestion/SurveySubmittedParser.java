@@ -24,6 +24,12 @@ public class SurveySubmittedParser {
     /** Maximum allowed star rating. */
     public static final int MAX_STARS = 5;
 
+    /** Maximum allowed characters for courseId. */
+    public static final int MAX_COURSE_ID_LENGTH = 64;
+
+    /** Marker course id forbidden by DB constraint. */
+    public static final String ALL_COURSES_SCOPE_MARKER = "ALL";
+
     /** JSON mapper used to convert payload node into DTO. */
     private final ObjectMapper objectMapper;
 
@@ -38,6 +44,11 @@ public class SurveySubmittedParser {
         if (payload == null || payload.isNull()) {
             return Optional.empty();
         }
+        JsonNode starsNode = payload.get("stars");
+        if (starsNode != null && !starsNode.isNull() && !starsNode.isInt()) {
+            log.debug("SURVEY_SUBMITTED payload has non-integer stars value");
+            return Optional.empty();
+        }
         SurveySubmittedPayload dto;
         try {
             dto = objectMapper.convertValue(payload, SurveySubmittedPayload.class);
@@ -50,6 +61,11 @@ public class SurveySubmittedParser {
             log.debug("SURVEY_SUBMITTED payload missing mandatory courseId or dimension");
             return Optional.empty();
         }
+        String courseId = dto.getCourseId().trim();
+        if (ALL_COURSES_SCOPE_MARKER.equalsIgnoreCase(courseId) || courseId.length() > MAX_COURSE_ID_LENGTH) {
+            log.debug("SURVEY_SUBMITTED payload has invalid courseId: {}", courseId);
+            return Optional.empty();
+        }
         SurveyDimension dimension = toDimension(dto.getDimension());
         if (dimension == null) {
             log.debug("SURVEY_SUBMITTED payload has unknown dimension: {}", dto.getDimension());
@@ -57,7 +73,7 @@ public class SurveySubmittedParser {
         }
 
         if (Boolean.TRUE.equals(dto.getAbstention())) {
-            return Optional.of(new SurveyAnswered(dto.getCourseId().trim(), dimension, 0, true));
+            return Optional.of(new SurveyAnswered(courseId, dimension, 0, true));
         }
 
         Integer rawStars = dto.getStars();
@@ -66,7 +82,7 @@ public class SurveySubmittedParser {
             return Optional.empty();
         }
 
-        return Optional.of(new SurveyAnswered(dto.getCourseId().trim(), dimension, rawStars, false));
+        return Optional.of(new SurveyAnswered(courseId, dimension, rawStars, false));
     }
 
     private SurveyDimension toDimension(String raw) {
