@@ -66,4 +66,8 @@ public class AlertResponseDto {
     /** User who dispatched the student notification (S3-27). */
     @JsonProperty("notified_by")
     private String notifiedBy;
+
+    /** Count of notices dispatched during the notification call (S3-28). */
+    @JsonProperty("dispatched_notices_count")
+    private Integer dispatchedNoticesCount;
 }

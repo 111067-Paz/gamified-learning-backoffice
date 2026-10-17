@@ -98,7 +98,9 @@ public class Alert {
     @Column(name = "duration_minutes")
     private Integer durationMinutes;
 
-    /** Timestamp when students affected by this alert were notified (S3-27). */
+    /**
+     * Timestamp when students affected by this alert were notified (S3-27).
+     */
     @Column(name = "notified_at")
     private OffsetDateTime notifiedAt;
 
