@@ -153,6 +153,26 @@ class CsvStreamGeneratorImplTest {
     }
 
     @Test
+    @DisplayName("writeCsv leaves a value made only of blanks as it is, with no prefix")
+    void writeCsv_blankOnlyValue_isNotPrefixed() throws Exception {
+        // GIVEN / WHEN: spaces, and no-break spaces, which are not Java whitespace
+        String csv = write(List.of("h"), List.of(List.of("   ", "  ")));
+
+        // THEN: there is no trigger to neutralize
+        assertEquals("h\r\n   ,  \r\n", csv);
+    }
+
+    @Test
+    @DisplayName("writeCsv neutralizes a formula trigger that comes after a no-break space")
+    void writeCsv_triggerAfterNoBreakSpace_isPrefixed() throws Exception {
+        // GIVEN / WHEN: a no-break space is skipped by a spreadsheet but is not Java whitespace
+        String csv = write(List.of("h"), List.of(List.of(" =1+1", "  @x")));
+
+        // THEN
+        assertEquals("h\r\n' =1+1,'  @x\r\n", csv);
+    }
+
+    @Test
     @DisplayName("writeCsv neutralizes the full-width variants of the formula triggers")
     void writeCsv_fullWidthTriggers_arePrefixed() throws Exception {
         // GIVEN: full-width equals, plus, minus and at sign
