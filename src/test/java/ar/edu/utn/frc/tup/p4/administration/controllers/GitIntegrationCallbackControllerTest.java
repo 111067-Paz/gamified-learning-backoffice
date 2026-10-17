@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
 import ar.edu.utn.frc.tup.p4.administration.services.GitIntegrationService;
-import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.configs.GitIntegrationProperties;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,10 +12,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -24,7 +28,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * HTTP mapping of the public GitHub callback.
+ * HTTP mapping of the public GitHub callback: the browser always gets a redirect
+ * with a safe result code, and no sensitive value comes back in the URL.
  */
 @Tag("unit")
 @ExtendWith(MockitoExtension.class)
@@ -33,6 +38,15 @@ class GitIntegrationCallbackControllerTest {
 
     /** Callback path. */
     private static final String CALLBACK = "/api/backoffice/public/git-integrations/github/callback";
+
+    /** Frontend result page. */
+    private static final String RETURN_URL = "https://backoffice.example/admin/git-integration";
+
+    /** Plain state of the tests; it must never appear in a response. */
+    private static final String STATE = "plain-state-value";
+
+    /** Installation id of the tests; it must never appear in a response. */
+    private static final String INSTALLATION_ID = "12345678";
 
     /** Mocked use case port. */
     @Mock
@@ -47,57 +61,120 @@ class GitIntegrationCallbackControllerTest {
     @BeforeEach
     void setUp() {
         properties = new GitIntegrationProperties();
+        properties.setFrontendReturnUrl(RETURN_URL);
         mockMvc = MockMvcBuilders.standaloneSetup(new GitIntegrationCallbackController(service, properties))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .addPlaceholderValue("app.api.public-path", "/api/backoffice/public")
                 .build();
     }
 
-    @Test
-    @DisplayName("A valid callback redirects to the frontend with a safe result and without the state")
-    void callback_valid_redirectsWithoutState() throws Exception {
-        properties.setFrontendReturnUrl("https://backoffice.example/admin/git-integration");
+    private void assertRedirectsWith(MvcResult result, String code) {
+        String location = result.getResponse().getHeader("Location");
+        assertEquals(HttpStatus.FOUND.value(), result.getResponse().getStatus());
+        assertEquals(RETURN_URL + "?result=" + code, location);
+        assertFalse(location.contains(STATE), "The state must not travel back");
+        assertFalse(location.contains(INSTALLATION_ID), "The installation id must not travel back");
+    }
 
-        mockMvc.perform(get(CALLBACK).param("installation_id", "12345678").param("setup_action", "install")
-                        .param("state", "plain-state"))
+    @Test
+    @DisplayName("A valid callback redirects with installation_completed")
+    void callback_valid_redirectsCompleted() throws Exception {
+        MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
+                        .param("setup_action", "install").param("state", STATE))
                 .andExpect(status().isFound())
-                .andExpect(header().string("Location",
-                        "https://backoffice.example/admin/git-integration?result=success"));
-        verify(service).completeInstallation("12345678", "plain-state");
+                .andReturn();
+
+        assertRedirectsWith(result, "installation_completed");
+        verify(service).completeInstallation(INSTALLATION_ID, STATE);
     }
 
     @Test
-    @DisplayName("A valid callback without a configured return URL answers 200")
-    void callback_validWithoutReturnUrl_returns200() throws Exception {
-        mockMvc.perform(get(CALLBACK).param("installation_id", "1").param("state", "s"))
-                .andExpect(status().isOk());
+    @DisplayName("An invalid, expired or used state redirects with invalid_or_expired_state, not a JSON 409")
+    void callback_invalidState_redirectsInvalidOrExpired() throws Exception {
+        doThrow(new BusinessConflictException("invalid state"))
+                .when(service).completeInstallation(INSTALLATION_ID, STATE);
+
+        MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
+                        .param("state", STATE))
+                .andExpect(status().isFound())
+                .andReturn();
+
+        assertRedirectsWith(result, "invalid_or_expired_state");
     }
 
     @Test
-    @DisplayName("The callback answers 400 when installation_id or state are missing")
-    void callback_missingParameters_returns400() throws Exception {
-        mockMvc.perform(get(CALLBACK).param("state", "s")).andExpect(status().isBadRequest());
-        mockMvc.perform(get(CALLBACK).param("installation_id", "1")).andExpect(status().isBadRequest());
+    @DisplayName("A storage failure redirects with installation_failed and no detail")
+    void callback_storageFailure_redirectsFailed() throws Exception {
+        doThrow(new DataIntegrityViolationException("could not execute statement; state=" + STATE))
+                .when(service).completeInstallation(INSTALLATION_ID, STATE);
+
+        MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
+                        .param("state", STATE))
+                .andExpect(status().isFound())
+                .andReturn();
+
+        assertRedirectsWith(result, "installation_failed");
+    }
+
+    @Test
+    @DisplayName("GitHub coming back without an installation redirects with installation_cancelled")
+    void callback_withoutInstallationId_redirectsCancelled() throws Exception {
+        MvcResult result = mockMvc.perform(get(CALLBACK).param("state", STATE))
+                .andExpect(status().isFound())
+                .andReturn();
+
+        assertRedirectsWith(result, "installation_cancelled");
         verifyNoInteractions(service);
     }
 
     @Test
-    @DisplayName("The callback answers 400 when installation_id is not numeric")
+    @DisplayName("A callback without state is malformed and answers 400")
+    void callback_withoutState_returns400() throws Exception {
+        mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    @DisplayName("A non-numeric installation_id is malformed and answers 400")
     void callback_nonNumericInstallationId_returns400() throws Exception {
         doThrow(new BackofficeException(HttpStatus.BAD_REQUEST, "installation_id must be a positive number"))
-                .when(service).completeInstallation("abc", "s");
+                .when(service).completeInstallation("abc", STATE);
 
-        mockMvc.perform(get(CALLBACK).param("installation_id", "abc").param("state", "s"))
+        mockMvc.perform(get(CALLBACK).param("installation_id", "abc").param("state", STATE))
                 .andExpect(status().isBadRequest());
     }
 
     @Test
-    @DisplayName("The callback answers 409 for an invalid, expired or used state")
-    void callback_invalidState_returns409() throws Exception {
-        doThrow(new BusinessConflictException("invalid state"))
-                .when(service).completeInstallation("1", "forged");
+    @DisplayName("Without a return URL a valid callback answers 200")
+    void callback_validWithoutReturnUrl_returns200() throws Exception {
+        properties.setFrontendReturnUrl("");
 
-        mockMvc.perform(get(CALLBACK).param("installation_id", "1").param("state", "forged"))
+        mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"));
+    }
+
+    @Test
+    @DisplayName("Without a return URL there is no safe redirect: invalid state answers 409")
+    void callback_invalidStateWithoutReturnUrl_returns409() throws Exception {
+        properties.setFrontendReturnUrl(" ");
+        doThrow(new BusinessConflictException("invalid state"))
+                .when(service).completeInstallation(INSTALLATION_ID, STATE);
+
+        mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("Without a return URL a callback without installation_id answers 400")
+    void callback_withoutInstallationIdAndReturnUrl_returns400() throws Exception {
+        properties.setFrontendReturnUrl("");
+
+        mockMvc.perform(get(CALLBACK).param("state", STATE))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(service);
     }
 }
