@@ -44,6 +44,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     private final GlobalParameterRepository globalParameterRepository;
     private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
     private final ParameterValidationService parameterValidationService;
+    /** Transactional outbox for the definition-created event. */
     private final DomainEventOutbox domainEventOutbox;
 
     @Override
