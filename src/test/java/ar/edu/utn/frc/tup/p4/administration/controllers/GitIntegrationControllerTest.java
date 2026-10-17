@@ -79,11 +79,13 @@ class GitIntegrationControllerTest {
     @Test
     @DisplayName("POST /installations answers 201 with authorization_url and expires_at in snake_case")
     void startInstallation_validBody_returns201() throws Exception {
+        // GIVEN
         when(service.startInstallation(any(StartInstallationRequestDto.class), eq("admin-1")))
                 .thenReturn(StartInstallationResponseDto.builder()
                         .authorizationUrl("https://github.com/apps/x/installations/new?state=s")
                         .expiresAt(Instant.parse("2026-10-17T15:30:00Z")).build());
 
+        // WHEN / THEN
         mockMvc.perform(post(BASE_URL + "/installations").header(USER_ID_HEADER, "admin-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"organization\":\"challenge-templates-dev\"}"))
@@ -95,6 +97,10 @@ class GitIntegrationControllerTest {
     @Test
     @DisplayName("POST /installations answers 400 for a blank organization or a missing body")
     void startInstallation_invalidBody_returns400() throws Exception {
+        // GIVEN
+        // Three invalid bodies and no stubbed service
+
+        // WHEN / THEN
         mockMvc.perform(post(BASE_URL + "/installations").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"organization\":\"  \"}"))
                 .andExpect(status().isBadRequest());
@@ -109,8 +115,10 @@ class GitIntegrationControllerTest {
     @Test
     @DisplayName("POST /installations answers 409 with ErrorApi when an installation is pending")
     void startInstallation_pending_returns409() throws Exception {
+        // GIVEN
         when(service.startInstallation(any(), any())).thenThrow(new BusinessConflictException("pending"));
 
+        // WHEN / THEN
         mockMvc.perform(post(BASE_URL + "/installations").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"organization\":\"challenge-templates-dev\"}"))
                 .andExpect(status().isConflict())
@@ -121,8 +129,10 @@ class GitIntegrationControllerTest {
     @Test
     @DisplayName("GET answers 200 with the administrative view in snake_case")
     void find_configured_returns200() throws Exception {
+        // GIVEN
         when(service.find()).thenReturn(response(true));
 
+        // WHEN / THEN
         mockMvc.perform(get(BASE_URL))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.provider").value("GITHUB"))
@@ -136,16 +146,20 @@ class GitIntegrationControllerTest {
     @Test
     @DisplayName("GET answers 404 when the integration was never configured")
     void find_notConfigured_returns404() throws Exception {
+        // GIVEN
         when(service.find()).thenThrow(new ResourceNotFoundException("not configured"));
 
+        // WHEN / THEN
         mockMvc.perform(get(BASE_URL)).andExpect(status().isNotFound());
     }
 
     @Test
     @DisplayName("PUT delegates the switch, the key and the actor")
     void update_validBody_delegates() throws Exception {
+        // GIVEN
         when(service.updateEnabled(false, "key-1", "admin-1")).thenReturn(response(false));
 
+        // WHEN / THEN
         mockMvc.perform(put(BASE_URL).header(IDEMPOTENCY_HEADER, "key-1").header(USER_ID_HEADER, "admin-1")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":false}"))
                 .andExpect(status().isOk())
@@ -156,6 +170,10 @@ class GitIntegrationControllerTest {
     @Test
     @DisplayName("PUT answers 400 without Idempotency-Key, without enabled or with extra fields")
     void update_invalidRequest_returns400() throws Exception {
+        // GIVEN
+        // Four invalid requests and no stubbed service
+
+        // WHEN / THEN
         mockMvc.perform(put(BASE_URL).contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":false}"))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(put(BASE_URL).header(IDEMPOTENCY_HEADER, "key-1")
@@ -175,8 +193,10 @@ class GitIntegrationControllerTest {
     @Test
     @DisplayName("PUT answers 409 when the key was used with another body")
     void update_keyReused_returns409() throws Exception {
+        // GIVEN
         when(service.updateEnabled(true, "key-1", null)).thenThrow(new BusinessConflictException("reused"));
 
+        // WHEN / THEN
         mockMvc.perform(put(BASE_URL).header(IDEMPOTENCY_HEADER, "key-1")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
                 .andExpect(status().isConflict());
@@ -185,10 +205,12 @@ class GitIntegrationControllerTest {
     @Test
     @DisplayName("GET /resolved returns exactly the four technical fields")
     void resolve_ready_returnsOnlyTechnicalFields() throws Exception {
+        // GIVEN
         when(service.resolve()).thenReturn(ResolvedGitIntegrationDto.builder().provider("GITHUB")
                 .organization("challenge-templates-dev").apiBaseUrl("https://api.github.com")
                 .installationId(12345678L).build());
 
+        // WHEN / THEN
         mockMvc.perform(get(BASE_URL + "/resolved"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.provider").value("GITHUB"))
@@ -201,12 +223,22 @@ class GitIntegrationControllerTest {
     }
 
     @Test
-    @DisplayName("GET /resolved answers 404 and 409 from the service")
-    void resolve_notReady_returns404And409() throws Exception {
-        when(service.resolve()).thenThrow(new ResourceNotFoundException("none"))
-                .thenThrow(new BusinessConflictException("not ready"));
+    @DisplayName("GET /resolved answers 404 when the integration was never configured")
+    void resolve_notConfigured_returns404() throws Exception {
+        // GIVEN
+        when(service.resolve()).thenThrow(new ResourceNotFoundException("none"));
 
+        // WHEN / THEN
         mockMvc.perform(get(BASE_URL + "/resolved")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("GET /resolved answers 409 when the integration is not operable")
+    void resolve_notOperable_returns409() throws Exception {
+        // GIVEN
+        when(service.resolve()).thenThrow(new BusinessConflictException("not ready"));
+
+        // WHEN / THEN
         mockMvc.perform(get(BASE_URL + "/resolved")).andExpect(status().isConflict());
     }
 }

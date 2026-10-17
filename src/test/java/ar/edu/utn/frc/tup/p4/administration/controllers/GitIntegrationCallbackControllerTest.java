@@ -79,11 +79,16 @@ class GitIntegrationCallbackControllerTest {
     @Test
     @DisplayName("A valid callback redirects with installation_completed")
     void callback_valid_redirectsCompleted() throws Exception {
+        // GIVEN
+        // A callback with installation_id, setup_action and state
+
+        // WHEN
         MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
                         .param("setup_action", "install").param("state", STATE))
                 .andExpect(status().isFound())
                 .andReturn();
 
+        // THEN
         assertRedirectsWith(result, "installation_completed");
         verify(service).completeInstallation(INSTALLATION_ID, STATE);
     }
@@ -91,38 +96,49 @@ class GitIntegrationCallbackControllerTest {
     @Test
     @DisplayName("An invalid, expired or used state redirects with invalid_or_expired_state, not a JSON 409")
     void callback_invalidState_redirectsInvalidOrExpired() throws Exception {
+        // GIVEN
         doThrow(new BusinessConflictException("invalid state"))
                 .when(service).completeInstallation(INSTALLATION_ID, STATE);
 
+        // WHEN
         MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
                         .param("state", STATE))
                 .andExpect(status().isFound())
                 .andReturn();
 
+        // THEN
         assertRedirectsWith(result, "invalid_or_expired_state");
     }
 
     @Test
     @DisplayName("A storage failure redirects with installation_failed and no detail")
     void callback_storageFailure_redirectsFailed() throws Exception {
+        // GIVEN
         doThrow(new DataIntegrityViolationException("could not execute statement; state=" + STATE))
                 .when(service).completeInstallation(INSTALLATION_ID, STATE);
 
+        // WHEN
         MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
                         .param("state", STATE))
                 .andExpect(status().isFound())
                 .andReturn();
 
+        // THEN
         assertRedirectsWith(result, "installation_failed");
     }
 
     @Test
     @DisplayName("GitHub coming back without an installation redirects with installation_cancelled")
     void callback_withoutInstallationId_redirectsCancelled() throws Exception {
+        // GIVEN
+        // A callback that carries only the state
+
+        // WHEN
         MvcResult result = mockMvc.perform(get(CALLBACK).param("state", STATE))
                 .andExpect(status().isFound())
                 .andReturn();
 
+        // THEN
         assertRedirectsWith(result, "installation_cancelled");
         verifyNoInteractions(service);
     }
@@ -130,18 +146,25 @@ class GitIntegrationCallbackControllerTest {
     @Test
     @DisplayName("A callback without state is malformed and answers 400")
     void callback_withoutState_returns400() throws Exception {
+        // GIVEN
+        // A callback that carries only the installation id
+
+        // WHEN
         mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID))
                 .andExpect(status().isBadRequest());
 
+        // THEN
         verifyNoInteractions(service);
     }
 
     @Test
     @DisplayName("A non-numeric installation_id is malformed and answers 400")
     void callback_nonNumericInstallationId_returns400() throws Exception {
+        // GIVEN
         doThrow(new BackofficeException(HttpStatus.BAD_REQUEST, "installation_id must be a positive number"))
                 .when(service).completeInstallation("abc", STATE);
 
+        // WHEN / THEN
         mockMvc.perform(get(CALLBACK).param("installation_id", "abc").param("state", STATE))
                 .andExpect(status().isBadRequest());
     }
@@ -149,8 +172,10 @@ class GitIntegrationCallbackControllerTest {
     @Test
     @DisplayName("Without a return URL a valid callback answers 200")
     void callback_validWithoutReturnUrl_returns200() throws Exception {
+        // GIVEN
         properties.setFrontendReturnUrl("");
 
+        // WHEN / THEN
         mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
                 .andExpect(status().isOk())
                 .andExpect(header().doesNotExist("Location"));
@@ -159,10 +184,12 @@ class GitIntegrationCallbackControllerTest {
     @Test
     @DisplayName("Without a return URL there is no safe redirect: invalid state answers 409")
     void callback_invalidStateWithoutReturnUrl_returns409() throws Exception {
+        // GIVEN
         properties.setFrontendReturnUrl(" ");
         doThrow(new BusinessConflictException("invalid state"))
                 .when(service).completeInstallation(INSTALLATION_ID, STATE);
 
+        // WHEN / THEN
         mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
                 .andExpect(status().isConflict());
     }
@@ -170,11 +197,14 @@ class GitIntegrationCallbackControllerTest {
     @Test
     @DisplayName("Without a return URL a callback without installation_id answers 400")
     void callback_withoutInstallationIdAndReturnUrl_returns400() throws Exception {
+        // GIVEN
         properties.setFrontendReturnUrl("");
 
+        // WHEN
         mockMvc.perform(get(CALLBACK).param("state", STATE))
                 .andExpect(status().isBadRequest());
 
+        // THEN
         verifyNoInteractions(service);
     }
 }
