@@ -1,10 +1,13 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -27,6 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class CourseEventConsumer {
 
+    /** Event type for survey submission. */
+    private static final String SURVEY_SUBMITTED_EVENT_TYPE = "SURVEY_SUBMITTED";
+
     /** Logical consumer name recorded in the idempotency registry. */
     private static final String CONSUMER_NAME = "courses-lifecycle-consumer";
 
@@ -47,6 +53,15 @@ public class CourseEventConsumer {
 
     /** Accepted events and per-team counters of the ingestion monitor. */
     private final IngestionRecorder ingestionRecorder;
+
+    /** Parser of proposed survey payload. */
+    private final SurveySubmittedParser surveyParser;
+
+    /** Ingestion service for survey aggregate. */
+    private final SurveyIngestionService surveyIngestion;
+
+    /** Properties flag for T02 survey ingestion. */
+    private final SurveyIngestionProperties surveyIngestionProperties;
 
     // Same single transaction as ChallengeEventConsumer#onChallengeEvent.
     /**
@@ -92,5 +107,21 @@ public class CourseEventConsumer {
                         + "(schema pending T02 confirmation, see docs/Contracts/CONTRATOS_LECTURA_US08.md)",
                 eventType, eventId, envelope.eventVersion());
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+
+        if (SURVEY_SUBMITTED_EVENT_TYPE.equals(eventType)) {
+            handleSurvey(envelope.payload());
+        }
+    }
+
+    /**
+     * Ingests survey submission payload if enabled.
+     * @param payload survey event payload
+     */
+    private void handleSurvey(JsonNode payload) {
+        if (!surveyIngestionProperties.isT02SurveyEnabled()) {
+            log.debug("SURVEY_SUBMITTED ignored: reporting.ingestion.t02-survey-enabled is off");
+            return;
+        }
+        surveyParser.parse(payload).ifPresent(surveyIngestion::record);
     }
 }
