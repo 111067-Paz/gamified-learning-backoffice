@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualNoticeService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
 import org.springframework.http.HttpStatus;
@@ -43,6 +44,7 @@ import java.util.stream.Collectors;
  * Maintains internal alert lifecycle without publishing Kafka events (D-08).
  */
 @Service
+@RequiredArgsConstructor
 @Slf4j
 public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
 
@@ -69,56 +71,6 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
 
     /** Optional service dispatching manual student notices (S3-28 / S3-31). */
     private final Optional<ManualNoticeService> manualNoticeService;
-
-    /**
-     * Primary constructor injecting all dependencies.
-     *
-     * @param alertThresholdRepository alert threshold repository
-     * @param alertRepository alert repository
-     * @param reportScopeResolver scope resolver
-     * @param modelMapper DTO model mapper
-     * @param alertEvaluationEngine evaluation engine
-     * @param alertSystemEvaluator batch system evaluator
-     * @param cohortSummaryQuery cohort query port
-     * @param manualNoticeService optional notice dispatch port
-     */
-    public AlertEvaluatorServiceImpl(final AlertThresholdRepository alertThresholdRepository,
-                                     final AlertRepository alertRepository,
-                                     final ReportScopeResolver reportScopeResolver,
-                                     final ModelMapper modelMapper,
-                                     final AlertEvaluationEngine alertEvaluationEngine,
-                                     final AlertSystemEvaluator alertSystemEvaluator,
-                                     final CohortSummaryQuery cohortSummaryQuery,
-                                     final Optional<ManualNoticeService> manualNoticeService) {
-        this.alertThresholdRepository = alertThresholdRepository;
-        this.alertRepository = alertRepository;
-        this.reportScopeResolver = reportScopeResolver;
-        this.modelMapper = modelMapper;
-        this.alertEvaluationEngine = alertEvaluationEngine;
-        this.alertSystemEvaluator = alertSystemEvaluator;
-        this.cohortSummaryQuery = cohortSummaryQuery;
-        this.manualNoticeService = manualNoticeService != null ? manualNoticeService : Optional.empty();
-    }
-
-    /**
-     * Backwards-compatible constructor for existing tests and components.
-     *
-     * @param alertThresholdRepository alert threshold repository
-     * @param alertRepository alert repository
-     * @param reportScopeResolver scope resolver
-     * @param modelMapper DTO model mapper
-     * @param alertEvaluationEngine evaluation engine
-     * @param alertSystemEvaluator batch system evaluator
-     */
-    public AlertEvaluatorServiceImpl(final AlertThresholdRepository alertThresholdRepository,
-                                     final AlertRepository alertRepository,
-                                     final ReportScopeResolver reportScopeResolver,
-                                     final ModelMapper modelMapper,
-                                     final AlertEvaluationEngine alertEvaluationEngine,
-                                     final AlertSystemEvaluator alertSystemEvaluator) {
-        this(alertThresholdRepository, alertRepository, reportScopeResolver, modelMapper,
-                alertEvaluationEngine, alertSystemEvaluator, null, Optional.empty());
-    }
 
     /**
      * {@inheritDoc}
@@ -293,7 +245,7 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
         final String actorId = resolveCurrentActor();
 
         int dispatchedCount = 0;
-        if (manualNoticeService != null && manualNoticeService.isPresent()) {
+        if (manualNoticeService.isPresent()) {
             final ManualNoticeService noticeService = manualNoticeService.get();
             final String courseId = alert.getCourseId() != null ? alert.getCourseId() : "GLOBAL";
             for (UUID studentId : targetStudentIds) {
@@ -350,12 +302,6 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
                 if (summary.getChallengesFailed() != null && summary.getChallengesFailed() > 0) {
                     parseStudentUuid(summary.getStudentId()).ifPresent(resolvedIds::add);
                 }
-            }
-        }
-
-        if (resolvedIds.isEmpty()) {
-            for (StudentActivitySummaryDto summary : summaries) {
-                parseStudentUuid(summary.getStudentId()).ifPresent(resolvedIds::add);
             }
         }
 

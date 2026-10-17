@@ -965,6 +965,38 @@ class AlertEvaluatorServiceImplTest {
     }
 
     @Test
+    @DisplayName("notifyAlert: students exist in cohort but none match indicator throws BAD_REQUEST")
+    void notifyAlert_whenStudentsExistButNoneMatchIndicator_throwsBadRequestException() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setCourseId(COURSE_ID);
+        alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
+        alert.setStatus(AlertStatus.ACTIVE);
+
+        final UUID greenStudentId = UUID.randomUUID();
+        final List<StudentActivitySummaryDto> summaries = List.of(
+                StudentActivitySummaryDto.builder()
+                        .studentId(greenStudentId.toString())
+                        .riskLevel(RiskLevel.GREEN)
+                        .build()
+        );
+
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(summaries);
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.notifyAlert(alertId, null);
+
+        // THEN
+        final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertTrue(ex.getReason().contains("No affected students found"));
+        verify(manualNoticeService, never()).notify(any(), any(), any());
+    }
+
+    @Test
     @DisplayName("notifyAlert: empty ManualNoticeService optional updates alert gracefully")
     void notifyAlert_emptyManualNoticeService_updatesAlertWithoutFailing() {
         // GIVEN
@@ -1041,6 +1073,6 @@ class AlertEvaluatorServiceImplTest {
                                                  final OffsetDateTime createdAt,
                                                  final OffsetDateTime updatedAt) {
         return new AlertThreshold(id, indicator, courseId, minValue, maxValue,
-                enabled, createdAt, updatedAt, null);
+                enabled, null, createdAt, updatedAt, null);
     }
 }

@@ -21,6 +21,9 @@ public class AlertThresholdValidator {
     /** Maximum character length for course identifiers. */
     private static final int COURSE_ID_MAX_LENGTH = 64;
 
+    /** Minimum and interval duration in minutes for alert evaluation window. */
+    private static final int DURATION_INTERVAL_MINUTES = 15;
+
     /**
      * Validates input request for threshold creation.
      * @param request payload to validate
@@ -46,7 +49,8 @@ public class AlertThresholdValidator {
      */
     public void validateDuration(final Integer durationMinutes) {
         if (durationMinutes != null) {
-            if (durationMinutes < 15 || durationMinutes % 15 != 0) {
+            if (durationMinutes < DURATION_INTERVAL_MINUTES
+                    || durationMinutes % DURATION_INTERVAL_MINUTES != 0) {
                 throw new IllegalArgumentException(
                         "Duration minutes must be at least 15 and a multiple of 15");
             }

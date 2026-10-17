@@ -86,15 +86,6 @@ public class AlertThreshold {
     private OffsetDateTime deletedAt;
 
     /**
-     * Backwards-compatible constructor without durationMinutes.
-     */
-    public AlertThreshold(UUID id, AlertIndicator indicator, String courseId, BigDecimal minValue,
-                          BigDecimal maxValue, boolean enabled, OffsetDateTime createdAt,
-                          OffsetDateTime updatedAt, OffsetDateTime deletedAt) {
-        this(id, indicator, courseId, minValue, maxValue, enabled, null, createdAt, updatedAt, deletedAt);
-    }
-
-    /**
      * Initializes timestamps and generates ID if not present before persisting.
      */
     @PrePersist
