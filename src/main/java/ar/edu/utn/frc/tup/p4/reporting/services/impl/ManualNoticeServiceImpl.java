@@ -112,10 +112,11 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
     private ManualStudentNoticeRequestedPayloadDto payloadOf(NoticeDispatch notice) {
         return ManualStudentNoticeRequestedPayloadDto.builder()
                 .noticeId(notice.getId())
+                .courseCohortId(notice.getCourseId())
                 .courseId(notice.getCourseId())
                 .studentId(notice.getStudentId())
                 .reason(notice.getReason())
-                .requestedBy(notice.getRequestedBy())
+                .sentBy(notice.getRequestedBy())
                 .source(SOURCE)
                 .build();
     }

@@ -104,9 +104,10 @@ class ManualNoticeServiceImplTest {
                 (ManualStudentNoticeRequestedPayloadDto) outboxEvent.getPayload();
         assertEquals(saved.getId(), payload.getNoticeId());
         assertEquals(COURSE_ID, payload.getCourseId());
+        assertEquals(COURSE_ID, payload.getCourseCohortId());
         assertEquals(STUDENT_ID, payload.getStudentId());
         assertEquals(REASON, payload.getReason());
-        assertEquals(ACTOR_ID, payload.getRequestedBy());
+        assertEquals(ACTOR_ID, payload.getSentBy());
         assertEquals("backoffice-service", payload.getSource());
     }
 
@@ -302,10 +303,10 @@ class ManualNoticeServiceImplTest {
     }
 
     @Test
-    @DisplayName("notify with reason exceeding 500 characters throws IllegalArgumentException")
-    void notify_whenReasonExceeds500Chars_throwsIllegalArgumentException() {
+    @DisplayName("notify with reason exceeding 450 characters throws IllegalArgumentException")
+    void notify_whenReasonExceeds450Chars_throwsIllegalArgumentException() {
         // GIVEN
-        String oversizedReason = "a".repeat(501);
+        String oversizedReason = "a".repeat(451);
         ManualNoticeRequestDto request = ManualNoticeRequestDto.builder()
                 .courseId(COURSE_ID)
                 .studentId(STUDENT_ID)
@@ -317,14 +318,14 @@ class ManualNoticeServiceImplTest {
                 () -> manualNoticeService.notify(request, IDEMPOTENCY_KEY, ACTOR_ID));
 
         // THEN
-        assertEquals("The reason must contain at most 500 characters", exception.getMessage());
+        assertEquals("The reason must contain at most 450 characters", exception.getMessage());
     }
 
     @Test
-    @DisplayName("notify with reason exactly 500 characters persists notice successfully")
-    void notify_whenReasonIs500CharsExact_persistsNotice() {
+    @DisplayName("notify with reason exactly 450 characters persists notice successfully")
+    void notify_whenReasonIs450CharsExact_persistsNotice() {
         // GIVEN
-        String exactReason = "r".repeat(500);
+        String exactReason = "r".repeat(450);
         ManualNoticeRequestDto request = ManualNoticeRequestDto.builder()
                 .courseId(COURSE_ID)
                 .studentId(STUDENT_ID)
@@ -341,7 +342,7 @@ class ManualNoticeServiceImplTest {
         assertFalse(result.isReplayed());
         ArgumentCaptor<NoticeDispatch> captor = ArgumentCaptor.forClass(NoticeDispatch.class);
         verify(noticeDispatchRepository).insertIfAbsent(captor.capture());
-        assertEquals(500, captor.getValue().getReason().length());
+        assertEquals(450, captor.getValue().getReason().length());
     }
 
     @Test

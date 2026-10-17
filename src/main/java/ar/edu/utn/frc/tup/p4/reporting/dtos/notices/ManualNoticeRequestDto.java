@@ -25,7 +25,7 @@ import java.util.UUID;
 public class ManualNoticeRequestDto {
 
     /** Maximum length of the reason in characters. */
-    public static final int REASON_MAX_LENGTH = 500;
+    public static final int REASON_MAX_LENGTH = 450;
 
     /** Maximum length of the course identifier. */
     public static final int COURSE_ID_MAX_LENGTH = 64;

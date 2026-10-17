@@ -21,6 +21,10 @@ public class ManualStudentNoticeRequestedPayloadDto {
     @JsonProperty("notice_id")
     private UUID noticeId;
 
+    /** Cohort identifier for T11 routing. */
+    @JsonProperty("course_cohort_id")
+    private String courseCohortId;
+
     /** Course the student belongs to. */
     @JsonProperty("course_id")
     private String courseId;
@@ -33,9 +37,9 @@ public class ManualStudentNoticeRequestedPayloadDto {
     @JsonProperty("reason")
     private String reason;
 
-    /** User who requested the notice. */
-    @JsonProperty("requested_by")
-    private String requestedBy;
+    /** Teacher username who sent the notice. */
+    @JsonProperty("sent_by")
+    private String sentBy;
 
     /** Source of the notice for routing. */
     @JsonProperty("source")

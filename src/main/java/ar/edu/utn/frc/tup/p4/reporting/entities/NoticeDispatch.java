@@ -30,7 +30,10 @@ public class NoticeDispatch {
     public static final int IDENTIFIER_LENGTH = 64;
 
     /** Maximum character length of the notice reason. */
-    public static final int REASON_MAX_LENGTH = 500;
+    public static final int REASON_MAX_LENGTH = 450;
+
+    /** Column character length allocated in PostgreSQL for reason. */
+    public static final int REASON_COLUMN_LENGTH = 500;
 
     /** Identifier of the notice. */
     @Id
@@ -50,8 +53,8 @@ public class NoticeDispatch {
     @Column(name = "student_id", nullable = false, updatable = false)
     private UUID studentId;
 
-    /** Free-text reason typed by the teacher; at most 500 characters. */
-    @Column(name = "reason", nullable = false, updatable = false, length = REASON_MAX_LENGTH)
+    /** Free-text reason typed by the teacher; at most 450 characters. */
+    @Column(name = "reason", nullable = false, updatable = false, length = REASON_COLUMN_LENGTH)
     private String reason;
 
     /** User who requested the notice (X-User-Id). */

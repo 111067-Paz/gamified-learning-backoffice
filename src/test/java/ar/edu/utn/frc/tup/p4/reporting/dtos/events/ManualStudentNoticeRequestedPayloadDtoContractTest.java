@@ -41,10 +41,11 @@ class ManualStudentNoticeRequestedPayloadDtoContractTest {
         UUID studentId = UUID.randomUUID();
         ManualStudentNoticeRequestedPayloadDto payload = ManualStudentNoticeRequestedPayloadDto.builder()
                 .noticeId(noticeId)
+                .courseCohortId("COH-2026")
                 .courseId("COH-2026")
                 .studentId(studentId)
                 .reason("Test reason")
-                .requestedBy("prof-1")
+                .sentBy("prof-1")
                 .source("backoffice-service")
                 .build();
 
@@ -54,10 +55,11 @@ class ManualStudentNoticeRequestedPayloadDtoContractTest {
 
         // THEN
         assertEquals(noticeId.toString(), node.get("notice_id").asText());
+        assertEquals("COH-2026", node.get("course_cohort_id").asText());
         assertEquals("COH-2026", node.get("course_id").asText());
         assertEquals(studentId.toString(), node.get("student_id").asText());
         assertEquals("Test reason", node.get("reason").asText());
-        assertEquals("prof-1", node.get("requested_by").asText());
+        assertEquals("prof-1", node.get("sent_by").asText());
         assertEquals("backoffice-service", node.get("source").asText());
     }
 
