@@ -38,7 +38,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -127,7 +126,7 @@ class AsyncReportExportProcessorImplTest {
         // A real JPA save returns the entity; null would read as "job not found"
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h1", "h2"));
-        when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), anyString()))
+        when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), any(OffsetDateTime.class)))
                 .thenReturn(List.of(List.of("v1", "v2")));
 
         byte[] fakeCsv = "h1,h2\r\nv1,v2\r\n".getBytes(StandardCharsets.UTF_8);

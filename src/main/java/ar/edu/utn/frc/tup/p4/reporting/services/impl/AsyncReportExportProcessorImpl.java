@@ -86,9 +86,10 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
         try {
             // 2. Read the rows under the job's scope; build the CSV outside transactions
-            final String timestamp = OffsetDateTime.now(ZoneOffset.UTC).format(FILE_TS_FORMATTER);
+            final OffsetDateTime generatedAt = OffsetDateTime.now(ZoneOffset.UTC);
+            final String timestamp = generatedAt.format(FILE_TS_FORMATTER);
             final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
-            final List<List<String>> rows = readRows(job, timestamp);
+            final List<List<String>> rows = readRows(job, generatedAt);
 
             final byte[] csvBytes = csvStreamGenerator.generateCsvBytes(headers, rows);
             final String coursePrefix = job.getCourseId() != null ? job.getCourseId() + "_" : "";
@@ -125,7 +126,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     // This thread has no request: the scope comes from the job, authorized
     // when it was requested. A read-only transaction gets the RLS role too, so
     // the V20 policies apply even when the application user is a superuser.
-    private List<List<String>> readRows(final ExportJob job, final String timestamp) {
+    private List<List<String>> readRows(final ExportJob job, final OffsetDateTime generatedAt) {
         final TransactionTemplate readTx = new TransactionTemplate(transactionManager);
         readTx.setReadOnly(true);
         final ReportScope scope = job.getCourseId() != null
@@ -133,7 +134,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 : ReportScope.all();
         return readTx.execute(status -> {
             tenantContext.apply(scope);
-            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), timestamp);
+            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt);
         });
     }
 
