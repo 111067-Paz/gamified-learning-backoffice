@@ -1,19 +1,24 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.CourseParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -29,6 +34,9 @@ public class CourseParameterServiceImpl implements CourseParameterService {
 
     /** Classification of the parameters a cohort may override. */
     private static final String COURSE_TYPE = "COURSE";
+
+    /** Active parameter status. */
+    private static final String STATUS_ACTIVE = "ACTIVE";
 
     /** Repository of parameter definitions. */
     private final ParameterDefinitionRepository parameterDefinitionRepository;
@@ -46,7 +54,11 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     @Override
     @Transactional(readOnly = true)
     public List<ParameterResponseDto> getCourseDefaults() {
-        List<ParameterDefinition> definitions = parameterDefinitionRepository.findByParameterType(COURSE_TYPE);
+        List<ParameterDefinition> definitions = parameterDefinitionRepository
+                .findByParameterTypeAndStatusOrderByParamKeyAsc(COURSE_TYPE, STATUS_ACTIVE);
+        if (definitions.isEmpty()) {
+            return List.of();
+        }
         List<String> keys = definitions.stream().map(ParameterDefinition::getParamKey).toList();
         Map<String, GlobalParameter> globalsByKey = globalParameterRepository.findByParamKeyIn(keys).stream()
                 .collect(Collectors.toMap(GlobalParameter::getParamKey, Function.identity()));
@@ -72,21 +84,36 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     @Transactional(readOnly = true)
     public ValidationResult validateCourseOverride(String paramKey, Object value) {
         ParameterDefinition definition = findCourseDefinition(paramKey);
+        GlobalParameter global = globalParameterRepository.findByParamKey(paramKey)
+                .orElseThrow(() -> new ParameterNotFoundException(paramKey));
+
         ValidationResult result = parameterValidationService.validate(definition, value);
-        Integer globalVersion = globalParameterRepository.findByParamKey(paramKey)
-                .map(GlobalParameter::getVersion)
-                .orElse(null);
+        List<ValidationError> errors = new ArrayList<>(result.getErrors());
+
+        if (result.isValid() && value != null) {
+            try {
+                Object normalizedValue = ParameterValueRules.normalize(paramKey, value);
+                ParameterValueRules.validate(paramKey, normalizedValue);
+            } catch (InvalidParameterValueException | BusinessRuleViolationException e) {
+                errors.add(ValidationError.builder()
+                        .field("value")
+                        .code(ValidationErrorCode.INVALID_STRUCTURE)
+                        .message(e.getMessage())
+                        .build());
+            }
+        }
 
         return ValidationResult.builder()
-                .valid(result.isValid())
-                .errors(result.getErrors())
-                .globalVersion(globalVersion)
+                .valid(errors.isEmpty())
+                .errors(errors)
+                .globalVersion(global.getVersion())
                 .build();
     }
 
     private ParameterDefinition findCourseDefinition(String paramKey) {
         return parameterDefinitionRepository.findById(paramKey)
-                .filter(definition -> COURSE_TYPE.equals(definition.getParameterType()))
+                .filter(definition -> COURSE_TYPE.equals(definition.getParameterType())
+                        && STATUS_ACTIVE.equals(definition.getStatus()))
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
     }
 

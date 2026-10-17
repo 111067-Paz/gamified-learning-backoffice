@@ -137,4 +137,23 @@ class CourseParameterControllerTest {
                         .content("{\"value\":5}"))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    @DisplayName("POST {key}/validate with null JSON body passes null value to service")
+    void validate_nullBody_passesNullToService() throws Exception {
+        // GIVEN
+        ValidationError error = ValidationError.builder()
+                .field("value").code("EMPTY_VALUE").message("Parameter value cannot be null").build();
+        when(courseParameterService.validateCourseOverride("PAR-12", null))
+                .thenReturn(ValidationResult.invalid(List.of(error), 4));
+
+        // WHEN / THEN
+        mockMvc.perform(post(BASE_URL + "/PAR-12/validate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("null"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(false))
+                .andExpect(jsonPath("$.errors[0].code").value("EMPTY_VALUE"));
+        verify(courseParameterService).validateCourseOverride("PAR-12", null);
+    }
 }

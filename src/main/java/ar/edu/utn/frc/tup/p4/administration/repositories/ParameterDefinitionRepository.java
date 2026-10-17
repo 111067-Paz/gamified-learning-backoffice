@@ -21,6 +21,15 @@ public interface ParameterDefinitionRepository extends JpaRepository<ParameterDe
     List<ParameterDefinition> findByParameterType(String parameterType);
 
     /**
+     * Finds definitions filtered by classification and status, ordered by key ascending.
+     *
+     * @param parameterType classification to filter by
+     * @param status status to filter by (e.g. ACTIVE)
+     * @return list of matching parameter definitions ordered by key
+     */
+    List<ParameterDefinition> findByParameterTypeAndStatusOrderByParamKeyAsc(String parameterType, String status);
+
+    /**
      * Finds definitions filtered by owning microservice.
      *
      * @param ownerMicroservice microservice code (e.g. T03_CHALLENGES)

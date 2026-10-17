@@ -160,6 +160,39 @@ class CourseParameterControllerSecurityTest {
     }
 
     @Test
+    @DisplayName("getCourseDefault allows PROFESSOR")
+    void getCourseDefault_professorRole_allows() {
+        // GIVEN
+        authenticateWith("ROLE_PROFESSOR");
+        when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new ParameterResponseDto());
+
+        // WHEN / THEN
+        assertDoesNotThrow(() -> controller.getCourseDefault("PAR-12"));
+    }
+
+    @Test
+    @DisplayName("getCourseDefault allows MS with legacy SCOPE_READ_PARAMS")
+    void getCourseDefault_serviceWithLegacyScope_allows() {
+        // GIVEN
+        authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
+        when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new ParameterResponseDto());
+
+        // WHEN / THEN
+        assertDoesNotThrow(() -> controller.getCourseDefault("PAR-12"));
+    }
+
+    @Test
+    @DisplayName("getCourseDefault denies MS without read scope")
+    void getCourseDefault_serviceWithoutScope_throwsAccessDenied() {
+        // GIVEN
+        authenticateWith("ROLE_MS");
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> controller.getCourseDefault("PAR-12"));
+        verifyNoInteractions(courseParameterService);
+    }
+
+    @Test
     @DisplayName("getCourseDefault denies STUDENT")
     void getCourseDefault_studentRole_throwsAccessDenied() {
         // GIVEN

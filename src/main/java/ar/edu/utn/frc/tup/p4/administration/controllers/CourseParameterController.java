@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidateParameterReq
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.CourseParameterService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -34,12 +35,6 @@ import java.util.List;
 @Tag(name = "Course Parameters", description = "Course parameter defaults and override validation for Courses (T02)")
 public class CourseParameterController {
 
-    /** Forbidden status code. */
-    private static final String FORBIDDEN = "403";
-    /** Not found status code. */
-    private static final String NOT_FOUND = "404";
-    /** Forbidden response description. */
-    private static final String FORBIDDEN_DESCRIPTION = "Forbidden: insufficient permissions";
     /** Not found response description. */
     private static final String NOT_FOUND_DESCRIPTION = "Parameter does not exist or is a SYSTEM parameter";
     /** Path key description. */
@@ -57,8 +52,10 @@ public class CourseParameterController {
             description = "Only COURSE parameters. "
                     + "Roles: ADMIN, PROFESSOR and services with backoffice.parameters.read.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Course parameter defaults"),
-            @ApiResponse(responseCode = FORBIDDEN, description = FORBIDDEN_DESCRIPTION,
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "Course parameter defaults"),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_FORBIDDEN, description = OpenApiResponses.FORBIDDEN_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVER_ERROR, description = OpenApiResponses.SERVER_ERROR_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/course-defaults")
@@ -76,10 +73,12 @@ public class CourseParameterController {
     @Operation(summary = "Course parameter default by key",
             description = "Roles: ADMIN, PROFESSOR and services with backoffice.parameters.read.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Course parameter default"),
-            @ApiResponse(responseCode = FORBIDDEN, description = FORBIDDEN_DESCRIPTION,
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "Course parameter default"),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_FORBIDDEN, description = OpenApiResponses.FORBIDDEN_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = NOT_FOUND, description = NOT_FOUND_DESCRIPTION,
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_NOT_FOUND, description = NOT_FOUND_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVER_ERROR, description = OpenApiResponses.SERVER_ERROR_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/course-defaults/{key}")
@@ -101,10 +100,14 @@ public class CourseParameterController {
             description = "Does not persist nor emit events. Invalid values answer 200 with valid=false. "
                     + "Only services with backoffice.parameters.read.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Validation outcome"),
-            @ApiResponse(responseCode = FORBIDDEN, description = FORBIDDEN_DESCRIPTION,
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "Validation outcome"),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST, description = OpenApiResponses.BAD_REQUEST_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = NOT_FOUND, description = NOT_FOUND_DESCRIPTION,
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_FORBIDDEN, description = OpenApiResponses.FORBIDDEN_DESC,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_NOT_FOUND, description = NOT_FOUND_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVER_ERROR, description = OpenApiResponses.SERVER_ERROR_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/{key}/validate")
@@ -112,7 +115,8 @@ public class CourseParameterController {
     public ValidationResult validate(
             @Parameter(description = KEY_DESCRIPTION, example = "PAR-12")
             @PathVariable("key") String key,
-            @RequestBody ValidateParameterRequestDto request) {
-        return courseParameterService.validateCourseOverride(key, request.getValue());
+            @RequestBody(required = false) ValidateParameterRequestDto request) {
+        Object candidateValue = request != null ? request.getValue() : null;
+        return courseParameterService.validateCourseOverride(key, candidateValue);
     }
 }

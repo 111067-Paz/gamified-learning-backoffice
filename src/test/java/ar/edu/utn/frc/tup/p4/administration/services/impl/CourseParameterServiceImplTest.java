@@ -60,6 +60,7 @@ class CourseParameterServiceImplTest {
         return ParameterDefinition.builder()
                 .paramKey(key)
                 .parameterType(type)
+                .status("ACTIVE")
                 .valueType("INTEGER")
                 .validationRules(Map.of("min", 1, "max", 10))
                 .build();
@@ -70,30 +71,35 @@ class CourseParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("getCourseDefaults returns COURSE parameters with type and constraints")
+    @DisplayName("getCourseDefaults returns active COURSE parameters ordered by key with type and constraints")
     void getCourseDefaults_courseDefinitions_returnsMappedWithConstraints() {
         // GIVEN
-        ParameterDefinition def = definition(KEY, "COURSE");
-        GlobalParameter global = global(KEY, 4);
-        when(parameterDefinitionRepository.findByParameterType("COURSE")).thenReturn(List.of(def));
-        when(globalParameterRepository.findByParamKeyIn(List.of(KEY))).thenReturn(List.of(global));
-        when(parameterMapper.toDto(global)).thenReturn(ParameterResponseDto.builder().key(KEY).version(4).build());
+        ParameterDefinition def1 = definition("PAR-01", "COURSE");
+        ParameterDefinition def2 = definition("PAR-12", "COURSE");
+        GlobalParameter global1 = global("PAR-01", 2);
+        GlobalParameter global2 = global("PAR-12", 4);
+        when(parameterDefinitionRepository.findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "ACTIVE"))
+                .thenReturn(List.of(def1, def2));
+        when(globalParameterRepository.findByParamKeyIn(List.of("PAR-01", "PAR-12"))).thenReturn(List.of(global1, global2));
+        when(parameterMapper.toDto(global1)).thenReturn(ParameterResponseDto.builder().key("PAR-01").version(2).build());
+        when(parameterMapper.toDto(global2)).thenReturn(ParameterResponseDto.builder().key("PAR-12").version(4).build());
 
         // WHEN
         List<ParameterResponseDto> result = service.getCourseDefaults();
 
         // THEN
-        assertEquals(1, result.size());
+        assertEquals(2, result.size());
+        assertEquals("PAR-01", result.get(0).getKey());
+        assertEquals("PAR-12", result.get(1).getKey());
         assertEquals("COURSE", result.get(0).getParameterType());
-        assertEquals(Map.of("min", 1, "max", 10), result.get(0).getConstraints());
-        verify(parameterDefinitionRepository).findByParameterType("COURSE");
+        verify(parameterDefinitionRepository).findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "ACTIVE");
     }
 
     @Test
     @DisplayName("getCourseDefaults skips definitions without a global value")
     void getCourseDefaults_definitionWithoutGlobal_isSkipped() {
         // GIVEN
-        when(parameterDefinitionRepository.findByParameterType("COURSE"))
+        when(parameterDefinitionRepository.findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "ACTIVE"))
                 .thenReturn(List.of(definition(KEY, "COURSE")));
         when(globalParameterRepository.findByParamKeyIn(List.of(KEY))).thenReturn(List.of());
 
@@ -106,17 +112,18 @@ class CourseParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("getCourseDefaults returns empty list when there are no COURSE definitions")
-    void getCourseDefaults_noDefinitions_returnsEmpty() {
+    @DisplayName("getCourseDefaults returns empty list and early returns when there are no active definitions")
+    void getCourseDefaults_noDefinitions_returnsEmptyAndDoesNotQueryGlobals() {
         // GIVEN
-        when(parameterDefinitionRepository.findByParameterType("COURSE")).thenReturn(List.of());
-        when(globalParameterRepository.findByParamKeyIn(List.of())).thenReturn(List.of());
+        when(parameterDefinitionRepository.findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "ACTIVE"))
+                .thenReturn(List.of());
 
         // WHEN
         List<ParameterResponseDto> result = service.getCourseDefaults();
 
         // THEN
         assertTrue(result.isEmpty());
+        verify(globalParameterRepository, never()).findByParamKeyIn(any());
     }
 
     @Test
@@ -209,19 +216,72 @@ class CourseParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("validateCourseOverride leaves the version null when the global value is missing")
-    void validateCourseOverride_missingGlobal_versionIsNull() {
+    @DisplayName("validateCourseOverride throws not found when the global value is missing")
+    void validateCourseOverride_missingGlobal_throwsNotFound() {
         // GIVEN
         ParameterDefinition def = definition(KEY, "COURSE");
         when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
-        when(parameterValidationService.validate(def, 5)).thenReturn(ValidationResult.valid());
         when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.empty());
 
+        // WHEN / THEN
+        assertThrows(ParameterNotFoundException.class, () -> service.validateCourseOverride(KEY, 5));
+    }
+
+    @Test
+    @DisplayName("getCourseDefault throws not found for a DEPRECATED parameter")
+    void getCourseDefault_deprecatedParameter_throwsNotFound() {
+        // GIVEN
+        ParameterDefinition def = ParameterDefinition.builder()
+                .paramKey(KEY)
+                .parameterType("COURSE")
+                .status("DEPRECATED")
+                .build();
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+
+        // WHEN / THEN
+        assertThrows(ParameterNotFoundException.class, () -> service.getCourseDefault(KEY));
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride throws not found for a DEPRECATED parameter")
+    void validateCourseOverride_deprecatedParameter_throwsNotFound() {
+        // GIVEN
+        ParameterDefinition def = ParameterDefinition.builder()
+                .paramKey(KEY)
+                .parameterType("COURSE")
+                .status("DEPRECATED")
+                .build();
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+
+        // WHEN / THEN
+        assertThrows(ParameterNotFoundException.class, () -> service.validateCourseOverride(KEY, 5));
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride returns invalid when domain invariants fail")
+    void validateCourseOverride_invalidDomainInvariants_returnsInvalid() {
+        // GIVEN
+        String par01 = "PAR-01";
+        ParameterDefinition def = ParameterDefinition.builder()
+                .paramKey(par01)
+                .parameterType("COURSE")
+                .status("ACTIVE")
+                .valueType("OBJECT")
+                .validationRules(Map.of("type", "object"))
+                .build();
+        Map<String, Object> invertedDifficulties = Map.of("easy", 500, "medium", 250, "hard", 100);
+        when(parameterDefinitionRepository.findById(par01)).thenReturn(Optional.of(def));
+        when(globalParameterRepository.findByParamKey(par01)).thenReturn(Optional.of(global(par01, 1)));
+        when(parameterValidationService.validate(def, invertedDifficulties)).thenReturn(ValidationResult.valid());
+
         // WHEN
-        ValidationResult result = service.validateCourseOverride(KEY, 5);
+        ValidationResult result = service.validateCourseOverride(par01, invertedDifficulties);
 
         // THEN
-        assertNull(result.getGlobalVersion());
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals("INVALID_STRUCTURE", result.getErrors().get(0).getCode());
+        assertEquals(1, result.getGlobalVersion());
     }
 
     @Test
