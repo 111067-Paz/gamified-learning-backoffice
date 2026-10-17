@@ -45,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -1042,7 +1043,7 @@ class AlertEvaluatorServiceImplTest {
     }
 
     @Test
-    @DisplayName("notifyAlert: reason longer than 500 characters is truncated cleanly")
+    @DisplayName("notifyAlert: reason longer than 450 characters is truncated cleanly")
     void notifyAlert_longReason_truncatedToMaxCharacters() {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
@@ -1067,7 +1068,7 @@ class AlertEvaluatorServiceImplTest {
         // THEN
         assertNotNull(result);
         verify(manualNoticeService).notify(
-                org.mockito.ArgumentMatchers.argThat(req -> req.getReason().length() == 500),
+                argThat(req -> req.getReason().length() == 450),
                 any(String.class),
                 any(String.class)
         );

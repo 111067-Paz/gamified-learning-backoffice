@@ -236,7 +236,7 @@ class AlertNotificationDispatcherTest {
     }
 
     @Test
-    @DisplayName("dispatchAlertNotifications: reason longer than 500 chars is truncated")
+    @DisplayName("dispatchAlertNotifications: reason longer than 450 chars is truncated")
     void dispatchAlertNotifications_longReason_truncatedCleanly() {
         // GIVEN
         final Alert alert = new Alert();
@@ -259,6 +259,6 @@ class AlertNotificationDispatcherTest {
         // THEN
         final ArgumentCaptor<ManualNoticeRequestDto> captor = ArgumentCaptor.forClass(ManualNoticeRequestDto.class);
         verify(manualNoticeService).notify(captor.capture(), any(String.class), any(String.class));
-        assertEquals(500, captor.getValue().getReason().length());
+        assertEquals(450, captor.getValue().getReason().length());
     }
 }

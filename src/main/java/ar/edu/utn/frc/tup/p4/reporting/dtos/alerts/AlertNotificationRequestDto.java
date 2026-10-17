@@ -25,7 +25,7 @@ import java.util.UUID;
 public class AlertNotificationRequestDto {
 
     /** Maximum length of the notification reason in characters. */
-    public static final int REASON_MAX_LENGTH = 500;
+    public static final int REASON_MAX_LENGTH = 450;
 
     /**
      * Optional list of student identifiers to notify.
