@@ -17,6 +17,10 @@ import java.util.UUID;
 @AllArgsConstructor
 public class ManualStudentNoticeRequestedPayloadDto {
 
+    /** Identifier of the stored notice dispatch. */
+    @JsonProperty("notice_id")
+    private UUID noticeId;
+
     /** Course the student belongs to. */
     @JsonProperty("course_id")
     private String courseId;

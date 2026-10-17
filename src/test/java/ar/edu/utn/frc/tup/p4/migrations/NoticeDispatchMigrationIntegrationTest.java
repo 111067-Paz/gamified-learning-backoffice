@@ -107,6 +107,55 @@ class NoticeDispatchMigrationIntegrationTest {
         assertEquals(UNIQUE_VIOLATION, sqlException.getSQLState());
     }
 
+    @Test
+    @DisplayName("V38 ON CONFLICT DO NOTHING returns 0 on duplicate key without aborting transaction")
+    void insert_whenConflictDoNothing_returnsZeroAndKeepsTransactionValid() throws SQLException {
+        // GIVEN
+        String key = "conflict-key-" + UUID.randomUUID();
+        UUID initialId = UUID.randomUUID();
+        String upsertSql = "INSERT INTO reporting.notice_dispatch "
+                + "(id, idempotency_key, course_id, student_id, reason, requested_by, created_at) "
+                + "VALUES (?, ?, 'COH-1', ?, 'Initial Reason', 'user-1', NOW()) "
+                + "ON CONFLICT (idempotency_key) DO NOTHING";
+
+        // WHEN
+        int firstResult;
+        int secondResult;
+        String readReason = null;
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try (java.sql.PreparedStatement ps1 = connection.prepareStatement(upsertSql)) {
+                ps1.setObject(1, initialId);
+                ps1.setString(2, key);
+                ps1.setObject(3, UUID.randomUUID());
+                firstResult = ps1.executeUpdate();
+            }
+
+            try (java.sql.PreparedStatement ps2 = connection.prepareStatement(upsertSql)) {
+                ps2.setObject(1, UUID.randomUUID());
+                ps2.setString(2, key);
+                ps2.setObject(3, UUID.randomUUID());
+                secondResult = ps2.executeUpdate();
+            }
+
+            try (java.sql.PreparedStatement psSelect = connection.prepareStatement(
+                    "SELECT reason FROM reporting.notice_dispatch WHERE idempotency_key = ?")) {
+                psSelect.setString(1, key);
+                try (ResultSet rs = psSelect.executeQuery()) {
+                    if (rs.next()) {
+                        readReason = rs.getString(1);
+                    }
+                }
+            }
+            connection.commit();
+        }
+
+        // THEN
+        assertEquals(1, firstResult);
+        assertEquals(0, secondResult);
+        assertEquals("Initial Reason", readReason);
+    }
+
     private static Connection openConnection() throws SQLException {
         return DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
     }

@@ -1,7 +1,6 @@
--- V38: avisos manuales (recordatorios pedagogicos) y su trazabilidad.
--- Tarea S3-31 (Team Member 04). El aviso es idempotente: la clave unica evita duplicar
--- el registro y, por lo tanto, el evento de Outbox asociado.
--- Nota: Deja preparado el esquema para la correlacion con encuestas CSAT en sprints posteriores.
+-- V38: Manual pedagogical notices to students and dispatch traceability.
+-- Task S3-31 (Team Member 04). The notice dispatch is idempotent: the unique constraint
+-- uq_notice_dispatch_idempotency avoids duplicate rows and duplicated Outbox events.
 
 CREATE TABLE IF NOT EXISTS reporting.notice_dispatch (
     id              UUID         PRIMARY KEY,
@@ -18,4 +17,4 @@ CREATE INDEX IF NOT EXISTS ix_notice_dispatch_course_student
     ON reporting.notice_dispatch (course_id, student_id);
 
 COMMENT ON TABLE reporting.notice_dispatch IS
-    'Avisos manuales enviados por un docente/ADMIN a un alumno de una cohorte (S3-31).';
+    'Manual pedagogical notices sent by a teacher or ADMIN to a cohort student (S3-31).';

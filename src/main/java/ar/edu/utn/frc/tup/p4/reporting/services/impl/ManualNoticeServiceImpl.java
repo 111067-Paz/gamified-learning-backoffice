@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.NoticeDispatch;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.NoticeDispatchRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualNoticeService;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +31,9 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
 
     /** Source tag carried in payload. */
     private static final String SOURCE = "backoffice-service";
+
+    /** Suffix for character length validation error messages. */
+    private static final String CHARACTERS_SUFFIX = " characters";
 
     /** Repository for notice dispatches. */
     private final NoticeDispatchRepository noticeDispatchRepository;
@@ -64,7 +66,6 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
     @Transactional
     public ManualNoticeResultDto notify(ManualNoticeRequestDto request, String idempotencyKey,
                                         String actorId) {
-        // Replaying with the same key returns the original dispatch as replayed=true.
         validate(request, idempotencyKey, actorId);
 
         String trimmedKey = idempotencyKey.trim();
@@ -73,13 +74,7 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
             return toResult(existing.get(), true);
         }
 
-        try {
-            return createNotice(request, trimmedKey, actorId.trim());
-        } catch (DataIntegrityViolationException ex) {
-            return noticeDispatchRepository.findByIdempotencyKey(trimmedKey)
-                    .map(notice -> toResult(notice, true))
-                    .orElseThrow(() -> ex);
-        }
+        return createNotice(request, trimmedKey, actorId.trim());
     }
 
     private ManualNoticeResultDto createNotice(ManualNoticeRequestDto request, String idempotencyKey,
@@ -94,7 +89,13 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
         notice.setReason(request.getReason().trim());
         notice.setRequestedBy(actorId);
         notice.setCreatedAt(now);
-        noticeDispatchRepository.saveAndFlush(notice);
+
+        int inserted = noticeDispatchRepository.insertIfAbsent(notice);
+        if (inserted == 0) {
+            NoticeDispatch existing = noticeDispatchRepository.findByIdempotencyKey(idempotencyKey)
+                    .orElseThrow(() -> new IllegalStateException("Notice not found for existing key"));
+            return toResult(existing, true);
+        }
 
         domainEventOutbox.append(OutboxEventRequestDto.builder()
                 .aggregateType(AGGREGATE_TYPE)
@@ -110,6 +111,7 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
 
     private ManualStudentNoticeRequestedPayloadDto payloadOf(NoticeDispatch notice) {
         return ManualStudentNoticeRequestedPayloadDto.builder()
+                .noticeId(notice.getId())
                 .courseId(notice.getCourseId())
                 .studentId(notice.getStudentId())
                 .reason(notice.getReason())
@@ -126,7 +128,8 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
             throw new IllegalArgumentException("The course_id is mandatory");
         }
         if (request.getCourseId().trim().length() > NoticeDispatch.IDENTIFIER_LENGTH) {
-            throw new IllegalArgumentException("The course_id must contain at most 64 characters");
+            throw new IllegalArgumentException("The course_id must contain at most "
+                    + NoticeDispatch.IDENTIFIER_LENGTH + CHARACTERS_SUFFIX);
         }
         if (request.getStudentId() == null) {
             throw new IllegalArgumentException("The student_id is mandatory");
@@ -135,19 +138,22 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
             throw new IllegalArgumentException("The reason is mandatory");
         }
         if (request.getReason().trim().length() > NoticeDispatch.REASON_MAX_LENGTH) {
-            throw new IllegalArgumentException("The reason must contain at most 500 characters");
+            throw new IllegalArgumentException("The reason must contain at most "
+                    + NoticeDispatch.REASON_MAX_LENGTH + CHARACTERS_SUFFIX);
         }
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new IllegalArgumentException("The idempotency key is mandatory");
         }
         if (idempotencyKey.trim().length() > NoticeDispatch.IDEMPOTENCY_KEY_MAX_LENGTH) {
-            throw new IllegalArgumentException("The idempotency key must contain at most 200 characters");
+            throw new IllegalArgumentException("The idempotency key must contain at most "
+                    + NoticeDispatch.IDEMPOTENCY_KEY_MAX_LENGTH + CHARACTERS_SUFFIX);
         }
         if (actorId == null || actorId.isBlank()) {
             throw new IllegalArgumentException("The actor is mandatory");
         }
         if (actorId.trim().length() > NoticeDispatch.IDENTIFIER_LENGTH) {
-            throw new IllegalArgumentException("The actor must contain at most 64 characters");
+            throw new IllegalArgumentException("The actor must contain at most "
+                    + NoticeDispatch.IDENTIFIER_LENGTH + CHARACTERS_SUFFIX);
         }
     }
 
