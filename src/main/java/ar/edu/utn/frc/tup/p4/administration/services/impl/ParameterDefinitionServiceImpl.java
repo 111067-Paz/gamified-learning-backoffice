@@ -26,7 +26,7 @@ import java.util.List;
  */
 @Service
 @RequiredArgsConstructor
-public final class ParameterDefinitionServiceImpl implements ParameterDefinitionService {
+public class ParameterDefinitionServiceImpl implements ParameterDefinitionService {
 
     /**
      * Repository for accessing parameter definitions metadata.
@@ -48,6 +48,9 @@ public final class ParameterDefinitionServiceImpl implements ParameterDefinition
      */
     private final ParameterValidationService parameterValidationService;
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     @Transactional
     public ParameterDefinitionResponseDto createDefinition(ParameterDefinitionRequestDto request, String actorId) {
@@ -109,6 +112,9 @@ public final class ParameterDefinitionServiceImpl implements ParameterDefinition
         return mapToDto(saved);
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     @Transactional(readOnly = true)
     public List<ParameterDefinitionResponseDto> getAllDefinitions() {
@@ -117,6 +123,9 @@ public final class ParameterDefinitionServiceImpl implements ParameterDefinition
                 .toList();
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     @Transactional(readOnly = true)
     public ParameterDefinitionResponseDto getDefinitionByKey(String paramKey) {

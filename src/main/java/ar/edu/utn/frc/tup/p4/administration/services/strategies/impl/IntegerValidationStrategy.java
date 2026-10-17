@@ -77,15 +77,6 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
             }
             return number.longValue();
         }
-        if (value instanceof String str) {
-            try {
-                return Long.parseLong(str.trim());
-            } catch (NumberFormatException e) {
-                throw new NumberExtractionException(
-                        ValidationErrorCode.WRONG_TYPE,
-                        "Value for " + paramKey + " must be an integer, got string: '" + str + "'");
-            }
-        }
         throw new NumberExtractionException(
                 ValidationErrorCode.WRONG_TYPE,
                 "Value for " + paramKey + " must be an integer number, got: " + value.getClass().getSimpleName());

@@ -67,7 +67,7 @@ public final class ArrayValidationStrategy implements ParameterValidationStrateg
         }
 
         String ruleName = String.valueOf(rules.getOrDefault("rule", ""));
-        if ("email_domains".equalsIgnoreCase(ruleName) || "PAR-26".equalsIgnoreCase(paramKey)) {
+        if ("email_domains".equalsIgnoreCase(ruleName)) {
             try {
                 EmailDomainRules.validate(paramKey, value);
             } catch (InvalidParameterValueException ex) {

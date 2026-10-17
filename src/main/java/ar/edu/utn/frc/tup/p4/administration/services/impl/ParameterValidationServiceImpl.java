@@ -18,7 +18,7 @@ import java.util.List;
  */
 @Service
 @RequiredArgsConstructor
-public final class ParameterValidationServiceImpl implements ParameterValidationService {
+public class ParameterValidationServiceImpl implements ParameterValidationService {
 
     /**
      * Injected list of available parameter validation strategies.
@@ -30,6 +30,9 @@ public final class ParameterValidationServiceImpl implements ParameterValidation
      */
     private final ParameterDefinitionRepository parameterDefinitionRepository;
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public ValidationResult validate(ParameterDefinition definition, Object value) {
         if (definition == null) {
@@ -46,6 +49,9 @@ public final class ParameterValidationServiceImpl implements ParameterValidation
         return strategy.validate(definition.getParamKey(), value, definition.getValidationRules());
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public ValidationResult validate(String paramKey, Object value) {
         ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
@@ -54,6 +60,9 @@ public final class ParameterValidationServiceImpl implements ParameterValidation
         return validate(definition, value);
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public void validateOrThrow(ParameterDefinition definition, Object value) {
         ValidationResult result = validate(definition, value);
@@ -65,6 +74,9 @@ public final class ParameterValidationServiceImpl implements ParameterValidation
         }
     }
 
+    /**
+     * {@inheritDoc}
+     */
     @Override
     public void validateOrThrow(String paramKey, Object value) {
         ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
