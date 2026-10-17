@@ -12,6 +12,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -124,21 +125,21 @@ class NoticeDispatchMigrationIntegrationTest {
         String readReason = null;
         try (Connection connection = openConnection()) {
             connection.setAutoCommit(false);
-            try (java.sql.PreparedStatement ps1 = connection.prepareStatement(upsertSql)) {
+            try (PreparedStatement ps1 = connection.prepareStatement(upsertSql)) {
                 ps1.setObject(1, initialId);
                 ps1.setString(2, key);
                 ps1.setObject(3, UUID.randomUUID());
                 firstResult = ps1.executeUpdate();
             }
 
-            try (java.sql.PreparedStatement ps2 = connection.prepareStatement(upsertSql)) {
+            try (PreparedStatement ps2 = connection.prepareStatement(upsertSql)) {
                 ps2.setObject(1, UUID.randomUUID());
                 ps2.setString(2, key);
                 ps2.setObject(3, UUID.randomUUID());
                 secondResult = ps2.executeUpdate();
             }
 
-            try (java.sql.PreparedStatement psSelect = connection.prepareStatement(
+            try (PreparedStatement psSelect = connection.prepareStatement(
                     "SELECT reason FROM reporting.notice_dispatch WHERE idempotency_key = ?")) {
                 psSelect.setString(1, key);
                 try (ResultSet rs = psSelect.executeQuery()) {

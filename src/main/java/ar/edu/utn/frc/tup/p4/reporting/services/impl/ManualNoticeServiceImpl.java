@@ -99,7 +99,7 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
 
         domainEventOutbox.append(OutboxEventRequestDto.builder()
                 .aggregateType(AGGREGATE_TYPE)
-                .aggregateId(notice.getStudentId().toString())
+                .aggregateId(notice.getId().toString())
                 .partitionKey(notice.getStudentId().toString())
                 .eventType(EVENT_TYPE)
                 .payload(payloadOf(notice))

@@ -94,7 +94,7 @@ class ManualNoticeServiceImplTest {
         verify(domainEventOutbox).append(outboxCaptor.capture());
         OutboxEventRequestDto outboxEvent = outboxCaptor.getValue();
         assertEquals("NoticeDispatch", outboxEvent.getAggregateType());
-        assertEquals(STUDENT_ID.toString(), outboxEvent.getAggregateId());
+        assertEquals(saved.getId().toString(), outboxEvent.getAggregateId());
         assertEquals(STUDENT_ID.toString(), outboxEvent.getPartitionKey());
         assertEquals("MANUAL_STUDENT_NOTICE_REQUESTED", outboxEvent.getEventType());
         assertEquals(TOPIC, outboxEvent.getTopic());

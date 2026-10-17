@@ -38,7 +38,8 @@ public class NoticeDispatch {
     private UUID id;
 
     /** Client key that makes the notice idempotent. */
-    @Column(name = "idempotency_key", nullable = false, updatable = false, length = IDEMPOTENCY_KEY_MAX_LENGTH)
+    @Column(name = "idempotency_key", nullable = false, unique = true,
+            updatable = false, length = IDEMPOTENCY_KEY_MAX_LENGTH)
     private String idempotencyKey;
 
     /** Course the student belongs to. */
@@ -50,11 +51,11 @@ public class NoticeDispatch {
     private UUID studentId;
 
     /** Free-text reason typed by the teacher; at most 500 characters. */
-    @Column(name = "reason", nullable = false, length = REASON_MAX_LENGTH)
+    @Column(name = "reason", nullable = false, updatable = false, length = REASON_MAX_LENGTH)
     private String reason;
 
     /** User who requested the notice (X-User-Id). */
-    @Column(name = "requested_by", nullable = false, length = IDENTIFIER_LENGTH)
+    @Column(name = "requested_by", nullable = false, updatable = false, length = IDENTIFIER_LENGTH)
     private String requestedBy;
 
     /** Instant the notice was accepted. */

@@ -37,8 +37,10 @@ class ManualStudentNoticeRequestedPayloadDtoContractTest {
     @DisplayName("ManualStudentNoticeRequestedPayloadDto serializes fields in snake_case")
     void serialize_payloadDto_declaresSnakeCaseNames() throws Exception {
         // GIVEN
+        UUID noticeId = UUID.randomUUID();
         UUID studentId = UUID.randomUUID();
         ManualStudentNoticeRequestedPayloadDto payload = ManualStudentNoticeRequestedPayloadDto.builder()
+                .noticeId(noticeId)
                 .courseId("COH-2026")
                 .studentId(studentId)
                 .reason("Test reason")
@@ -51,6 +53,7 @@ class ManualStudentNoticeRequestedPayloadDtoContractTest {
         JsonNode node = objectMapper.readTree(json);
 
         // THEN
+        assertEquals(noticeId.toString(), node.get("notice_id").asText());
         assertEquals("COH-2026", node.get("course_id").asText());
         assertEquals(studentId.toString(), node.get("student_id").asText());
         assertEquals("Test reason", node.get("reason").asText());

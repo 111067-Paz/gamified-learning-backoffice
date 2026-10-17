@@ -31,7 +31,7 @@ public class ManualNoticeRequestDto {
     public static final int COURSE_ID_MAX_LENGTH = 64;
 
     /** Course the student belongs to. */
-    @NotNull(message = "course_id is mandatory")
+    @NotBlank(message = "course_id is mandatory")
     @Size(max = COURSE_ID_MAX_LENGTH, message = "course_id must contain at most {max} characters")
     @JsonProperty("course_id")
     @Schema(description = "Course identifier", example = "COH-2026-2W2")
