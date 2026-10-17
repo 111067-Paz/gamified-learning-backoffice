@@ -155,11 +155,12 @@ class ParameterDefinitionControllerTest {
     void getDefinitionByKey_missingKey_returnsNotFound() throws Exception {
         // GIVEN
         when(parameterDefinitionService.getDefinitionByKey("PAR-99"))
-                .thenThrow(new ParameterNotFoundException("Parameter definition not found for key: PAR-99"));
+                .thenThrow(new ParameterNotFoundException("PAR-99"));
 
         // WHEN / THEN
         mockMvc.perform(get(BASE_URL + "/definitions/PAR-99"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.error").value("Not Found"));
+                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.message").value("Parameter not found with key: PAR-99"));
     }
 }

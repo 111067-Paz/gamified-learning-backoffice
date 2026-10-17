@@ -106,8 +106,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     @Transactional(readOnly = true)
     public ParameterDefinitionResponseDto getDefinitionByKey(String paramKey) {
         ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
-                .orElseThrow(() -> new ParameterNotFoundException(
-                        "Parameter definition not found for key: " + paramKey));
+                .orElseThrow(() -> new ParameterNotFoundException(paramKey));
         return mapToDto(definition);
     }
 

@@ -137,7 +137,7 @@ class ParameterValidationServiceImplTest {
         );
 
         // THEN
-        assertEquals("Parameter definition not found for key: missing.key", ex.getMessage());
+        assertEquals("Parameter not found with key: missing.key", ex.getMessage());
     }
 
     @Test

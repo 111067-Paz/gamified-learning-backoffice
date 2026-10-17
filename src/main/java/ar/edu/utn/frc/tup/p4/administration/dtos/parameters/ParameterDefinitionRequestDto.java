@@ -69,7 +69,10 @@ public class ParameterDefinitionRequestDto {
      * Data type of the value.
      */
     @NotBlank(message = "value_type cannot be blank")
-    @Pattern(regexp = "^(INTEGER|DECIMAL|BOOLEAN|STRING|OBJECT|ARRAY)$", message = "value_type must be INTEGER, DECIMAL, BOOLEAN, STRING, OBJECT or ARRAY")
+    @Pattern(
+            regexp = "^(INTEGER|DECIMAL|BOOLEAN|STRING|OBJECT|ARRAY)$",
+            message = "value_type must be INTEGER, DECIMAL, BOOLEAN, STRING, OBJECT or ARRAY"
+    )
     @Schema(description = "Value data type", example = "INTEGER")
     @JsonProperty("value_type")
     private String valueType;

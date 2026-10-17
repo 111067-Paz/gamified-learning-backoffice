@@ -42,8 +42,7 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
     @Override
     public ValidationResult validate(String paramKey, Object value) {
         ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
-                .orElseThrow(() -> new ParameterNotFoundException(
-                        "Parameter definition not found for key: " + paramKey));
+                .orElseThrow(() -> new ParameterNotFoundException(paramKey));
 
         return validate(definition, value);
     }
@@ -62,8 +61,7 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
     @Override
     public void validateOrThrow(String paramKey, Object value) {
         ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
-                .orElseThrow(() -> new ParameterNotFoundException(
-                        "Parameter definition not found for key: " + paramKey));
+                .orElseThrow(() -> new ParameterNotFoundException(paramKey));
 
         validateOrThrow(definition, value);
     }
