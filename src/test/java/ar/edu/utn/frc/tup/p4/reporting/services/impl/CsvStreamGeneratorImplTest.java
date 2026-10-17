@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -107,13 +108,58 @@ class CsvStreamGeneratorImplTest {
     }
 
     @Test
-    @DisplayName("generateCsvBytes builds the CSV bytes in memory")
-    void generateCsvBytes_validContent_returnsBytes() {
-        // GIVEN / WHEN
+    @DisplayName("generateCsvBytes builds the CSV bytes in memory, after a UTF-8 byte order mark for spreadsheets")
+    void generateCsvBytes_validContent_returnsBytesWithByteOrderMark() {
+        // GIVEN
+        byte[] byteOrderMark = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+
+        // WHEN
         byte[] bytes = generator.generateCsvBytes(List.of("h"), List.of(List.of("v")));
 
         // THEN
-        assertEquals("h\r\nv\r\n", new String(bytes, StandardCharsets.UTF_8));
+        assertArrayEquals(byteOrderMark, Arrays.copyOfRange(bytes, 0, byteOrderMark.length));
+        assertEquals("h\r\nv\r\n",
+                new String(bytes, byteOrderMark.length, bytes.length - byteOrderMark.length, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    @DisplayName("writeCsv writes plain RFC 4180 text, with no byte order mark")
+    void writeCsv_content_hasNoByteOrderMark() throws Exception {
+        // GIVEN / WHEN
+        String csv = write(List.of("h"), List.of(List.of("v")));
+
+        // THEN
+        assertEquals("h\r\nv\r\n", csv);
+    }
+
+    @Test
+    @DisplayName("writeCsv keeps plain numbers numeric, so a negative one is not turned into text")
+    void writeCsv_plainNumbers_areNotPrefixed() throws Exception {
+        // GIVEN / WHEN
+        String csv = write(List.of("h"), List.of(List.of("-5", "-5.5", "-5,5", "12", "+5", "-", "-5e3")));
+
+        // THEN: only the plain numbers are left alone; a lone sign, an exponent and a plus are still prefixed
+        assertEquals("h\r\n-5,-5.5,\"-5,5\",12,'+5,'-,'-5e3\r\n", csv);
+    }
+
+    @Test
+    @DisplayName("writeCsv neutralizes a formula trigger that comes after leading whitespace")
+    void writeCsv_triggerAfterLeadingWhitespace_isPrefixed() throws Exception {
+        // GIVEN / WHEN
+        String csv = write(List.of("h"), List.of(List.of(" =1+1", "  @x", "\n=1+1", " -5", "text =1+1")));
+
+        // THEN: " -5" is a plain number and "text =1+1" does not start with a trigger
+        assertEquals("h\r\n' =1+1,'  @x,\"'\n=1+1\", -5,text =1+1\r\n", csv);
+    }
+
+    @Test
+    @DisplayName("writeCsv neutralizes the full-width variants of the formula triggers")
+    void writeCsv_fullWidthTriggers_arePrefixed() throws Exception {
+        // GIVEN: full-width equals, plus, minus and at sign
+        String csv = write(List.of("h"), List.of(List.of("＝1+1", "＋cmd", "－1", "＠x")));
+
+        // WHEN / THEN
+        assertEquals("h\r\n'＝1+1,'＋cmd,'－1,'＠x\r\n", csv);
     }
 
     @Test
