@@ -45,6 +45,7 @@ public class GlobalParameterMapper {
                 .status(entity.getStatus())
                 .valueType(entity.getValueType())
                 .consumers(consumersList)
+                .parameterType(entity.getParameterType())
                 .updatedAt(entity.getUpdatedAt())
                 .build();
     }
