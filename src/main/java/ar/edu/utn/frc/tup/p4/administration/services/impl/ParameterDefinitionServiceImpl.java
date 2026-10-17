@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.events.ParameterDefinitionCreatedPayloadDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
@@ -9,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
@@ -28,10 +31,20 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ParameterDefinitionServiceImpl implements ParameterDefinitionService {
 
+    /** Event type announced when a definition is created (S3-04). */
+    public static final String DEFINITION_CREATED_EVENT_TYPE = "PARAMETER_DEFINITION_CREATED";
+
+    /** Aggregate type stored in the outbox row of the definition events. */
+    public static final String AGGREGATE_TYPE = "ParameterDefinition";
+
+    /** Version of the parameter value on creation. */
+    private static final int INITIAL_VERSION = 1;
+
     private final ParameterDefinitionRepository parameterDefinitionRepository;
     private final GlobalParameterRepository globalParameterRepository;
     private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
     private final ParameterValidationService parameterValidationService;
+    private final DomainEventOutbox domainEventOutbox;
 
     @Override
     @Transactional
@@ -91,6 +104,8 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
             globalParameterHistoryRepository.save(initialHistory);
         }
 
+        appendDefinitionCreatedEvent(saved);
+
         return mapToDto(saved);
     }
 
@@ -109,6 +124,37 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .orElseThrow(() -> new ParameterNotFoundException(
                         "Parameter definition not found for key: " + paramKey));
         return mapToDto(definition);
+    }
+
+    /**
+     * Stores the PARAMETER_DEFINITION_CREATED event in the outbox, inside the
+     * creation transaction, keyed by the parameter key.
+     *
+     * @param saved definition just persisted
+     */
+    private void appendDefinitionCreatedEvent(ParameterDefinition saved) {
+        ParameterDefinitionCreatedPayloadDto payload = ParameterDefinitionCreatedPayloadDto.builder()
+                .paramKey(saved.getParamKey())
+                .name(saved.getName())
+                .description(saved.getDescription())
+                .ownerMicroservice(saved.getOwnerMicroservice())
+                .parameterType(saved.getParameterType())
+                .valueType(saved.getValueType())
+                .validationRules(saved.getValidationRules())
+                .defaultValue(saved.getDefaultValue())
+                .status(saved.getStatus())
+                .version(INITIAL_VERSION)
+                .createdAt(saved.getCreatedAt().toInstant(ZoneOffset.UTC).toString())
+                .createdBy(saved.getCreatedBy())
+                .build();
+
+        domainEventOutbox.append(OutboxEventRequestDto.builder()
+                .aggregateType(AGGREGATE_TYPE)
+                .aggregateId(saved.getParamKey())
+                .partitionKey(saved.getParamKey())
+                .eventType(DEFINITION_CREATED_EVENT_TYPE)
+                .payload(payload)
+                .build());
     }
 
     private ParameterDefinitionResponseDto mapToDto(ParameterDefinition entity) {
