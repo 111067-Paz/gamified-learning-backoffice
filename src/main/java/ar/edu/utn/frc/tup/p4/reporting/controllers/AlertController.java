@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
@@ -12,11 +13,13 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -115,5 +118,33 @@ public class AlertController {
     @PreAuthorize(SecurityExpressions.ADMIN)
     public AlertResponseDto resolveAlert(@PathVariable final UUID id) {
         return alertEvaluatorService.resolveAlert(id);
+    }
+
+    /**
+     * Dispatches pedagogical notices to students affected by an internal alert
+     * and records notified_at and notified_by (S3-28 / HU23).
+     *
+     * @param id alert identifier
+     * @param request optional notification request with explicit student IDs and reason
+     * @return updated alert response
+     */
+    @Operation(summary = "Notify affected students of an alert",
+            description = "Dispatches pedagogical notices to students affected by an active alert. "
+                    + "Prevents duplicate notifications and records timestamp and actor. "
+                    + "Role: ADMIN or PROFESSOR.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = STATUS_OK, description = "Alert successfully notified",
+                    content = @Content(schema = @Schema(implementation = AlertResponseDto.class))),
+            @ApiResponse(responseCode = STATUS_NOT_FOUND, description = DESC_NOT_FOUND,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PostMapping("/{id}/notify")
+    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    public AlertResponseDto notifyAlert(
+            @PathVariable final UUID id,
+            @Valid @RequestBody(required = false) final AlertNotificationRequestDto request) {
+        return alertEvaluatorService.notifyAlert(id, request);
     }
 }

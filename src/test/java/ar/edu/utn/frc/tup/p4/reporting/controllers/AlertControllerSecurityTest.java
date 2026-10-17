@@ -217,4 +217,68 @@ class AlertControllerSecurityTest {
         assertThrows(Exception.class, action);
         verifyNoInteractions(alertEvaluatorService);
     }
+
+    @Test
+    @DisplayName("notifyAlert: ADMIN is authorized")
+    void notifyAlert_admin_isAllowed() {
+        // GIVEN
+        authenticateAs("ADMIN");
+        final UUID alertId = UUID.randomUUID();
+        when(alertEvaluatorService.notifyAlert(Mockito.eq(alertId), Mockito.any()))
+                .thenReturn(AlertResponseDto.builder().id(alertId).build());
+
+        // WHEN
+        final AlertResponseDto response = controller.notifyAlert(alertId, null);
+
+        // THEN
+        assertNotNull(response);
+        verify(alertEvaluatorService).notifyAlert(Mockito.eq(alertId), Mockito.isNull());
+    }
+
+    @Test
+    @DisplayName("notifyAlert: PROFESSOR is authorized")
+    void notifyAlert_professor_isAllowed() {
+        // GIVEN
+        authenticateAs("PROFESSOR");
+        final UUID alertId = UUID.randomUUID();
+        when(alertEvaluatorService.notifyAlert(Mockito.eq(alertId), Mockito.any()))
+                .thenReturn(AlertResponseDto.builder().id(alertId).build());
+
+        // WHEN
+        final AlertResponseDto response = controller.notifyAlert(alertId, null);
+
+        // THEN
+        assertNotNull(response);
+        verify(alertEvaluatorService).notifyAlert(Mockito.eq(alertId), Mockito.isNull());
+    }
+
+    @Test
+    @DisplayName("notifyAlert: STUDENT is rejected with AccessDeniedException")
+    void notifyAlert_student_isDenied() {
+        // GIVEN
+        authenticateAs("STUDENT");
+        final UUID alertId = UUID.randomUUID();
+
+        // WHEN
+        final Executable action = () -> controller.notifyAlert(alertId, null);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verifyNoInteractions(alertEvaluatorService);
+    }
+
+    @Test
+    @DisplayName("notifyAlert: anonymous caller is rejected")
+    void notifyAlert_anonymous_isDenied() {
+        // GIVEN
+        SecurityContextHolder.clearContext();
+        final UUID alertId = UUID.randomUUID();
+
+        // WHEN
+        final Executable action = () -> controller.notifyAlert(alertId, null);
+
+        // THEN
+        assertThrows(Exception.class, action);
+        verifyNoInteractions(alertEvaluatorService);
+    }
 }
