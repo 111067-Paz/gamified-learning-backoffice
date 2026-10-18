@@ -99,7 +99,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
 
         ParameterDefinition saved = parameterDefinitionRepository.save(transientDef);
 
-        // Keep runtime global_parameter table and its immutable history synchronized with new definition
+        // Keep global_parameter and its history in sync with the new definition
         GlobalParameter globalParam = GlobalParameter.builder()
                 .paramKey(key)
                 .name(saved.getName())
