@@ -4,43 +4,42 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 
 /**
- * Service for dynamically validating parameter values using polymorphic strategies (SL-02).
- * Replaces hardcoded switch statements in Java with strategy-based dispatch.
+ * Service for dynamically validating parameter values using polymorphic
+ * strategies (SL-02). Replaces hardcoded switch statements with strategy dispatch.
  */
 public interface ParameterValidationService {
 
     /**
-     * Validates a candidate value against a parameter definition's type and rules without throwing exceptions.
+     * Validates a candidate value against a definition without throwing.
      *
-     * @param definition parameter definition containing metadata and validation rules
+     * @param definition parameter definition with metadata and validation rules
      * @param value candidate value to validate
-     * @return validation result containing boolean valid flag and error details
+     * @return validation result with the valid flag and the error details
      */
     ValidationResult validate(ParameterDefinition definition, Object value);
 
     /**
-     * Validates a candidate value by looking up the parameter definition by its key without throwing validation exceptions.
+     * Validates a candidate value by definition key, without throwing.
      *
      * @param paramKey parameter identifier
      * @param value candidate value to validate
-     * @return validation result containing boolean valid flag and error details
+     * @return validation result with the valid flag and the error details
      * @throws ParameterNotFoundException if the definition does not exist
      */
     ValidationResult validate(String paramKey, Object value);
 
     /**
-     * Validates a candidate value against a parameter definition, throwing an exception if invalid.
+     * Validates a candidate value against a definition, throwing if invalid.
      * Used by administrative write endpoints (POST/PUT).
      *
-     * @param definition parameter definition containing metadata and validation rules
+     * @param definition parameter definition with metadata and validation rules
      * @param value candidate value to validate
      * @throws InvalidParameterValueException if the value violates rules
      */
     void validateOrThrow(ParameterDefinition definition, Object value);
 
     /**
-     * Validates a candidate value by looking up the parameter definition by key, throwing an exception if invalid.
-     * Used by administrative write endpoints (POST/PUT).
+     * Validates a candidate value by definition key, throwing if invalid.
      *
      * @param paramKey parameter identifier
      * @param value candidate value to validate
@@ -49,4 +48,3 @@ public interface ParameterValidationService {
      */
     void validateOrThrow(String paramKey, Object value);
 }
-

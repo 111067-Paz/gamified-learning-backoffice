@@ -11,7 +11,7 @@ import lombok.Setter;
 import java.time.LocalDateTime;
 
 /**
- * Response payload representing a dynamic parameter definition in the catalog (SL-02).
+ * Response payload of a dynamic parameter definition in the catalog (SL-02).
  */
 @Getter
 @Setter

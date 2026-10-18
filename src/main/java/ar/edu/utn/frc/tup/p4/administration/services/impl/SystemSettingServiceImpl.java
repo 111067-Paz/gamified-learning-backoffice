@@ -88,9 +88,6 @@ public class SystemSettingServiceImpl implements SystemSettingService {
      * @param value new value as it arrived on the wire
      * @param actorId identifier of the acting user
      * @return the setting with its current version
-     * @throws IllegalArgumentException when the gateway sent no acting user, or one too long to store
-     * @throws ResourceNotFoundException when the key is not a system setting
-     * @throws BusinessConflictException when another admin saved the setting first
      */
     @Override
     @Transactional
@@ -122,14 +119,14 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     }
 
     /**
-     * Checks the acting user the gateway sent. The header is optional in the controller so a
-     * missing role answers 403 first; without it the audit publisher would fail with a message
-     * about its own field, and an id longer than updated_by would fail the flush with a 500.
+     * Checks the acting user the gateway sent (the header is optional upstream).
      *
      * @param actorId raw value of the actor header
      * @return the actor id without surrounding blanks
      */
     private static String requireActor(String actorId) {
+        // A missing role answers 403 first, so the header stays optional upstream;
+        // here a blank or oversized id would fail later as a 500 on audit or flush.
         String actor = actorId == null ? "" : actorId.trim();
         if (actor.isEmpty()) {
             throw new IllegalArgumentException("Missing required header " + ACTOR_HEADER);

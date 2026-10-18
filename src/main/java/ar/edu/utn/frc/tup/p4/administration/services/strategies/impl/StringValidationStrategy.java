@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.StrategyValidationHelper;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -16,9 +17,11 @@ import java.util.regex.PatternSyntaxException;
 
 /**
  * Validation strategy for STRING/TEXT parameter values (SL-02).
- * Enforces text validity, non-blank default, length limits and optional regex patterns.
+ * Enforces text validity, non-blank default, length limits and optional
+ * regex patterns.
  */
 @Component
+@NoArgsConstructor
 public final class StringValidationStrategy implements ParameterValidationStrategy {
 
     /**
@@ -44,7 +47,8 @@ public final class StringValidationStrategy implements ParameterValidationStrate
             return ValidationResult.invalid(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.WRONG_TYPE,
-                    "Value for " + paramKey + " must be a text string, got: " + value.getClass().getSimpleName()));
+                    StrategyValidationHelper.VALUE_FOR + paramKey
+                            + " must be a text string, got: " + value.getClass().getSimpleName()));
         }
 
         List<ValidationError> errors = new ArrayList<>();
@@ -55,7 +59,7 @@ public final class StringValidationStrategy implements ParameterValidationStrate
             errors.add(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.EMPTY_VALUE,
-                    "Value for " + paramKey + " must be a non-blank string"));
+                    StrategyValidationHelper.VALUE_FOR + paramKey + " must be a non-blank string"));
         }
 
         Optional<Long> minLengthOpt = StrategyValidationHelper.extractLong(rules, "min_length");
@@ -63,7 +67,8 @@ public final class StringValidationStrategy implements ParameterValidationStrate
             errors.add(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " must have at least " + minLengthOpt.get() + " characters"));
+                    StrategyValidationHelper.VALUE_FOR + paramKey
+                            + " must have at least " + minLengthOpt.get() + " characters"));
         }
 
         Optional<Long> maxLengthOpt = StrategyValidationHelper.extractLong(rules, "max_length");
@@ -71,27 +76,34 @@ public final class StringValidationStrategy implements ParameterValidationStrate
             errors.add(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " must not exceed " + maxLengthOpt.get() + " characters"));
+                    StrategyValidationHelper.VALUE_FOR + paramKey
+                            + " must not exceed " + maxLengthOpt.get() + " characters"));
         }
 
-        Object patternObj = rules.get("pattern");
-        if (patternObj instanceof String patternStr && !patternStr.isBlank()) {
-            try {
-                if (!Pattern.compile(patternStr).matcher(str).matches()) {
-                    errors.add(new ValidationError(
-                            FIELD_NAME,
-                            ValidationErrorCode.INVALID_STRUCTURE,
-                            "Value for " + paramKey + " does not match required pattern: " + patternStr));
-                }
-            } catch (PatternSyntaxException e) {
-                errors.add(new ValidationError(
-                        FIELD_NAME,
-                        ValidationErrorCode.INVALID_STRUCTURE,
-                        "Invalid regex pattern configured for " + paramKey + ": " + patternStr));
-            }
-        }
+        validatePattern(paramKey, str, rules, errors);
 
         return errors.isEmpty() ? ValidationResult.valid() : ValidationResult.invalid(errors);
     }
-}
 
+    private void validatePattern(String paramKey, String str, Map<String, Object> rules,
+                                 List<ValidationError> errors) {
+        Object patternObj = rules.get("pattern");
+        if (!(patternObj instanceof String patternStr) || patternStr.isBlank()) {
+            return;
+        }
+        try {
+            if (!Pattern.compile(patternStr).matcher(str).matches()) {
+                errors.add(new ValidationError(
+                        FIELD_NAME,
+                        ValidationErrorCode.INVALID_STRUCTURE,
+                        StrategyValidationHelper.VALUE_FOR + paramKey
+                                + " does not match required pattern: " + patternStr));
+            }
+        } catch (PatternSyntaxException e) {
+            errors.add(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.INVALID_STRUCTURE,
+                    "Invalid regex pattern configured for " + paramKey + ": " + patternStr));
+        }
+    }
+}
