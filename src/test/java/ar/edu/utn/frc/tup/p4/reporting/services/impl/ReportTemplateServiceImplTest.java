@@ -360,7 +360,9 @@ class ReportTemplateServiceImplTest {
 
         // THEN
         assertEquals(List.of(1L, 2L), templates.stream().map(ReportTemplateDto::getId).toList());
-        verifyNoInteractions(courseGuard);
+        verify(courseGuard).applyOrganizationScope();
+        verify(courseGuard).authorize("C-1");
+        verify(courseGuard).authorize(null);
     }
 
     @Test
@@ -418,7 +420,7 @@ class ReportTemplateServiceImplTest {
         // THEN
         assertThrows(IllegalArgumentException.class, updating);
         verify(reportTemplateRepository, never()).save(any());
-        verifyNoInteractions(courseGuard);
+        verify(courseGuard).applyOrganizationScope();
     }
 
     @Test
@@ -435,7 +437,7 @@ class ReportTemplateServiceImplTest {
         ResponseStatusException error = assertThrows(ResponseStatusException.class, updating);
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
         verify(reportTemplateRepository, never()).save(any());
-        verifyNoInteractions(courseGuard);
+        verify(courseGuard).applyOrganizationScope();
     }
 
     @Test
@@ -469,7 +471,7 @@ class ReportTemplateServiceImplTest {
 
         // THEN
         verify(reportTemplateRepository).delete(existing);
-        verifyNoInteractions(courseGuard);
+        verify(courseGuard).applyOrganizationScope();
     }
 
     @Test
@@ -503,7 +505,7 @@ class ReportTemplateServiceImplTest {
         // THEN
         assertTrue(updated.isFavorite());
         assertEquals("Weekly approval", updated.getName());
-        verifyNoInteractions(courseGuard);
+        verify(courseGuard).applyOrganizationScope();
     }
 
     @Test

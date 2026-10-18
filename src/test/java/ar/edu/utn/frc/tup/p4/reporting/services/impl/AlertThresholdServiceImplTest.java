@@ -943,7 +943,15 @@ class AlertThresholdServiceImplTest {
                                                  final BigDecimal maxValue, final boolean enabled,
                                                  final OffsetDateTime createdAt,
                                                  final OffsetDateTime updatedAt) {
-        return new AlertThreshold(id, indicator, courseId, minValue, maxValue,
-                enabled, null, createdAt, updatedAt, null);
+        AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(id);
+        threshold.setIndicator(indicator);
+        threshold.setCourseId(courseId);
+        threshold.setMinValue(minValue);
+        threshold.setMaxValue(maxValue);
+        threshold.setEnabled(enabled);
+        threshold.setCreatedAt(createdAt);
+        threshold.setUpdatedAt(updatedAt);
+        return threshold;
     }
 }

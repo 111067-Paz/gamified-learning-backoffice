@@ -151,11 +151,12 @@ class ReportRunInputHardeningIntegrationTest {
     void run_hostileCourseIdAsAdmin_isOnlyABindValue(String courseId) throws Exception {
         // GIVEN
         registerCourse(courseId);
+        String courseIdJson = "\"" + courseId.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
         long students = count("reporting.student_activity_summary");
         long events = count("reporting.ingested_event");
 
         // WHEN
-        ResultActions result = mockMvc.perform(runAs(ADMIN, "ADMIN", weeklyActivity("\"" + courseId + "\"")));
+        ResultActions result = mockMvc.perform(runAs(ADMIN, "ADMIN", weeklyActivity(courseIdJson)));
 
         // THEN
         result.andExpect(status().isOk())
@@ -336,9 +337,9 @@ class ReportRunInputHardeningIntegrationTest {
         String payload = "{\"id_course\": \"%s\", \"id_user\": \"%s\", \"result\": {\"status\": \"APPROVED\"}}"
                 .formatted(courseId, studentId);
         jdbcTemplate.update("INSERT INTO reporting.ingested_event "
-                        + "(event_id, source_team, topic, event_type, producer, occurred_at, payload) "
-                        + "VALUES (?, 'T03', 'challenges.events', 'CHALLENGE_COMPLETED', 'challenges-service', "
-                        + "?::timestamptz, ?::jsonb) ON CONFLICT (topic, event_id) DO NOTHING",
-                eventId, INSIDE_PERIOD, payload);
+                        + "(organization_id, event_id, source_team, topic, event_type, producer, occurred_at, payload) "
+                        + "VALUES (?, ?, 'T03', 'challenges.events', 'CHALLENGE_COMPLETED', 'challenges-service', "
+                        + "?::timestamptz, ?::jsonb) ON CONFLICT (organization_id, topic, event_id) DO NOTHING",
+                OrganizationContext.TUP_ORGANIZATION_ID, eventId, INSIDE_PERIOD, payload);
     }
 }

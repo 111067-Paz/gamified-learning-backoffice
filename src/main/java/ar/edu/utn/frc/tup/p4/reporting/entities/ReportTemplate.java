@@ -21,9 +21,9 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 
 /**
- * Saved template of a dynamic report (US-15). It is private to its owner and
- * holds configuration only: the definition of the report as a JSON document,
- * never a student, a survey answer or a result.
+ * Saved template of a dynamic report (US-15). It is private to its organization
+ * and owner and holds configuration only: the definition of the report as a JSON
+ * document, never a student, a survey answer or a result.
  */
 @Entity
 @Table(name = "report_template", schema = "reporting")

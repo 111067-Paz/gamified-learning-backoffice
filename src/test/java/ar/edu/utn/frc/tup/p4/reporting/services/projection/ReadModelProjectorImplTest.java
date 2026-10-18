@@ -397,7 +397,7 @@ class ReadModelProjectorImplTest {
         existing.setCourseId("c-1");
         existing.setStudentId("u-1");
         existing.setChallengesFailed(1);
-        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", "ch-1",
+        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, "ch-1",
                 ChallengeOutcomeStatus.FAILED, NOW.minusDays(2));
         givenChallengeEvents(attempt("ch-1", "NORMAL", "APPROVED", false, 3));
         when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.of(existing));
@@ -424,7 +424,7 @@ class ReadModelProjectorImplTest {
         existing.setCourseId("c-1");
         existing.setStudentId("u-1");
         existing.setChallengesPassed(1);
-        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", "ch-1",
+        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, "ch-1",
                 ChallengeOutcomeStatus.APPROVED, NOW.minusDays(2));
         givenChallengeEvents(attempt("ch-1", "NORMAL", "APPROVED", false, 3),
                 attempt("ch-1", "NORMAL", "DISAPPROVE", true, 1));
@@ -439,7 +439,7 @@ class ReadModelProjectorImplTest {
         StudentActivitySummary summary = savedSummary();
         assertEquals(1, summary.getChallengesPassed());
         assertEquals(0, summary.getChallengesFailed());
-        assertEquals(List.of(), savedOutcomes());
+        verify(studentChallengeOutcomeRepository, never()).saveAll(any());
         assertEquals(ChallengeOutcomeStatus.APPROVED, stored.getStatus());
     }
 
@@ -460,7 +460,7 @@ class ReadModelProjectorImplTest {
         assertEquals(2, summary.getAttempts());
         assertEquals(0, summary.getChallengesPassed());
         assertEquals(0, summary.getChallengesFailed());
-        assertEquals(List.of(), savedOutcomes());
+        verify(studentChallengeOutcomeRepository, never()).saveAll(any());
         verify(studentChallengeOutcomeRepository, never()).findById(any());
     }
 
@@ -673,7 +673,7 @@ class ReadModelProjectorImplTest {
     @DisplayName("A T02 enrollment replaces the derived entry and moves only the roster checkpoint")
     void projectRosterBatch_enrollment_replacesDerivedEntryAndMovesRosterCheckpoint() {
         // GIVEN
-        CohortRoster derived = new CohortRoster("c-1", "u-1", NOW.minusDays(3),
+        CohortRoster derived = new CohortRoster("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, NOW.minusDays(3),
                 ReadModelProjectorImpl.DERIVED_ROSTER_SOURCE);
         IngestedEvent enrolled = enrollment(8);
         givenRosterEvents(enrolled);
@@ -752,7 +752,7 @@ class ReadModelProjectorImplTest {
     @DisplayName("An official STUDENT_UNENROLLED event deletes from cohort roster and clears activity summary")
     void projectRosterBatch_studentUnenrolledOfficialEvent_deletesFromCohortRoster() {
         // GIVEN
-        CohortRoster existing = new CohortRoster("c-1", "u-1", NOW.minusDays(5),
+        CohortRoster existing = new CohortRoster("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, NOW.minusDays(5),
                 ReadModelProjectorImpl.T02_ROSTER_SOURCE);
         IngestedEvent unenrolled = event(RosterEnrollmentParser.STUDENT_UNENROLLED,
                 "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\",\"unenrolledAt\":\"2026-10-09T14:45:00Z\"}", 4);
@@ -796,7 +796,7 @@ class ReadModelProjectorImplTest {
     @DisplayName("An outdated STUDENT_UNENROLLED event before current enrollment is skipped without deleting")
     void projectRosterBatch_outdatedUnenrolledEvent_skipsDelete() {
         // GIVEN
-        CohortRoster existing = new CohortRoster("c-1", "u-1", NOW.minusMinutes(5),
+        CohortRoster existing = new CohortRoster("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, NOW.minusMinutes(5),
                 ReadModelProjectorImpl.T02_ROSTER_SOURCE);
         IngestedEvent outdatedUnenroll = event(RosterEnrollmentParser.STUDENT_UNENROLLED,
                 "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\",\"unenrolledAt\":\""
@@ -819,7 +819,7 @@ class ReadModelProjectorImplTest {
     @DisplayName("An outdated STUDENT_ENROLLED event before current enrollment is skipped without saving")
     void projectRosterBatch_outdatedEnrolledEvent_skipsSave() {
         // GIVEN
-        CohortRoster existing = new CohortRoster("c-1", "u-1", NOW.minusMinutes(5),
+        CohortRoster existing = new CohortRoster("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, NOW.minusMinutes(5),
                 ReadModelProjectorImpl.T02_ROSTER_SOURCE);
         IngestedEvent outdatedEnroll = event(RosterEnrollmentParser.STUDENT_ENROLLED,
                 "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\",\"enrolledAt\":\""

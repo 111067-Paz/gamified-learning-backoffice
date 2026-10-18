@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Consumer of {@code courses.events} (T02), US-08 T2a/T3/T4 and S7 7.1.
@@ -41,6 +42,10 @@ public class CourseEventConsumer {
 
     /** Source team code recorded in the ingestion counters (courses). */
     private static final String SOURCE_TEAM = "T02";
+
+    /** Producer identifiers published by current and legacy Courses contracts. */
+    private static final Set<String> COURSE_PRODUCERS = Set.of(
+            "tema-02-cursos", "tema-02-cursos-matricula");
 
     /** Envelope shape, payload left as {@link JsonNode} (schema unconfirmed). */
     private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
@@ -117,7 +122,8 @@ public class CourseEventConsumer {
             return;
         }
 
-        if (record.key() == null || !courseOrganizationGuard.registerCourse(record.key(), envelope.organizationId())) {
+        if (!COURSE_PRODUCERS.contains(envelope.producer()) || record.key() == null
+                || !courseOrganizationGuard.registerCourse(record.key(), envelope.organizationId())) {
             log.error("Course event organization conflicts with its stored course ownership on {} partition={} offset={}",
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
@@ -160,7 +166,7 @@ public class CourseEventConsumer {
         }
         Optional<SurveyAnswered> parsed = surveyParser.parse(envelope.payload());
         if (parsed.isPresent()) {
-            surveyIngestion.record(parsed.get());
+            surveyIngestion.record(parsed.get().withOrganizationId(envelope.organizationId()));
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         } else {
             log.warn("Discarded unparseable SURVEY_SUBMITTED payload for eventId={}", eventId);

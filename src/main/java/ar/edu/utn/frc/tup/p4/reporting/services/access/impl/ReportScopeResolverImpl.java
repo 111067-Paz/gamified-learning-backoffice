@@ -19,13 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Optional;
 import java.util.UUID;
 
-// Organization-owned report data always requires an organization context.
-// Platform-wide scope is reserved for background processing, never a human
-// request from an unscoped platform account.
-/**
- * Resolves the report scope from the Gateway roles and applies it to the
- * transaction, so the V20 policies back the 403 of a foreign course (#311).
- */
+/** Resolves report scope from Gateway roles and organization context. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -74,7 +68,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
      *
      * @param caller the authenticated caller
      * @param courseId requested course, empty for the platform
-     * @param organizationId organization supplied by the Gateway, empty for platform users
+     * @param organizationId trusted organization scope
      * @return the scope the caller may read
      */
     private ReportScope scopeFor(Authentication caller, String courseId, Optional<UUID> organizationId) {

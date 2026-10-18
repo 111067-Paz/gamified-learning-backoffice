@@ -134,23 +134,4 @@ public class Alert {
         }
     }
 
-    /**
-     * Compatibility constructor for alerts created before organization context existed.
-     *
-     * @param id alert identifier
-     * @param threshold threshold that triggered the alert
-     * @param indicator monitored indicator
-     * @param courseId course identifier, or null for the organization
-     * @param currentValue metric value
-     * @param status alert status
-     * @param triggeredAt trigger instant
-     * @param resolvedAt resolution instant
-     * @param details alert details
-     */
-    public Alert(UUID id, AlertThreshold threshold, AlertIndicator indicator, String courseId,
-                 BigDecimal currentValue, AlertStatus status, OffsetDateTime triggeredAt,
-                 OffsetDateTime resolvedAt, String details) {
-        this(id, threshold, indicator, OrganizationContext.TUP_ORGANIZATION_ID, courseId, currentValue,
-                status, triggeredAt, resolvedAt, details);
-    }
 }

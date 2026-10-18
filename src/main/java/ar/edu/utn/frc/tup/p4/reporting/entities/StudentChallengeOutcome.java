@@ -63,17 +63,4 @@ public class StudentChallengeOutcome {
     @Column(name = "decided_at")
     private OffsetDateTime decidedAt;
 
-    /**
-     * Compatibility constructor for challenge outcomes from the TUP-only model.
-     *
-     * @param courseId course identifier
-     * @param studentId student identifier
-     * @param challengeId challenge identifier
-     * @param status final challenge status
-     * @param decidedAt decision instant
-     */
-    public StudentChallengeOutcome(String courseId, String studentId, String challengeId,
-                                   ChallengeOutcomeStatus status, OffsetDateTime decidedAt) {
-        this(courseId, studentId, OrganizationContext.TUP_ORGANIZATION_ID, challengeId, status, decidedAt);
-    }
 }

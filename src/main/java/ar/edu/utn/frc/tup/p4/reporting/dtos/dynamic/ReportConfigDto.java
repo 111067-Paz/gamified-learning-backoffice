@@ -11,35 +11,26 @@ import jakarta.validation.constraints.NotEmpty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
-import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.LocalDate;
 import java.util.List;
 
-// The no-args constructor is marked as the creator: Jackson 3, which Spring MVC
-// uses, would otherwise build the object with the all-args constructor and
-// pass null for every omitted field, ignoring the @Builder.Default lists.
-/**
- * Definition of a dynamic report (US-15): what to compute, how to group it
- * and over which course and period. Shared by runs and saved templates.
- */
+// Jackson uses the no-args creator and keeps the list defaults.
+/** Dynamic report definition shared by runs and saved templates. */
 @Getter
 @Setter
-@NoArgsConstructor(onConstructor_ = @JsonCreator)
 @AllArgsConstructor
 @Builder
+@SuppressWarnings("PMD.UnusedAssignment")
 public class ReportConfigDto {
 
-    // Templates saved before the snake_case wire keep camelCase keys in the
-    // config column; the aliases still read them, so a course template
-    // never turns into a platform-wide one with no dimensions.
-    /** Course to report on, or null for the whole platform (ADMIN only). */
+    /** Course to report on, or null for a platform report. */
     @JsonProperty("course_id")
     @JsonAlias("courseId")
     private String courseId;
 
-    /** Metrics to compute; they are also the columns of the result. */
+    /** Metrics to compute and return. */
     @NotEmpty
     @Builder.Default
     private List<ReportMetric> metrics = List.of();
@@ -50,7 +41,7 @@ public class ReportConfigDto {
     @JsonAlias("groupBy")
     private List<ReportDimension> groupBy = List.of();
 
-    /** Optional filter: only students with these risk levels. */
+    /** Optional filter by student risk level. */
     @Builder.Default
     @JsonProperty("risk_levels")
     @JsonAlias("riskLevels")
@@ -62,9 +53,16 @@ public class ReportConfigDto {
     /** End of the period, inclusive. */
     private LocalDate to;
 
+    /** Jackson creator that preserves defaults for omitted fields. */
+    @JsonCreator
+    public ReportConfigDto() {
+        this.metrics = List.of();
+        this.groupBy = List.of();
+        this.riskLevels = List.of();
+    }
+
     /**
-     * Tells whether the period, when both dates are given, does not end
-     * before it starts. The period is optional.
+     * Checks that the end of the optional period does not precede its start.
      *
      * @return false only when {@code to} is before {@code from}
      */

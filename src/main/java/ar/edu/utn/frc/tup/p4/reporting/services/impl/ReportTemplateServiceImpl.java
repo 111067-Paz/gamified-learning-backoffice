@@ -126,9 +126,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
         } catch (IllegalStateException e) {
             log.warn("Template {} is left out of the list: {}", template.getId(), e.getMessage());
             return Optional.empty();
-        } catch (AccessDeniedException e) {
-            return Optional.empty();
-        } catch (ResponseStatusException e) {
+        } catch (AccessDeniedException | ResponseStatusException e) {
             return Optional.empty();
         }
     }
@@ -145,11 +143,11 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     }
 
     /**
-     * Finds a template of the owner. It answers 404 both when it does not
-     * exist and when it is someone else's, so it never says which.
+     * Finds a template owned by the caller in the current organization.
      *
      * @param ownerId the caller
      * @param id template identifier
+     * @param organizationId organization identifier
      * @return the template
      */
     private ReportTemplate findOwned(String ownerId, Long id, UUID organizationId) {
@@ -157,11 +155,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Template not found"));
     }
 
-    // The course lives in the template and in its configuration; both must
-    // name the same one, and the stored copies end up equal. The platform is
-    // null, never an empty text. Throws IllegalArgumentException when the
-    // request, the name or the configuration is missing, a course is blank,
-    // or the two courses differ.
+    // The template and configuration must name the same course.
     /**
      * Cleans the request: trims the name and reconciles the course.
      *

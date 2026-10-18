@@ -44,16 +44,16 @@ public record EventEnvelope<T>(
     /**
      * Compatibility constructor for envelopes published before organization context was added.
      *
-     * @param eventId unique event identifier
-     * @param eventType event name
-     * @param eventVersion contract version
-     * @param timestamp event instant
-     * @param producer logical producer name
-     * @param payload event-specific payload
+     * @param legacyEventId unique event identifier
+     * @param legacyEventType event name
+     * @param legacyEventVersion contract version
+     * @param legacyTimestamp event instant
+     * @param legacyProducer logical producer name
+     * @param legacyPayload event-specific payload
      */
-    public EventEnvelope(UUID eventId, String eventType, int eventVersion, Instant timestamp,
-                         String producer, T payload) {
-        this(eventId, eventType, eventVersion, timestamp, producer, null, payload);
+    public EventEnvelope(UUID legacyEventId, String legacyEventType, int legacyEventVersion, Instant legacyTimestamp,
+                         String legacyProducer, T legacyPayload) {
+        this(legacyEventId, legacyEventType, legacyEventVersion, legacyTimestamp, legacyProducer, null, legacyPayload);
     }
 
     /**

@@ -86,7 +86,7 @@ class CsatAnonymityPolicyIntegrationTest {
                             final int abstentions, final boolean closed) {
         final SurveySummary survey = new SurveySummary(
                 courseId,
-                SurveyDimension.COURSE,
+                SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID,
                 oneStar,
                 twoStars,
                 threeStars,

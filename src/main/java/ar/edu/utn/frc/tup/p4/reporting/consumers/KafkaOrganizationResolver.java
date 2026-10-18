@@ -2,21 +2,27 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
 import org.springframework.stereotype.Component;
+import lombok.RequiredArgsConstructor;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /**
- * Resolves and validates the organization carried by an event envelope or Kafka header.
+ * Resolves the organization in an event envelope or Kafka header.
  */
 @Component
+@RequiredArgsConstructor
 public class KafkaOrganizationResolver {
 
     /** Kafka header carrying the event organization. */
     private static final String ORGANIZATION_HEADER = "organization_id";
+
+    /** Users lifecycle status observed by this service. */
+    private final OrganizationStatusRepository organizationStatusRepository;
 
     /**
      * Resolves the organization from the envelope and Kafka metadata.
@@ -32,10 +38,12 @@ public class KafkaOrganizationResolver {
                 && !envelopeOrganization.equals(headerOrganization)) {
             throw new IllegalArgumentException("Event organization does not match its Kafka header");
         }
-        if (envelopeOrganization != null) {
-            return envelopeOrganization;
+        UUID resolved = envelopeOrganization != null ? envelopeOrganization
+                : headerOrganization == null ? OrganizationContext.TUP_ORGANIZATION_ID : headerOrganization;
+        if (!organizationStatusRepository.isActive(resolved)) {
+            throw new IllegalArgumentException("Event organization is unknown or suspended");
         }
-        return headerOrganization == null ? OrganizationContext.TUP_ORGANIZATION_ID : headerOrganization;
+        return resolved;
     }
 
     private UUID readHeader(ConsumerRecord<?, ?> record) {

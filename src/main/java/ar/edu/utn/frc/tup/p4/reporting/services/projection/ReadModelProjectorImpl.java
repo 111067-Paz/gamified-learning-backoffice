@@ -32,17 +32,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
-// The risk is not recomputed per batch: a batch is a slice of history, and
-// evaluating it against the run instant raises false STUDENT_AT_HIGH_RISK
-// alerts while the projection catches up. The job recomputes it once the
-// queue is drained, under the same checkpoint lock.
-// Without a request there is no caller to resolve a scope from: every
-// transaction that touches the V20 tables applies the platform scope itself.
-/**
- * Cohort read model projector (#305). Each batch, its counters, the derived
- * roster and its checkpoint commit together, so an event is counted exactly
- * once even if a run fails halfway.
- */
+/** Projects cohort activity, roster data, and checkpoints atomically. */
 // ReadModelProjectorImpl coordinates analytical projections across
 // challenge and roster streams; suppressed for GodClass as it serves
 // as the core projection engine.
@@ -207,7 +197,9 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     public void recomputeCourseRisk(String courseId, OffsetDateTime now) {
         applySystemScope();
         lockCheckpoint(PROJECTOR_NAME);
-        List<UUID> organizations = studentActivitySummaryRepository.findDistinctOrganizationIdsByCourseId(courseId);
+        Set<UUID> organizations = new HashSet<>(
+                studentActivitySummaryRepository.findDistinctOrganizationIdsByCourseId(courseId));
+        organizations.addAll(cohortRosterRepository.findDistinctOrganizationIdsByCourseId(courseId));
         for (UUID organizationId : organizations) {
             tenantContext.apply(ReportScope.forOrganization(organizationId));
             studentRiskRecomputationService.recomputeCourseRisk(courseId, now);
@@ -433,6 +425,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      *
      * @param key course and student
      * @param created students whose summary this batch created
+     * @param organizationId organization identifier
      * @return the summary to update
      */
     private StudentActivitySummary loadOrCreate(CohortStudentId key, Set<CohortStudentId> created,
@@ -451,12 +444,13 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      * Enrolls a student seen in T03 when the roster does not have them yet.
      *
      * @param key course and student
+     * @param organizationId organization identifier
      * @param seenAt when the student was first seen, used as enrollment date
      */
     private void deriveRosterEntry(CohortStudentId key, UUID organizationId, OffsetDateTime seenAt) {
         if (!cohortRosterRepository.existsById(key)) {
-            CohortRoster roster = new CohortRoster(key.getCourseId(), key.getStudentId(), seenAt, DERIVED_ROSTER_SOURCE);
-            roster.setOrganizationId(organizationId);
+            CohortRoster roster = new CohortRoster(key.getCourseId(), key.getStudentId(), organizationId,
+                    seenAt, DERIVED_ROSTER_SOURCE);
             cohortRosterRepository.save(roster);
         }
     }
@@ -465,6 +459,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      * Applies a roster change (enrollment or unenrollment) from T02.
      *
      * @param enrollment the enrollment action
+     * @param organizationId organization identifier
      */
     @SuppressWarnings("PMD.UnusedPrivateMethod")
     private void applyRosterChange(RosterEnrollment enrollment, UUID organizationId) {
@@ -481,6 +476,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      * high-risk alerts or remain visible in the teacher panel.
      *
      * @param enrollment the unenrollment
+     * @param organizationId organization identifier
      */
     private void unenroll(RosterEnrollment enrollment, UUID organizationId) {
         CohortStudentId key = new CohortStudentId(enrollment.courseId(), enrollment.studentId());
@@ -505,11 +501,12 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      * unless an existing T02 enrollment has a newer timestamp (LWW).
      *
      * @param enrollment the enrollment
+     * @param organizationId organization identifier
      */
     private void enroll(RosterEnrollment enrollment, UUID organizationId) {
         CohortStudentId key = new CohortStudentId(enrollment.courseId(), enrollment.studentId());
         CohortRoster entry = cohortRosterRepository.findById(key)
-                .orElseGet(() -> new CohortRoster(key.getCourseId(), key.getStudentId(), null, null));
+                .orElseGet(() -> new CohortRoster(key.getCourseId(), key.getStudentId(), organizationId, null, null));
         if (entry.getEnrolledAt() != null && !organizationId.equals(entry.getOrganizationId())) {
             log.warn("Skipping roster event: course is already assigned to another organization");
             return;

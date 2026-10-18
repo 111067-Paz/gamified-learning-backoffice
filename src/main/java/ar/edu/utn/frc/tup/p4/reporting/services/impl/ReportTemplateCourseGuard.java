@@ -8,13 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-// The scope resolver applies the scope to the current transaction and needs
-// one to be active. It runs here, in its own read-only transaction, so the
-// write of the template stays outside it.
-/**
- * Checks that the caller may use the course of a template (US-15): an ADMIN
- * may use any course in the active organization, a PROFESSOR only a course they teach.
- */
+/** Checks whether the caller may use a template course. */
 @Component
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
@@ -27,17 +21,16 @@ public class ReportTemplateCourseGuard {
     private final TenantContext tenantContext;
 
     /**
-     * Checks the course of a template for the caller of the request.
-     * Throws {@code AccessDeniedException} (403) when the caller may not use it.
+     * Checks whether the caller may use this course.
      *
-     * @param courseId the course, or null for all courses in the active organization
+     * @param courseId course, or null for all organization courses
      */
     public void authorize(String courseId) {
         reportScopeResolver.resolve(courseId);
     }
 
     /**
-     * Applies the organization scope before listing templates owned by the current caller.
+     * Applies the organization scope before listing templates.
      */
     public void applyOrganizationScope() {
         tenantContext.apply(ReportScope.forOrganization(OrganizationContext.requireOrganizationId()));

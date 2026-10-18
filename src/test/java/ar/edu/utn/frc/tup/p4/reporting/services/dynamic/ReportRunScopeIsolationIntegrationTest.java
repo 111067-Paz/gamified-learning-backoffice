@@ -478,9 +478,9 @@ class ReportRunScopeIsolationIntegrationTest {
         String payload = ("{\"id_course\": \"%s\", \"id_user\": \"%s\", \"challenge_id\": \"ch-1\", "
                 + "\"result\": {\"status\": \"APPROVED\"}}").formatted(courseId, studentId);
         jdbcTemplate.update("INSERT INTO reporting.ingested_event "
-                        + "(event_id, source_team, topic, event_type, producer, occurred_at, payload) "
-                        + "VALUES (?, 'T03', 'challenges.events', 'CHALLENGE_COMPLETED', 'challenges-service', "
-                        + "?::timestamptz, ?::jsonb) ON CONFLICT (topic, event_id) DO NOTHING",
-                eventId, occurredAt, payload);
+                        + "(organization_id, event_id, source_team, topic, event_type, producer, occurred_at, payload) "
+                        + "VALUES (?, ?, 'T03', 'challenges.events', 'CHALLENGE_COMPLETED', 'challenges-service', "
+                        + "?::timestamptz, ?::jsonb) ON CONFLICT (organization_id, topic, event_id) DO NOTHING",
+                OrganizationContext.TUP_ORGANIZATION_ID, eventId, occurredAt, payload);
     }
 }

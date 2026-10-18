@@ -10,7 +10,7 @@ import java.util.UUID;
 
 /**
  * Spring Data JPA repository of the saved report templates (US-15). Every
- * query is bound to one owner: that is what keeps a template private.
+ * query is bound to one organization and owner: that keeps a template private.
  */
 @Repository
 public interface ReportTemplateRepository extends JpaRepository<ReportTemplate, Long> {
@@ -18,6 +18,7 @@ public interface ReportTemplateRepository extends JpaRepository<ReportTemplate, 
     /**
      * Lists the templates of one owner, favorites first and then by name.
      *
+     * @param organizationId the organization scope
      * @param ownerId the owner
      * @return their templates, empty when there are none
      */
@@ -28,6 +29,7 @@ public interface ReportTemplateRepository extends JpaRepository<ReportTemplate, 
      * Finds a template of one owner. The template of someone else is not found.
      *
      * @param id template identifier
+     * @param organizationId the organization scope
      * @param ownerId the owner
      * @return the template, empty when it does not exist or belongs to another owner
      */

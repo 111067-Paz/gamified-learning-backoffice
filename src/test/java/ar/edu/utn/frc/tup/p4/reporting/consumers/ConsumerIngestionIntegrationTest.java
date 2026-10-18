@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
@@ -114,6 +116,9 @@ class ConsumerIngestionIntegrationTest {
     @Autowired
     private ProcessedEventRepository processedEventRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     /**
      * Clears the shared state between tests: the PostgreSQL container is static,
      * so counters and processed events from earlier tests must not leak in.
@@ -122,6 +127,9 @@ class ConsumerIngestionIntegrationTest {
     void cleanState() {
         processedEventRepository.deleteAll();
         counterRepository.deleteAll();
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                        + "VALUES ('c-1', ?) ON CONFLICT (course_id) DO NOTHING",
+                OrganizationContext.TUP_ORGANIZATION_ID);
     }
 
     @Test

@@ -116,24 +116,4 @@ public class AlertThreshold {
         updatedAt = OffsetDateTime.now(ZoneOffset.UTC);
     }
 
-    /**
-     * Compatibility constructor for the original single-organization threshold shape.
-     *
-     * @param id threshold identifier
-     * @param indicator monitored indicator
-     * @param courseId course identifier, or null for the organization
-     * @param minValue minimum boundary
-     * @param maxValue maximum boundary
-     * @param enabled enabled flag
-     * @param createdAt creation instant
-     * @param updatedAt update instant
-     * @param deletedAt soft-delete instant
-     */
-    public AlertThreshold(UUID id, AlertIndicator indicator, String courseId, BigDecimal minValue,
-                          BigDecimal maxValue, boolean enabled, OffsetDateTime createdAt,
-                          OffsetDateTime updatedAt, OffsetDateTime deletedAt) {
-        this(id, indicator, OrganizationContext.TUP_ORGANIZATION_ID, courseId, minValue, maxValue,
-                enabled, createdAt, updatedAt, deletedAt);
-    }
 }
-

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.SurveyCounts;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,7 @@ class SurveySummaryTest {
     @DisplayName("The summary maps every count and the survey closed flag to the KPI input")
     void toCounts_filledSummary_mapsEveryCountAndTheSurveyClosedFlag() {
         // GIVEN
-        SurveySummary summary = new SurveySummary("C-1", SurveyDimension.COURSE, 1, 2, 3, 4, 5, 6, true);
+        SurveySummary summary = new SurveySummary("C-1", SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID, 1, 2, 3, 4, 5, 6, true);
 
         // WHEN
         SurveyCounts counts = summary.toCounts();
@@ -47,7 +48,7 @@ class SurveySummaryTest {
     @DisplayName("A closed survey stays closed in the KPI input")
     void toCounts_closedSurvey_isClosedInTheKpiInput() {
         // GIVEN
-        SurveySummary summary = new SurveySummary("C-2", SurveyDimension.CONTENT, 0, 0, 0, 0, 0, 0, true);
+        SurveySummary summary = new SurveySummary("C-2", SurveyDimension.CONTENT, OrganizationContext.TUP_ORGANIZATION_ID, 0, 0, 0, 0, 0, 0, true);
 
         // WHEN
         SurveyCounts counts = summary.toCounts();

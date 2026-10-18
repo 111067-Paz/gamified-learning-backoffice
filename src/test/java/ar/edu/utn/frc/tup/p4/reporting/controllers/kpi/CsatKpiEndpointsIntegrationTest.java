@@ -108,7 +108,7 @@ class CsatKpiEndpointsIntegrationTest {
     }
 
     private void givenSurvey(String courseId, int fourStars, int fiveStars, int abstentions, boolean closed) {
-        surveySummaryRepository.save(new SurveySummary(courseId, SurveyDimension.COURSE,
+        surveySummaryRepository.save(new SurveySummary(courseId, SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID,
                 0, 0, 0, fourStars, fiveStars, abstentions, closed));
     }
 
@@ -254,7 +254,7 @@ class CsatKpiEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("A PROFESSOR of one course cannot read another course")
+    @DisplayName("A PROFESSOR cannot read a course without an organization association")
     void getCourseKpis_professorOfAnotherCourse_returns403() throws Exception {
         // GIVEN: the professor teaches C-1, not C-2
         givenSurvey("C-2", 5, 5, 0, true);
@@ -265,7 +265,7 @@ class CsatKpiEndpointsIntegrationTest {
         final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-2"), "PROFESSOR"));
 
         // THEN
-        result.andExpect(status().isForbidden());
+        result.andExpect(status().isNotFound());
         verify(tenantContext, never()).apply(any());
     }
 

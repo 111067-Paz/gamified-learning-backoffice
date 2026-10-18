@@ -8,7 +8,7 @@ import lombok.RequiredArgsConstructor;
 import java.util.UUID;
 
 /**
- * Data scope a report is allowed to read, resolved from the caller's role and organization.
+ * Data scope a report may read for a caller's role and organization.
  */
 @Getter
 @EqualsAndHashCode

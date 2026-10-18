@@ -11,9 +11,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Service evaluating metric values against configurable alert thresholds
- * (HU14, Task #327) and maintaining the internal alert lifecycle.
- * Student notices are delegated to the notification dispatcher.
+ * Evaluates metrics against alert thresholds and maintains alert lifecycle.
+ * Student notices go through the notification dispatcher.
  */
 public interface AlertEvaluatorService {
 
@@ -27,7 +26,7 @@ public interface AlertEvaluatorService {
     Optional<AlertResponseDto> evaluateThreshold(UUID thresholdId, BigDecimal metricValue);
 
     /**
-     * Evaluates metric against matching thresholds for indicator and course.
+     * Evaluates a metric against matching indicator and course thresholds.
      * @param indicator indicator type
      * @param courseId course identifier, or null for global
      * @param metricValue observed indicator value
@@ -61,9 +60,9 @@ public interface AlertEvaluatorService {
     List<AlertResponseDto> evaluateAll();
 
     /**
-     * Evaluates this request's organization without exposing alerts from other organizations.
+     * Evaluates the request's organization-scoped alerts.
      *
-     * @return list of generated or updated alert responses for the current organization
+     * @return generated or updated alerts for the current organization
      */
     List<AlertResponseDto> evaluateOrganization();
 

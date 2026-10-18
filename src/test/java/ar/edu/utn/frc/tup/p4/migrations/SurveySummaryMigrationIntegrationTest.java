@@ -39,6 +39,9 @@ class SurveySummaryMigrationIntegrationTest {
     /** PostgreSQL SQLSTATE of a unique or primary key violation. */
     private static final String UNIQUE_VIOLATION = "23505";
 
+    /** Organization required by the multi-tenant schema. */
+    private static final String TUP_ORG = "'00000000-0000-4000-8000-000000000001'";
+
     /** Real PostgreSQL instance, same image as the project compose. */
     @Container
     private static final PostgreSQLContainer POSTGRES =
@@ -79,7 +82,7 @@ class SurveySummaryMigrationIntegrationTest {
 
         // THEN
         assertEquals(List.of("course_id", "dimension", "one_star", "two_stars", "three_stars", "four_stars",
-                "five_stars", "abstentions", "survey_closed"), names);
+                "five_stars", "abstentions", "survey_closed", "organization_id"), names);
         assertTrue(types.stream().noneMatch(type -> type.contains("timestamp") || type.contains("date")
                 || type.contains("time")), "Temporal column found: " + types);
     }
@@ -88,7 +91,7 @@ class SurveySummaryMigrationIntegrationTest {
     @DisplayName("A new row starts with zero counts and an open survey")
     void insert_courseAndDimensionOnly_defaultsToZeroAndOpen() throws SQLException {
         // GIVEN
-        execute("INSERT INTO reporting.survey_summary (course_id, dimension) VALUES ('C-DEFAULT', 'COURSE')");
+        execute(insert("C-DEFAULT", "COURSE"));
         String sql = "SELECT one_star + two_stars + three_stars + four_stars + five_stars + abstentions, "
                 + "survey_closed FROM reporting.survey_summary WHERE course_id = 'C-DEFAULT'";
 
@@ -112,8 +115,8 @@ class SurveySummaryMigrationIntegrationTest {
     @DisplayName("A negative count is rejected")
     void insert_negativeCount_isRejected() {
         // GIVEN
-        String sql = "INSERT INTO reporting.survey_summary (course_id, dimension, five_stars) "
-                + "VALUES ('C-NEGATIVE', 'COURSE', -1)";
+        String sql = "INSERT INTO reporting.survey_summary (course_id, dimension, organization_id, five_stars) "
+                + "VALUES ('C-NEGATIVE', 'COURSE', " + TUP_ORG + ", -1)";
 
         // WHEN
         SQLException error = assertThrows(SQLException.class, () -> execute(sql));
@@ -126,7 +129,7 @@ class SurveySummaryMigrationIntegrationTest {
     @DisplayName("A dimension outside course and content is rejected")
     void insert_unknownDimension_isRejected() {
         // GIVEN
-        String sql = "INSERT INTO reporting.survey_summary (course_id, dimension) VALUES ('C-DIM', 'TEACHER')";
+        String sql = insert("C-DIM", "TEACHER");
 
         // WHEN
         SQLException error = assertThrows(SQLException.class, () -> execute(sql));
@@ -139,7 +142,7 @@ class SurveySummaryMigrationIntegrationTest {
     @DisplayName("A course called ALL is rejected: ALL is the marker of the platform scope in the RLS of V20")
     void insert_platformScopeMarkerAsCourse_isRejected() {
         // GIVEN
-        String sql = "INSERT INTO reporting.survey_summary (course_id, dimension) VALUES ('ALL', 'COURSE')";
+        String sql = insert("ALL", "COURSE");
 
         // WHEN
         SQLException error = assertThrows(SQLException.class, () -> execute(sql));
@@ -152,14 +155,19 @@ class SurveySummaryMigrationIntegrationTest {
     @DisplayName("A course has one row per dimension")
     void insert_sameCourseAndDimensionTwice_isRejected() throws SQLException {
         // GIVEN
-        execute("INSERT INTO reporting.survey_summary (course_id, dimension) VALUES ('C-DUP', 'CONTENT')");
+        execute(insert("C-DUP", "CONTENT"));
 
         // WHEN
         SQLException error = assertThrows(SQLException.class, () -> execute(
-                "INSERT INTO reporting.survey_summary (course_id, dimension) VALUES ('C-DUP', 'CONTENT')"));
+                insert("C-DUP", "CONTENT")));
 
         // THEN
         assertEquals(UNIQUE_VIOLATION, error.getSQLState());
+    }
+
+    private static String insert(String courseId, String dimension) {
+        return "INSERT INTO reporting.survey_summary (course_id, dimension, organization_id) VALUES ('"
+                + courseId + "', '" + dimension + "', " + TUP_ORG + ")";
     }
 
     /**

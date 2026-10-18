@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryR
 import ar.edu.utn.frc.tup.p4.administration.repositories.OffsetLimitRequest;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
@@ -54,6 +55,10 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     @Override
     @Transactional(readOnly = true)
     public AuditPageDto findAuditEvents(AuditQueryDto query) {
+        if (OrganizationContext.currentOrganizationId().isPresent()) {
+            // This history holds platform parameters only.
+            return AuditPageDto.builder().items(List.of()).total(0L).nextOffset(null).build();
+        }
         AuditQueryDto effectiveQuery = query == null ? AuditQueryDto.builder().build() : query;
         if (StringUtils.hasText(effectiveQuery.getEventType())
                 && !AuditActions.PARAMETER_CHANGED.equals(effectiveQuery.getEventType().trim())) {

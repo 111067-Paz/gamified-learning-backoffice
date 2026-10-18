@@ -33,6 +33,9 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class PostgresTenantContext implements TenantContext {
 
+    /** Parameter position of the restricted read role in the scoped SQL statement. */
+    private static final int ROLE_PARAMETER_INDEX = 3;
+
     /** Sets the organization and course of the scope for this transaction only. */
     static final String COURSE_SQL = "select set_config('app.current_organization', ?1, true), "
             + "set_config('app.current_course', ?2, true)";
@@ -79,7 +82,7 @@ public class PostgresTenantContext implements TenantContext {
             query = entityManager.createNativeQuery(COURSE_AND_ROLE_SQL)
                     .setParameter(1, organization)
                     .setParameter(2, course)
-                    .setParameter(3, role.trim());
+                    .setParameter(ROLE_PARAMETER_INDEX, role.trim());
         } else {
             query = entityManager.createNativeQuery(COURSE_SQL)
                     .setParameter(1, organization)

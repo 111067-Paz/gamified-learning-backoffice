@@ -79,25 +79,6 @@ public class SurveySummary {
     private boolean surveyClosed;
 
     /**
-     * Compatibility constructor for survey aggregates created before organization context existed.
-     *
-     * @param courseId course identifier
-     * @param dimension survey dimension
-     * @param oneStar one-star answer count
-     * @param twoStars two-star answer count
-     * @param threeStars three-star answer count
-     * @param fourStars four-star answer count
-     * @param fiveStars five-star answer count
-     * @param abstentions abstention count
-     * @param surveyClosed whether the survey is closed
-     */
-    public SurveySummary(String courseId, SurveyDimension dimension, int oneStar, int twoStars,
-                         int threeStars, int fourStars, int fiveStars, int abstentions, boolean surveyClosed) {
-        this(courseId, dimension, OrganizationContext.TUP_ORGANIZATION_ID, oneStar, twoStars, threeStars,
-                fourStars, fiveStars, abstentions, surveyClosed);
-    }
-
-    /**
      * Turns the stored counts into the input of the KPI calculation.
      *
      * @return the counts, with the closed flag as the survey state

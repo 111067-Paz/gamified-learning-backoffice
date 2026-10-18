@@ -45,14 +45,15 @@ public interface SurveySummaryRepository extends JpaRepository<SurveySummary, Su
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = "INSERT INTO reporting.survey_summary "
-            + "(course_id, dimension, one_star, two_stars, three_stars, four_stars, five_stars, abstentions, survey_closed) "
+            + "(course_id, dimension, one_star, two_stars, three_stars, four_stars, five_stars, abstentions, "
+            + "survey_closed, organization_id) "
             + "VALUES (:#{#answered.courseId}, :#{#answered.dimension.name()}, "
             + ":#{!#answered.abstention && #answered.stars == 1 ? 1 : 0}, "
             + ":#{!#answered.abstention && #answered.stars == 2 ? 1 : 0}, "
             + ":#{!#answered.abstention && #answered.stars == 3 ? 1 : 0}, "
             + ":#{!#answered.abstention && #answered.stars == 4 ? 1 : 0}, "
             + ":#{!#answered.abstention && #answered.stars == 5 ? 1 : 0}, "
-            + ":#{#answered.abstention ? 1 : 0}, false) "
+            + ":#{#answered.abstention ? 1 : 0}, false, :#{#answered.organizationId}) "
             + "ON CONFLICT (course_id, dimension) DO UPDATE SET "
             + "one_star = reporting.survey_summary.one_star + EXCLUDED.one_star, "
             + "two_stars = reporting.survey_summary.two_stars + EXCLUDED.two_stars, "

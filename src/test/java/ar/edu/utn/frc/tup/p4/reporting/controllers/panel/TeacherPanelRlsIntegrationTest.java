@@ -174,7 +174,8 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("The panel carries the global PAR-12 of the cohort, read outside the RLS transaction (HU24)")
     void getTeacherPanel_professorOfTheCourse_carriesGlobalLivesConfig() throws Exception {
         // GIVEN: T02 cohort configuration off (default), PAR-12 as seeded by the migrations
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR,
+                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
         Integer initialLives = jdbcTemplate.queryForObject("SELECT (value->>'initial_lives')::int"
                 + " FROM administration.global_parameter WHERE param_key = 'PAR-12'", Integer.class);
         Integer maxLives = jdbcTemplate.queryForObject("SELECT (value->>'max_lives')::int"

@@ -15,7 +15,13 @@ import java.util.UUID;
 @Repository
 public interface CourseOrganizationRepository extends JpaRepository<CourseOrganization, String> {
 
-    /** Inserts the first trusted owner without poisoning the transaction on a concurrent registration. */
+    /**
+     * Inserts the first trusted owner and tolerates concurrent registration.
+     *
+     * @param courseId course identifier
+     * @param organizationId organization identifier
+     * @return number of inserted rows
+     */
     @Modifying
     @Query(value = "INSERT INTO reporting.course_organization (course_id, organization_id) "
             + "VALUES (:courseId, :organizationId) ON CONFLICT (course_id) DO NOTHING", nativeQuery = true)

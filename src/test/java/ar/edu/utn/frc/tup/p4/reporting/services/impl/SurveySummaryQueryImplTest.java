@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
@@ -54,7 +55,7 @@ class SurveySummaryQueryImplTest {
     }
 
     private static SurveySummary summary(String courseId, int fourStars, int fiveStars, boolean surveyClosed) {
-        return new SurveySummary(courseId, SurveyDimension.COURSE, 0, 0, 0, fourStars, fiveStars, 1, surveyClosed);
+        return new SurveySummary(courseId, SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID, 0, 0, 0, fourStars, fiveStars, 1, surveyClosed);
     }
 
     @Test

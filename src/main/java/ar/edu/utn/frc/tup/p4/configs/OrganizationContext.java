@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
@@ -19,7 +18,7 @@ public final class OrganizationContext {
     /** Gateway header carrying the verified organization identifier. */
     public static final String ORGANIZATION_HEADER = "X-Organization-Id";
 
-    /** First organization used for events and rows created before organization context existed. */
+    /** Organization assigned to rows created before tenant context existed. */
     public static final UUID TUP_ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
     /** Generic message used when an organization cannot be resolved. */
@@ -31,7 +30,7 @@ public final class OrganizationContext {
     /**
      * Returns the organization supplied by the Gateway for the current request.
      *
-     * @return the organization identifier, or empty for a platform principal or a non-request thread
+     * @return the identifier, or empty for platform and non-request threads
      */
     public static Optional<UUID> currentOrganizationId() {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
@@ -45,7 +44,7 @@ public final class OrganizationContext {
         try {
             return Optional.of(UUID.fromString(value.trim()));
         } catch (IllegalArgumentException exception) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND, exception);
         }
     }
 
@@ -64,7 +63,7 @@ public final class OrganizationContext {
      */
     public static void requirePlatformContext() {
         if (currentOrganizationId().isPresent()) {
-            throw new AccessDeniedException("Platform scope is required");
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
         }
     }
 }

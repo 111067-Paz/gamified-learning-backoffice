@@ -1,4 +1,4 @@
--- V41: isolate Backoffice reporting data and asynchronous jobs by organization.
+-- V150: isolate Backoffice reporting data and asynchronous jobs by organization.
 -- Legacy rows and envelopes without organization context belong to the first organization (TUP).
 
 ALTER TABLE reporting.processed_event
@@ -22,6 +22,9 @@ ALTER TABLE reporting.report_template
 ALTER TABLE reporting.export_job
     ADD COLUMN organization_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001';
 
+ALTER TABLE reporting.processed_event ALTER COLUMN organization_id DROP DEFAULT;
+ALTER TABLE reporting.ingested_event ALTER COLUMN organization_id DROP DEFAULT;
+
 CREATE TABLE reporting.course_organization (
     course_id        VARCHAR(64) PRIMARY KEY,
     organization_id  UUID         NOT NULL,
@@ -29,6 +32,14 @@ CREATE TABLE reporting.course_organization (
     CONSTRAINT ck_course_organization_course_not_blank CHECK (btrim(course_id) <> '')
 );
 CREATE INDEX idx_course_organization_org ON reporting.course_organization (organization_id);
+
+CREATE TABLE reporting.organization_status (
+    organization_id UUID PRIMARY KEY,
+    status VARCHAR(16) NOT NULL CHECK (status IN ('ACTIVE', 'SUSPENDED')),
+    event_timestamp TIMESTAMPTZ NOT NULL
+);
+INSERT INTO reporting.organization_status (organization_id, status, event_timestamp)
+VALUES ('00000000-0000-4000-8000-000000000001', 'ACTIVE', '-infinity');
 
 ALTER TABLE administration.outbox_message ADD COLUMN organization_id UUID;
 

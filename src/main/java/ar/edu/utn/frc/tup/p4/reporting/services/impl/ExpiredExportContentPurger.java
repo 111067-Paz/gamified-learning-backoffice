@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.UUID;
 
 /**
- * Purges an expired export file in a transaction that commits before the API returns 410.
+ * Purges expired export files before the API returns 410.
  */
 @Service
 @RequiredArgsConstructor

@@ -22,7 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -75,7 +75,7 @@ class IngestionReportServiceImplTest {
         setOrganizationContext();
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> service.findAllSourceStats());
+        assertThrows(ResponseStatusException.class, () -> service.findAllSourceStats());
         verifyNoInteractions(ingestionCounterRepository, globalParameterService);
     }
 
@@ -86,7 +86,7 @@ class IngestionReportServiceImplTest {
         setOrganizationContext();
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> service.findLatestEvents(null, 50));
+        assertThrows(ResponseStatusException.class, () -> service.findLatestEvents(null, 50));
         verifyNoInteractions(ingestedEventRepository);
     }
 

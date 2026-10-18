@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.migrations;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -82,9 +83,11 @@ class SurveySummaryRlsIntegrationTest {
         try (Connection connection = openConnection()) {
             connection.setAutoCommit(false);
             try (PreparedStatement context = connection.prepareStatement(
-                    "select set_config('app.current_course', ?, true), set_config('role', ?, true)")) {
-                context.setString(1, course);
-                context.setString(2, role);
+                    "select set_config('app.current_organization', ?, true), "
+                            + "set_config('app.current_course', ?, true), set_config('role', ?, true)")) {
+                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(2, course);
+                context.setString(3, role);
                 context.executeQuery().close();
             }
             try (Statement statement = connection.createStatement();
@@ -125,9 +128,9 @@ class SurveySummaryRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("The platform scope (ADMIN) sees the surveys of every course")
+    @DisplayName("An organization scope sees the surveys of every course it owns")
     void rls_allScope_seesEveryCourse() throws SQLException {
-        // GIVEN: the platform scope
+        // GIVEN: all courses in the TUP organization
 
         // WHEN
         int all = visibleRows("ALL", RLS_ROLE, "");
@@ -167,8 +170,10 @@ class SurveySummaryRlsIntegrationTest {
         try (Connection connection = openConnection()) {
             connection.setAutoCommit(false);
             try (PreparedStatement context = connection.prepareStatement(
-                    "select set_config('app.current_course', 'ALL', true), set_config('role', ?, true)")) {
-                context.setString(1, RLS_ROLE);
+                    "select set_config('app.current_organization', ?, true), "
+                            + "set_config('app.current_course', 'ALL', true), set_config('role', ?, true)")) {
+                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(2, RLS_ROLE);
                 context.executeQuery().close();
             }
             try (Statement statement = connection.createStatement()) {
@@ -191,10 +196,11 @@ class SurveySummaryRlsIntegrationTest {
         // GIVEN: transaction running as a non-superuser writer without app.current_course
         try (Connection connection = openConnection()) {
             connection.setAutoCommit(false);
-            try (PreparedStatement roleStatement = connection.prepareStatement(
-                    "select set_config('role', ?, true)")) {
-                roleStatement.setString(1, APP_WRITER_ROLE);
-                roleStatement.executeQuery().close();
+            try (PreparedStatement context = connection.prepareStatement(
+                    "select set_config('app.current_organization', ?, true), set_config('role', ?, true)")) {
+                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(2, APP_WRITER_ROLE);
+                context.executeQuery().close();
             }
             try (Statement statement = connection.createStatement()) {
 
@@ -219,8 +225,10 @@ class SurveySummaryRlsIntegrationTest {
         try (Connection connection = openConnection()) {
             connection.setAutoCommit(false);
             try (PreparedStatement context = connection.prepareStatement(
-                    "select set_config('app.current_course', 'ALL', true), set_config('role', ?, true)")) {
-                context.setString(1, APP_WRITER_ROLE);
+                    "select set_config('app.current_organization', ?, true), "
+                            + "set_config('app.current_course', 'ALL', true), set_config('role', ?, true)")) {
+                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(2, APP_WRITER_ROLE);
                 context.executeQuery().close();
             }
             try (Statement statement = connection.createStatement()) {
@@ -249,8 +257,10 @@ class SurveySummaryRlsIntegrationTest {
         try (Connection connection = openConnection()) {
             connection.setAutoCommit(false);
             try (PreparedStatement context = connection.prepareStatement(
-                    "select set_config('app.current_course', 'C-MATCH', true), set_config('role', ?, true)")) {
-                context.setString(1, APP_WRITER_ROLE);
+                    "select set_config('app.current_organization', ?, true), "
+                            + "set_config('app.current_course', 'C-MATCH', true), set_config('role', ?, true)")) {
+                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(2, APP_WRITER_ROLE);
                 context.executeQuery().close();
             }
             try (Statement statement = connection.createStatement()) {
@@ -276,8 +286,10 @@ class SurveySummaryRlsIntegrationTest {
         try (Connection connection = openConnection()) {
             connection.setAutoCommit(false);
             try (PreparedStatement context = connection.prepareStatement(
-                    "select set_config('app.current_course', 'C-DIFF', true), set_config('role', ?, true)")) {
-                context.setString(1, APP_WRITER_ROLE);
+                    "select set_config('app.current_organization', ?, true), "
+                            + "set_config('app.current_course', 'C-DIFF', true), set_config('role', ?, true)")) {
+                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(2, APP_WRITER_ROLE);
                 context.executeQuery().close();
             }
             try (Statement statement = connection.createStatement()) {

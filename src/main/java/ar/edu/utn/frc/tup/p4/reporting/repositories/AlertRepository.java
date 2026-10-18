@@ -81,13 +81,10 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
     List<Alert> findByThresholdIdAndStatus(UUID thresholdId, AlertStatus status);
 
     /**
-     * Atomically marks an alert as notified if active and not yet notified.
-     * Prevents race conditions and duplicate dispatches (TOCTOU) (S3-28).
-     *
      * @param id alert identifier
-     * @param now timestamp when notices were dispatched
-     * @param actor user who dispatched the notification
-     * @return count of updated rows (1 if successful, 0 if conflict)
+     * @param now dispatch timestamp
+     * @param actor notifying user
+     * @return updated row count
      */
     @Modifying
     @Query("UPDATE Alert a SET a.notifiedAt = :now, a.notifiedBy = :actor "

@@ -6,7 +6,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.access;
  */
 public interface TenantContext {
 
-    /** Value of app.current_course for every course in the current organization or system scope. */
+    /** Value of app.current_course when all courses are in scope. */
     String ALL_COURSES = "ALL";
 
     /**

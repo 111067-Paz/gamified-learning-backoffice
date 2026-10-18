@@ -44,7 +44,7 @@ public class DataFreshnessProviderImpl implements DataFreshnessProvider {
     @Override
     public DataFreshnessDto freshnessOf(Collection<String> sourceTeams) {
         Set<String> teams = normalize(sourceTeams);
-        List<SourceIngestionStatsDto> allStats = ingestionStatsQuery.findAllSourceStats();
+        List<SourceIngestionStatsDto> allStats = ingestionStatsQuery.findStatsForReport();
         Map<String, SourceIngestionStatsDto> statsByTeam = allStats.stream()
                 .collect(Collectors.toMap(SourceIngestionStatsDto::getSourceTeam, Function.identity(),
                         (first, second) -> first));

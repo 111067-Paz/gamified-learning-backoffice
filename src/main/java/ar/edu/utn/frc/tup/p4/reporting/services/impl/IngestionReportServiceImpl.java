@@ -80,6 +80,18 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     @Override
     public List<SourceIngestionStatsDto> findAllSourceStats() {
         OrganizationContext.requirePlatformContext();
+        return sourceStats();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public List<SourceIngestionStatsDto> findStatsForReport() {
+        return sourceStats();
+    }
+
+    private List<SourceIngestionStatsDto> sourceStats() {
         int thresholdMinutes = freshnessThresholdMinutes();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         Map<String, Long> eventsLastHour = ingestedEventRepository

@@ -28,9 +28,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Controller querying and managing organization-scoped reporting alerts (HU14).
- * Student notices are delegated to the notification service; operation roles
- * are checked individually and every alert request requires trusted organization context.
+ * Queries and manages organization-scoped reporting alerts (HU14).
+ * Student notices go through the notification service.
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports/alerts", "/api/reports/alerts"})

@@ -100,33 +100,6 @@ public class StudentActivitySummary {
     private RiskLevel previousRiskLevel;
 
     /**
-     * Compatibility constructor for read-model rows from the TUP-only schema.
-     *
-     * @param courseId course identifier
-     * @param studentId student identifier
-     * @param lastActivityAt latest activity instant
-     * @param attempts total attempts
-     * @param passed passed attempts
-     * @param failed failed attempts
-     * @param challengesPassed challenges passed
-     * @param challengesFailed challenges failed
-     * @param livesExhausted times the student's lives ran out
-     * @param riskLevel current risk
-     * @param riskFactors risk explanation
-     * @param riskComputedAt latest risk computation instant
-     * @param previousRiskLevel previous risk
-     */
-    public StudentActivitySummary(String courseId, String studentId, OffsetDateTime lastActivityAt,
-                                  Integer attempts, Integer passed, Integer failed,
-                                  Integer challengesPassed, Integer challengesFailed, Integer livesExhausted,
-                                  RiskLevel riskLevel, String riskFactors, OffsetDateTime riskComputedAt,
-                                  RiskLevel previousRiskLevel) {
-        this(courseId, studentId, OrganizationContext.TUP_ORGANIZATION_ID, lastActivityAt,
-                attempts, passed, failed, challengesPassed, challengesFailed, livesExhausted,
-                riskLevel, riskFactors, riskComputedAt, previousRiskLevel);
-    }
-
-    /**
      * Initializes default values and timestamps before persisting.
      */
     @PrePersist
@@ -160,30 +133,4 @@ public class StudentActivitySummary {
         }
     }
 
-    /**
-     * Compatibility constructor for summaries created before organization context existed.
-     *
-     * @param courseId course identifier
-     * @param studentId student identifier
-     * @param lastActivityAt last activity instant
-     * @param attempts attempts count
-     * @param passed passed attempts count
-     * @param failed failed attempts count
-     * @param challengesPassed passed challenges count
-     * @param challengesFailed failed challenges count
-     * @param livesExhausted lost lives count
-     * @param riskLevel current risk level
-     * @param riskFactors risk factors description
-     * @param riskComputedAt last risk evaluation instant
-     * @param previousRiskLevel previous risk level
-     */
-    public StudentActivitySummary(String courseId, String studentId, OffsetDateTime lastActivityAt,
-                                  Integer attempts, Integer passed, Integer failed,
-                                  Integer challengesPassed, Integer challengesFailed, Integer livesExhausted,
-                                  RiskLevel riskLevel, String riskFactors, OffsetDateTime riskComputedAt,
-                                  RiskLevel previousRiskLevel) {
-        this(courseId, studentId, OrganizationContext.TUP_ORGANIZATION_ID, lastActivityAt, attempts, passed,
-                failed, challengesPassed, challengesFailed, livesExhausted, riskLevel, riskFactors,
-                riskComputedAt, previousRiskLevel);
-    }
 }

@@ -72,15 +72,4 @@ public class CohortRoster {
         }
     }
 
-    /**
-     * Compatibility constructor for roster entries from the TUP-only model.
-     *
-     * @param courseId course identifier
-     * @param studentId student identifier
-     * @param enrolledAt enrollment instant
-     * @param source source system
-     */
-    public CohortRoster(String courseId, String studentId, OffsetDateTime enrolledAt, String source) {
-        this(courseId, studentId, OrganizationContext.TUP_ORGANIZATION_ID, enrolledAt, source);
-    }
 }

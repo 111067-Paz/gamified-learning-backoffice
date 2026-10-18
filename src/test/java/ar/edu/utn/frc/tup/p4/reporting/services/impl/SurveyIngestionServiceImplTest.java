@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
@@ -78,7 +79,7 @@ class SurveyIngestionServiceImplTest {
 
         // THEN
         InOrder inOrder = inOrder(tenantContext, repository);
-        inOrder.verify(tenantContext).apply(ReportScope.all());
+        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         inOrder.verify(repository).upsertAnswer(answered);
     }
 
@@ -93,7 +94,7 @@ class SurveyIngestionServiceImplTest {
 
         // THEN
         InOrder inOrder = inOrder(tenantContext, repository);
-        inOrder.verify(tenantContext).apply(ReportScope.all());
+        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         inOrder.verify(repository).upsertAnswer(answered);
     }
 
@@ -109,7 +110,7 @@ class SurveyIngestionServiceImplTest {
 
         // THEN
         InOrder inOrder = inOrder(tenantContext, repository);
-        inOrder.verify(tenantContext).apply(ReportScope.all());
+        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         inOrder.verify(repository).upsertAnswer(answered);
     }
 }

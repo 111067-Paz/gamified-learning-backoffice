@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -94,11 +95,12 @@ class ReadModelProjectorRlsIntegrationTest {
     @DisplayName("A challenge batch writes the student's counters and roster entry")
     void projectChallengeBatch_nonSuperuser_writesTheReadModel() {
         // GIVEN: one failed attempt received an hour ago, past the safety lag
-        jdbcTemplate.update("INSERT INTO reporting.ingested_event (event_id, source_team, topic, event_type, "
-                        + "producer, occurred_at, received_at, payload) "
-                        + "VALUES ('evt-rls-1', 'T03', 'challenge.events', 'CHALLENGE_COMPLETED', 't03', ?, ?, "
+        jdbcTemplate.update("INSERT INTO reporting.ingested_event (organization_id, event_id, source_team, topic, "
+                        + "event_type, producer, occurred_at, received_at, payload) "
+                        + "VALUES (?, 'evt-rls-1', 'T03', 'challenge.events', 'CHALLENGE_COMPLETED', 't03', ?, ?, "
                         + "CAST(? AS jsonb))",
-                Timestamp.from(NOW.minusHours(1).toInstant()), Timestamp.from(NOW.minusHours(1).toInstant()),
+                OrganizationContext.TUP_ORGANIZATION_ID, Timestamp.from(NOW.minusHours(1).toInstant()),
+                Timestamp.from(NOW.minusHours(1).toInstant()),
                 "{\"id_course\":\"" + COURSE + "\",\"id_user\":\"" + STUDENT + "\","
                         + "\"result\":{\"status\":\"DISAPPROVED\",\"completed_at\":\"" + NOW.minusHours(1) + "\"}}");
 
@@ -185,11 +187,12 @@ class ReadModelProjectorRlsIntegrationTest {
     // A closed attempt of challenge ch-rls-1 in the engine format since 2026-10-04.
     private void insertAttempt(String eventId, String student, String status, boolean lastAttempt,
             OffsetDateTime at) {
-        jdbcTemplate.update("INSERT INTO reporting.ingested_event (event_id, source_team, topic, event_type, "
-                        + "producer, occurred_at, received_at, payload) "
-                        + "VALUES (?, 'T03', 'challenge.events', 'CHALLENGE_COMPLETED', 't03', ?, ?, "
+        jdbcTemplate.update("INSERT INTO reporting.ingested_event (organization_id, event_id, source_team, topic, "
+                        + "event_type, producer, occurred_at, received_at, payload) "
+                        + "VALUES (?, ?, 'T03', 'challenge.events', 'CHALLENGE_COMPLETED', 't03', ?, ?, "
                         + "CAST(? AS jsonb))",
-                eventId, Timestamp.from(at.toInstant()), Timestamp.from(at.toInstant()),
+                OrganizationContext.TUP_ORGANIZATION_ID, eventId, Timestamp.from(at.toInstant()),
+                Timestamp.from(at.toInstant()),
                 "{\"id_course\":\"" + COURSE + "\",\"id_user\":\"" + student + "\",\"challenge_id\":\"ch-rls-1\","
                         + "\"challenge_type\":\"NORMAL\",\"result\":{\"status\":\"" + status + "\","
                         + "\"last_attempt\":" + lastAttempt + ",\"completed_at\":\"" + at + "\"}}");
