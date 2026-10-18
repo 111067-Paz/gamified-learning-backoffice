@@ -23,6 +23,9 @@ public final class ValidationErrorCode {
     /** Object is missing one or more required keys. */
     public static final String REQUIRED_FIELD_MISSING = "REQUIRED_FIELD_MISSING";
 
+    /** Value passes the definition but breaks a domain rule of its key. */
+    public static final String RULE_VIOLATION = "RULE_VIOLATION";
+
     private ValidationErrorCode() {
     }
 }
