@@ -299,14 +299,14 @@ class JsonStructureValidationStrategyTest {
         Map<String, Object> invalidToleranceAvgExceeds = Map.of("average", 25, "dimension", 10);
 
         // WHEN / THEN: the difficulty XP and level curve rules are business rules (BUSINESS_RULE_VIOLATION);
-        // the catalog, lives and tolerance rules keep INVALID_STRUCTURE
+        // the catalog, lives and tolerance rules report RULE_VIOLATION
         ValidationResult resDiff = strategy.validate("PAR-01", invalidDiffOrder, diffXpRule);
         assertFalse(resDiff.isValid());
         assertEquals(BUSINESS_RULE_VIOLATION, resDiff.getErrors().get(0).getCode());
 
         ValidationResult resCat = strategy.validate("PAR-03", invalidCatalogNegative, catalogRule);
         assertFalse(resCat.isValid());
-        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, resCat.getErrors().get(0).getCode());
+        assertEquals(ValidationErrorCode.RULE_VIOLATION, resCat.getErrors().get(0).getCode());
 
         ValidationResult resLvl = strategy.validate("PAR-09", invalidLevelFewer, levelCurveRule);
         assertFalse(resLvl.isValid());
@@ -314,11 +314,11 @@ class JsonStructureValidationStrategyTest {
 
         ValidationResult resLives = strategy.validate("PAR-12", invalidLivesInitialExceeds, livesRule);
         assertFalse(resLives.isValid());
-        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, resLives.getErrors().get(0).getCode());
+        assertEquals(ValidationErrorCode.RULE_VIOLATION, resLives.getErrors().get(0).getCode());
 
         ValidationResult resTol = strategy.validate("PAR-14", invalidToleranceAvgExceeds, toleranceRule);
         assertFalse(resTol.isValid());
-        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, resTol.getErrors().get(0).getCode());
+        assertEquals(ValidationErrorCode.RULE_VIOLATION, resTol.getErrors().get(0).getCode());
     }
 
     @Test
@@ -341,8 +341,8 @@ class JsonStructureValidationStrategyTest {
     }
 
     @Test
-    @DisplayName("validate should keep INVALID_STRUCTURE for a malformed value inside a business rule")
-    void validate_malformedValueInRule_keepsInvalidStructure() {
+    @DisplayName("validate should report RULE_VIOLATION for a malformed value inside a domain rule")
+    void validate_malformedValueInRule_reportsRuleViolation() {
         // GIVEN: a difficulty name that does not start with a letter
         Map<String, Object> rules = Map.of("rule", "difficulty_xp");
         Map<String, Object> badName = Map.of("1bad", 100);
@@ -352,7 +352,7 @@ class JsonStructureValidationStrategyTest {
 
         // THEN
         assertFalse(result.isValid());
-        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, result.getErrors().get(0).getCode());
+        assertEquals(ValidationErrorCode.RULE_VIOLATION, result.getErrors().get(0).getCode());
     }
 
     @Test

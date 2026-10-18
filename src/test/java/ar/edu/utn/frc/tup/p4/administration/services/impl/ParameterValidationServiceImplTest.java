@@ -255,5 +255,29 @@ class ParameterValidationServiceImplTest {
         // THEN
         assertEquals("Invalid key value", ex.getMessage());
     }
+
+    @Test
+    @DisplayName("validateOrThrow(definition, value) should throw InvalidParameterValueException (400) for a rule violation")
+    void validateOrThrow_ruleViolationError_throwsInvalidParameterValue() {
+        // GIVEN
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-12")
+                .valueType("OBJECT")
+                .build();
+
+        ValidationError error = new ValidationError("value", ValidationErrorCode.RULE_VIOLATION,
+                "initial_lives <= max_lives is required");
+        when(strategy.supports("OBJECT")).thenReturn(true);
+        when(strategy.validate(eq("PAR-12"), eq(5), any())).thenReturn(ValidationResult.invalid(error));
+
+        // WHEN
+        InvalidParameterValueException ex = assertThrows(
+                InvalidParameterValueException.class,
+                () -> service.validateOrThrow(definition, 5)
+        );
+
+        // THEN
+        assertEquals("initial_lives <= max_lives is required", ex.getMessage());
+    }
 }
 

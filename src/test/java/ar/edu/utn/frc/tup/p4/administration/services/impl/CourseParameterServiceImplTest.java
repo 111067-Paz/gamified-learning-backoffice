@@ -338,16 +338,75 @@ class CourseParameterServiceImplTest {
         Map<String, Object> invertedDifficulties = Map.of("easy", 500, "medium", 250, "hard", 100);
         when(parameterDefinitionRepository.findById(par01)).thenReturn(Optional.of(def));
         when(globalParameterRepository.findByParamKey(par01)).thenReturn(Optional.of(global(par01, 1)));
+        ValidationError businessRule = ValidationError.builder()
+                .field("value").code("BUSINESS_RULE_VIOLATION")
+                .message("XP values for PAR-01 must increase from easy to medium").build();
+        when(parameterValidationService.validate(def, invertedDifficulties))
+                .thenReturn(ValidationResult.invalid(businessRule));
+
+        // WHEN
+        ValidationResult result = service.validateCourseOverride(par01, invertedDifficulties);
+
+        // THEN: Courses only knows the documented RULE_VIOLATION code, with the plain message
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals("value", result.getErrors().get(0).getField());
+        assertEquals("RULE_VIOLATION", result.getErrors().get(0).getCode());
+        assertEquals("XP values for PAR-01 must increase from easy to medium",
+                result.getErrors().get(0).getMessage());
+        assertEquals(1, result.getGlobalVersion());
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride does not check a valid result against the legacy rules")
+    void validateCourseOverride_validResult_isNotCheckedAgainstTheLegacyRules() {
+        // GIVEN: the validation service accepts a value that the old PUT rules rejected
+        String par01 = "PAR-01";
+        ParameterDefinition def = ParameterDefinition.builder()
+                .paramKey(par01)
+                .parameterType("COURSE")
+                .status("ACTIVE")
+                .valueType("OBJECT")
+                .validationRules(Map.of("type", "object"))
+                .build();
+        Map<String, Object> invertedDifficulties = Map.of("easy", 500, "medium", 250, "hard", 100);
+        when(parameterDefinitionRepository.findById(par01)).thenReturn(Optional.of(def));
+        when(globalParameterRepository.findByParamKey(par01)).thenReturn(Optional.of(global(par01, 1)));
         when(parameterValidationService.validate(def, invertedDifficulties)).thenReturn(ValidationResult.valid());
 
         // WHEN
         ValidationResult result = service.validateCourseOverride(par01, invertedDifficulties);
 
-        // THEN
-        assertFalse(result.isValid());
-        assertEquals(1, result.getErrors().size());
-        assertEquals("RULE_VIOLATION", result.getErrors().get(0).getCode());
+        // THEN: the result of the validation service is the answer
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
         assertEquals(1, result.getGlobalVersion());
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride translates only the business rule errors to RULE_VIOLATION")
+    void validateCourseOverride_mixedErrors_translatesOnlyTheBusinessRuleOnes() {
+        // GIVEN
+        ParameterDefinition def = definition(KEY, "COURSE");
+        ValidationError range = ValidationError.builder()
+                .field("value").code("OUT_OF_RANGE").message("must be between 1 and 10").build();
+        ValidationError businessRule = ValidationError.builder()
+                .field("value").code("BUSINESS_RULE_VIOLATION").message("XP values must increase").build();
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+        when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.of(global(KEY, 2)));
+        when(parameterValidationService.validate(def, 7))
+                .thenReturn(ValidationResult.invalid(List.of(range, businessRule)));
+
+        // WHEN
+        ValidationResult result = service.validateCourseOverride(KEY, 7);
+
+        // THEN: the order is kept and the other codes go through untouched
+        assertEquals(2, result.getErrors().size());
+        assertEquals("OUT_OF_RANGE", result.getErrors().get(0).getCode());
+        assertEquals("must be between 1 and 10", result.getErrors().get(0).getMessage());
+        assertEquals("RULE_VIOLATION", result.getErrors().get(1).getCode());
+        assertEquals("XP values must increase", result.getErrors().get(1).getMessage());
+        assertEquals(2, result.getGlobalVersion());
     }
 
     @Test
@@ -364,7 +423,11 @@ class CourseParameterServiceImplTest {
         Map<String, Object> livesAboveMax = Map.of("initial_lives", 5, "max_lives", 3);
         when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
         when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.of(global(KEY, 4)));
-        when(parameterValidationService.validate(def, livesAboveMax)).thenReturn(ValidationResult.valid());
+        ValidationError livesRule = ValidationError.builder()
+                .field("value").code("RULE_VIOLATION")
+                .message("Lives rule: initial_lives <= max_lives is required").build();
+        when(parameterValidationService.validate(def, livesAboveMax))
+                .thenReturn(ValidationResult.invalid(livesRule));
 
         // WHEN
         ValidationResult result = service.validateCourseOverride(KEY, livesAboveMax);

@@ -84,7 +84,7 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
         } catch (InvalidParameterValueException ex) {
             errors.add(new ValidationError(
                     FIELD_NAME,
-                    ValidationErrorCode.INVALID_STRUCTURE,
+                    ValidationErrorCode.RULE_VIOLATION,
                     ex.getMessage()));
         } catch (IllegalArgumentException ex) {
             // Not a predefined canonical rule: only the declarative checks apply

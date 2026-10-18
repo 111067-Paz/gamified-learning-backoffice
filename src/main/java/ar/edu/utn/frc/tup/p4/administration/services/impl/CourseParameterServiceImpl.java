@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
-import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
@@ -14,13 +13,11 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepo
 import ar.edu.utn.frc.tup.p4.administration.services.CourseParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
-import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -101,26 +98,26 @@ public class CourseParameterServiceImpl implements CourseParameterService {
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
 
         ValidationResult result = parameterValidationService.validate(definition, value);
-        List<ValidationError> errors = new ArrayList<>(result.getErrors());
-
-        if (result.isValid() && value != null) {
-            try {
-                Object normalizedValue = ParameterValueRules.normalize(paramKey, value);
-                ParameterValueRules.validate(paramKey, normalizedValue);
-            } catch (InvalidParameterValueException | BusinessRuleViolationException e) {
-                // The definition checks passed: what failed is a domain rule of the key.
-                errors.add(ValidationError.builder()
-                        .field("value")
-                        .code(ValidationErrorCode.RULE_VIOLATION)
-                        .message(e.getMessage())
-                        .build());
-            }
-        }
+        List<ValidationError> errors = result.getErrors().stream()
+                .map(CourseParameterServiceImpl::toContractCode)
+                .toList();
 
         return ValidationResult.builder()
                 .valid(errors.isEmpty())
                 .errors(errors)
                 .globalVersion(global.getVersion())
+                .build();
+    }
+
+    // T02 knows only the documented codes: a business rule is RULE_VIOLATION
+    private static ValidationError toContractCode(ValidationError error) {
+        if (!ValidationErrorCode.BUSINESS_RULE_VIOLATION.equals(error.getCode())) {
+            return error;
+        }
+        return ValidationError.builder()
+                .field(error.getField())
+                .code(ValidationErrorCode.RULE_VIOLATION)
+                .message(error.getMessage())
                 .build();
     }
 
