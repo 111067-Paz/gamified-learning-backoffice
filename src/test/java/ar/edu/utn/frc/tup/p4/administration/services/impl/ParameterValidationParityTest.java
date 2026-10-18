@@ -39,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * rejected with 400 or rejected with 422) using the definitions that V35 seeds.
  *
  * <p>This class is expected to be RED until the integration steps of S3-02 are done. Every failing row is a
- * regression the new engine would introduce if it replaced {@link ParameterValueRules}. Messages are not compared
+ * regression the new engine would introduce if it replaced the rules by key ({@link ParameterRulesByKey}). Messages are not compared
  * here: unifying them is a separate step.
  */
 @Tag("unit")
@@ -107,7 +107,7 @@ class ParameterValidationParityTest {
     private static Outcome legacyOutcome(String key, Object value) {
         try {
             Object normalized = ParameterValueRules.normalize(key, value);
-            ParameterValueRules.validate(key, normalized);
+            ParameterRulesByKey.validate(key, normalized);
             return Outcome.ACCEPTED;
         } catch (BusinessRuleViolationException ex) {
             return Outcome.REJECTED_422;
