@@ -282,31 +282,33 @@ class CourseParameterControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("validate denies ADMIN because only services call this contract")
-    void validate_adminRole_throwsAccessDenied() {
+    @DisplayName("validate allows ADMIN because the panel validates before it saves")
+    void validate_adminRole_allows() {
         // GIVEN
         authenticateWith("ROLE_ADMIN");
+        when(courseParameterService.validateCourseOverride("PAR-12", 5)).thenReturn(ValidationResult.valid(1));
 
         // WHEN
         Executable call = () -> controller.validate("PAR-12", request());
 
         // THEN
-        assertThrows(AccessDeniedException.class, call);
-        verifyNoInteractions(courseParameterService);
+        assertDoesNotThrow(call);
+        verify(courseParameterService).validateCourseOverride("PAR-12", 5);
     }
 
     @Test
-    @DisplayName("validate denies PROFESSOR")
-    void validate_professorRole_throwsAccessDenied() {
+    @DisplayName("validate allows PROFESSOR")
+    void validate_professorRole_allows() {
         // GIVEN
         authenticateWith("ROLE_PROFESSOR");
+        when(courseParameterService.validateCourseOverride("PAR-12", 5)).thenReturn(ValidationResult.valid(1));
 
         // WHEN
         Executable call = () -> controller.validate("PAR-12", request());
 
         // THEN
-        assertThrows(AccessDeniedException.class, call);
-        verifyNoInteractions(courseParameterService);
+        assertDoesNotThrow(call);
+        verify(courseParameterService).validateCourseOverride("PAR-12", 5);
     }
 
     @Test

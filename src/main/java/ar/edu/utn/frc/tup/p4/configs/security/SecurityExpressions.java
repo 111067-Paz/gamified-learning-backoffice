@@ -22,14 +22,6 @@ public final class SecurityExpressions {
             + " or (hasRole('MS') and hasAnyAuthority('backoffice.parameters.read','SCOPE_READ_PARAMS'))";
 
     /**
-     * Calling microservices only (role MS) holding the parameters read scope.
-     * Panel users are excluded: this guards the override validation that
-     * Courses (T02) calls before persisting a cohort override.
-     */
-    public static final String PARAMETER_READER_SERVICES = "hasRole('MS')"
-            + " and hasAnyAuthority('backoffice.parameters.read','SCOPE_READ_PARAMS')";
-
-    /**
      * Practicos resolving the global Git integration: a service (role MS) holding
      * the platform bare scope. The audience is validated by the Gateway.
      */

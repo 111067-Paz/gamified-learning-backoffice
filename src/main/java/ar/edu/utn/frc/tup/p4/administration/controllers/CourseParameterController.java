@@ -99,7 +99,7 @@ public class CourseParameterController {
      */
     @Operation(summary = "Validate a course override value",
             description = "Does not persist nor emit events. Invalid values answer 200 with valid=false. "
-                    + "Only services with backoffice.parameters.read.")
+                    + "Panel users (ADMIN, PROFESSOR) and services with backoffice.parameters.read.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "Validation outcome"),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST, description = OpenApiResponses.BAD_REQUEST_DESC,
@@ -112,7 +112,7 @@ public class CourseParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/{key}/validate")
-    @PreAuthorize(SecurityExpressions.PARAMETER_READER_SERVICES)
+    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
     public ValidationResult validate(
             @Parameter(description = KEY_DESCRIPTION, example = "PAR-12")
             @PathVariable("key") String key,
