@@ -12,6 +12,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Tag("unit")
 @DisplayName("ParameterDefinitionCreatedPayloadDto wire contract (S3-04)")
@@ -64,7 +65,7 @@ class ParameterDefinitionCreatedPayloadDtoTest {
         JsonNode actual = objectMapper.valueToTree(payload);
 
         // THEN
-        assertEquals(true, actual.has("validation_rules"));
-        assertEquals(true, actual.get("validation_rules").isNull());
+        assertTrue(actual.has("validation_rules"));
+        assertTrue(actual.get("validation_rules").isNull());
     }
 }
