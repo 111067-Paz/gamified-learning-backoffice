@@ -29,6 +29,11 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
     private static final String FIELD_NAME = "value";
 
     /**
+     * Start of the messages that name the parameter.
+     */
+    private static final String VALUE_FOR = "Value for ";
+
+    /**
      * Maximum percentage limit for tolerance dimension.
      */
     private static final double MAX_TOLERANCE_PERCENTAGE = 100.0;
@@ -101,7 +106,7 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
         return ValidationResult.invalid(new ValidationError(
                 FIELD_NAME,
                 ValidationErrorCode.WRONG_TYPE,
-                "Value for " + paramKey + " must be a JSON object/map, got: " + value.getClass().getSimpleName()));
+                VALUE_FOR + paramKey + " must be a JSON object/map, got: " + value.getClass().getSimpleName()));
     }
 
     private void validatePropertyCount(String paramKey, Map<?, ?> map, Map<String, Object> rules,
@@ -111,7 +116,7 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
             errors.add(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " requires at least " + minProps.get() + " properties, got: " + map.size()));
+                    VALUE_FOR + paramKey + " requires at least " + minProps.get() + " properties, got: " + map.size()));
         }
 
         Optional<Long> maxProps = StrategyValidationHelper.extractLong(rules, "max_properties");
@@ -119,7 +124,7 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
             errors.add(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " allows at most " + maxProps.get() + " properties, got: " + map.size()));
+                    VALUE_FOR + paramKey + " allows at most " + maxProps.get() + " properties, got: " + map.size()));
         }
     }
 
@@ -131,7 +136,7 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
                 errors.add(new ValidationError(
                         reqKey,
                         ValidationErrorCode.REQUIRED_FIELD_MISSING,
-                        "Value for " + paramKey + " is missing required key: '" + reqKey + "'"));
+                        VALUE_FOR + paramKey + " is missing required key: '" + reqKey + "'"));
             }
         }
     }
@@ -220,7 +225,7 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
             errors.add(new ValidationError(
                     "lives",
                     ValidationErrorCode.INVALID_STRUCTURE,
-                    "Value for " + paramKey + " must satisfy 0 <= initial_lives <= max_lives"));
+                    VALUE_FOR + paramKey + " must satisfy 0 <= initial_lives <= max_lives"));
         }
     }
 
@@ -243,7 +248,7 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
             errors.add(new ValidationError(
                     "tolerance",
                     ValidationErrorCode.INVALID_STRUCTURE,
-                    "Value for " + paramKey + " must satisfy 0 < average <= dimension <= " + (int) MAX_TOLERANCE_PERCENTAGE));
+                    VALUE_FOR + paramKey + " must satisfy 0 < average <= dimension <= " + (int) MAX_TOLERANCE_PERCENTAGE));
         }
     }
 }
