@@ -28,6 +28,9 @@ public class ReportEngineProperties {
     /** Default of the longest period a report may cover, in days. */
     private static final int DEFAULT_MAX_PERIOD_DAYS = 180;
 
+    /** Default of the shortest period a report may cover, in days. */
+    private static final int DEFAULT_MIN_PERIOD_DAYS = 7;
+
     /** Default length of a period without start date, in days. */
     private static final int DEFAULT_PERIOD_DAYS = 30;
 
@@ -40,6 +43,10 @@ public class ReportEngineProperties {
     /** Longest period a report may cover, in days, both ends included. */
     @Min(1)
     private int maxPeriodDays = DEFAULT_MAX_PERIOD_DAYS;
+
+    /** Shortest period a report may cover, in days, both ends included. */
+    @Min(1)
+    private int minPeriodDays = DEFAULT_MIN_PERIOD_DAYS;
 
     /** Length of the period when the request has no start date, in days. */
     @Min(1)
@@ -60,5 +67,17 @@ public class ReportEngineProperties {
     @AssertTrue(message = "default-period-days must not exceed max-period-days")
     public boolean isDefaultPeriodWithinMaximum() {
         return defaultPeriodDays <= maxPeriodDays;
+    }
+
+    /**
+     * Tells whether a report without dates is long enough to be served.
+     * Together with the default period fitting in the maximum, it keeps the
+     * minimum, the default and the maximum in order.
+     *
+     * @return false when the minimum period is longer than the default one
+     */
+    @AssertTrue(message = "min-period-days must not exceed default-period-days")
+    public boolean isMinimumPeriodWithinDefault() {
+        return minPeriodDays <= defaultPeriodDays;
     }
 }

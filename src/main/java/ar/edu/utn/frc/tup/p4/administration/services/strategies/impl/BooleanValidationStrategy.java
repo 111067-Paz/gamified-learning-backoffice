@@ -10,8 +10,11 @@ import org.springframework.stereotype.Component;
  * Validation strategy for BOOLEAN parameter values (SL-02).
  */
 @Component
-public class BooleanValidationStrategy implements ParameterValidationStrategy {
+public final class BooleanValidationStrategy implements ParameterValidationStrategy {
 
+    /**
+     * Default field name for validation error reports.
+     */
     private static final String FIELD_NAME = "value";
 
     @Override

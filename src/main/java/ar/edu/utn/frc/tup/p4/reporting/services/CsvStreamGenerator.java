@@ -20,7 +20,8 @@ public interface CsvStreamGenerator {
     void writeCsv(List<String> headers, List<List<String>> rows, OutputStream outputStream) throws IOException;
 
     /**
-     * Generates in-memory UTF-8 CSV bytes for the provided headers and rows.
+     * Generates in-memory UTF-8 CSV bytes, after a byte order mark that makes
+     * spreadsheets read the file as UTF-8. An empty CSV stays empty.
      *
      * @param headers column header titles
      * @param rows rows containing string values

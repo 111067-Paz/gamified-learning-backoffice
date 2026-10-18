@@ -182,6 +182,26 @@ class ReportExportControllerTest {
     }
 
     @Test
+    @DisplayName("GET /api/backoffice/reports/exports/{id}/download sanitizes the file name in the header")
+    void downloadExport_unsafeFileName_isSanitizedInTheHeader() throws Exception {
+        // GIVEN: a stored name with a quote, a line break and a space
+        UUID jobId = UUID.randomUUID();
+        ExportDownloadDto downloadDto = ExportDownloadDto.builder()
+                .fileName("evil\"\r\nX: y.csv")
+                .contentType("text/csv; charset=UTF-8")
+                .content(new byte[0])
+                .build();
+        when(reportExportService.downloadExport(jobId)).thenReturn(downloadDto);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/{id}/download", jobId));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"evil___X__y.csv\""));
+    }
+
+    @Test
     @DisplayName("GET /api/backoffice/reports/exports/{id}/download when expired returns 410 GONE")
     void downloadExport_expired_returns410() throws Exception {
         // GIVEN

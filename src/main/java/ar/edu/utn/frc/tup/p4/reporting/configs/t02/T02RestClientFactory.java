@@ -11,8 +11,8 @@ import java.time.Duration;
 
 /**
  * Builds the RestClient to course-service through the Gateway: base URL with the
- * /api/course base path, timeouts, X-Request-Id, the service token of the
- * membership scope and retry of reads only. The interceptors run in that order.
+ * /api/course base path, timeouts, X-Request-Id, the service token of one
+ * scope and retry of reads only. The interceptors run in that order.
  */
 public final class T02RestClientFactory {
 
@@ -33,6 +33,26 @@ public final class T02RestClientFactory {
      */
     public static RestClient create(RestClient.Builder builder, String gatewayBaseUrl,
             T02ClientProperties properties, ServiceTokenProvider tokenProvider) {
+        return build(builder, gatewayBaseUrl, properties, tokenProvider, properties.getMembershipScope());
+    }
+
+    /**
+     * Creates the client of the cohort configuration, with its own scope.
+     * @param builder builder that already propagates traceparent
+     * @param gatewayBaseUrl base URL of the platform Gateway
+     * @param properties settings of the T02 client
+     * @param tokenProvider source of the Backoffice service token
+     * @return the client; paths are relative to the base path
+     */
+    public static RestClient createForCourseConfig(RestClient.Builder builder, String gatewayBaseUrl,
+            T02ClientProperties properties, ServiceTokenProvider tokenProvider) {
+        return build(builder, gatewayBaseUrl, properties, tokenProvider, properties.getCourseConfigScope());
+    }
+
+    // Builds the client with the service token of one scope: a token is
+    // requested and cached per audience and scope.
+    private static RestClient build(RestClient.Builder builder, String gatewayBaseUrl,
+            T02ClientProperties properties, ServiceTokenProvider tokenProvider, String scope) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofMillis(properties.getConnectTimeoutMs()));
         requestFactory.setReadTimeout(Duration.ofMillis(properties.getReadTimeoutMs()));
@@ -40,8 +60,7 @@ public final class T02RestClientFactory {
                 .baseUrl(stripTrailingSlash(gatewayBaseUrl) + stripTrailingSlash(properties.getBasePath()))
                 .requestFactory(requestFactory)
                 .requestInterceptor(new RequestIdPropagationInterceptor())
-                .requestInterceptor(new ServiceTokenInterceptor(tokenProvider, properties.getAudience(),
-                        properties.getMembershipScope()))
+                .requestInterceptor(new ServiceTokenInterceptor(tokenProvider, properties.getAudience(), scope))
                 .requestInterceptor(new IdempotentRetryInterceptor(
                         properties.getMaxReadAttempts(), Duration.ofMillis(properties.getRetryBackoffMs())))
                 .build();

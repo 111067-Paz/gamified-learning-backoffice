@@ -105,6 +105,45 @@ class ReportPeriodResolverTest {
         assertEquals("The period covers 181 days and the maximum is 180", thrown.getReason());
     }
 
+    @ParameterizedTest(name = "from={0} to={1} covers {2} days")
+    @CsvSource({
+        "2026-09-10, 2026-09-10, 1", // a single day
+        "2026-09-10, 2026-09-15, 6", // one day under the minimum
+        "2026-09-27,           , 6"  // open end: today is the day number 6
+    })
+    @DisplayName("resolve - a period shorter than 7 days answers 422")
+    void resolve_oneDayUnderMinimum_throwsBusinessRuleViolation(LocalDate from, LocalDate to, long days) {
+        // GIVEN
+        ReportPeriodResolver resolver = resolverAt(NOON_IN_CORDOBA);
+
+        // WHEN
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> resolver.resolve(from, to));
+
+        // THEN
+        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, thrown.getStatusCode());
+        assertEquals("PERIOD_TOO_SHORT: The period covers %d days and the minimum is 7".formatted(days),
+                thrown.getReason());
+    }
+
+    @ParameterizedTest(name = "from={0} to={1}")
+    @CsvSource({
+        "2026-09-10, 2026-09-16",
+        "2026-09-26,           " // open end: today is the day number 7
+    })
+    @DisplayName("resolve - a period of exactly 7 days is accepted")
+    void resolve_exactlyMinimumPeriod_isAccepted(LocalDate from, LocalDate to) {
+        // GIVEN
+        ReportPeriodResolver resolver = resolverAt(NOON_IN_CORDOBA);
+
+        // WHEN
+        ReportPlan.Period period = resolver.resolve(from, to);
+
+        // THEN
+        assertEquals(from, period.from());
+        assertEquals(7, ChronoUnit.DAYS.between(period.from(), period.to()) + 1);
+    }
+
     @ParameterizedTest(name = "from={0} to={1}")
     @CsvSource({
         "2026-09-10, 2026-09-09, The period must not end before it starts",
@@ -127,7 +166,7 @@ class ReportPeriodResolverTest {
     @ParameterizedTest(name = "{0}..{1} is [{2}, {3})")
     @CsvSource({
         "2026-09-01, 2026-09-30, 2026-09-01T03:00:00Z, 2026-10-01T03:00:00Z",
-        "2026-09-14, 2026-09-14, 2026-09-14T03:00:00Z, 2026-09-15T03:00:00Z" // a single day is 24 hours
+        "2026-09-14, 2026-09-20, 2026-09-14T03:00:00Z, 2026-09-21T03:00:00Z" // the shortest period: 7 days
     })
     @DisplayName("resolve - the instants cover whole days in the configured zone, end exclusive")
     void resolve_validPeriod_convertsToInstantsInConfiguredZone(LocalDate from, LocalDate to, Instant start,
@@ -186,20 +225,40 @@ class ReportPeriodResolverTest {
     }
 
     @Test
+    @DisplayName("resolve - the configured minimum replaces the default of 7 days")
+    void resolve_customMinimum_usesConfiguredValue() {
+        // GIVEN: at least 3 days
+        ReportEngineProperties properties = new ReportEngineProperties();
+        properties.setMinPeriodDays(3);
+        ReportPeriodResolver resolver = resolverAt(NOON_IN_CORDOBA, properties);
+
+        // WHEN
+        ReportPlan.Period period = resolver.resolve(LocalDate.of(2026, 9, 10), LocalDate.of(2026, 9, 12));
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> resolver.resolve(LocalDate.of(2026, 9, 10), LocalDate.of(2026, 9, 11)));
+
+        // THEN
+        assertEquals(LocalDate.of(2026, 9, 12), period.to());
+        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, thrown.getStatusCode());
+        assertEquals("PERIOD_TOO_SHORT: The period covers 2 days and the minimum is 3", thrown.getReason());
+    }
+
+    @Test
     @DisplayName("resolve - a day with a daylight saving change keeps its real length")
     void resolve_daylightSavingChange_usesZoneRulesNotFixedOffset() {
-        // GIVEN: New York leaves daylight saving time on 2026-11-01 (25-hour day)
+        // GIVEN: New York leaves daylight saving time on 2026-11-01 (25-hour day), inside a 7-day period
         ReportEngineProperties properties = new ReportEngineProperties();
         properties.setZoneId(ZoneId.of("America/New_York"));
         ReportPeriodResolver resolver = resolverAt(NOON_IN_CORDOBA, properties);
-        LocalDate day = LocalDate.of(2026, 11, 1);
+        LocalDate firstDay = LocalDate.of(2026, 11, 1);
+        LocalDate lastDay = LocalDate.of(2026, 11, 7);
 
         // WHEN
-        ReportPlan.Period period = resolver.resolve(day, day);
+        ReportPlan.Period period = resolver.resolve(firstDay, lastDay);
 
         // THEN
         assertEquals(Instant.parse("2026-11-01T04:00:00Z"), period.start());
-        assertEquals(Instant.parse("2026-11-02T05:00:00Z"), period.end());
+        assertEquals(Instant.parse("2026-11-08T05:00:00Z"), period.end());
     }
 
     @Test

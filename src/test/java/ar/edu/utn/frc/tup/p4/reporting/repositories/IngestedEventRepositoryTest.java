@@ -11,6 +11,8 @@ import org.springframework.data.domain.PageRequest;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -91,6 +93,37 @@ class IngestedEventRepositoryTest {
 
         // THEN
         assertTrue(courses.isEmpty());
+    }
+
+    @Test
+    @DisplayName("Recent events are counted per team, inclusive at the start of the window")
+    void countBySourceTeamReceivedSince_eventsInAndOutOfWindow_countsOnlyRecentPerTeam() {
+        // GIVEN: window starts at BASE + 60; e-1 is older, e-2 is exactly at the start
+        repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 59));
+        repository.saveAndFlush(event("e-2", CHALLENGES_TEAM, CHALLENGES_TOPIC, 60));
+        repository.saveAndFlush(event("e-3", CHALLENGES_TEAM, CHALLENGES_TOPIC, 90));
+        repository.saveAndFlush(event("e-4", COURSES_TEAM, COURSES_TOPIC, 100));
+        repository.saveAndFlush(event("e-5", "T07", "llm.events", 10));
+
+        // WHEN
+        Map<String, Long> counts = repository.countBySourceTeamReceivedSince(BASE.plusMinutes(60)).stream()
+                .collect(Collectors.toMap(SourceEventCount::getSourceTeam, SourceEventCount::getEvents));
+
+        // THEN: T07 has no recent event, so it has no row
+        assertEquals(Map.of(CHALLENGES_TEAM, 2L, COURSES_TEAM, 1L), counts);
+    }
+
+    @Test
+    @DisplayName("Without recent events the grouped count is empty")
+    void countBySourceTeamReceivedSince_noRecentEvents_returnsEmptyList() {
+        // GIVEN
+        repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
+
+        // WHEN
+        List<SourceEventCount> counts = repository.countBySourceTeamReceivedSince(BASE.plusHours(2));
+
+        // THEN
+        assertTrue(counts.isEmpty());
     }
 
     @Test

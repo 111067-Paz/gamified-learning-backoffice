@@ -34,11 +34,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
@@ -127,7 +127,7 @@ class AsyncReportExportProcessorImplTest {
         // A real JPA save returns the entity; null would read as "job not found"
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h1", "h2"));
-        when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), anyString()))
+        when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), any(OffsetDateTime.class)))
                 .thenReturn(List.of(List.of("v1", "v2")));
 
         byte[] fakeCsv = "h1,h2\r\nv1,v2\r\n".getBytes(StandardCharsets.UTF_8);
@@ -268,8 +268,8 @@ class AsyncReportExportProcessorImplTest {
     }
 
     @Test
-    @DisplayName("processExportAsync for a course job builds a file name with the course prefix")
-    void processExportAsync_courseJob_buildsFileNameWithCoursePrefix() {
+    @DisplayName("processExportAsync for a course job names the file after the course, not its identifier")
+    void processExportAsync_courseJob_buildsFileNameWithCourseName() {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
@@ -280,14 +280,38 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(csvStreamGenerator.generateCsvBytes(any(), any())).thenReturn(new byte[0]);
+        when(datasetFormatter.getCourseFileLabel(COURSE_ID)).thenReturn("programacion-iv");
 
         // WHEN
         asyncProcessor.processExportAsync(jobId);
 
         // THEN
         assertNotNull(job.getFileName());
-        assertTrue(job.getFileName().startsWith("export_cohort_summary_" + COURSE_ID + "_"));
+        assertTrue(job.getFileName().startsWith("export_cohort_summary_programacion-iv_"));
         assertTrue(job.getFileName().endsWith(".csv"));
+        assertFalse(job.getFileName().contains(COURSE_ID));
+    }
+
+    @Test
+    @DisplayName("processExportAsync for a course whose name is unknown leaves the course out of the file name")
+    void processExportAsync_courseJobWithoutKnownName_buildsFileNameWithoutCourse() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setCourseId(COURSE_ID);
+        job.setExportType(ExportType.COHORT_SUMMARY);
+        job.setFormat(ExportFormat.CSV);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(csvStreamGenerator.generateCsvBytes(any(), any())).thenReturn(new byte[0]);
+        when(datasetFormatter.getCourseFileLabel(COURSE_ID)).thenReturn("");
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertTrue(job.getFileName().matches("export_cohort_summary_\\d{8}_\\d{6}\\.csv"), job.getFileName());
     }
 
     @Test

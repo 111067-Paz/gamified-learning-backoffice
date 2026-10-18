@@ -44,6 +44,7 @@ class ReportEnginePropertiesTest {
             ReportEngineProperties properties = context.getBean(ReportEngineProperties.class);
 
             // THEN
+            assertEquals(7, properties.getMinPeriodDays());
             assertEquals(180, properties.getMaxPeriodDays());
             assertEquals(30, properties.getDefaultPeriodDays());
             assertEquals(ZoneId.of("America/Argentina/Cordoba"), properties.getZoneId());
@@ -55,7 +56,7 @@ class ReportEnginePropertiesTest {
     @DisplayName("bind - configured values replace the defaults, the zone included")
     void bind_customProperties_overridesDefaults() {
         // GIVEN
-        String[] custom = pairs("max-period-days=90; default-period-days=90; zone-id=UTC; max-facts=1");
+        String[] custom = pairs("min-period-days=14; max-period-days=90; default-period-days=90; zone-id=UTC; max-facts=1");
 
         // WHEN
         runner.withPropertyValues(custom).run(context -> {
@@ -63,6 +64,7 @@ class ReportEnginePropertiesTest {
 
             // THEN
             assertNull(context.getStartupFailure());
+            assertEquals(14, properties.getMinPeriodDays());
             assertEquals(90, properties.getMaxPeriodDays());
             assertEquals(90, properties.getDefaultPeriodDays());
             assertEquals(ZoneId.of("UTC"), properties.getZoneId());
@@ -78,6 +80,10 @@ class ReportEnginePropertiesTest {
         "default-period-days=181",
         "max-period-days=29",
         "max-period-days=7; default-period-days=8",
+        "min-period-days=0",
+        "min-period-days=8; default-period-days=7", // the shortest period is longer than the default one
+        "min-period-days=31",                       // longer than the default 30 days
+        "min-period-days=200",                      // longer than the default and the maximum
         "max-facts=0"
     })
     @DisplayName("bind - a configuration that could never serve a report stops the startup")
@@ -91,5 +97,20 @@ class ReportEnginePropertiesTest {
             assertNotNull(failure);
             assertInstanceOf(BindValidationException.class, NestedExceptionUtils.getMostSpecificCause(failure));
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "min-period-days=1",
+        "min-period-days=30",                                             // as long as the default period
+        "min-period-days=7; default-period-days=7; max-period-days=7"     // all three equal
+    })
+    @DisplayName("bind - a minimum that fits in the default and the maximum is accepted")
+    void bind_minimumWithinDefaultAndMaximum_isAccepted(String properties) {
+        // GIVEN
+        String[] valid = pairs(properties);
+
+        // WHEN / THEN
+        runner.withPropertyValues(valid).run(context -> assertNull(context.getStartupFailure()));
     }
 }

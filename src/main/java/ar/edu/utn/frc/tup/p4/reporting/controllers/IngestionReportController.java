@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -47,9 +48,16 @@ public class IngestionReportController {
     @Operation(
             summary = "Frescura y contadores por tema",
             description = "Devuelve por tema el ultimo evento, los contadores de procesados, duplicados y DLT, "
-                    + "y si esta desactualizado segun PAR-23 (15 minutos si no esta configurado). Rol: solo ADMIN.")
+                    + "y si esta desactualizado segun PAR-23 (15 minutos si no esta configurado). Suma los "
+                    + "eventos aceptados en la ultima hora, el ratio de errores (DLT sobre procesados + DLT, "
+                    + "sin duplicados) y el semaforo health_status: STALE si esta desactualizado; si no, "
+                    + "DEGRADED con error_ratio mayor a 0.05; si no, HEALTHY. Rol: solo ADMIN.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Frescura por tema"),
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Frescura por tema",
+                    content = @Content(
+                            array = @ArraySchema(schema = @Schema(implementation = SourceIngestionStatsDto.class)))),
             @ApiResponse(
                     responseCode = "403",
                     description = "Rol sin permiso",
