@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportRequestDto;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -148,8 +149,9 @@ public class ReportExportController {
             @Parameter(description = "Export job UUID", required = true)
             @PathVariable("id") final UUID id) {
         final ExportDownloadDto download = reportExportService.downloadExport(id);
+        final String safeName = ExportFileNames.safeForHeader(download.getFileName());
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + download.getFileName() + "\"")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + safeName + "\"")
                 .header(HttpHeaders.CONTENT_TYPE, download.getContentType())
                 .body(download.getContent());
     }
