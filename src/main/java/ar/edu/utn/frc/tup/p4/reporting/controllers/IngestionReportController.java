@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -28,7 +29,7 @@ import java.util.List;
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports", "/api/reports"})
 @RequiredArgsConstructor
-@Tag(name = "Ingestion", description = "Monitor de ingesta y frescura por tema")
+@Tag(name = "Ingestion", description = "Ingestion and freshness monitor by source team")
 public class IngestionReportController {
 
     /** Default size of the latest-events page. */
@@ -45,15 +46,20 @@ public class IngestionReportController {
      * @return one entry per source team, sorted by team
      */
     @Operation(
-            summary = "Frescura y contadores por tema",
-            description = "Devuelve por tema el ultimo evento, los contadores de procesados, duplicados y DLT, "
-                    + "y si esta desactualizado segun PAR-23 (15 minutos si no esta configurado). "
-                    + "Solo ADMIN de plataforma sin organizacion.")
+            summary = "Freshness and counters by source team",
+            description = "Returns each source team's latest event, processed, duplicate, and DLT counts, "
+                    + "accepted-event totals for the last hour, the DLT error ratio (excluding duplicates), and "
+                    + "health_status: STALE when overdue, DEGRADED when error_ratio exceeds 0.05, otherwise "
+                    + "HEALTHY. PAR-23 defaults to 15 minutes. Platform ADMIN without organization context only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Frescura por tema"),
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Freshness by source team",
+                    content = @Content(
+                            array = @ArraySchema(schema = @Schema(implementation = SourceIngestionStatsDto.class)))),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Rol sin permiso",
+                    description = "Forbidden - caller lacks the ADMIN role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
@@ -73,18 +79,18 @@ public class IngestionReportController {
      * @return the events
      */
     @Operation(
-            summary = "Ultimos eventos ingeridos",
-            description = "Devuelve los ultimos eventos aceptados, del mas nuevo al mas viejo, opcionalmente "
-                    + "filtrados por tema. Solo ADMIN de plataforma sin organizacion.")
+            summary = "Latest ingested events",
+            description = "Returns the latest accepted events, newest first, optionally filtered by source team. "
+                    + "Platform ADMIN without organization context only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ultimos eventos"),
+            @ApiResponse(responseCode = "200", description = "Latest accepted events"),
             @ApiResponse(
                     responseCode = "400",
-                    description = "limit fuera de rango (1 a 200)",
+                    description = "Bad Request - limit is outside 1 to 200",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Rol sin permiso",
+                    description = "Forbidden - caller lacks the ADMIN role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
@@ -94,9 +100,9 @@ public class IngestionReportController {
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/ingestion/events")
     public List<IngestedEventDto> findLatestEvents(
-            @Parameter(description = "Tema a filtrar; sin valor devuelve todos", example = "T03")
+            @Parameter(description = "Source team filter; omit to return all teams", example = "T03")
             @RequestParam(value = "sourceTeam", required = false) String sourceTeam,
-            @Parameter(description = "Cantidad maxima de eventos (1 a 200)", example = "50")
+            @Parameter(description = "Maximum events to return (1 to 200)", example = "50")
             @RequestParam(value = "limit", defaultValue = DEFAULT_EVENTS_LIMIT) int limit) {
         return ingestedEventQuery.findLatestEvents(sourceTeam, limit);
     }

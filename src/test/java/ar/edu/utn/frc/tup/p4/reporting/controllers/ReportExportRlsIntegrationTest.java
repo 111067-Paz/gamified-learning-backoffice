@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -32,10 +33,12 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -73,6 +76,10 @@ class ReportExportRlsIntegrationTest {
     @MockitoBean
     private TeacherMembershipPort teacherMembershipPort;
 
+    /** Names live in other services: this mock knows both students, so each CSV row shows whom it is about. */
+    @MockitoBean
+    private ExportNameResolver nameResolver;
+
     private final WebApplicationContext webApplicationContext;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -100,6 +107,8 @@ class ReportExportRlsIntegrationTest {
         registerCourse(COURSE_B, ORGANIZATION_B);
         insertStudent(COURSE_A, "student-a1", OrganizationContext.TUP_ORGANIZATION_ID);
         insertStudent(COURSE_B, "student-b1", ORGANIZATION_B);
+        when(nameResolver.studentNames(anyCollection()))
+                .thenReturn(Map.of("student-a1", "Ana Alfa", "student-b1", "Beto Beta"));
     }
 
     private void registerCourse(String courseId, UUID organizationId) {
@@ -195,7 +204,9 @@ class ReportExportRlsIntegrationTest {
         response.andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("PENDING"));
         UUID jobId = jobIdOf(response.andReturn());
         awaitCompleted(jobId);
-        assertThat(download(jobId, ADMIN, "ADMIN")).contains("student-a1").doesNotContain("student-b1");
+        assertThat(download(jobId, ADMIN, "ADMIN"))
+                .contains("Ana Alfa")
+                .doesNotContain("Beto Beta", "student-a1", "student-b1");
     }
 
     @Test
@@ -227,7 +238,9 @@ class ReportExportRlsIntegrationTest {
         response.andExpect(status().isAccepted());
         UUID jobId = jobIdOf(response.andReturn());
         awaitCompleted(jobId);
-        assertThat(download(jobId, PROFESSOR_A, "PROFESSOR")).contains("student-a1").doesNotContain("student-b1");
+        assertThat(download(jobId, PROFESSOR_A, "PROFESSOR"))
+                .contains("Ana Alfa")
+                .doesNotContain("Beto Beta", "student-a1", "student-b1");
     }
 
     @Test

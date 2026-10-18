@@ -1,0 +1,34 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.impl;
+
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
+import lombok.NoArgsConstructor;
+import org.springframework.stereotype.Component;
+
+import java.util.Collection;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Name resolver used until an adapter to the services that own the names is
+ * switched on. It knows nobody, so the exports fall back to anonymous labels.
+ */
+@Component
+@NoArgsConstructor
+public class NoOpExportNameResolver implements ExportNameResolver {
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Map<String, String> studentNames(final Collection<String> studentIds) {
+        return Map.of();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Optional<String> courseName(final String courseId) {
+        return Optional.empty();
+    }
+}

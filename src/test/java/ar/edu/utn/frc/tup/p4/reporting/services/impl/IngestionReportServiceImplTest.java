@@ -5,15 +5,18 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionHealthStatus;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventCount;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
@@ -23,6 +26,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -101,6 +105,29 @@ class IngestionReportServiceImplTest {
         return counter;
     }
 
+    private static IngestionCounter counter(String team, OffsetDateTime lastEventAt, long processed,
+            long duplicates, long deadLettered) {
+        IngestionCounter counter = counter(team, lastEventAt);
+        counter.setEventsProcessed(processed);
+        counter.setDuplicatesDiscarded(duplicates);
+        counter.setDeadLettered(deadLettered);
+        return counter;
+    }
+
+    /** Row of the grouped recent-events query. */
+    private record EventCount(String team, long count) implements SourceEventCount {
+
+        @Override
+        public String getSourceTeam() {
+            return team;
+        }
+
+        @Override
+        public long getEvents() {
+            return count;
+        }
+    }
+
     private void givenPar23(Object value) {
         when(globalParameterService.findByKey(IngestionReportServiceImpl.FRESHNESS_PARAMETER_KEY))
                 .thenReturn(ParameterResponseDto.builder().key("PAR-23").value(value).version(1).build());
@@ -111,7 +138,7 @@ class IngestionReportServiceImplTest {
     void toStats_exactlyThresholdMinutes_isFresh() {
         // WHEN
         SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(
-                counter("T03", NOW.minusMinutes(15)), THRESHOLD, NOW);
+                counter("T03", NOW.minusMinutes(15)), THRESHOLD, NOW, 0L);
 
         // THEN
         assertFalse(stats.isStale());
@@ -126,7 +153,7 @@ class IngestionReportServiceImplTest {
         IngestionCounter counter = counter("T03", NOW.minusMinutes(14));
 
         // WHEN
-        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW);
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW, 0L);
 
         // THEN
         assertFalse(stats.isStale());
@@ -144,9 +171,9 @@ class IngestionReportServiceImplTest {
 
         // WHEN
         SourceIngestionStatsDto statsAtLimit = IngestionReportServiceImpl.toStats(
-                atLimit, customThreshold, NOW);
+                atLimit, customThreshold, NOW, 0L);
         SourceIngestionStatsDto statsOverLimit = IngestionReportServiceImpl.toStats(
-                overLimit, customThreshold, NOW);
+                overLimit, customThreshold, NOW, 0L);
 
         // THEN
         assertFalse(statsAtLimit.isStale());
@@ -162,7 +189,7 @@ class IngestionReportServiceImplTest {
         IngestionCounter counter = counter("T03", NOW.minusMinutes(16));
 
         // WHEN
-        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW);
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW, 0L);
 
         // THEN
         assertTrue(stats.isStale());
@@ -173,7 +200,7 @@ class IngestionReportServiceImplTest {
     @DisplayName("A source team that never published is stale without minutes")
     void toStats_neverPublished_isStaleWithoutMinutes() {
         // WHEN
-        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter("T02", null), THRESHOLD, NOW);
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter("T02", null), THRESHOLD, NOW, 0L);
 
         // THEN
         assertTrue(stats.isStale());
@@ -186,7 +213,7 @@ class IngestionReportServiceImplTest {
     void toStats_lastEventInTheFuture_countsAsZeroMinutes() {
         // WHEN
         SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(
-                counter("T03", NOW.plusMinutes(2)), THRESHOLD, NOW);
+                counter("T03", NOW.plusMinutes(2)), THRESHOLD, NOW, 0L);
 
         // THEN
         assertFalse(stats.isStale());
@@ -198,7 +225,7 @@ class IngestionReportServiceImplTest {
     void toStats_counters_areCopied() {
         // WHEN
         SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(
-                counter("T03", NOW.minusMinutes(1)), THRESHOLD, NOW);
+                counter("T03", NOW.minusMinutes(1)), THRESHOLD, NOW, 0L);
 
         // THEN
         assertEquals("T03", stats.getSourceTeam());
@@ -206,6 +233,186 @@ class IngestionReportServiceImplTest {
         assertEquals(10, stats.getEventsProcessed());
         assertEquals(2, stats.getDuplicatesDiscarded());
         assertEquals(1, stats.getDeadLettered());
+    }
+
+    @Test
+    @DisplayName("BDD: T03 had 10 events and 2 went to the DLT, so the error ratio is 20%")
+    void toStats_tenEventsTwoDeadLettered_errorRatioIsTwentyPercent() {
+        // GIVEN: 8 accepted + 2 to the DLT = 10 events
+        IngestionCounter counter = counter("T03", NOW.minusMinutes(1), 8, 0, 2);
+
+        // WHEN
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW, 0L);
+
+        // THEN
+        assertEquals(new BigDecimal("0.2000"), stats.getErrorRatio());
+        assertEquals(IngestionHealthStatus.DEGRADED, stats.getHealthStatus());
+    }
+
+    @Test
+    @DisplayName("A team without events has an error ratio of zero")
+    void errorRatio_noEvents_returnsZero() {
+        // WHEN
+        BigDecimal ratio = IngestionReportServiceImpl.errorRatio(0, 0);
+
+        // THEN
+        assertEquals(new BigDecimal("0.0000"), ratio);
+    }
+
+    @Test
+    @DisplayName("A team whose only events went to the DLT has an error ratio of one")
+    void errorRatio_onlyDeadLettered_returnsOne() {
+        // WHEN
+        BigDecimal ratio = IngestionReportServiceImpl.errorRatio(0, 3);
+
+        // THEN
+        assertEquals(new BigDecimal("1.0000"), ratio);
+    }
+
+    @Test
+    @DisplayName("The error ratio is rounded half up to 4 decimals")
+    void errorRatio_periodicFraction_roundsHalfUpToFourDecimals() {
+        // WHEN: 1 / 3 and 2 / 3
+        BigDecimal oneThird = IngestionReportServiceImpl.errorRatio(2, 1);
+        BigDecimal twoThirds = IngestionReportServiceImpl.errorRatio(1, 2);
+
+        // THEN
+        assertEquals(new BigDecimal("0.3333"), oneThird);
+        assertEquals(new BigDecimal("0.6667"), twoThirds);
+    }
+
+    @Test
+    @DisplayName("Duplicates are redeliveries and do not change the error ratio")
+    void toStats_duplicatesDiscarded_doNotAffectErrorRatio() {
+        // GIVEN: same events, with and without many duplicates
+        IngestionCounter withoutDuplicates = counter("T03", NOW.minusMinutes(1), 8, 0, 2);
+        IngestionCounter withDuplicates = counter("T03", NOW.minusMinutes(1), 8, 500, 2);
+
+        // WHEN
+        SourceIngestionStatsDto clean = IngestionReportServiceImpl.toStats(withoutDuplicates, THRESHOLD, NOW, 0L);
+        SourceIngestionStatsDto noisy = IngestionReportServiceImpl.toStats(withDuplicates, THRESHOLD, NOW, 0L);
+
+        // THEN
+        assertEquals(clean.getErrorRatio(), noisy.getErrorRatio());
+        assertEquals(new BigDecimal("0.2000"), noisy.getErrorRatio());
+    }
+
+    @Test
+    @DisplayName("A fresh team without errors is HEALTHY")
+    void toStats_freshWithoutErrors_isHealthy() {
+        // GIVEN
+        IngestionCounter counter = counter("T03", NOW.minusMinutes(1), 10, 0, 0);
+
+        // WHEN
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW, 0L);
+
+        // THEN
+        assertEquals(IngestionHealthStatus.HEALTHY, stats.getHealthStatus());
+    }
+
+    @Test
+    @DisplayName("BDD: a team without events for more than 15 minutes is STALE")
+    void toStats_noEventsForMoreThanThreshold_isStale() {
+        // GIVEN
+        IngestionCounter counter = counter("T03", NOW.minusMinutes(16), 10, 0, 0);
+
+        // WHEN
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW, 0L);
+
+        // THEN
+        assertEquals(IngestionHealthStatus.STALE, stats.getHealthStatus());
+    }
+
+    @Test
+    @DisplayName("A team that never published is STALE with an error ratio of zero")
+    void toStats_neverPublished_isStaleWithZeroRatio() {
+        // GIVEN
+        IngestionCounter counter = counter("T02", null, 0, 0, 0);
+
+        // WHEN
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW, 0L);
+
+        // THEN
+        assertEquals(IngestionHealthStatus.STALE, stats.getHealthStatus());
+        assertEquals(new BigDecimal("0.0000"), stats.getErrorRatio());
+        assertEquals(0L, stats.getEventsLastHour());
+    }
+
+    @Test
+    @DisplayName("STALE wins over DEGRADED when a team is old and has many errors")
+    void toStats_staleWithHighErrorRatio_isStale() {
+        // GIVEN: half of the events to the DLT and 30 minutes without events
+        IngestionCounter counter = counter("T03", NOW.minusMinutes(30), 5, 0, 5);
+
+        // WHEN
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW, 0L);
+
+        // THEN
+        assertEquals(new BigDecimal("0.5000"), stats.getErrorRatio());
+        assertEquals(IngestionHealthStatus.STALE, stats.getHealthStatus());
+    }
+
+    @Test
+    @DisplayName("Boundary: exactly 5% of errors is still HEALTHY")
+    void toStats_exactlyFivePercentErrors_isHealthy() {
+        // GIVEN: 1 of 20 events to the DLT
+        IngestionCounter counter = counter("T03", NOW.minusMinutes(1), 19, 0, 1);
+
+        // WHEN
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW, 0L);
+
+        // THEN
+        assertEquals(new BigDecimal("0.0500"), stats.getErrorRatio());
+        assertEquals(IngestionHealthStatus.HEALTHY, stats.getHealthStatus());
+    }
+
+    @Test
+    @DisplayName("Boundary: just over 5% of errors is DEGRADED")
+    void toStats_justOverFivePercentErrors_isDegraded() {
+        // GIVEN: 501 of 10000 events to the DLT
+        IngestionCounter counter = counter("T03", NOW.minusMinutes(1), 9499, 0, 501);
+
+        // WHEN
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(counter, THRESHOLD, NOW, 0L);
+
+        // THEN
+        assertEquals(new BigDecimal("0.0501"), stats.getErrorRatio());
+        assertEquals(IngestionHealthStatus.DEGRADED, stats.getHealthStatus());
+    }
+
+    @Test
+    @DisplayName("The events of the last hour are copied to the stats")
+    void toStats_eventsLastHour_areCopied() {
+        // WHEN
+        SourceIngestionStatsDto stats = IngestionReportServiceImpl.toStats(
+                counter("T03", NOW.minusMinutes(1)), THRESHOLD, NOW, 42L);
+
+        // THEN
+        assertEquals(42L, stats.getEventsLastHour());
+    }
+
+    @Test
+    @DisplayName("Events of the last hour come from one grouped query; a team without rows gets zero")
+    void findAllSourceStats_recentEventCounts_areAssignedPerTeam() {
+        // GIVEN
+        givenPar23(15);
+        when(ingestionCounterRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(counter("T02", null), counter("T03", null)));
+        when(ingestedEventRepository.countBySourceTeamReceivedSince(any(OffsetDateTime.class)))
+                .thenReturn(List.of(new EventCount("T03", 7L)));
+        OffsetDateTime before = OffsetDateTime.now(ZoneOffset.UTC);
+
+        // WHEN
+        List<SourceIngestionStatsDto> stats = service.findAllSourceStats();
+
+        // THEN
+        OffsetDateTime after = OffsetDateTime.now(ZoneOffset.UTC);
+        ArgumentCaptor<OffsetDateTime> since = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(ingestedEventRepository, times(1)).countBySourceTeamReceivedSince(since.capture());
+        assertFalse(since.getValue().isBefore(before.minusHours(1)));
+        assertFalse(since.getValue().isAfter(after.minusHours(1)));
+        assertEquals(0L, stats.get(0).getEventsLastHour());
+        assertEquals(7L, stats.get(1).getEventsLastHour());
     }
 
     @Test

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
@@ -11,9 +12,8 @@ import java.util.UUID;
 
 /**
  * Service evaluating metric values against configurable alert thresholds
- * (HU14, Task #327).
- * Maintains internal alert lifecycle (ACTIVE / RESOLVED) without publishing
- * Kafka events (D-08).
+ * (HU14, Task #327) and maintaining the internal alert lifecycle.
+ * Student notices are delegated to the notification dispatcher.
  */
 public interface AlertEvaluatorService {
 
@@ -66,4 +66,13 @@ public interface AlertEvaluatorService {
      * @return list of generated or updated alert responses for the current organization
      */
     List<AlertResponseDto> evaluateOrganization();
+
+    /**
+     * Dispatches pedagogical notices to affected students (S3-28).
+     *
+     * @param alertId alert identifier
+     * @param request optional request with student IDs and reason
+     * @return updated alert response
+     */
+    AlertResponseDto notifyAlert(UUID alertId, AlertNotificationRequestDto request);
 }

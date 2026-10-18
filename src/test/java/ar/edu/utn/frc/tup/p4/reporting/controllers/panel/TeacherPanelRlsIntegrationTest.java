@@ -171,6 +171,26 @@ class TeacherPanelRlsIntegrationTest {
     }
 
     @Test
+    @DisplayName("The panel carries the global PAR-12 of the cohort, read outside the RLS transaction (HU24)")
+    void getTeacherPanel_professorOfTheCourse_carriesGlobalLivesConfig() throws Exception {
+        // GIVEN: T02 cohort configuration off (default), PAR-12 as seeded by the migrations
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        Integer initialLives = jdbcTemplate.queryForObject("SELECT (value->>'initial_lives')::int"
+                + " FROM administration.global_parameter WHERE param_key = 'PAR-12'", Integer.class);
+        Integer maxLives = jdbcTemplate.queryForObject("SELECT (value->>'max_lives')::int"
+                + " FROM administration.global_parameter WHERE param_key = 'PAR-12'", Integer.class);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A));
+
+        // THEN: the backoffice_rls role cannot read administration; GLOBAL proves it was not used
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.lives_config.initial_lives").value(initialLives))
+                .andExpect(jsonPath("$.lives_config.max_lives").value(maxLives))
+                .andExpect(jsonPath("$.lives_config.source").value("GLOBAL"));
+    }
+
+    @Test
     @DisplayName("A professor of course A asking for course B gets 403 without its data (A to B)")
     void getTeacherPanel_professorOfAnotherCourse_returns403WithoutItsData() throws Exception {
         // GIVEN: member of A only; the mock answers false for B

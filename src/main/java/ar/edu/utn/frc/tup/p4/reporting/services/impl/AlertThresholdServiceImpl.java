@@ -78,6 +78,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         threshold.setMinValue(request.getMinValue());
         threshold.setMaxValue(request.getMaxValue());
         threshold.setEnabled(request.getEnabled() == null || request.getEnabled());
+        threshold.setDurationMinutes(request.getDurationMinutes());
 
         final AlertThreshold saved;
         try {
@@ -113,6 +114,9 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
 
         threshold.setMinValue(request.getMinValue());
         threshold.setMaxValue(request.getMaxValue());
+        if (request.getDurationMinutes() != null) {
+            threshold.setDurationMinutes(request.getDurationMinutes());
+        }
 
         if (request.getEnabled() != null) {
             final boolean wasEnabled = threshold.isEnabled();

@@ -60,15 +60,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V34")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV34() {
+    @DisplayName("Every migration applies on an empty database, up to V39")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV39() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("34", migrateResult.targetSchemaVersion);
+        assertEquals("39", migrateResult.targetSchemaVersion);
     }
 
     @Test
@@ -268,6 +268,109 @@ class FlywayMigrationsIntegrationTest {
             assertEquals("ARRAY", resultSet.getString("value_type"));
             assertEquals("T01", resultSet.getString("consumers"));
             assertEquals(1, resultSet.getInt("history_rows"), "PAR-26 needs exactly one v1 history row");
+        }
+    }
+
+    @Test
+    @DisplayName("V35 creates parameter_definition table and classifies global parameters into COURSE and SYSTEM")
+    void migrate_v35_createsParameterDefinitionAndClassifiesParameters() throws SQLException {
+        // GIVEN
+        String countSql = "SELECT count(*) FROM administration.parameter_definition";
+        String courseClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-12'";
+        String systemClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-26'";
+        String integerBoundsSql = "SELECT param_key, validation_rules ->> 'min' AS min_val, validation_rules ->> 'max' AS max_val "
+                + "FROM administration.parameter_definition "
+                + "WHERE param_key IN ('PAR-06', 'PAR-08', 'PAR-13', 'PAR-16', 'PAR-17', 'PAR-18', 'PAR-24')";
+        String structuralRulesSql = "SELECT param_key, validation_rules ->> 'rule' AS rule_val "
+                + "FROM administration.parameter_definition "
+                + "WHERE param_key IN ('PAR-01', 'PAR-02', 'PAR-03', 'PAR-07', 'PAR-09', 'PAR-12', 'PAR-14', 'PAR-26')";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet rs = statement.executeQuery(countSql)) {
+                assertTrue(rs.next());
+                assertEquals(24, rs.getInt(1), "V35 must backfill exactly 24 parameter definitions");
+            }
+            try (ResultSet rs = statement.executeQuery(courseClassificationSql)) {
+                assertTrue(rs.next());
+                assertEquals("COURSE", rs.getString(1), "PAR-12 must be classified as COURSE");
+            }
+            try (ResultSet rs = statement.executeQuery(systemClassificationSql)) {
+                assertTrue(rs.next());
+                assertEquals("SYSTEM", rs.getString(1), "PAR-26 must be classified as SYSTEM");
+            }
+            try (ResultSet rs = statement.executeQuery(integerBoundsSql)) {
+                int count = 0;
+                while (rs.next()) {
+                    count++;
+                    assertEquals("1", rs.getString("min_val"), "Min must be 1 for " + rs.getString("param_key"));
+                    assertEquals("2147483647", rs.getString("max_val"),
+                            "Max must be 2147483647 for " + rs.getString("param_key"));
+                }
+                assertEquals(7, count, "All 7 unconstrained integers must declare max 2147483647");
+            }
+            try (ResultSet rs = statement.executeQuery(structuralRulesSql)) {
+                Map<String, String> rules = new HashMap<>();
+                while (rs.next()) {
+                    rules.put(rs.getString("param_key"), rs.getString("rule_val"));
+                }
+                assertEquals("difficulty_xp", rules.get("PAR-01"));
+                assertEquals("difficulty_xp", rules.get("PAR-02"));
+                assertEquals("catalog_amount", rules.get("PAR-03"));
+                assertEquals("catalog_amount", rules.get("PAR-07"));
+                assertEquals("level_curve", rules.get("PAR-09"));
+                assertEquals("lives", rules.get("PAR-12"));
+                assertEquals("tolerance", rules.get("PAR-14"));
+                assertEquals("email_domains", rules.get("PAR-26"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("V39 allows one global Git integration and one flow per state hash")
+    void migrate_v39_enforcesSingleIntegrationAndUniqueStateHash() throws SQLException {
+        // GIVEN
+        String integration = "INSERT INTO administration.git_integration (scope, provider, organization, "
+                + "api_base_url, installation_id, enabled, status) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'GITHUB', 'org-a', 'https://api.github.com', 1, true, 'ACTIVE')";
+        String flow = "INSERT INTO administration.git_installation_flow (integration_scope, "
+                + "requested_organization, state_hash, expires_at) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-1', now())";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate(integration);
+            SQLException secondIntegration = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(integration));
+            assertEquals("23505", secondIntegration.getSQLState(), "scope must be unique");
+            statement.executeUpdate(flow);
+            SQLException secondFlow = assertThrows(SQLException.class, () -> statement.executeUpdate(flow));
+            assertEquals("23505", secondFlow.getSQLState(), "state_hash must be unique");
+            statement.executeUpdate("DELETE FROM administration.git_installation_flow");
+            statement.executeUpdate("DELETE FROM administration.git_integration");
+        }
+    }
+
+    @Test
+    @DisplayName("V40 enforces at most one pending flow per integration scope")
+    void migrate_v40_enforcesUniquePendingFlowPerScope() throws SQLException {
+        // GIVEN
+        String flow1 = "INSERT INTO administration.git_installation_flow (integration_scope, "
+                + "requested_organization, state_hash, expires_at) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-v40-1', now())";
+        String flow2 = "INSERT INTO administration.git_installation_flow (integration_scope, "
+                + "requested_organization, state_hash, expires_at) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-v40-2', now())";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate(flow1);
+            SQLException secondFlow = assertThrows(SQLException.class, () -> statement.executeUpdate(flow2));
+            assertEquals("23505", secondFlow.getSQLState(), "pending flow must be unique per scope");
+            statement.executeUpdate("DELETE FROM administration.git_installation_flow");
         }
     }
 

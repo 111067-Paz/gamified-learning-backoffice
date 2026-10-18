@@ -95,18 +95,18 @@ class AlertControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("getAlerts: PROFESSOR is rejected with AccessDeniedException")
-    void getAlerts_professor_isDenied() {
+    @DisplayName("getAlerts: PROFESSOR is authorized")
+    void getAlerts_professor_isAllowed() {
         // GIVEN
         authenticateAs("PROFESSOR");
+        when(alertEvaluatorService.getAlerts(AlertStatus.ACTIVE, "CS-101")).thenReturn(List.of());
 
         // WHEN
-        final Executable action =
-                () -> controller.getAlerts(AlertStatus.ACTIVE, "CS-101");
+        final List<AlertResponseDto> response = controller.getAlerts(AlertStatus.ACTIVE, "CS-101");
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
-        verifyNoInteractions(alertEvaluatorService);
+        assertNotNull(response);
+        verify(alertEvaluatorService).getAlerts(AlertStatus.ACTIVE, "CS-101");
     }
 
     @Test
@@ -212,6 +212,70 @@ class AlertControllerSecurityTest {
         // WHEN
         final Executable action =
                 () -> controller.resolveAlert(alertId);
+
+        // THEN
+        assertThrows(Exception.class, action);
+        verifyNoInteractions(alertEvaluatorService);
+    }
+
+    @Test
+    @DisplayName("notifyAlert: ADMIN is authorized")
+    void notifyAlert_admin_isAllowed() {
+        // GIVEN
+        authenticateAs("ADMIN");
+        final UUID alertId = UUID.randomUUID();
+        when(alertEvaluatorService.notifyAlert(Mockito.eq(alertId), Mockito.any()))
+                .thenReturn(AlertResponseDto.builder().id(alertId).build());
+
+        // WHEN
+        final AlertResponseDto response = controller.notifyAlert(alertId, null);
+
+        // THEN
+        assertNotNull(response);
+        verify(alertEvaluatorService).notifyAlert(Mockito.eq(alertId), Mockito.isNull());
+    }
+
+    @Test
+    @DisplayName("notifyAlert: PROFESSOR is authorized")
+    void notifyAlert_professor_isAllowed() {
+        // GIVEN
+        authenticateAs("PROFESSOR");
+        final UUID alertId = UUID.randomUUID();
+        when(alertEvaluatorService.notifyAlert(Mockito.eq(alertId), Mockito.any()))
+                .thenReturn(AlertResponseDto.builder().id(alertId).build());
+
+        // WHEN
+        final AlertResponseDto response = controller.notifyAlert(alertId, null);
+
+        // THEN
+        assertNotNull(response);
+        verify(alertEvaluatorService).notifyAlert(Mockito.eq(alertId), Mockito.isNull());
+    }
+
+    @Test
+    @DisplayName("notifyAlert: STUDENT is rejected with AccessDeniedException")
+    void notifyAlert_student_isDenied() {
+        // GIVEN
+        authenticateAs("STUDENT");
+        final UUID alertId = UUID.randomUUID();
+
+        // WHEN
+        final Executable action = () -> controller.notifyAlert(alertId, null);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verifyNoInteractions(alertEvaluatorService);
+    }
+
+    @Test
+    @DisplayName("notifyAlert: anonymous caller is rejected")
+    void notifyAlert_anonymous_isDenied() {
+        // GIVEN
+        SecurityContextHolder.clearContext();
+        final UUID alertId = UUID.randomUUID();
+
+        // WHEN
+        final Executable action = () -> controller.notifyAlert(alertId, null);
 
         // THEN
         assertThrows(Exception.class, action);

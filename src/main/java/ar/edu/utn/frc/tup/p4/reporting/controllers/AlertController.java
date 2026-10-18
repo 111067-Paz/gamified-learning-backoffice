@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
@@ -12,11 +13,13 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,14 +28,14 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Controller querying and managing internal reporting alerts (HU14).
- * Strictly internal to Backoffice: does not publish events to Kafka (D-08).
- * Access restricted to organization administrators (ADMIN) with trusted organization context.
+ * Controller querying and managing organization-scoped reporting alerts (HU14).
+ * Student notices are delegated to the notification service; operation roles
+ * are checked individually and every alert request requires trusted organization context.
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports/alerts", "/api/reports/alerts"})
 @RequiredArgsConstructor
-@Tag(name = "Alerts", description = "Query and manual resolution of organization-scoped Backoffice alerts (ADMIN only)")
+@Tag(name = "Alerts", description = "Organization-scoped Backoffice alert operations")
 public class AlertController {
 
     /** HTTP 200 status code string. */
@@ -57,16 +60,21 @@ public class AlertController {
      * @return list of alerts
      */
     @Operation(summary = "List alerts",
-            description = "Retrieves alerts for the caller's organization. Role: ADMIN only.")
+            description = "Retrieves alerts for the active organization. ADMIN may list all its alerts; "
+                    + "PROFESSOR must request alerts for a course they teach.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "List of internal alerts",
                     content = @Content(array = @ArraySchema(
                             schema = @Schema(implementation = AlertResponseDto.class)))),
-            @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
+            @ApiResponse(responseCode = STATUS_FORBIDDEN,
+                    description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = STATUS_NOT_FOUND,
+                    description = "Not Found - course is outside the active organization",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
     public List<AlertResponseDto> getAlerts(
             @RequestParam(value = "status", required = false) final AlertStatus status,
             @RequestParam(value = "courseId", required = false) final String courseId) {
@@ -117,5 +125,38 @@ public class AlertController {
     @PreAuthorize(SecurityExpressions.ADMIN)
     public AlertResponseDto resolveAlert(@PathVariable final UUID id) {
         return alertEvaluatorService.resolveAlert(id);
+    }
+
+    /**
+     * Dispatches pedagogical notices to students affected by an alert (S3-28).
+     * @param id alert identifier
+     * @param request optional request with student IDs and reason
+     * @return updated alert response
+     */
+    @Operation(summary = "Notify affected students of an alert",
+            description = "Dispatches pedagogical notices to students affected by an active alert. "
+                    + "Prevents duplicate notifications and records timestamp and actor. "
+                    + "Role: ADMIN or PROFESSOR.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = STATUS_OK, description = "Alert successfully notified",
+                    content = @Content(schema = @Schema(implementation = AlertResponseDto.class))),
+            @ApiResponse(responseCode = "400",
+                    description = "Bad Request - invalid request or no affected students found",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = "409",
+                    description = "Conflict - alert already notified or no longer active",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = STATUS_NOT_FOUND, description = DESC_NOT_FOUND,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = STATUS_FORBIDDEN,
+                    description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PostMapping("/{id}/notify")
+    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    public AlertResponseDto notifyAlert(
+            @PathVariable final UUID id,
+            @Valid @RequestBody(required = false) final AlertNotificationRequestDto request) {
+        return alertEvaluatorService.notifyAlert(id, request);
     }
 }

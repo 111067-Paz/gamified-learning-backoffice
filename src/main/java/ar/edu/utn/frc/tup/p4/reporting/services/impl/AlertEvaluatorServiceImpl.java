@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
@@ -11,15 +12,22 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -28,12 +36,12 @@ import java.util.stream.Collectors;
 
 /**
  * Service evaluating metric values against configurable alert thresholds
- * (HU14, Task #327).
- * Maintains internal alert lifecycle without publishing Kafka events (D-08).
+ * (HU14, Task #327) and maintaining the internal alert lifecycle.
+ * Student notices are delegated to the notification dispatcher.
  */
 @Service
-@Slf4j
 @RequiredArgsConstructor
+@Slf4j
 public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
 
     /** Repository managing configurable alert thresholds. */
@@ -45,6 +53,9 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     /** Scope resolver applying RLS policies to authenticated transactions. */
     private final ReportScopeResolver reportScopeResolver;
 
+    /** Applies a trusted organization scope before alert records are loaded. */
+    private final TenantContext tenantContext;
+
     /** ModelMapper for entity-DTO transformations. */
     private final ModelMapper modelMapper;
 
@@ -53,6 +64,9 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
 
     /** System-level evaluator executing batch background evaluations. */
     private final AlertSystemEvaluator alertSystemEvaluator;
+
+    /** Dispatcher managing student notifications and resolution (S3-28). */
+    private final AlertNotificationDispatcher alertNotificationDispatcher;
 
     /**
      * {@inheritDoc}
@@ -197,5 +211,54 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
             dto.setThresholdId(entity.getThreshold().getId());
         }
         return dto;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public AlertResponseDto notifyAlert(final UUID alertId, final AlertNotificationRequestDto request) {
+        tenantContext.apply(ReportScope.forOrganization(OrganizationContext.requireOrganizationId()));
+        if (alertId == null) {
+            throw new IllegalArgumentException("Alert ID must not be null");
+        }
+
+        final Alert alert = alertRepository.findById(alertId)
+                .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));
+
+        applyScope(alert.getCourseId());
+
+        if (alert.getStatus() != AlertStatus.ACTIVE) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only active alerts can be notified");
+        }
+
+        if (alert.getCourseId() == null || alert.getCourseId().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Alert must be associated with a course to notify students");
+        }
+
+        if (alert.getNotifiedAt() != null) {
+            throw new BusinessConflictException(
+                    "Alert has already been notified on " + alert.getNotifiedAt());
+        }
+
+        final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        final String actorId = alertNotificationDispatcher.resolveCurrentActor();
+
+        final int updatedRows = alertRepository.markNotified(alertId, now, actorId);
+        if (updatedRows == 0) {
+            throw new BusinessConflictException(
+                    "Alert has already been notified or is no longer active");
+        }
+
+        alert.setNotifiedAt(now);
+        alert.setNotifiedBy(actorId);
+
+        final int dispatchedCount = alertNotificationDispatcher.dispatchAlertNotifications(alert, request);
+
+        final AlertResponseDto responseDto = mapToResponse(alert);
+        responseDto.setDispatchedNoticesCount(dispatchedCount);
+        return responseDto;
     }
 }

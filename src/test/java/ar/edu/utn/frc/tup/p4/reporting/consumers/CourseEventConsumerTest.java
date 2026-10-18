@@ -1,10 +1,15 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
+import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -17,6 +22,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.UUID;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,8 +32,8 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
@@ -43,7 +49,7 @@ class CourseEventConsumerTest {
     private static final String SURVEY_SUBMITTED_ENVELOPE = "{"
             + "\"event_id\":\"3ae1f2a3-b4c5-4678-90de-123456789012\",\"event_type\":\"SURVEY_SUBMITTED\","
             + "\"event_version\":1,\"timestamp\":\"2026-09-19T15:30:00Z\",\"producer\":\"tema-02-cursos\","
-            + "\"payload\":{\"course_id\":\"cur-2026-2w2\",\"satisfaccion_general\":4.5}}";
+            + "\"payload\":{\"course_id\":\"cur-2026-2w2\",\"dimension\":\"COURSE\",\"stars\":5}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
     private static final String MISSING_EVENT_TYPE = "{\"event_id\":\"4b1e2c3d-0004-4a5b-8c6d-000000000004\",\"payload\":{}}";
     private static final String MISSING_EVENT_ID = "{\"event_type\":\"ROSTER_UPDATED\",\"payload\":{}}";
@@ -63,6 +69,15 @@ class CourseEventConsumerTest {
     @Mock
     private IngestionRecorder ingestionRecorder;
 
+    @Mock
+    private SurveySubmittedParser surveyParser;
+
+    @Mock
+    private SurveyIngestionService surveyIngestion;
+
+    @Mock
+    private SurveyIngestionProperties surveyIngestionProperties;
+
     private CourseEventConsumer courseEventConsumer;
 
     @BeforeEach
@@ -72,7 +87,7 @@ class CourseEventConsumerTest {
         lenient().when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenReturn(true);
         courseEventConsumer = new CourseEventConsumer(
                 OBJECT_MAPPER, organizationResolver, courseOrganizationGuard, processedEventRegistry,
-                deadLetterPublisher, ingestionRecorder);
+                deadLetterPublisher, ingestionRecorder, surveyParser, surveyIngestion, surveyIngestionProperties);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -97,24 +112,42 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("A SURVEY_SUBMITTED envelope is accepted without throwing")
     void onCourseEvent_surveySubmitted_doesNotThrow() {
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE)))
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
+        ConsumerRecord<String, String> eventRecord = record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE);
+
+        // WHEN / THEN
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(eventRecord))
                 .doesNotThrowAnyException();
+        verify(processedEventRegistry).shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
     @DisplayName("A duplicate eventId is discarded without throwing")
     void onCourseEvent_duplicateEventId_doesNotThrow() {
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(false);
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE)))
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(false);
+        ConsumerRecord<String, String> duplicateRecord = record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE);
+
+        // WHEN / THEN
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(duplicateRecord))
                 .doesNotThrowAnyException();
+        verify(processedEventRegistry).shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
     @DisplayName("A malformed envelope is logged, sent to the DLT and never reaches the registry")
     void onCourseEvent_malformedEnvelope_doesNotReachTheRegistry() {
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(record(null, MALFORMED_ENVELOPE)))
-                .doesNotThrowAnyException();
+        // GIVEN
+        ConsumerRecord<String, String> malformedRecord = record(null, MALFORMED_ENVELOPE);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(malformedRecord);
+
+        // THEN
         verifyNoInteractions(processedEventRegistry);
         verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MALFORMED_ENVELOPE), anyString());
     }
@@ -122,8 +155,13 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("An envelope missing eventType is logged, sent to the DLT and never reaches the registry")
     void onCourseEvent_missingEventType_doesNotReachTheRegistry() {
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(record(null, MISSING_EVENT_TYPE)))
-                .doesNotThrowAnyException();
+        // GIVEN
+        ConsumerRecord<String, String> missingTypeRecord = record(null, MISSING_EVENT_TYPE);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(missingTypeRecord);
+
+        // THEN
         verifyNoInteractions(processedEventRegistry);
         verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MISSING_EVENT_TYPE), anyString());
     }
@@ -131,8 +169,13 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("An envelope missing eventId is logged, sent to the DLT and never reaches the registry")
     void onCourseEvent_missingEventId_doesNotReachTheRegistry() {
-        assertThatCode(() -> courseEventConsumer.onCourseEvent(record(null, MISSING_EVENT_ID)))
-                .doesNotThrowAnyException();
+        // GIVEN
+        ConsumerRecord<String, String> missingIdRecord = record(null, MISSING_EVENT_ID);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(missingIdRecord);
+
+        // THEN
         verifyNoInteractions(processedEventRegistry);
         verify(deadLetterPublisher).publish(eq(TOPIC), eq((String) null), eq(MISSING_EVENT_ID), anyString());
     }
@@ -140,8 +183,14 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("A valid event is never sent to the DLT")
     void onCourseEvent_validEvent_neverSendsToDlt() {
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+
+        // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
     }
 
@@ -192,8 +241,11 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("A malformed envelope is recorded as dead-lettered without an envelope")
     void onCourseEvent_malformedEnvelope_recordsDeadLettered() {
+        // GIVEN
+        ConsumerRecord<String, String> malformedRecord = record(null, MALFORMED_ENVELOPE);
+
         // WHEN
-        courseEventConsumer.onCourseEvent(record(null, MALFORMED_ENVELOPE));
+        courseEventConsumer.onCourseEvent(malformedRecord);
 
         // THEN
         verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
@@ -202,8 +254,11 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("An envelope missing eventType is recorded as dead-lettered")
     void onCourseEvent_missingEventType_recordsDeadLettered() {
+        // GIVEN
+        ConsumerRecord<String, String> missingTypeRecord = record(null, MISSING_EVENT_TYPE);
+
         // WHEN
-        courseEventConsumer.onCourseEvent(record(null, MISSING_EVENT_TYPE));
+        courseEventConsumer.onCourseEvent(missingTypeRecord);
 
         // THEN
         verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
@@ -212,8 +267,11 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("An envelope missing eventId is recorded as dead-lettered")
     void onCourseEvent_missingEventId_recordsDeadLettered() {
+        // GIVEN
+        ConsumerRecord<String, String> missingIdRecord = record(null, MISSING_EVENT_ID);
+
         // WHEN
-        courseEventConsumer.onCourseEvent(record(null, MISSING_EVENT_ID));
+        courseEventConsumer.onCourseEvent(missingIdRecord);
 
         // THEN
         verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
@@ -222,11 +280,68 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("A malformed envelope keeps the Kafka key when it is forwarded to the DLT")
     void onCourseEvent_malformedEnvelopeWithKey_keepsTheKeyOnDlt() {
+        // GIVEN
+        ConsumerRecord<String, String> malformedRecord = record("cur-2026-2w2", MALFORMED_ENVELOPE);
+
         // WHEN
-        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", MALFORMED_ENVELOPE));
+        courseEventConsumer.onCourseEvent(malformedRecord);
 
         // THEN
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(MALFORMED_ENVELOPE), anyString());
         verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUBMITTED with feature disabled does not parse nor ingest survey")
+    void onCourseEvent_surveySubmitted_whenDisabled_ignoresSurvey() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE));
+
+        // THEN
+        verifyNoInteractions(surveyParser);
+        verifyNoInteractions(surveyIngestion);
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUBMITTED with feature enabled and valid payload parses and records survey")
+    void onCourseEvent_surveySubmitted_whenEnabledAndValid_recordsSurvey() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        SurveyAnswered answered = new SurveyAnswered("cur-2026-2w2", SurveyDimension.COURSE, 5, false);
+        when(surveyParser.parse(any())).thenReturn(Optional.of(answered));
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE));
+
+        // THEN
+        verify(surveyParser).parse(any());
+        verify(surveyIngestion).record(answered);
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUBMITTED with feature enabled but invalid payload routes to DLT")
+    void onCourseEvent_surveySubmitted_whenEnabledAndInvalid_routesToDlt() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        when(surveyParser.parse(any())).thenReturn(Optional.empty());
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE));
+
+        // THEN
+        verify(surveyParser).parse(any());
+        verifyNoInteractions(surveyIngestion);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUBMITTED_ENVELOPE), anyString());
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
     }
 }

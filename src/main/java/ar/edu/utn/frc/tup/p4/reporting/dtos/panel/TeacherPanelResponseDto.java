@@ -44,4 +44,8 @@ public class TeacherPanelResponseDto {
 
     /** Freshness of the data behind this report (HU10), computed at read time. */
     private DataFreshnessDto freshness;
+
+    /** Effective PAR-12 of the cohort (HU24): the hearts to draw per student. */
+    @JsonProperty("lives_config")
+    private CohortLivesConfigDto livesConfig;
 }
