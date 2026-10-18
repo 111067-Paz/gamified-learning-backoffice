@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.configs.GitIntegrationProperties;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -81,23 +82,46 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
                     "The GitHub App is not configured for this environment");
         }
         Instant now = now();
+        flowRepository.expirePendingFlows(GitIntegrationScope.GLOBAL_REPOSITORY, now);
         if (flowRepository.existsByIntegrationScopeAndConsumedAtIsNullAndExpiresAtAfter(
                 GitIntegrationScope.GLOBAL_REPOSITORY, now)) {
             throw new BusinessConflictException("There is already a pending installation for the global repository");
         }
         String state = stateCodec.generate();
         Instant expiresAt = now.plus(properties.getStateTtl());
-        flowRepository.save(GitInstallationFlow.builder()
-                .integrationScope(GitIntegrationScope.GLOBAL_REPOSITORY)
-                .requestedOrganization(request.getOrganization())
-                .stateHash(stateCodec.hash(state))
-                .requestedBy(actorId)
-                .expiresAt(expiresAt)
-                .build());
+        try {
+            flowRepository.saveAndFlush(GitInstallationFlow.builder()
+                    .integrationScope(GitIntegrationScope.GLOBAL_REPOSITORY)
+                    .requestedOrganization(request.getOrganization())
+                    .stateHash(stateCodec.hash(state))
+                    .requestedBy(actorId)
+                    .expiresAt(expiresAt)
+                    .build());
+        } catch (DataIntegrityViolationException concurrentFlow) {
+            throw new BusinessConflictException(
+                    "There is already a pending installation for the global repository", concurrentFlow);
+        }
         return StartInstallationResponseDto.builder()
                 .authorizationUrl(buildAuthorizationUrl(state))
                 .expiresAt(expiresAt)
                 .build();
+    }
+
+    /**
+     * Consumes the state atomically without an installation id.
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public void cancelInstallation(String state) {
+        if (!StringUtils.hasText(state)) {
+            throw new BusinessConflictException(INVALID_STATE_MESSAGE);
+        }
+        String stateHash = stateCodec.hash(state);
+        Instant now = now();
+        if (flowRepository.cancel(stateHash, now) == 0) {
+            throw new BusinessConflictException(INVALID_STATE_MESSAGE);
+        }
     }
 
     /**

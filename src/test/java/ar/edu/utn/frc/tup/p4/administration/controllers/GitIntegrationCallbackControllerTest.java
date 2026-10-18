@@ -128,8 +128,8 @@ class GitIntegrationCallbackControllerTest {
     }
 
     @Test
-    @DisplayName("GitHub coming back without an installation redirects with installation_cancelled")
-    void callback_withoutInstallationId_redirectsCancelled() throws Exception {
+    @DisplayName("GitHub coming back without an installation calls cancel and redirects with installation_cancelled")
+    void callback_withoutInstallationId_callsCancelAndRedirectsCancelled() throws Exception {
         // GIVEN
         // A callback that carries only the state
 
@@ -140,7 +140,41 @@ class GitIntegrationCallbackControllerTest {
 
         // THEN
         assertRedirectsWith(result, "installation_cancelled");
-        verifyNoInteractions(service);
+        verify(service).cancelInstallation(STATE);
+    }
+
+    @Test
+    @DisplayName("GitHub coming back without an installation with invalid state redirects with invalid_or_expired_state")
+    void callback_withoutInstallationIdInvalidState_redirectsInvalidOrExpired() throws Exception {
+        // GIVEN
+        doThrow(new BusinessConflictException("invalid state"))
+                .when(service).cancelInstallation(STATE);
+
+        // WHEN
+        MvcResult result = mockMvc.perform(get(CALLBACK).param("state", STATE))
+                .andExpect(status().isFound())
+                .andReturn();
+
+        // THEN
+        assertRedirectsWith(result, "invalid_or_expired_state");
+        verify(service).cancelInstallation(STATE);
+    }
+
+    @Test
+    @DisplayName("A cancellation storage failure redirects with installation_failed and no detail")
+    void callback_cancellationStorageFailure_redirectsFailed() throws Exception {
+        // GIVEN
+        doThrow(new DataIntegrityViolationException("could not execute statement; state=" + STATE))
+                .when(service).cancelInstallation(STATE);
+
+        // WHEN
+        MvcResult result = mockMvc.perform(get(CALLBACK).param("state", STATE))
+                .andExpect(status().isFound())
+                .andReturn();
+
+        // THEN
+        assertRedirectsWith(result, "installation_failed");
+        verify(service).cancelInstallation(STATE);
     }
 
     @Test

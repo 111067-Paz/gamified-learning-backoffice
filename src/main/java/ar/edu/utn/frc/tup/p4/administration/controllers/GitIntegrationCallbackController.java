@@ -83,10 +83,11 @@ public class GitIntegrationCallbackController {
     }
 
     private String resolveResult(String installationId, String state) {
-        if (!StringUtils.hasText(installationId)) {
-            return RESULT_CANCELLED;
-        }
         try {
+            if (!StringUtils.hasText(installationId)) {
+                gitIntegrationService.cancelInstallation(state);
+                return RESULT_CANCELLED;
+            }
             gitIntegrationService.completeInstallation(installationId, state);
             return RESULT_COMPLETED;
         } catch (BusinessConflictException invalidState) {

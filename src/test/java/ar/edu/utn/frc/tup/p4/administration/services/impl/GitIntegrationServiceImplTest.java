@@ -25,6 +25,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -146,7 +147,8 @@ class GitIntegrationServiceImplTest {
 
         // THEN
         ArgumentCaptor<GitInstallationFlow> captor = ArgumentCaptor.forClass(GitInstallationFlow.class);
-        verify(flowRepository).save(captor.capture());
+        verify(flowRepository).expirePendingFlows(GitIntegrationScope.GLOBAL_REPOSITORY, NOW);
+        verify(flowRepository).saveAndFlush(captor.capture());
         GitInstallationFlow saved = captor.getValue();
         assertEquals(STATE_HASH, saved.getStateHash(), "Only the hash is persisted");
         assertEquals("challenge-templates-dev", saved.getRequestedOrganization());
@@ -169,8 +171,23 @@ class GitIntegrationServiceImplTest {
                 () -> service.startInstallation(new StartInstallationRequestDto("challenge-templates-dev"), ADMIN));
 
         assertEquals("There is already a pending installation for the global repository", thrown.getReason());
-        verify(flowRepository, never()).save(any());
+        verify(flowRepository, never()).saveAndFlush(any());
         verifyNoInteractions(stateCodec);
+    }
+
+    @Test
+    @DisplayName("startInstallation answers 409 when a concurrent transaction inserts a pending flow")
+    void startInstallation_concurrentInsert_throwsConflict() {
+        // GIVEN
+        when(stateCodec.generate()).thenReturn(STATE);
+        when(stateCodec.hash(STATE)).thenReturn(STATE_HASH);
+        when(flowRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("duplicate pending"));
+
+        // WHEN / THEN
+        BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
+                () -> service.startInstallation(new StartInstallationRequestDto("challenge-templates-dev"), ADMIN));
+
+        assertEquals("There is already a pending installation for the global repository", thrown.getReason());
     }
 
     @Test
@@ -294,6 +311,82 @@ class GitIntegrationServiceImplTest {
 
         assertEquals(400, thrown.getStatusCode().value());
         assertEquals("installation_id must be a positive number", thrown.getReason());
+    }
+
+    @Test
+    @DisplayName("cancelInstallation invalidates the state and marks the flow consumed")
+    void cancelInstallation_validState_cancelsFlow() {
+        // GIVEN
+        when(stateCodec.hash(STATE)).thenReturn(STATE_HASH);
+        when(flowRepository.cancel(STATE_HASH, NOW)).thenReturn(1);
+
+        // WHEN
+        service.cancelInstallation(STATE);
+
+        // THEN
+        verify(flowRepository).cancel(STATE_HASH, NOW);
+        verifyNoInteractions(integrationRepository);
+    }
+
+    @Test
+    @DisplayName("cancelInstallation rejects a blank state with conflict")
+    void cancelInstallation_blankState_throwsConflict() {
+        // GIVEN
+        String blankState = " ";
+
+        // WHEN / THEN
+        BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
+                () -> service.cancelInstallation(blankState));
+
+        assertEquals("The installation state is invalid, expired or already used", thrown.getReason());
+        verifyNoInteractions(flowRepository, stateCodec, integrationRepository);
+    }
+
+    @Test
+    @DisplayName("cancelInstallation with an expired or already used state throws conflict")
+    void cancelInstallation_expiredOrAlreadyConsumedState_throwsConflict() {
+        // GIVEN
+        when(stateCodec.hash(STATE)).thenReturn(STATE_HASH);
+        when(flowRepository.cancel(STATE_HASH, NOW)).thenReturn(0);
+
+        // WHEN / THEN
+        BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
+                () -> service.cancelInstallation(STATE));
+
+        assertEquals("The installation state is invalid, expired or already used", thrown.getReason());
+        verifyNoInteractions(integrationRepository);
+    }
+
+    @Test
+    @DisplayName("cancelInstallation replaying an already cancelled state throws conflict")
+    void cancelInstallation_replayedState_throwsConflict() {
+        // GIVEN
+        when(stateCodec.hash(STATE)).thenReturn(STATE_HASH);
+        when(flowRepository.cancel(STATE_HASH, NOW)).thenReturn(0);
+
+        // WHEN / THEN
+        BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
+                () -> service.cancelInstallation(STATE));
+
+        assertEquals("The installation state is invalid, expired or already used", thrown.getReason());
+        verify(flowRepository).cancel(STATE_HASH, NOW);
+        verifyNoInteractions(integrationRepository);
+    }
+
+    @Test
+    @DisplayName("completeInstallation with a cancelled state throws conflict")
+    void completeInstallation_cancelledState_throwsConflict() {
+        // GIVEN
+        when(stateCodec.hash(STATE)).thenReturn(STATE_HASH);
+        when(flowRepository.findByStateHash(STATE_HASH)).thenReturn(Optional.of(pendingFlow()));
+        when(flowRepository.consume(STATE_HASH, INSTALLATION_ID, NOW)).thenReturn(0);
+
+        // WHEN / THEN
+        BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
+                () -> service.completeInstallation(String.valueOf(INSTALLATION_ID), STATE));
+
+        assertEquals("The installation state is invalid, expired or already used", thrown.getReason());
+        verifyNoInteractions(integrationRepository);
     }
 
     @Test
