@@ -12,6 +12,7 @@ import java.io.OutputStreamWriter;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * Implementation of {@link CsvStreamGenerator} complying with RFC 4180
@@ -35,6 +36,21 @@ public final class CsvStreamGeneratorImpl implements CsvStreamGenerator {
 
     /** Single quote prefix to neutralize formula execution in spreadsheets. */
     private static final String FORMULA_PREFIX = "'";
+
+    /** Tab, which opens a formula as the first character of a cell. */
+    private static final char TAB = '\t';
+
+    /** Carriage return, which also opens a formula as a first character. */
+    private static final char CARRIAGE_RETURN = '\r';
+
+    /** Characters that open a formula, with their full-width forms. */
+    private static final String FORMULA_TRIGGERS = "=+-@＝＋－＠";
+
+    /** A plain number: data, not a formula, even when it is negative. */
+    private static final Pattern PLAIN_NUMBER = Pattern.compile("-?\\d+([.,]\\d+)?");
+
+    /** UTF-8 byte order mark, so spreadsheets read the file as UTF-8. */
+    private static final byte[] BYTE_ORDER_MARK = "﻿".getBytes(StandardCharsets.UTF_8);
 
     /**
      * {@inheritDoc}
@@ -75,7 +91,15 @@ public final class CsvStreamGeneratorImpl implements CsvStreamGenerator {
         } catch (IOException e) {
             throw new UncheckedIOException("Error generating CSV bytes in memory", e);
         }
-        return baos.toByteArray();
+        final byte[] csv = baos.toByteArray();
+        return csv.length == 0 ? csv : withByteOrderMark(csv);
+    }
+
+    private byte[] withByteOrderMark(final byte[] csv) {
+        final ByteArrayOutputStream marked = new ByteArrayOutputStream(BYTE_ORDER_MARK.length + csv.length);
+        marked.writeBytes(BYTE_ORDER_MARK);
+        marked.writeBytes(csv);
+        return marked.toByteArray();
     }
 
     private void writeRow(final BufferedWriter writer, final List<String> fields) throws IOException {
@@ -110,11 +134,28 @@ public final class CsvStreamGeneratorImpl implements CsvStreamGenerator {
         return sanitized;
     }
 
+    // A spreadsheet skips the blanks before the content, so the trigger
+    // is the first character that is not a blank. A tab or a carriage
+    // return in the first place opens a formula too. A plain number
+    // such as -5 is data, not a formula.
     private boolean isFormulaTrigger(final String value) {
         if (value.isEmpty()) {
             return false;
         }
         final char first = value.charAt(0);
-        return first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r';
+        if (first == TAB || first == CARRIAGE_RETURN) {
+            return true;
+        }
+        int start = 0;
+        while (start < value.length() && isBlank(value.charAt(start))) {
+            start++;
+        }
+        return start < value.length()
+                && FORMULA_TRIGGERS.indexOf(value.charAt(start)) >= 0
+                && !PLAIN_NUMBER.matcher(value.substring(start).strip()).matches();
+    }
+
+    private boolean isBlank(final char character) {
+        return Character.isWhitespace(character) || Character.isSpaceChar(character);
     }
 }

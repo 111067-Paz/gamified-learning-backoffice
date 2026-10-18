@@ -305,6 +305,26 @@ Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.
 | `T02_CONNECT_TIMEOUT_MS` / `T02_READ_TIMEOUT_MS` | `2000` / `2500` | Timeouts de la consulta |
 | `T02_MAX_READ_ATTEMPTS` / `T02_RETRY_BACKOFF_MS` | `2` / `200` | Intentos de una lectura y pausa entre ellos |
 
+### `PAR-12` efectivo de la cohorte desde T02 (HU24, S3-34)
+
+El panel docente (`GET .../reports/courses/{courseId}/teacher`) devuelve `lives_config: { initial_lives, max_lives, source }`, una vez por cohorte: el front dibuja `max_lives` corazones por alumno. Lo resuelve `CohortLivesConfigPort`:
+
+- **Flag apagado** (`reporting.access.t02-course-config-enabled=false`, por defecto): responde `GlobalCohortLivesConfigAdapter` con el `PAR-12` global (`source = GLOBAL`). **No se llama a T02.**
+- **Flag encendido:** responde `T02CohortLivesConfigAdapter`, que pide la configuración efectiva de la cohorte a T02 por el Gateway con el token de servicio (audience `course-service`, scope propio). Si T02 responde un `PAR-12` válido, `source = COHORT`. Cualquier falla (4xx, 5xx, timeout, cuerpo ilegible, `PAR-12` ausente o inválido, token no disponible, id que no es UUID) cae al `PAR-12` global con un `warn` en el log, nunca en un 500.
+- **Validación:** el valor de T02 y el global se leen con un parser propio de `reporting` (`LivesConfigValues`) que copia la regla de `LivesRules` sin importarla: `initial_lives` y `max_lives` enteros (un `3.0` cuenta como `3`), entre `0` y el máximo de un `int`, con `initial_lives <= max_lives`. Cualquier otro campo dentro de `value` se ignora.
+- **Sin global usable** (falta, es inválido, la base falla o no se puede abrir la transacción, por ejemplo sin conexión libre en el pool): valor de fábrica `3 / 3` (referencia de Skill Hub) con `source = FACTORY_DEFAULT`.
+- **Fuera de la transacción del reporte:** los adaptadores corren con `Propagation.NOT_SUPPORTED`. El rol `backoffice_rls` no puede leer el esquema `administration` y, además, un `PAR-12` faltante dentro de esa transacción la marcaría como rollback-only (500). Mientras dura la consulta a T02 la conexión del reporte queda tomada, acotada por los timeouts.
+- **Ruta y scope asumidos** hasta que T02 los publique (`tpi-course#159`): `GET /api/course/course-cohorts/{courseCohortId}/configuration` y `course.cohort-configuration.read`. Se cambian por variable.
+- **Hoy no se puede encender desde los composes.** `REPORTING_T02_COURSE_CONFIG_ENABLED` no está en el bloque `environment` de `.compose/docker-compose.yml` ni de `.tpi/platform/docker-compose.yml` (archivos compartidos), así que no llega al contenedor; se suma cuando T02 confirme el endpoint. El scope `course.cohort-configuration.read` tampoco está en los `needs` de `tpi-integration.yml`: queda pendiente hasta la respuesta de T02 en `tpi-course#159`, y sin él Identidad no emite el token. Además hace falta el secreto del cliente de servicio: con el flag en `true` y sin secreto, el arranque falla.
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | Enciende la lectura del `PAR-12` de la cohorte en T02 |
+| `T02_COURSE_CONFIG_PATH` | `/course-cohorts/{courseCohortId}/configuration` | Ruta relativa a `T02_BASE_PATH` (asumida) |
+| `T02_COURSE_CONFIG_SCOPE` | `course.cohort-configuration.read` | Scope del token (asumido) |
+
+Usa además `T02_BASE_PATH`, `T02_AUDIENCE`, los timeouts y los reintentos de la tabla anterior.
+
 ---
 
 ## 🚨 Alertas Internas Configurables (HU14, V23)

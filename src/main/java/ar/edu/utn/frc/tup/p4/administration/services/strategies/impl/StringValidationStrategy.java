@@ -19,8 +19,11 @@ import java.util.regex.PatternSyntaxException;
  * Enforces text validity, non-blank default, length limits and optional regex patterns.
  */
 @Component
-public class StringValidationStrategy implements ParameterValidationStrategy {
+public final class StringValidationStrategy implements ParameterValidationStrategy {
 
+    /**
+     * Default field name for validation error reports.
+     */
     private static final String FIELD_NAME = "value";
 
     @Override

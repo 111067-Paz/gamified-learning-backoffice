@@ -36,6 +36,22 @@ public interface IngestedEventRepository extends JpaRepository<IngestedEvent, UU
      */
     List<IngestedEvent> findBySourceTeamOrderByReceivedAtDesc(String sourceTeam, Pageable limit);
 
+    // One grouped query for every team, backed by the received_at index
+    // (idx_ingested_event_received_at). Teams without events in the window are absent.
+    /**
+     * Accepted events per source team received at or after an instant.
+     *
+     * @param since start of the window, inclusive
+     * @return one row per team with events in the window, empty when none
+     */
+    @Query("""
+            select e.sourceTeam as sourceTeam, count(e) as events
+            from IngestedEvent e
+            where e.receivedAt >= :since
+            group by e.sourceTeam
+            """)
+    List<SourceEventCount> countBySourceTeamReceivedSince(@Param("since") OffsetDateTime since);
+
     // Keyset over (receivedAt, id) instead of an offset: the projector resumes
     // right after its checkpoint, and the upper bound leaves out the events
     // whose consumer transaction may still be committing. The receivedAt >=

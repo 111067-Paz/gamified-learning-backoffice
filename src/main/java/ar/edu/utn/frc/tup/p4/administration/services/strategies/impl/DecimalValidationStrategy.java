@@ -18,8 +18,11 @@ import java.util.Optional;
  * Enforces numeric validity, optional min/max boundaries and decimal scale.
  */
 @Component
-public class DecimalValidationStrategy implements ParameterValidationStrategy {
+public final class DecimalValidationStrategy implements ParameterValidationStrategy {
 
+    /**
+     * Default field name for validation error reports.
+     */
     private static final String FIELD_NAME = "value";
 
     @Override

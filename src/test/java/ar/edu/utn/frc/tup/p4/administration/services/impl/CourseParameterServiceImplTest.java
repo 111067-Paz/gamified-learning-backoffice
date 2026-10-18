@@ -1,0 +1,444 @@
+package ar.edu.utn.frc.tup.p4.administration.services.impl;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.CourseParameterDefaultDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@Tag("unit")
+@ExtendWith(MockitoExtension.class)
+@DisplayName("CourseParameterServiceImpl Tests")
+class CourseParameterServiceImplTest {
+
+    private static final String KEY = "PAR-12";
+    private static final String SYSTEM_KEY = "PAR-06";
+
+    @Mock
+    private ParameterDefinitionRepository parameterDefinitionRepository;
+
+    @Mock
+    private GlobalParameterRepository globalParameterRepository;
+
+    @Mock
+    private GlobalParameterMapper parameterMapper;
+
+    @Mock
+    private ParameterValidationService parameterValidationService;
+
+    @InjectMocks
+    private CourseParameterServiceImpl service;
+
+    private ParameterDefinition definition(String key, String type) {
+        return ParameterDefinition.builder()
+                .paramKey(key)
+                .parameterType(type)
+                .status("ACTIVE")
+                .valueType("INTEGER")
+                .validationRules(Map.of("min", 1, "max", 10))
+                .build();
+    }
+
+    private GlobalParameter global(String key, int version) {
+        return GlobalParameter.builder().paramKey(key).version(version).build();
+    }
+
+    @Test
+    @DisplayName("getCourseDefaults returns active COURSE parameters ordered by key with type and constraints")
+    void getCourseDefaults_courseDefinitions_returnsMappedWithConstraints() {
+        // GIVEN
+        ParameterDefinition def1 = definition("PAR-01", "COURSE");
+        ParameterDefinition def2 = definition("PAR-12", "COURSE");
+        GlobalParameter global1 = global("PAR-01", 2);
+        GlobalParameter global2 = global("PAR-12", 4);
+        when(parameterDefinitionRepository.findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "ACTIVE"))
+                .thenReturn(List.of(def1, def2));
+        when(globalParameterRepository.findByParamKeyIn(List.of("PAR-01", "PAR-12"))).thenReturn(List.of(global1, global2));
+        when(parameterMapper.toDto(global1)).thenReturn(ParameterResponseDto.builder().key("PAR-01").version(2).build());
+        when(parameterMapper.toDto(global2)).thenReturn(ParameterResponseDto.builder().key("PAR-12").version(4).build());
+
+        // WHEN
+        List<CourseParameterDefaultDto> result = service.getCourseDefaults();
+
+        // THEN
+        assertEquals(2, result.size());
+        assertEquals("PAR-01", result.get(0).getKey());
+        assertEquals("PAR-12", result.get(1).getKey());
+        assertEquals("COURSE", result.get(0).getParameterType());
+        assertEquals(Map.of("min", 1, "max", 10), result.get(0).getConstraints());
+        verify(parameterDefinitionRepository).findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "ACTIVE");
+    }
+
+    @Test
+    @DisplayName("getCourseDefaults skips definitions without a global value")
+    void getCourseDefaults_definitionWithoutGlobal_isSkipped() {
+        // GIVEN
+        when(parameterDefinitionRepository.findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "ACTIVE"))
+                .thenReturn(List.of(definition(KEY, "COURSE")));
+        when(globalParameterRepository.findByParamKeyIn(List.of(KEY))).thenReturn(List.of());
+
+        // WHEN
+        List<CourseParameterDefaultDto> result = service.getCourseDefaults();
+
+        // THEN
+        assertTrue(result.isEmpty());
+        verifyNoInteractions(parameterMapper);
+    }
+
+    @Test
+    @DisplayName("getCourseDefaults returns empty list and early returns when there are no active definitions")
+    void getCourseDefaults_noDefinitions_returnsEmptyAndDoesNotQueryGlobals() {
+        // GIVEN
+        when(parameterDefinitionRepository.findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "ACTIVE"))
+                .thenReturn(List.of());
+
+        // WHEN
+        List<CourseParameterDefaultDto> result = service.getCourseDefaults();
+
+        // THEN
+        assertTrue(result.isEmpty());
+        verify(globalParameterRepository, never()).findByParamKeyIn(any());
+    }
+
+    @Test
+    @DisplayName("getCourseDefault returns the COURSE parameter with type and constraints")
+    void getCourseDefault_courseKey_returnsMapped() {
+        // GIVEN
+        GlobalParameter global = global(KEY, 4);
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(definition(KEY, "COURSE")));
+        when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.of(global));
+        when(parameterMapper.toDto(global)).thenReturn(ParameterResponseDto.builder().key(KEY).version(4).build());
+
+        // WHEN
+        CourseParameterDefaultDto result = service.getCourseDefault(KEY);
+
+        // THEN
+        assertEquals(KEY, result.getKey());
+        assertEquals("COURSE", result.getParameterType());
+        assertEquals(Map.of("min", 1, "max", 10), result.getConstraints());
+    }
+
+    @Test
+    @DisplayName("getCourseDefault throws not found for a SYSTEM parameter")
+    void getCourseDefault_systemKey_throwsNotFound() {
+        // GIVEN
+        when(parameterDefinitionRepository.findById(SYSTEM_KEY))
+                .thenReturn(Optional.of(definition(SYSTEM_KEY, "SYSTEM")));
+
+        // WHEN
+        Executable call = () -> service.getCourseDefault(SYSTEM_KEY);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(SYSTEM_KEY));
+        verifyNoInteractions(globalParameterRepository);
+    }
+
+    @Test
+    @DisplayName("getCourseDefault throws not found for an unknown key")
+    void getCourseDefault_unknownKey_throwsNotFound() {
+        // GIVEN
+        when(parameterDefinitionRepository.findById("NOPE")).thenReturn(Optional.empty());
+
+        // WHEN
+        Executable call = () -> service.getCourseDefault("NOPE");
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains("NOPE"));
+    }
+
+    @Test
+    @DisplayName("getCourseDefault throws not found when the global value is missing")
+    void getCourseDefault_missingGlobal_throwsNotFound() {
+        // GIVEN
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(definition(KEY, "COURSE")));
+        when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        Executable call = () -> service.getCourseDefault(KEY);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(KEY));
+    }
+
+    @Test
+    @DisplayName("getCourseDefault throws not found when key is null")
+    void getCourseDefault_nullKey_throwsNotFound() {
+        // GIVEN
+        String nullKey = null;
+
+        // WHEN
+        Executable call = () -> service.getCourseDefault(nullKey);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        verifyNoInteractions(parameterDefinitionRepository);
+        verifyNoInteractions(globalParameterRepository);
+    }
+
+    @Test
+    @DisplayName("getCourseDefault throws not found when key is blank")
+    void getCourseDefault_blankKey_throwsNotFound() {
+        // GIVEN
+        String blankKey = "   ";
+
+        // WHEN
+        Executable call = () -> service.getCourseDefault(blankKey);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        verifyNoInteractions(parameterDefinitionRepository);
+        verifyNoInteractions(globalParameterRepository);
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride returns valid result with the global version")
+    void validateCourseOverride_validValue_returnsValidWithVersion() {
+        // GIVEN
+        ParameterDefinition def = definition("PAR-13", "COURSE");
+        when(parameterDefinitionRepository.findById("PAR-13")).thenReturn(Optional.of(def));
+        when(parameterValidationService.validate(def, 5)).thenReturn(ValidationResult.valid());
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(global("PAR-13", 4)));
+
+        // WHEN
+        ValidationResult result = service.validateCourseOverride("PAR-13", 5);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
+        assertEquals(4, result.getGlobalVersion());
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride returns the errors and the version for an invalid value")
+    void validateCourseOverride_invalidValue_returnsErrorsWithVersion() {
+        // GIVEN
+        ParameterDefinition def = definition(KEY, "COURSE");
+        ValidationError error = ValidationError.builder()
+                .field("value").code("OUT_OF_RANGE").message("must be between 1 and 10").build();
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+        when(parameterValidationService.validate(def, -5)).thenReturn(ValidationResult.invalid(error));
+        when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.of(global(KEY, 4)));
+
+        // WHEN
+        ValidationResult result = service.validateCourseOverride(KEY, -5);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(List.of(error), result.getErrors());
+        assertEquals(4, result.getGlobalVersion());
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride throws not found when the global value is missing")
+    void validateCourseOverride_missingGlobal_throwsNotFound() {
+        // GIVEN
+        ParameterDefinition def = definition(KEY, "COURSE");
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+        when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.empty());
+
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(KEY, 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(KEY));
+    }
+
+    @Test
+    @DisplayName("getCourseDefault throws not found for a DEPRECATED parameter")
+    void getCourseDefault_deprecatedParameter_throwsNotFound() {
+        // GIVEN
+        ParameterDefinition def = ParameterDefinition.builder()
+                .paramKey(KEY)
+                .parameterType("COURSE")
+                .status("DEPRECATED")
+                .build();
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+
+        // WHEN
+        Executable call = () -> service.getCourseDefault(KEY);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(KEY));
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride throws not found for a DEPRECATED parameter")
+    void validateCourseOverride_deprecatedParameter_throwsNotFound() {
+        // GIVEN
+        ParameterDefinition def = ParameterDefinition.builder()
+                .paramKey(KEY)
+                .parameterType("COURSE")
+                .status("DEPRECATED")
+                .build();
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(KEY, 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(KEY));
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride returns invalid when domain invariants fail")
+    void validateCourseOverride_invalidDomainInvariants_returnsInvalid() {
+        // GIVEN
+        String par01 = "PAR-01";
+        ParameterDefinition def = ParameterDefinition.builder()
+                .paramKey(par01)
+                .parameterType("COURSE")
+                .status("ACTIVE")
+                .valueType("OBJECT")
+                .validationRules(Map.of("type", "object"))
+                .build();
+        Map<String, Object> invertedDifficulties = Map.of("easy", 500, "medium", 250, "hard", 100);
+        when(parameterDefinitionRepository.findById(par01)).thenReturn(Optional.of(def));
+        when(globalParameterRepository.findByParamKey(par01)).thenReturn(Optional.of(global(par01, 1)));
+        when(parameterValidationService.validate(def, invertedDifficulties)).thenReturn(ValidationResult.valid());
+
+        // WHEN
+        ValidationResult result = service.validateCourseOverride(par01, invertedDifficulties);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals("RULE_VIOLATION", result.getErrors().get(0).getCode());
+        assertEquals(1, result.getGlobalVersion());
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride reports a lives rule failure as a rule violation")
+    void validateCourseOverride_initialLivesAboveMax_returnsRuleViolation() {
+        // GIVEN
+        ParameterDefinition def = ParameterDefinition.builder()
+                .paramKey(KEY)
+                .parameterType("COURSE")
+                .status("ACTIVE")
+                .valueType("OBJECT")
+                .validationRules(Map.of("type", "object", "rule", "lives"))
+                .build();
+        Map<String, Object> livesAboveMax = Map.of("initial_lives", 5, "max_lives", 3);
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+        when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.of(global(KEY, 4)));
+        when(parameterValidationService.validate(def, livesAboveMax)).thenReturn(ValidationResult.valid());
+
+        // WHEN
+        ValidationResult result = service.validateCourseOverride(KEY, livesAboveMax);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals("value", result.getErrors().get(0).getField());
+        assertEquals("RULE_VIOLATION", result.getErrors().get(0).getCode());
+        assertTrue(result.getErrors().get(0).getMessage().contains("initial_lives <= max_lives"));
+        assertEquals(4, result.getGlobalVersion());
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride throws not found for a SYSTEM parameter without validating")
+    void validateCourseOverride_systemKey_throwsNotFound() {
+        // GIVEN
+        when(parameterDefinitionRepository.findById(SYSTEM_KEY))
+                .thenReturn(Optional.of(definition(SYSTEM_KEY, "SYSTEM")));
+
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(SYSTEM_KEY, 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(SYSTEM_KEY));
+        verify(parameterValidationService, never()).validate(any(ParameterDefinition.class), any());
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride throws not found for an unknown key")
+    void validateCourseOverride_unknownKey_throwsNotFound() {
+        // GIVEN
+        when(parameterDefinitionRepository.findById("NOPE")).thenReturn(Optional.empty());
+
+        // WHEN
+        Executable call = () -> service.validateCourseOverride("NOPE", 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains("NOPE"));
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride throws not found when key is null")
+    void validateCourseOverride_nullKey_throwsNotFound() {
+        // GIVEN
+        String nullKey = null;
+
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(nullKey, 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        verifyNoInteractions(parameterDefinitionRepository);
+        verifyNoInteractions(globalParameterRepository);
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride throws not found when key is blank")
+    void validateCourseOverride_blankKey_throwsNotFound() {
+        // GIVEN
+        String blankKey = "   ";
+
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(blankKey, 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        verifyNoInteractions(parameterDefinitionRepository);
+        verifyNoInteractions(globalParameterRepository);
+    }
+}

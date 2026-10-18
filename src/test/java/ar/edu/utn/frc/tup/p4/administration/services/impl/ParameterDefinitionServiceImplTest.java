@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.events.ParameterDefinitionCreatedPayloadDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
@@ -10,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +27,7 @@ import org.springframework.http.HttpStatus;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -53,6 +57,9 @@ class ParameterDefinitionServiceImplTest {
     @Mock
     private ParameterValidationService parameterValidationService;
 
+    @Mock
+    private DomainEventOutbox domainEventOutbox;
+
     private ParameterDefinitionServiceImpl service;
 
     @BeforeEach
@@ -61,7 +68,8 @@ class ParameterDefinitionServiceImplTest {
                 parameterDefinitionRepository,
                 globalParameterRepository,
                 globalParameterHistoryRepository,
-                parameterValidationService
+                parameterValidationService,
+                domainEventOutbox
         );
     }
 
@@ -112,6 +120,99 @@ class ParameterDefinitionServiceImplTest {
         verify(parameterDefinitionRepository).save(any(ParameterDefinition.class));
         verify(globalParameterRepository).save(any(GlobalParameter.class));
         verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
+        verify(domainEventOutbox).append(any(OutboxEventRequestDto.class));
+    }
+
+    @Test
+    @DisplayName("createDefinition should append a PARAMETER_DEFINITION_CREATED event keyed by param_key")
+    void createDefinition_validRequest_appendsDefinitionCreatedEventKeyedByParamKey() {
+        // GIVEN
+        ParameterDefinitionRequestDto request = ParameterDefinitionRequestDto.builder()
+                .paramKey("t10.unit.limit")
+                .name("Unit limit")
+                .ownerMicroservice("T10_ROADMAP")
+                .parameterType("COURSE")
+                .valueType("INTEGER")
+                .defaultValue(50)
+                .build();
+        LocalDateTime createdAt = LocalDateTime.of(2026, 10, 16, 12, 0, 0);
+        ParameterDefinition savedEntity = ParameterDefinition.builder()
+                .paramKey("t10.unit.limit")
+                .name("Unit limit")
+                .description("Limit of units")
+                .ownerMicroservice("T10_ROADMAP")
+                .parameterType("COURSE")
+                .valueType("INTEGER")
+                .validationRules(Map.of("min", 1, "max", 500))
+                .defaultValue(50)
+                .status("ACTIVE")
+                .createdAt(createdAt)
+                .createdBy("admin-user")
+                .build();
+        when(parameterDefinitionRepository.existsById("t10.unit.limit")).thenReturn(false);
+        when(parameterDefinitionRepository.save(any(ParameterDefinition.class))).thenReturn(savedEntity);
+        ArgumentCaptor<OutboxEventRequestDto> captor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
+
+        // WHEN
+        service.createDefinition(request, "admin-user");
+
+        // THEN
+        verify(domainEventOutbox).append(captor.capture());
+        OutboxEventRequestDto event = captor.getValue();
+        assertEquals("PARAMETER_DEFINITION_CREATED", event.getEventType());
+        assertEquals("ParameterDefinition", event.getAggregateType());
+        assertEquals("t10.unit.limit", event.getAggregateId());
+        assertEquals("t10.unit.limit", event.getPartitionKey());
+        ParameterDefinitionCreatedPayloadDto payload = (ParameterDefinitionCreatedPayloadDto) event.getPayload();
+        assertEquals("t10.unit.limit", payload.getParamKey());
+        assertEquals("Unit limit", payload.getName());
+        assertEquals("Limit of units", payload.getDescription());
+        assertEquals("T10_ROADMAP", payload.getOwnerMicroservice());
+        assertEquals("COURSE", payload.getParameterType());
+        assertEquals("INTEGER", payload.getValueType());
+        assertEquals(Map.of("min", 1, "max", 500), payload.getValidationRules());
+        assertEquals(50, payload.getDefaultValue());
+        assertEquals("ACTIVE", payload.getStatus());
+        assertEquals(1, payload.getVersion());
+        assertEquals("2026-10-16T12:00:00Z", payload.getCreatedAt());
+        assertEquals("admin-user", payload.getCreatedBy());
+    }
+
+    @Test
+    @DisplayName("createDefinition should propagate the failure when the outbox append fails so the transaction rolls back")
+    void createDefinition_outboxAppendFails_propagatesException() {
+        // GIVEN
+        ParameterDefinitionRequestDto request = ParameterDefinitionRequestDto.builder()
+                .paramKey("t10.unit.limit")
+                .name("Unit limit")
+                .ownerMicroservice("T10_ROADMAP")
+                .parameterType("COURSE")
+                .valueType("INTEGER")
+                .defaultValue(50)
+                .build();
+        ParameterDefinition savedEntity = ParameterDefinition.builder()
+                .paramKey("t10.unit.limit")
+                .name("Unit limit")
+                .ownerMicroservice("T10_ROADMAP")
+                .parameterType("COURSE")
+                .valueType("INTEGER")
+                .defaultValue(50)
+                .status("ACTIVE")
+                .createdAt(LocalDateTime.of(2026, 10, 16, 12, 0, 0))
+                .createdBy("admin-user")
+                .build();
+        when(parameterDefinitionRepository.existsById("t10.unit.limit")).thenReturn(false);
+        when(parameterDefinitionRepository.save(any(ParameterDefinition.class))).thenReturn(savedEntity);
+        doThrow(new IllegalStateException("outbox down")).when(domainEventOutbox).append(any());
+
+        // WHEN
+        IllegalStateException ex = assertThrows(
+                IllegalStateException.class,
+                () -> service.createDefinition(request, "admin-user")
+        );
+
+        // THEN
+        assertEquals("outbox down", ex.getMessage());
     }
 
     @Test
@@ -139,6 +240,37 @@ class ParameterDefinitionServiceImplTest {
         assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
         verify(parameterDefinitionRepository, never()).save(any());
         verify(globalParameterRepository, never()).save(any());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("createDefinition should throw Conflict and emit no event when the key already exists as a global parameter")
+    void createDefinition_keyExistsAsGlobalParameter_throwsConflictWithoutEvent() {
+        // GIVEN
+        ParameterDefinitionRequestDto request = ParameterDefinitionRequestDto.builder()
+                .paramKey("t10.unit.limit")
+                .name("Unit limit")
+                .ownerMicroservice("T10_ROADMAP")
+                .parameterType("COURSE")
+                .valueType("INTEGER")
+                .defaultValue(50)
+                .build();
+
+        when(parameterDefinitionRepository.existsById("t10.unit.limit")).thenReturn(false);
+        when(globalParameterRepository.existsByParamKey("t10.unit.limit")).thenReturn(true);
+
+        // WHEN
+        BackofficeException ex = assertThrows(
+                BackofficeException.class,
+                () -> service.createDefinition(request, "admin-user")
+        );
+
+        // THEN
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        verify(parameterDefinitionRepository, never()).save(any());
+        verify(globalParameterRepository, never()).save(any());
+        verify(globalParameterHistoryRepository, never()).save(any());
+        verify(domainEventOutbox, never()).append(any());
     }
 
     @Test
@@ -167,6 +299,7 @@ class ParameterDefinitionServiceImplTest {
         // THEN
         assertEquals("Value must be positive", ex.getMessage());
         verify(parameterDefinitionRepository, never()).save(any());
+        verify(domainEventOutbox, never()).append(any());
     }
 
     @Test

@@ -19,8 +19,11 @@ import java.util.Optional;
  * Enforces list data type, element boundaries and structural rules like email domains.
  */
 @Component
-public class ArrayValidationStrategy implements ParameterValidationStrategy {
+public final class ArrayValidationStrategy implements ParameterValidationStrategy {
 
+    /**
+     * Default field name for validation error reports.
+     */
     private static final String FIELD_NAME = "value";
 
     @Override
@@ -64,7 +67,7 @@ public class ArrayValidationStrategy implements ParameterValidationStrategy {
         }
 
         String ruleName = String.valueOf(rules.getOrDefault("rule", ""));
-        if ("email_domains".equalsIgnoreCase(ruleName) || "PAR-26".equalsIgnoreCase(paramKey)) {
+        if ("email_domains".equalsIgnoreCase(ruleName)) {
             try {
                 EmailDomainRules.validate(paramKey, value);
             } catch (InvalidParameterValueException ex) {

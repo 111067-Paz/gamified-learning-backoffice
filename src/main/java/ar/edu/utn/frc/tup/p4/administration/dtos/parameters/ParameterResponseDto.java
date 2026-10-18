@@ -86,13 +86,6 @@ public class ParameterResponseDto {
     private String parameterType;
 
     /**
-     * Informative constraints / validation rules of the definition.
-     */
-    @Schema(description = "Informative constraints and validation rules")
-    @JsonProperty("constraints")
-    private Object constraints;
-
-    /**
      * Timestamp of the last update.
      */
     @Schema(description = "Timestamp of the last update")

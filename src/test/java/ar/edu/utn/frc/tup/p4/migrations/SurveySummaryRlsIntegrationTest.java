@@ -36,6 +36,9 @@ class SurveySummaryRlsIntegrationTest {
     /** Role created by V20 for report reads. */
     private static final String RLS_ROLE = "backoffice_rls";
 
+    /** Role created for application writes (non-superuser without BYPASSRLS). */
+    private static final String APP_WRITER_ROLE = "survey_app_writer";
+
     /** Real PostgreSQL instance, same image as the project compose. */
     @Container
     private static final PostgreSQLContainer POSTGRES =
@@ -56,6 +59,13 @@ class SurveySummaryRlsIntegrationTest {
                 .load()
                 .migrate();
         try (Connection connection = openConnection(); Statement statement = connection.createStatement()) {
+            statement.executeUpdate("DO $$ BEGIN "
+                    + "IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '" + APP_WRITER_ROLE + "') THEN "
+                    + "CREATE ROLE " + APP_WRITER_ROLE + " NOLOGIN NOSUPERUSER NOBYPASSRLS; "
+                    + "END IF; END $$");
+            statement.executeUpdate("GRANT USAGE ON SCHEMA reporting TO " + APP_WRITER_ROLE);
+            statement.executeUpdate("GRANT ALL ON TABLE reporting.survey_summary TO " + APP_WRITER_ROLE);
+            statement.executeUpdate("GRANT " + APP_WRITER_ROLE + " TO " + POSTGRES.getUsername());
             statement.executeUpdate("INSERT INTO reporting.survey_summary (course_id, dimension, five_stars) "
                     + "VALUES ('A', 'COURSE', 5), ('A', 'CONTENT', 4), ('B', 'COURSE', 3)");
         }
@@ -169,6 +179,117 @@ class SurveySummaryRlsIntegrationTest {
 
                 // THEN
                 assertTrue(failure.getMessage().contains("permission denied"), failure.getMessage());
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("A non-superuser writer without app.current_course violates RLS on insert")
+    void rls_nonSuperuserWithoutScope_failsUpsertDueToRls() throws SQLException {
+        // GIVEN: transaction running as a non-superuser writer without app.current_course
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement roleStatement = connection.prepareStatement(
+                    "select set_config('role', ?, true)")) {
+                roleStatement.setString(1, APP_WRITER_ROLE);
+                roleStatement.executeQuery().close();
+            }
+            try (Statement statement = connection.createStatement()) {
+
+                // WHEN
+                SQLException failure = assertThrows(SQLException.class, () -> statement.executeUpdate(
+                        "INSERT INTO reporting.survey_summary (course_id, dimension, one_star, two_stars, "
+                                + "three_stars, four_stars, five_stars, abstentions, survey_closed) "
+                                + "VALUES ('C-NO-SCOPE', 'COURSE', 1, 0, 0, 0, 0, 0, false)"));
+
+                // THEN: fails because WITH CHECK policy is not satisfied without course/ALL
+                assertTrue(failure.getMessage().contains("row-level security policy"), failure.getMessage());
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("A non-superuser writer with platform scope ('ALL') succeeds upserting")
+    void rls_nonSuperuserWithPlatformScope_succeedsUpsert() throws SQLException {
+        // GIVEN: transaction running as non-superuser writer with app.current_course set to ALL
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement context = connection.prepareStatement(
+                    "select set_config('app.current_course', 'ALL', true), set_config('role', ?, true)")) {
+                context.setString(1, APP_WRITER_ROLE);
+                context.executeQuery().close();
+            }
+            try (Statement statement = connection.createStatement()) {
+
+                // WHEN: upserting into survey_summary with ON CONFLICT
+                int affected = statement.executeUpdate(
+                        "INSERT INTO reporting.survey_summary (course_id, dimension, one_star, two_stars, "
+                                + "three_stars, four_stars, five_stars, abstentions, survey_closed) "
+                                + "VALUES ('C-ALL-SCOPE', 'COURSE', 0, 0, 0, 0, 1, 0, false) "
+                                + "ON CONFLICT (course_id, dimension) DO UPDATE SET "
+                                + "five_stars = reporting.survey_summary.five_stars + EXCLUDED.five_stars "
+                                + "WHERE reporting.survey_summary.survey_closed = false");
+
+                // THEN
+                assertEquals(1, affected);
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("A non-superuser writer with specific course scope succeeds for that course")
+    void rls_nonSuperuserWithCourseScope_succeedsForSameCourse() throws SQLException {
+        // GIVEN: transaction running as non-superuser writer with app.current_course set to 'C-MATCH'
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement context = connection.prepareStatement(
+                    "select set_config('app.current_course', 'C-MATCH', true), set_config('role', ?, true)")) {
+                context.setString(1, APP_WRITER_ROLE);
+                context.executeQuery().close();
+            }
+            try (Statement statement = connection.createStatement()) {
+
+                // WHEN
+                int affected = statement.executeUpdate(
+                        "INSERT INTO reporting.survey_summary (course_id, dimension, one_star, two_stars, "
+                                + "three_stars, four_stars, five_stars, abstentions, survey_closed) "
+                                + "VALUES ('C-MATCH', 'COURSE', 0, 0, 0, 1, 0, 0, false)");
+
+                // THEN
+                assertEquals(1, affected);
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("A non-superuser writer with specific course scope fails inserting different course")
+    void rls_nonSuperuserWithCourseScope_failsForDifferentCourse() throws SQLException {
+        // GIVEN: transaction running as non-superuser writer with app.current_course set to 'C-DIFF'
+        try (Connection connection = openConnection()) {
+            connection.setAutoCommit(false);
+            try (PreparedStatement context = connection.prepareStatement(
+                    "select set_config('app.current_course', 'C-DIFF', true), set_config('role', ?, true)")) {
+                context.setString(1, APP_WRITER_ROLE);
+                context.executeQuery().close();
+            }
+            try (Statement statement = connection.createStatement()) {
+
+                // WHEN
+                SQLException failure = assertThrows(SQLException.class, () -> statement.executeUpdate(
+                        "INSERT INTO reporting.survey_summary (course_id, dimension, one_star, two_stars, "
+                                + "three_stars, four_stars, five_stars, abstentions, survey_closed) "
+                                + "VALUES ('C-OTHER', 'COURSE', 0, 0, 0, 1, 0, 0, false)"));
+
+                // THEN
+                assertTrue(failure.getMessage().contains("row-level security policy"), failure.getMessage());
             } finally {
                 connection.rollback();
             }
