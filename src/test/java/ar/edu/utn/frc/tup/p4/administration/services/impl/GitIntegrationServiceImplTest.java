@@ -358,6 +358,22 @@ class GitIntegrationServiceImplTest {
     }
 
     @Test
+    @DisplayName("cancelInstallation replaying an already cancelled state throws conflict")
+    void cancelInstallation_replayedState_throwsConflict() {
+        // GIVEN
+        when(stateCodec.hash(STATE)).thenReturn(STATE_HASH);
+        when(flowRepository.cancel(STATE_HASH, NOW)).thenReturn(0);
+
+        // WHEN / THEN
+        BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
+                () -> service.cancelInstallation(STATE));
+
+        assertEquals("The installation state is invalid, expired or already used", thrown.getReason());
+        verify(flowRepository).cancel(STATE_HASH, NOW);
+        verifyNoInteractions(integrationRepository);
+    }
+
+    @Test
     @DisplayName("completeInstallation with a cancelled state throws conflict")
     void completeInstallation_cancelledState_throwsConflict() {
         // GIVEN

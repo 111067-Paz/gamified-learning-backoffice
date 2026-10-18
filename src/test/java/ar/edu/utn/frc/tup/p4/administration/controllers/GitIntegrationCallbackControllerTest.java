@@ -161,6 +161,23 @@ class GitIntegrationCallbackControllerTest {
     }
 
     @Test
+    @DisplayName("A cancellation storage failure redirects with installation_failed and no detail")
+    void callback_cancellationStorageFailure_redirectsFailed() throws Exception {
+        // GIVEN
+        doThrow(new DataIntegrityViolationException("could not execute statement; state=" + STATE))
+                .when(service).cancelInstallation(STATE);
+
+        // WHEN
+        MvcResult result = mockMvc.perform(get(CALLBACK).param("state", STATE))
+                .andExpect(status().isFound())
+                .andReturn();
+
+        // THEN
+        assertRedirectsWith(result, "installation_failed");
+        verify(service).cancelInstallation(STATE);
+    }
+
+    @Test
     @DisplayName("A callback without state is malformed and answers 400")
     void callback_withoutState_returns400() throws Exception {
         // GIVEN
