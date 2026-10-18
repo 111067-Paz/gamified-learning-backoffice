@@ -18,6 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("JsonStructureValidationStrategy Tests")
 class JsonStructureValidationStrategyTest {
 
+    /** Code of a value that breaks a business rule of its key, which the PUT answers with 422. */
+    private static final String BUSINESS_RULE_VIOLATION = "BUSINESS_RULE_VIOLATION";
+
     private JsonStructureValidationStrategy strategy;
 
     @BeforeEach
@@ -294,10 +297,11 @@ class JsonStructureValidationStrategyTest {
         Map<String, Object> toleranceRule = Map.of("rule", "tolerance");
         Map<String, Object> invalidToleranceAvgExceeds = Map.of("average", 25, "dimension", 10);
 
-        // WHEN / THEN: each invalid value is rejected with INVALID_STRUCTURE
+        // WHEN / THEN: the difficulty XP and level curve rules are business rules (BUSINESS_RULE_VIOLATION);
+        // the catalog, lives and tolerance rules keep INVALID_STRUCTURE
         ValidationResult resDiff = strategy.validate("PAR-01", invalidDiffOrder, diffXpRule);
         assertFalse(resDiff.isValid());
-        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, resDiff.getErrors().get(0).getCode());
+        assertEquals(BUSINESS_RULE_VIOLATION, resDiff.getErrors().get(0).getCode());
 
         ValidationResult resCat = strategy.validate("PAR-03", invalidCatalogNegative, catalogRule);
         assertFalse(resCat.isValid());
@@ -305,7 +309,7 @@ class JsonStructureValidationStrategyTest {
 
         ValidationResult resLvl = strategy.validate("PAR-09", invalidLevelFewer, levelCurveRule);
         assertFalse(resLvl.isValid());
-        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, resLvl.getErrors().get(0).getCode());
+        assertEquals(BUSINESS_RULE_VIOLATION, resLvl.getErrors().get(0).getCode());
 
         ValidationResult resLives = strategy.validate("PAR-12", invalidLivesInitialExceeds, livesRule);
         assertFalse(resLives.isValid());
@@ -314,6 +318,40 @@ class JsonStructureValidationStrategyTest {
         ValidationResult resTol = strategy.validate("PAR-14", invalidToleranceAvgExceeds, toleranceRule);
         assertFalse(resTol.isValid());
         assertEquals(ValidationErrorCode.INVALID_STRUCTURE, resTol.getErrors().get(0).getCode());
+    }
+
+    @Test
+    @DisplayName("validate should report a broken business rule of the key with BUSINESS_RULE_VIOLATION")
+    void validate_businessRuleBroken_reportsBusinessRuleViolation() {
+        // GIVEN: two difficulties that grant the same XP, which PAR-01 forbids
+        Map<String, Object> rules = Map.of("rule", "difficulty_xp");
+        Map<String, Object> repeatedXp = Map.of("easy", 100, "medium", 100, "hard", 500);
+
+        // WHEN
+        ValidationResult result = strategy.validate("PAR-01", repeatedXp, rules);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(BUSINESS_RULE_VIOLATION, result.getErrors().get(0).getCode());
+        assertEquals("value", result.getErrors().get(0).getField());
+        assertEquals("XP values for PAR-01 must be different for each difficulty",
+                result.getErrors().get(0).getMessage());
+    }
+
+    @Test
+    @DisplayName("validate should keep INVALID_STRUCTURE for a malformed value inside a business rule")
+    void validate_malformedValueInRule_keepsInvalidStructure() {
+        // GIVEN: a difficulty name that does not start with a letter
+        Map<String, Object> rules = Map.of("rule", "difficulty_xp");
+        Map<String, Object> badName = Map.of("1bad", 100);
+
+        // WHEN
+        ValidationResult result = strategy.validate("PAR-01", badName, rules);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(ValidationErrorCode.INVALID_STRUCTURE, result.getErrors().get(0).getCode());
     }
 }
 

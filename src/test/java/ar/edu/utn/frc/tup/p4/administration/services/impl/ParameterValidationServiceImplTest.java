@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -38,6 +39,9 @@ class ParameterValidationServiceImplTest {
 
     @Mock
     private ParameterDefinitionRepository repository;
+
+    /** Code of a value that breaks a business rule of its key, which the PUT answers with 422. */
+    private static final String BUSINESS_RULE_VIOLATION = "BUSINESS_RULE_VIOLATION";
 
     private ParameterValidationServiceImpl service;
 
@@ -177,6 +181,54 @@ class ParameterValidationServiceImplTest {
 
         // THEN
         assertEquals("Out of bounds", ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("validateOrThrow(definition, value) should throw BusinessRuleViolationException when a business rule fails")
+    void validateOrThrow_businessRuleViolationError_throwsBusinessRuleViolation() {
+        // GIVEN
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-01")
+                .valueType("OBJECT")
+                .build();
+
+        ValidationError error = new ValidationError("value", BUSINESS_RULE_VIOLATION, "XP values must increase");
+        when(strategy.supports("OBJECT")).thenReturn(true);
+        when(strategy.validate(eq("PAR-01"), eq(500), any())).thenReturn(ValidationResult.invalid(error));
+
+        // WHEN
+        BusinessRuleViolationException ex = assertThrows(
+                BusinessRuleViolationException.class,
+                () -> service.validateOrThrow(definition, 500)
+        );
+
+        // THEN
+        assertEquals("XP values must increase", ex.getReason());
+    }
+
+    @Test
+    @DisplayName("validateOrThrow(key, value) should throw BusinessRuleViolationException when a business rule fails")
+    void validateOrThrowByKey_businessRuleViolationError_throwsBusinessRuleViolation() {
+        // GIVEN
+        String key = "PAR-09";
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key)
+                .valueType("OBJECT")
+                .build();
+
+        ValidationError error = new ValidationError("value", BUSINESS_RULE_VIOLATION, "Level curve needs ten levels");
+        when(repository.findById(key)).thenReturn(Optional.of(definition));
+        when(strategy.supports("OBJECT")).thenReturn(true);
+        when(strategy.validate(eq(key), eq(9), any())).thenReturn(ValidationResult.invalid(error));
+
+        // WHEN
+        BusinessRuleViolationException ex = assertThrows(
+                BusinessRuleViolationException.class,
+                () -> service.validateOrThrow(key, 9)
+        );
+
+        // THEN
+        assertEquals("Level curve needs ten levels", ex.getReason());
     }
 
     @Test

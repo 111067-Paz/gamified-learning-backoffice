@@ -61,7 +61,13 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
         if (!ruleName.isBlank()) {
             try {
                 StructureRules.validateByRule(ruleName, paramKey, value);
-            } catch (InvalidParameterValueException | BusinessRuleViolationException ex) {
+            } catch (BusinessRuleViolationException ex) {
+                // getReason() is the plain text; getMessage() adds the status
+                errors.add(new ValidationError(
+                        FIELD_NAME,
+                        ValidationErrorCode.BUSINESS_RULE_VIOLATION,
+                        ex.getReason()));
+            } catch (InvalidParameterValueException ex) {
                 errors.add(new ValidationError(
                         FIELD_NAME,
                         ValidationErrorCode.INVALID_STRUCTURE,

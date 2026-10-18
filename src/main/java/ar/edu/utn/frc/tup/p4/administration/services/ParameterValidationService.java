@@ -34,18 +34,19 @@ public interface ParameterValidationService {
      *
      * @param definition parameter definition containing metadata and validation rules
      * @param value candidate value to validate
-     * @throws InvalidParameterValueException if the value violates rules
+     * @throws InvalidParameterValueException if the value is malformed (400)
+     * @throws BusinessRuleViolationException if a business rule fails (422)
      */
     void validateOrThrow(ParameterDefinition definition, Object value);
 
     /**
-     * Validates a candidate value by looking up the parameter definition by key, throwing an exception if invalid.
-     * Used by administrative write endpoints (POST/PUT).
+     * Looks the definition up by key, then validates and throws if invalid.
      *
      * @param paramKey parameter identifier
      * @param value candidate value to validate
      * @throws ParameterNotFoundException if the definition does not exist
-     * @throws InvalidParameterValueException if the value violates rules
+     * @throws InvalidParameterValueException if the value is malformed (400)
+     * @throws BusinessRuleViolationException if a business rule fails (422)
      */
     void validateOrThrow(String paramKey, Object value);
 }
