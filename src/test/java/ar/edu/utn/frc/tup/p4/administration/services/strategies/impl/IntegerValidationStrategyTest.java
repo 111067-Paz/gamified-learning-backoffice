@@ -114,7 +114,7 @@ class IntegerValidationStrategyTest {
         assertFalse(result.isValid());
         assertEquals(1, result.getErrors().size());
         assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
-        assertTrue(result.getErrors().get(0).getMessage().contains("must be an integer, got string"));
+        assertTrue(result.getErrors().get(0).getMessage().contains("must be an integer number, got: String"));
     }
 
     @Test
