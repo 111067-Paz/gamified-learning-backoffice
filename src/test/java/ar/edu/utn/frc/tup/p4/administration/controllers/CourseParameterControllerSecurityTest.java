@@ -34,6 +34,7 @@ import static org.mockito.Mockito.when;
  * Tests method security (@PreAuthorize) for {@link CourseParameterController} (S3-05).
  */
 @Tag("security")
+@Tag("unit")
 @SpringJUnitConfig(CourseParameterControllerSecurityTest.TestConfig.class)
 class CourseParameterControllerSecurityTest {
 
