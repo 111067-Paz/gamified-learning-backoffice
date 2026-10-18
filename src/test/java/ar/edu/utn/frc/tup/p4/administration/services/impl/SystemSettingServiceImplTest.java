@@ -257,6 +257,25 @@ class SystemSettingServiceImplTest {
     }
 
     @Test
+    @DisplayName("update accepts an actor id exactly as long as updated_by")
+    void update_actorAtMaxLength_storesActor() {
+        // GIVEN
+        String actorId = "a".repeat(SystemSettingServiceImpl.ACTOR_MAX_LENGTH);
+        SystemSetting current = setting("SYS-01", "es", SystemSetting.TYPE_TEXT);
+        when(repository.findById("SYS-01")).thenReturn(Optional.of(current));
+        when(repository.saveAndFlush(current)).thenReturn(current);
+
+        // WHEN
+        service.update("SYS-01", "en", actorId);
+
+        // THEN
+        assertEquals(actorId, current.getUpdatedBy());
+        ArgumentCaptor<AdministrativeAuditEventDto> event = ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
+        verify(auditPublisher).publish(event.capture());
+        assertEquals(actorId, event.getValue().getActorId());
+    }
+
+    @Test
     @DisplayName("update stores and audits the actor id without surrounding blanks")
     void update_paddedActor_storesTrimmedActor() {
         // GIVEN
