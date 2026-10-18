@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterReposito
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -69,6 +70,11 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     private final AdministrativeAuditPublisher administrativeAuditPublisher;
 
     /**
+     * Checks a new value against the definition of its key (SL-02).
+     */
+    private final ParameterValidationService parameterValidationService;
+
+    /**
      * Returns the full catalog of active global parameters.
      *
      * @return list of DTOs with the current parameters
@@ -114,7 +120,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
         // Whole decimals (1000.0) are written as integers before the checks.
         Object newValue = ParameterValueRules.normalize(key, request.getValue());
-        ParameterValueRules.validate(key, newValue);
+        parameterValidationService.validateOrThrow(key, newValue);
 
         Object previousValue = parameter.getValue();
 

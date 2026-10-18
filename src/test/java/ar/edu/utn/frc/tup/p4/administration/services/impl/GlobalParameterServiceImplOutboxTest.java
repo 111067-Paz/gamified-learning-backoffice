@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryR
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,8 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -50,6 +53,9 @@ class GlobalParameterServiceImplOutboxTest {
 
     @Mock
     private AdministrativeAuditPublisher administrativeAuditPublisher;
+
+    @Mock
+    private ParameterValidationService parameterValidationService;
 
     @Mock
     private GlobalParameterMapper parameterMapper;
@@ -170,6 +176,8 @@ class GlobalParameterServiceImplOutboxTest {
                 .build();
         when(idempotencyKeyGuard.findCached("idem-5")).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey("PAR-18")).thenReturn(Optional.of(param18));
+        doThrow(new InvalidParameterValueException("Value out of range"))
+                .when(parameterValidationService).validateOrThrow(eq("PAR-18"), any());
 
         // WHEN & THEN
         assertThrows(InvalidParameterValueException.class,

@@ -232,7 +232,7 @@ class GlobalParameterServiceIntegrationTest {
         // THEN the domain validation rejects the value
         assertThat(thrown)
                 .isInstanceOf(InvalidParameterValueException.class)
-                .hasMessageContaining("must be an integer greater than 0");
+                .hasMessageContaining("PAR-13");
     }
 
     /**
