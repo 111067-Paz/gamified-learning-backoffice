@@ -53,19 +53,14 @@ public final class DecimalValidationStrategy implements ParameterValidationStrat
         Map<String, Object> rules = StrategyValidationHelper.asMap(validationRules);
 
         Optional<Double> minOpt = StrategyValidationHelper.extractDouble(rules, "min");
-        if (minOpt.isPresent() && decimalValue.compareTo(BigDecimal.valueOf(minOpt.get())) < 0) {
-            errors.add(new ValidationError(
-                    FIELD_NAME,
-                    ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " must be greater than or equal to " + minOpt.get()));
-        }
-
         Optional<Double> maxOpt = StrategyValidationHelper.extractDouble(rules, "max");
-        if (maxOpt.isPresent() && decimalValue.compareTo(BigDecimal.valueOf(maxOpt.get())) > 0) {
+        boolean belowMin = minOpt.isPresent() && decimalValue.compareTo(BigDecimal.valueOf(minOpt.get())) < 0;
+        boolean aboveMax = maxOpt.isPresent() && decimalValue.compareTo(BigDecimal.valueOf(maxOpt.get())) > 0;
+        if (belowMin || aboveMax) {
             errors.add(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " must be less than or equal to " + maxOpt.get()));
+                    rangeMessage(paramKey, rules)));
         }
 
         Optional<Long> maxScaleOpt = StrategyValidationHelper.extractLong(rules, "scale");
@@ -77,6 +72,19 @@ public final class DecimalValidationStrategy implements ParameterValidationStrat
         }
 
         return errors.isEmpty() ? ValidationResult.valid() : ValidationResult.invalid(errors);
+    }
+
+    private static String rangeMessage(String paramKey, Map<String, Object> rules) {
+        Optional<Double> min = StrategyValidationHelper.extractDouble(rules, "min");
+        Optional<Double> max = StrategyValidationHelper.extractDouble(rules, "max");
+        String prefix = "Value for " + paramKey + " must be a number ";
+        if (min.isPresent() && max.isPresent()) {
+            return prefix + "between " + min.get() + " and " + max.get();
+        }
+        if (min.isPresent()) {
+            return prefix + "greater than or equal to " + min.get();
+        }
+        return prefix + "less than or equal to " + max.orElseThrow();
     }
 
     private BigDecimal extractDecimal(String paramKey, Object value) {

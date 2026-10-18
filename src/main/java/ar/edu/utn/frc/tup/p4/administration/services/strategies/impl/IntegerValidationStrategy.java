@@ -7,8 +7,6 @@ import ar.edu.utn.frc.tup.p4.administration.services.strategies.StrategyValidati
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -38,48 +36,62 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
                     "Parameter value cannot be null for " + paramKey));
         }
 
+        Map<String, Object> rules = StrategyValidationHelper.asMap(validationRules);
+
         Long actualNumber;
         try {
-            actualNumber = extractWholeNumber(paramKey, value);
+            actualNumber = extractWholeNumber(paramKey, value, rules);
         } catch (NumberExtractionException e) {
             return ValidationResult.invalid(new ValidationError(FIELD_NAME, e.getErrorCode(), e.getMessage()));
         }
 
-        List<ValidationError> errors = new ArrayList<>();
-        Map<String, Object> rules = StrategyValidationHelper.asMap(validationRules);
-
         Optional<Long> minOpt = StrategyValidationHelper.extractLong(rules, "min");
-        if (minOpt.isPresent() && actualNumber < minOpt.get()) {
-            errors.add(new ValidationError(
-                    FIELD_NAME,
-                    ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " must be greater than or equal to " + minOpt.get()));
-        }
-
         Optional<Long> maxOpt = StrategyValidationHelper.extractLong(rules, "max");
-        if (maxOpt.isPresent() && actualNumber > maxOpt.get()) {
-            errors.add(new ValidationError(
+        boolean belowMin = minOpt.isPresent() && actualNumber < minOpt.get();
+        boolean aboveMax = maxOpt.isPresent() && actualNumber > maxOpt.get();
+        if (belowMin || aboveMax) {
+            return ValidationResult.invalid(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " must be less than or equal to " + maxOpt.get()));
+                    rangeMessage(paramKey, rules)));
         }
-
-        return errors.isEmpty() ? ValidationResult.valid() : ValidationResult.invalid(errors);
+        return ValidationResult.valid();
     }
 
-    private Long extractWholeNumber(String paramKey, Object value) {
+    private Long extractWholeNumber(String paramKey, Object value, Map<String, Object> rules) {
         if (value instanceof Number number) {
             double doubleVal = number.doubleValue();
             if (Double.isNaN(doubleVal) || Double.isInfinite(doubleVal) || doubleVal != Math.floor(doubleVal)) {
                 throw new NumberExtractionException(
                         ValidationErrorCode.NOT_WHOLE_NUMBER,
-                        "Value for " + paramKey + " must be a whole integer number, got: " + value);
+                        hasBounds(rules)
+                                ? rangeMessage(paramKey, rules)
+                                : "Value for " + paramKey + " must be a whole integer number, got: " + value);
             }
             return number.longValue();
         }
         throw new NumberExtractionException(
                 ValidationErrorCode.WRONG_TYPE,
                 "Value for " + paramKey + " must be an integer number, got: " + value.getClass().getSimpleName());
+    }
+
+    private static boolean hasBounds(Map<String, Object> rules) {
+        return StrategyValidationHelper.extractLong(rules, "min").isPresent()
+                || StrategyValidationHelper.extractLong(rules, "max").isPresent();
+    }
+
+    // The same text tells a value out of range and one that is not whole.
+    private static String rangeMessage(String paramKey, Map<String, Object> rules) {
+        Optional<Long> min = StrategyValidationHelper.extractLong(rules, "min");
+        Optional<Long> max = StrategyValidationHelper.extractLong(rules, "max");
+        String prefix = "Value for " + paramKey + " must be an integer ";
+        if (min.isPresent() && max.isPresent()) {
+            return prefix + "between " + min.get() + " and " + max.get();
+        }
+        if (min.isPresent()) {
+            return prefix + "greater than or equal to " + min.get();
+        }
+        return prefix + "less than or equal to " + max.orElseThrow();
     }
 
     private static final class NumberExtractionException extends RuntimeException {
