@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
@@ -59,4 +60,12 @@ public interface AlertEvaluatorService {
      * @return list of processed alerts
      */
     List<AlertResponseDto> evaluateAll();
+
+    /**
+     * Dispatches pedagogical notices to affected students (S3-28).
+     * @param alertId alert identifier
+     * @param request optional request with student IDs and reason
+     * @return updated alert response
+     */
+    AlertResponseDto notifyAlert(UUID alertId, AlertNotificationRequestDto request);
 }

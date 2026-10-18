@@ -29,6 +29,13 @@ public final class SecurityExpressions {
     public static final String PARAMETER_READER_SERVICES = "hasRole('MS')"
             + " and hasAnyAuthority('backoffice.parameters.read','SCOPE_READ_PARAMS')";
 
+    /**
+     * Practicos resolving the global Git integration: a service (role MS) holding
+     * the platform bare scope. The audience is validated by the Gateway.
+     */
+    public static final String GIT_GLOBAL_REPOSITORY_READER =
+            "hasRole('MS') and hasAuthority('backoffice.git.global-repository.read')";
+
     /** Constants holder: it must not be instantiated. */
     private SecurityExpressions() {
     }
