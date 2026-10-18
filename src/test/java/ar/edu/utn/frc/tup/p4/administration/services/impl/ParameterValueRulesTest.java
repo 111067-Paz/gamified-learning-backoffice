@@ -161,17 +161,6 @@ class ParameterValueRulesTest {
     }
 
     @Test
-    @DisplayName("ValueRulesSupport rejects a non-numeric scalar")
-    void valueRulesSupport_requireNumericNonNumber_throwsNumericMessage() {
-        // WHEN a text value is read as a number
-        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
-                () -> ValueRulesSupport.requireNumeric("PAR-23", "15"));
-
-        // THEN the data type is reported
-        assertEquals("Data type for PAR-23 must be numeric", exception.getMessage());
-    }
-
-    @Test
     @DisplayName("ValueRulesSupport rejects a null, empty or non-map snapshot")
     void valueRulesSupport_requireObjectOfNumbersInvalidShape_throwsFormatMessage() {
         // GIVEN the shared expected message

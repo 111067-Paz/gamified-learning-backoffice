@@ -58,8 +58,15 @@ final class ParameterRulesByKey {
         }
     }
 
+    private static double requireNumeric(String key, Object value) {
+        if (value instanceof Number number) {
+            return number.doubleValue();
+        }
+        throw new InvalidParameterValueException("Data type for " + key + " must be numeric");
+    }
+
     private static void validatePercentage(String key, Object value) {
-        double num = ValueRulesSupport.requireNumeric(key, value);
+        double num = requireNumeric(key, value);
         if (num < 0 || num > ValueRulesSupport.MAX_PERCENTAGE || num != Math.floor(num)) {
             throw new InvalidParameterValueException(
                     ValueRulesSupport.VALUE_FOR + key + " must be an integer percentage between 0 and 100");
@@ -67,7 +74,7 @@ final class ParameterRulesByKey {
     }
 
     private static void validatePositiveInteger(String key, Object value) {
-        double num = ValueRulesSupport.requireNumeric(key, value);
+        double num = requireNumeric(key, value);
         if (num <= 0 || num > Integer.MAX_VALUE || num != Math.floor(num)) {
             throw new InvalidParameterValueException(
                     ValueRulesSupport.VALUE_FOR + key + " must be an integer greater than 0");
@@ -75,7 +82,7 @@ final class ParameterRulesByKey {
     }
 
     private static void validateIntegerRange(String key, Object value, int min, int max) {
-        double num = ValueRulesSupport.requireNumeric(key, value);
+        double num = requireNumeric(key, value);
         if (num < min || num > max || num != Math.floor(num)) {
             throw new InvalidParameterValueException(
                     ValueRulesSupport.VALUE_FOR + key + " must be an integer between " + min + " and " + max);
