@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.CohortLivesConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.LivesConfigSource;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.TeacherPanelService;
@@ -163,5 +165,27 @@ class TeacherPanelControllerTest {
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.status").value(500));
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/courses/{courseId}/teacher writes the cohort lives config in snake_case")
+    void getTeacherPanel_livesConfig_serializesSnakeCaseObject() throws Exception {
+        // GIVEN
+        TeacherPanelResponseDto responseDto = TeacherPanelResponseDto.builder()
+                .courseId(COURSE_ID)
+                .livesConfig(CohortLivesConfigDto.builder()
+                        .initialLives(3).maxLives(5).source(LivesConfigSource.GLOBAL).build())
+                .build();
+        when(teacherPanelService.getTeacherPanel(COURSE_ID)).thenReturn(responseDto);
+
+        // WHEN / THEN
+        mockMvc.perform(get("/api/backoffice/reports/courses/{courseId}/teacher", COURSE_ID)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lives_config.initial_lives").value(3))
+                .andExpect(jsonPath("$.lives_config.max_lives").value(5))
+                .andExpect(jsonPath("$.lives_config.source").value("GLOBAL"))
+                .andExpect(jsonPath("$.livesConfig").doesNotExist())
+                .andExpect(jsonPath("$.lives_config.maxLives").doesNotExist());
     }
 }

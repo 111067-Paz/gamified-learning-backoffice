@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionHealthStatus;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
@@ -13,13 +14,16 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.math.BigDecimal;
 import java.util.List;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import org.junit.jupiter.api.Tag;
@@ -65,6 +69,26 @@ class IngestionReportControllerTest {
                 .andExpect(jsonPath("$[0].dead_lettered").value(0))
                 .andExpect(jsonPath("$[0].stale").value(true))
                 .andExpect(jsonPath("$[0].threshold_minutes").value(15));
+    }
+
+    @Test
+    @DisplayName("GET /health/freshness writes the health fields in snake_case")
+    void findFreshness_healthFields_areWrittenInSnakeCase() throws Exception {
+        // GIVEN
+        when(ingestionStatsQuery.findAllSourceStats()).thenReturn(List.of(SourceIngestionStatsDto.builder()
+                .sourceTeam("T03").eventsProcessed(8).deadLettered(2).stale(false)
+                .minutesSinceLastEvent(1L).thresholdMinutes(15).eventsLastHour(42)
+                .errorRatio(new BigDecimal("0.2000")).healthStatus(IngestionHealthStatus.DEGRADED).build()));
+
+        // WHEN / THEN
+        mockMvc.perform(get("/api/reports/health/freshness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].events_last_hour").value(42))
+                .andExpect(content().string(containsString("\"error_ratio\":0.2000")))
+                .andExpect(jsonPath("$[0].health_status").value("DEGRADED"))
+                .andExpect(jsonPath("$[0].eventsLastHour").doesNotExist())
+                .andExpect(jsonPath("$[0].errorRatio").doesNotExist())
+                .andExpect(jsonPath("$[0].healthStatus").doesNotExist());
     }
 
     @Test
