@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.events.ParameterDefinitionCreatedPayloadDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
@@ -9,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
@@ -19,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 /**
@@ -27,6 +31,15 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class ParameterDefinitionServiceImpl implements ParameterDefinitionService {
+
+    /** Event type announced when a definition is created (S3-04). */
+    public static final String DEFINITION_CREATED_EVENT_TYPE = "PARAMETER_DEFINITION_CREATED";
+
+    /** Aggregate type stored in the outbox row of the definition events. */
+    public static final String AGGREGATE_TYPE = "ParameterDefinition";
+
+    /** Version of the parameter value on creation. */
+    private static final int INITIAL_VERSION = 1;
 
     /**
      * Repository for accessing parameter definitions metadata.
@@ -49,6 +62,11 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     private final ParameterValidationService parameterValidationService;
 
     /**
+     * Transactional outbox for the definition-created event.
+     */
+    private final DomainEventOutbox domainEventOutbox;
+
+    /**
      * {@inheritDoc}
      */
     @Override
@@ -56,7 +74,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     public ParameterDefinitionResponseDto createDefinition(ParameterDefinitionRequestDto request, String actorId) {
         String key = request.getParamKey().trim();
 
-        if (parameterDefinitionRepository.existsById(key)) {
+        if (parameterDefinitionRepository.existsById(key) || globalParameterRepository.existsByParamKey(key)) {
             throw new BackofficeException(HttpStatus.CONFLICT, "Parameter definition already exists: " + key);
         }
 
@@ -81,33 +99,33 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
 
         ParameterDefinition saved = parameterDefinitionRepository.save(transientDef);
 
-        // Keep runtime global_parameter table and its immutable history synchronized with new definition
-        if (!globalParameterRepository.existsByParamKey(key)) {
-            GlobalParameter globalParam = GlobalParameter.builder()
-                    .paramKey(key)
-                    .name(saved.getName())
-                    .description(saved.getDescription())
-                    .value(saved.getDefaultValue())
-                    .version(1)
-                    .status("CONFIRMED")
-                    .valueType(saved.getValueType())
-                    .consumers(extractShortConsumer(saved.getOwnerMicroservice()))
-                    .parameterType(saved.getParameterType())
-                    .updatedBy(saved.getCreatedBy())
-                    .updatedAt(saved.getCreatedAt())
-                    .build();
-            globalParameterRepository.save(globalParam);
+        // Keep global_parameter and its history in sync with the new definition
+        GlobalParameter globalParam = GlobalParameter.builder()
+                .paramKey(key)
+                .name(saved.getName())
+                .description(saved.getDescription())
+                .value(saved.getDefaultValue())
+                .version(INITIAL_VERSION)
+                .status("CONFIRMED")
+                .valueType(saved.getValueType())
+                .consumers(extractShortConsumer(saved.getOwnerMicroservice()))
+                .parameterType(saved.getParameterType())
+                .updatedBy(saved.getCreatedBy())
+                .updatedAt(saved.getCreatedAt())
+                .build();
+        globalParameterRepository.save(globalParam);
 
-            GlobalParameterHistory initialHistory = GlobalParameterHistory.builder()
-                    .paramKey(key)
-                    .value(saved.getDefaultValue())
-                    .version(1)
-                    .reason("Initial dynamic parameter definition creation")
-                    .updatedBy(saved.getCreatedBy())
-                    .updatedAt(saved.getCreatedAt())
-                    .build();
-            globalParameterHistoryRepository.save(initialHistory);
-        }
+        GlobalParameterHistory initialHistory = GlobalParameterHistory.builder()
+                .paramKey(key)
+                .value(saved.getDefaultValue())
+                .version(INITIAL_VERSION)
+                .reason("Initial dynamic parameter definition creation")
+                .updatedBy(saved.getCreatedBy())
+                .updatedAt(saved.getCreatedAt())
+                .build();
+        globalParameterHistoryRepository.save(initialHistory);
+
+        appendDefinitionCreatedEvent(saved);
 
         return mapToDto(saved);
     }
@@ -132,6 +150,37 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
         return mapToDto(definition);
+    }
+
+    /**
+     * Stores the PARAMETER_DEFINITION_CREATED event in the outbox, inside the
+     * creation transaction, keyed by the parameter key.
+     *
+     * @param saved definition just persisted
+     */
+    private void appendDefinitionCreatedEvent(ParameterDefinition saved) {
+        ParameterDefinitionCreatedPayloadDto payload = ParameterDefinitionCreatedPayloadDto.builder()
+                .paramKey(saved.getParamKey())
+                .name(saved.getName())
+                .description(saved.getDescription())
+                .ownerMicroservice(saved.getOwnerMicroservice())
+                .parameterType(saved.getParameterType())
+                .valueType(saved.getValueType())
+                .validationRules(saved.getValidationRules())
+                .defaultValue(saved.getDefaultValue())
+                .status(saved.getStatus())
+                .version(INITIAL_VERSION)
+                .createdAt(saved.getCreatedAt().truncatedTo(ChronoUnit.SECONDS).toInstant(ZoneOffset.UTC).toString())
+                .createdBy(saved.getCreatedBy())
+                .build();
+
+        domainEventOutbox.append(OutboxEventRequestDto.builder()
+                .aggregateType(AGGREGATE_TYPE)
+                .aggregateId(saved.getParamKey())
+                .partitionKey(saved.getParamKey())
+                .eventType(DEFINITION_CREATED_EVENT_TYPE)
+                .payload(payload)
+                .build());
     }
 
     private String extractShortConsumer(String owner) {
