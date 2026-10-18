@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.SurveyCounts;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -12,6 +13,8 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+
+import java.util.UUID;
 
 /**
  * Survey aggregate of one course and dimension behind the CSAT KPIs (HU13).
@@ -43,6 +46,10 @@ public class SurveySummary {
     @Column(name = "dimension", nullable = false, updatable = false, length = DIMENSION_LENGTH)
     private SurveyDimension dimension;
 
+    /** Organization that owns the course survey aggregate. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+
     /** Answers with 1 star. */
     @Column(name = "one_star", nullable = false)
     private int oneStar;
@@ -70,6 +77,25 @@ public class SurveySummary {
     /** Whether the survey ended and no more answers will come. */
     @Column(name = "survey_closed", nullable = false)
     private boolean surveyClosed;
+
+    /**
+     * Compatibility constructor for survey aggregates created before organization context existed.
+     *
+     * @param courseId course identifier
+     * @param dimension survey dimension
+     * @param oneStar one-star answer count
+     * @param twoStars two-star answer count
+     * @param threeStars three-star answer count
+     * @param fourStars four-star answer count
+     * @param fiveStars five-star answer count
+     * @param abstentions abstention count
+     * @param surveyClosed whether the survey is closed
+     */
+    public SurveySummary(String courseId, SurveyDimension dimension, int oneStar, int twoStars,
+                         int threeStars, int fourStars, int fiveStars, int abstentions, boolean surveyClosed) {
+        this(courseId, dimension, OrganizationContext.TUP_ORGANIZATION_ID, oneStar, twoStars, threeStars,
+                fourStars, fiveStars, abstentions, surveyClosed);
+    }
 
     /**
      * Turns the stored counts into the input of the KPI calculation.

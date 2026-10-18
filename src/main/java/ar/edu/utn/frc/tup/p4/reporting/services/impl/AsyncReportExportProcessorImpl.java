@@ -70,6 +70,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
         // 1. Mark as PROCESSING in a short, isolated transaction
         final ExportJob job = tx.execute(status -> {
+            tenantContext.applySystemScope();
             final Optional<ExportJob> optionalJob = exportJobRepository.findById(jobId);
             if (optionalJob.isEmpty()) {
                 return null;
@@ -97,6 +98,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
             // 3. Atomically persist completed status, binary content, and domain outbox event
             tx.executeWithoutResult(status -> {
+                tenantContext.applySystemScope();
                 final ExportJob completedJob = exportJobRepository.findById(jobId).orElse(job);
                 completedJob.setFileContent(csvBytes);
                 completedJob.setFileName(fileName);
@@ -110,6 +112,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
             log.error("Failed to execute background export job {}", jobId, ex);
             try {
                 tx.executeWithoutResult(status -> {
+                    tenantContext.applySystemScope();
                     final ExportJob failedJob = exportJobRepository.findById(jobId).orElse(job);
                     failedJob.setStatus(ExportStatus.FAILED);
                     failedJob.setErrorMessage(ex.getMessage());
@@ -129,8 +132,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         final TransactionTemplate readTx = new TransactionTemplate(transactionManager);
         readTx.setReadOnly(true);
         final ReportScope scope = job.getCourseId() != null
-                ? ReportScope.ofCourse(job.getCourseId())
-                : ReportScope.all();
+                ? ReportScope.forCourse(job.getCourseId(), job.getOrganizationId())
+                : ReportScope.forOrganization(job.getOrganizationId());
         return readTx.execute(status -> {
             tenantContext.apply(scope);
             return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), timestamp);
@@ -142,6 +145,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .studentId(job.getRequesterId())
                 .exportId(job.getId())
                 .requesterId(job.getRequesterId())
+                .organizationId(job.getOrganizationId())
                 .courseId(job.getCourseId())
                 .exportType(job.getFormat().name())
                 .fileUrl(job.getDownloadUrl())
@@ -157,6 +161,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .eventType("EXPORT_READY")
                 .payload(payload)
                 .topic(notificationProperties.getTopic())
+                .organizationId(job.getOrganizationId())
                 .build());
 
         log.info("Published EXPORT_READY outbox event for exportId {}", job.getId());

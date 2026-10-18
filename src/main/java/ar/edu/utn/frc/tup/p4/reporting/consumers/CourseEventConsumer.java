@@ -39,6 +39,12 @@ public class CourseEventConsumer {
     /** JSON mapper used to parse the typed envelope. */
     private final ObjectMapper objectMapper;
 
+    /** Resolves the event organization from the envelope and Kafka metadata. */
+    private final KafkaOrganizationResolver organizationResolver;
+
+    /** Rejects course identifiers that were already attributed to another organization. */
+    private final CourseOrganizationGuard courseOrganizationGuard;
+
     /** Idempotency registry used to discard duplicate events (US-08 T3). */
     private final ProcessedEventRegistry processedEventRegistry;
 
@@ -71,6 +77,17 @@ public class CourseEventConsumer {
             return;
         }
 
+        try {
+            envelope = envelope.withOrganizationId(organizationResolver.resolve(envelope, record));
+        } catch (IllegalArgumentException exception) {
+            log.error("Invalid organization context on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "event organization does not match its trusted context");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
         String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
@@ -82,7 +99,17 @@ public class CourseEventConsumer {
             return;
         }
 
-        if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), CONSUMER_NAME)) {
+        if (record.key() == null || !courseOrganizationGuard.registerCourse(record.key(), envelope.organizationId())) {
+            log.error("Course event organization conflicts with its stored course ownership on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "course event organization does not match the stored course organization");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
+        if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, eventType,
+                record.topic(), CONSUMER_NAME)) {
             log.debug("Discarded duplicate courses.events eventId={}", eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;

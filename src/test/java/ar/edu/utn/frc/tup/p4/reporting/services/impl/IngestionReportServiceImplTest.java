@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
@@ -17,6 +18,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -54,8 +59,37 @@ class IngestionReportServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        RequestContextHolder.resetRequestAttributes();
         service = new IngestionReportServiceImpl(
                 ingestionCounterRepository, ingestedEventRepository, globalParameterService, new ModelMapper());
+    }
+
+    @Test
+    @DisplayName("Organization users cannot read platform ingestion counters")
+    void findAllSourceStats_organizationContext_isDenied() {
+        // GIVEN
+        setOrganizationContext();
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> service.findAllSourceStats());
+        verifyNoInteractions(ingestionCounterRepository, globalParameterService);
+    }
+
+    @Test
+    @DisplayName("Organization users cannot read platform ingestion events")
+    void findLatestEvents_organizationContext_isDenied() {
+        // GIVEN
+        setOrganizationContext();
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> service.findLatestEvents(null, 50));
+        verifyNoInteractions(ingestedEventRepository);
+    }
+
+    private static void setOrganizationContext() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
     private static IngestionCounter counter(String team, OffsetDateTime lastEventAt) {

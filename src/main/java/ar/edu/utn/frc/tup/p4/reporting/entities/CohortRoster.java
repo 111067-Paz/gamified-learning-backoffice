@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -13,6 +14,7 @@ import lombok.Setter;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.UUID;
 
 /**
  * Student enrollment in a course roster from T02.
@@ -42,6 +44,10 @@ public class CohortRoster {
     @Column(name = "student_id", nullable = false, length = ID_LENGTH)
     private String studentId;
 
+    /** Organization that owns the course roster. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+
     /** Timestamp when the student was enrolled in the course. */
     @Column(name = "enrolled_at", nullable = false)
     private OffsetDateTime enrolledAt;
@@ -55,11 +61,26 @@ public class CohortRoster {
      */
     @PrePersist
     void prePersist() {
+        if (organizationId == null) {
+            organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+        }
         if (enrolledAt == null) {
             enrolledAt = OffsetDateTime.now(ZoneOffset.UTC);
         }
         if (source == null || source.isBlank()) {
             source = "T02_SYNC";
         }
+    }
+
+    /**
+     * Compatibility constructor for roster entries from the TUP-only model.
+     *
+     * @param courseId course identifier
+     * @param studentId student identifier
+     * @param enrolledAt enrollment instant
+     * @param source source system
+     */
+    public CohortRoster(String courseId, String studentId, OffsetDateTime enrolledAt, String source) {
+        this(courseId, studentId, OrganizationContext.TUP_ORGANIZATION_ID, enrolledAt, source);
     }
 }

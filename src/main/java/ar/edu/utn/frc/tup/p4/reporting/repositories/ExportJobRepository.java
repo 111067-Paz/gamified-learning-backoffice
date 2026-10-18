@@ -31,6 +31,15 @@ public interface ExportJobRepository extends JpaRepository<ExportJob, UUID> {
     List<ExportJob> findByRequesterIdOrderByCreatedAtDesc(String requesterId);
 
     /**
+     * Finds a job owned by one organization.
+     *
+     * @param id job UUID
+     * @param organizationId organization UUID
+     * @return the job when it belongs to the organization
+     */
+    Optional<ExportJob> findByIdAndOrganizationId(UUID id, UUID organizationId);
+
+    /**
      * Finds export jobs by status whose expiration is before cutoff.
      *
      * @param status the status to search for
@@ -53,6 +62,22 @@ public interface ExportJobRepository extends JpaRepository<ExportJob, UUID> {
     Optional<ExportJobSummaryProjection> findSummaryById(@Param("id") UUID id);
 
     /**
+     * Retrieves metadata only when the job belongs to the current organization.
+     *
+     * @param id job UUID
+     * @param organizationId organization UUID
+     * @return metadata projection or empty for a missing or foreign job
+     */
+    @Query("SELECT j.id AS id, j.requesterId AS requesterId, j.requesterRole AS requesterRole, "
+            + "j.courseId AS courseId, j.exportType AS exportType, j.format AS format, "
+            + "j.status AS status, j.fileName AS fileName, j.errorMessage AS errorMessage, "
+            + "j.downloadUrl AS downloadUrl, j.expiresAt AS expiresAt, j.createdAt AS createdAt, "
+            + "j.completedAt AS completedAt FROM ExportJob j "
+            + "WHERE j.id = :id AND j.organizationId = :organizationId")
+    Optional<ExportJobSummaryProjection> findSummaryByIdAndOrganizationId(
+            @Param("id") UUID id, @Param("organizationId") UUID organizationId);
+
+    /**
      * Updates job status directly without loading entity.
      *
      * @param id the export job UUID
@@ -71,7 +96,7 @@ public interface ExportJobRepository extends JpaRepository<ExportJob, UUID> {
      * @return number of updated rows
      */
     @Modifying
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     @Query("UPDATE ExportJob j SET j.status = 'EXPIRED', j.fileContent = null WHERE j.id = :id")
     int purgeExpiredJobContent(@Param("id") UUID id);
 

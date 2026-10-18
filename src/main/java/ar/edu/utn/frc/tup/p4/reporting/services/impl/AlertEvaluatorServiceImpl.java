@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
@@ -152,6 +153,12 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     @Override
     public List<AlertResponseDto> evaluateAll() {
         return alertSystemEvaluator.evaluateAll();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public List<AlertResponseDto> evaluateOrganization() {
+        return alertSystemEvaluator.evaluateOrganization(OrganizationContext.requireOrganizationId());
     }
 
     /**

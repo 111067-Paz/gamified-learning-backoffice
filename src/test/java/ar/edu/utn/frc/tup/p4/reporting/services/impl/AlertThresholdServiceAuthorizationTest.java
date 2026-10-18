@@ -1,10 +1,13 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -23,6 +26,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -51,6 +57,8 @@ class AlertThresholdServiceAuthorizationTest {
 
     private static final String COURSE = "CURS-AUTH";
 
+    private static final UUID ORGANIZATION_ID = OrganizationContext.TUP_ORGANIZATION_ID;
+
     /** Message of every denial of ReportScopeResolverImpl; it never says why. */
     private static final String DENIED_MESSAGE = "The report is not available for this course";
 
@@ -59,6 +67,9 @@ class AlertThresholdServiceAuthorizationTest {
 
     @Mock
     private AlertRepository alertRepository;
+
+    @Mock
+    private CourseOrganizationRepository courseOrganizationRepository;
 
     @Mock
     private TeacherMembershipPort teacherMembershipPort;
@@ -70,16 +81,21 @@ class AlertThresholdServiceAuthorizationTest {
 
     @BeforeEach
     void setUp() {
+        RequestContextHolder.resetRequestAttributes();
         service = new AlertThresholdServiceImpl(alertThresholdRepository, alertRepository,
-                new ReportScopeResolverImpl(teacherMembershipPort, tenantContext), new ModelMapper(),
+                courseOrganizationRepository,
+                new ReportScopeResolverImpl(teacherMembershipPort, tenantContext, courseOrganizationRepository),
+                new ModelMapper(),
                 new AlertThresholdValidator());
         // A professor of the course: even then, the administration is ADMIN only.
-        lenient().when(teacherMembershipPort.isMember(COURSE, "usr-professor")).thenReturn(true);
+        lenient().when(teacherMembershipPort.isMember(COURSE, "usr-professor", ORGANIZATION_ID.toString()))
+                .thenReturn(true);
     }
 
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        RequestContextHolder.resetRequestAttributes();
     }
 
     @Test
@@ -168,10 +184,11 @@ class AlertThresholdServiceAuthorizationTest {
     }
 
     @Test
-    @DisplayName("An ADMIN gets the platform scope applied and reaches the repository")
-    void createThreshold_admin_appliesThePlatformScopeAndSaves() {
+    @DisplayName("An organization ADMIN gets their organization scope and reaches the repository")
+    void createThreshold_admin_appliesOrganizationScopeAndSaves() {
         // GIVEN
         authenticateAs("usr-admin", "ROLE_ADMIN");
+        when(courseOrganizationRepository.findById(COURSE)).thenReturn(Optional.of(course(ORGANIZATION_ID)));
         when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(AlertIndicator.FAILURE_RATE,
                 COURSE)).thenReturn(Optional.empty());
         when(alertThresholdRepository.saveAndFlush(any(AlertThreshold.class)))
@@ -181,7 +198,7 @@ class AlertThresholdServiceAuthorizationTest {
         service.createThreshold(request());
 
         // THEN
-        verify(tenantContext).apply(ReportScope.all());
+        verify(tenantContext).apply(ReportScope.forOrganization(ORGANIZATION_ID));
         verify(alertThresholdRepository).saveAndFlush(any(AlertThreshold.class));
     }
 
@@ -196,6 +213,16 @@ class AlertThresholdServiceAuthorizationTest {
     private static void authenticateAs(String userId, String authority) {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 userId, null, List.of(new SimpleGrantedAuthority(authority))));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private static CourseOrganization course(UUID organizationId) {
+        CourseOrganization course = new CourseOrganization();
+        course.setCourseId(COURSE);
+        course.setOrganizationId(organizationId);
+        return course;
     }
 
     private static AlertThresholdRequestDto request() {

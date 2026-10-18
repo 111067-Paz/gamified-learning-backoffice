@@ -1,0 +1,23 @@
+package ar.edu.utn.frc.tup.p4.reporting.repositories;
+
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.util.UUID;
+
+/**
+ * Internal mapping of course identifiers to the organization reported by Courses.
+ */
+@Repository
+public interface CourseOrganizationRepository extends JpaRepository<CourseOrganization, String> {
+
+    /** Inserts the first trusted owner without poisoning the transaction on a concurrent registration. */
+    @Modifying
+    @Query(value = "INSERT INTO reporting.course_organization (course_id, organization_id) "
+            + "VALUES (:courseId, :organizationId) ON CONFLICT (course_id) DO NOTHING", nativeQuery = true)
+    int insertIfAbsent(@Param("courseId") String courseId, @Param("organizationId") UUID organizationId);
+}

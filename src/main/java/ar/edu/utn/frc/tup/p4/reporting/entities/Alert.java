@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -66,6 +67,10 @@ public class Alert {
     @Column(name = "indicator", nullable = false, length = INDICATOR_LENGTH)
     private AlertIndicator indicator;
 
+    /** Organization whose reporting data triggered this alert. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+
     /** Course/cohort where the breach occurred, or null if global. */
     @Column(name = "course_id", length = COURSE_ID_LENGTH)
     private String courseId;
@@ -96,6 +101,9 @@ public class Alert {
      */
     @PrePersist
     void onPrePersist() {
+        if (organizationId == null) {
+            organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+        }
         if (id == null) {
             id = UUID.randomUUID();
         }
@@ -105,5 +113,25 @@ public class Alert {
         if (status == null) {
             status = AlertStatus.ACTIVE;
         }
+    }
+
+    /**
+     * Compatibility constructor for alerts created before organization context existed.
+     *
+     * @param id alert identifier
+     * @param threshold threshold that triggered the alert
+     * @param indicator monitored indicator
+     * @param courseId course identifier, or null for the organization
+     * @param currentValue metric value
+     * @param status alert status
+     * @param triggeredAt trigger instant
+     * @param resolvedAt resolution instant
+     * @param details alert details
+     */
+    public Alert(UUID id, AlertThreshold threshold, AlertIndicator indicator, String courseId,
+                 BigDecimal currentValue, AlertStatus status, OffsetDateTime triggeredAt,
+                 OffsetDateTime resolvedAt, String details) {
+        this(id, threshold, indicator, OrganizationContext.TUP_ORGANIZATION_ID, courseId, currentValue,
+                status, triggeredAt, resolvedAt, details);
     }
 }

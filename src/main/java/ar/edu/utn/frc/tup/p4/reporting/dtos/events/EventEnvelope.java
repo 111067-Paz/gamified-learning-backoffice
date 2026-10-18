@@ -18,6 +18,7 @@ import java.util.UUID;
  * @param eventVersion contract version; 0 when a legacy producer omits it
  * @param timestamp UTC instant the event was produced
  * @param producer logical name of the producing service
+ * @param organizationId optional organization that owns the event
  * @param payload event-specific data
  * @param <T> payload type
  */
@@ -34,7 +35,35 @@ public record EventEnvelope<T>(
         Instant timestamp,
         @JsonProperty("producer")
         String producer,
+        @JsonProperty("organization_id")
+        UUID organizationId,
         @JsonProperty("payload")
         T payload
 ) {
+
+    /**
+     * Compatibility constructor for envelopes published before organization context was added.
+     *
+     * @param eventId unique event identifier
+     * @param eventType event name
+     * @param eventVersion contract version
+     * @param timestamp event instant
+     * @param producer logical producer name
+     * @param payload event-specific payload
+     */
+    public EventEnvelope(UUID eventId, String eventType, int eventVersion, Instant timestamp,
+                         String producer, T payload) {
+        this(eventId, eventType, eventVersion, timestamp, producer, null, payload);
+    }
+
+    /**
+     * Copies this envelope with the organization resolved from its body and Kafka headers.
+     *
+     * @param resolvedOrganizationId trusted organization identifier
+     * @return a new envelope carrying the resolved organization
+     */
+    public EventEnvelope<T> withOrganizationId(UUID resolvedOrganizationId) {
+        return new EventEnvelope<>(eventId, eventType, eventVersion, timestamp, producer,
+                resolvedOrganizationId, payload);
+    }
 }

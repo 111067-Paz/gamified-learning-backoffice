@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -17,6 +18,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.UUID;
 
 /**
  * Saved template of a dynamic report (US-15). It is private to its owner and
@@ -47,6 +49,10 @@ public class ReportTemplate {
     /** User who owns the template: the only one who can read or change it. */
     @Column(name = "owner_id", nullable = false, updatable = false, length = OWNER_ID_LENGTH)
     private String ownerId;
+
+    /** Organization that owns this saved report definition. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
 
     /** Name given by the owner. */
     @Column(name = "name", nullable = false, length = NAME_LENGTH)
@@ -81,6 +87,9 @@ public class ReportTemplate {
      */
     @PrePersist
     void stampCreation() {
+        if (organizationId == null) {
+            organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+        }
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         createdAt = now;
         updatedAt = now;

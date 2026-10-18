@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortRoster;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
@@ -29,6 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 
 // The risk is not recomputed per batch: a batch is a slice of history, and
 // evaluating it against the run instant raises false STUDENT_AT_HIGH_RISK
@@ -127,7 +129,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     @Override
     @Transactional
     public ProjectionBatchResult projectChallengeBatch(OffsetDateTime now, int batchSize) {
-        applyPlatformScope();
+        applySystemScope();
         ProjectionCheckpoint checkpoint = lockCheckpoint(PROJECTOR_NAME);
         List<IngestedEvent> events =
                 nextEvents(checkpoint, CHALLENGE_SOURCE_TEAM, CHALLENGE_EVENT_TYPES, now, batchSize);
@@ -140,13 +142,19 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
         Set<CohortStudentId> created = new HashSet<>();
         Set<CohortStudentId> rosterChecked = new HashSet<>();
         for (IngestedEvent event : events) {
+            UUID organizationId = organizationIdOf(event);
+            tenantContext.apply(ReportScope.forOrganization(organizationId));
             challengeOutcomeParser.parse(event)
                     .filter(outcome -> fitsColumns(outcome.courseId(), outcome.studentId(), event))
-                    .ifPresent(outcome -> apply(outcome, summaries, settled, created, rosterChecked));
+                    .ifPresent(outcome -> apply(outcome, organizationId, summaries, settled, created, rosterChecked));
         }
-        challengeSettler.save(settled);
+        for (Map.Entry<StudentChallengeId, StudentChallengeOutcome> entry : settled.entrySet()) {
+            tenantContext.apply(ReportScope.forOrganization(entry.getValue().getOrganizationId()));
+            challengeSettler.save(Map.of(entry.getKey(), entry.getValue()));
+        }
         Map<CohortStudentId, Boolean> changed = new LinkedHashMap<>();
         for (Map.Entry<CohortStudentId, StudentActivitySummary> entry : summaries.entrySet()) {
+            tenantContext.apply(ReportScope.forOrganization(entry.getValue().getOrganizationId()));
             studentActivitySummaryRepository.save(entry.getValue());
             changed.put(entry.getKey(), created.contains(entry.getKey()));
         }
@@ -160,13 +168,15 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     @Override
     @Transactional
     public ProjectionBatchResult projectRosterBatch(OffsetDateTime now, int batchSize) {
-        applyPlatformScope();
+        applySystemScope();
         ProjectionCheckpoint checkpoint = lockCheckpoint(ROSTER_PROJECTOR_NAME);
         List<IngestedEvent> events = nextEvents(checkpoint, ROSTER_SOURCE_TEAM, ROSTER_EVENT_TYPES, now, batchSize);
         for (IngestedEvent event : events) {
+            UUID organizationId = organizationIdOf(event);
+            tenantContext.apply(ReportScope.forOrganization(organizationId));
             rosterEnrollmentParser.parse(event)
                     .filter(enrollment -> fitsColumns(enrollment.courseId(), enrollment.studentId(), event))
-                    .ifPresent(this::applyRosterChange);
+                    .ifPresent(enrollment -> applyRosterChange(enrollment, organizationId));
         }
         moveCheckpoint(checkpoint, events);
         return new ProjectionBatchResult(events.size(), Map.of(), events.size() == batchSize);
@@ -178,8 +188,13 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     @Override
     @Transactional
     public void recomputeStudentRisk(CohortStudentId student, boolean firstEvaluation, OffsetDateTime now) {
-        applyPlatformScope();
+        applySystemScope();
         lockCheckpoint(PROJECTOR_NAME);
+        Optional<StudentActivitySummary> summary = studentActivitySummaryRepository.findById(student);
+        if (summary.isEmpty()) {
+            return;
+        }
+        tenantContext.apply(ReportScope.forOrganization(summary.get().getOrganizationId()));
         studentRiskRecomputationService.recomputeStudentRisk(
                 student.getCourseId(), student.getStudentId(), now, firstEvaluation);
     }
@@ -190,9 +205,13 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     @Override
     @Transactional
     public void recomputeCourseRisk(String courseId, OffsetDateTime now) {
-        applyPlatformScope();
+        applySystemScope();
         lockCheckpoint(PROJECTOR_NAME);
-        studentRiskRecomputationService.recomputeCourseRisk(courseId, now);
+        List<UUID> organizations = studentActivitySummaryRepository.findDistinctOrganizationIdsByCourseId(courseId);
+        for (UUID organizationId : organizations) {
+            tenantContext.apply(ReportScope.forOrganization(organizationId));
+            studentRiskRecomputationService.recomputeCourseRisk(courseId, now);
+        }
     }
 
     /**
@@ -201,7 +220,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     @Override
     @Transactional(readOnly = true)
     public List<String> coursesWithReadModel() {
-        applyPlatformScope();
+        applySystemScope();
         Set<String> courses = new TreeSet<>(studentActivitySummaryRepository.findDistinctCourseIds());
         courses.addAll(cohortRosterRepository.findDistinctCourseIds());
         return List.copyOf(courses);
@@ -297,8 +316,8 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     /**
      * Lets the transaction see and write the read model of every course.
      */
-    private void applyPlatformScope() {
-        tenantContext.apply(ReportScope.all());
+    private void applySystemScope() {
+        tenantContext.applySystemScope();
     }
 
     /**
@@ -348,11 +367,20 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     // Adds an outcome to the student's counters. The maps and sets hold what
     // the batch touched: summaries, settled challenges, new students and the
     // students whose roster entry was already checked.
-    private void apply(ChallengeOutcome outcome, Map<CohortStudentId, StudentActivitySummary> summaries,
+    private void apply(ChallengeOutcome outcome, UUID organizationId,
+            Map<CohortStudentId, StudentActivitySummary> summaries,
             Map<StudentChallengeId, StudentChallengeOutcome> settled, Set<CohortStudentId> created,
             Set<CohortStudentId> rosterChecked) {
         CohortStudentId key = new CohortStudentId(outcome.courseId(), outcome.studentId());
-        StudentActivitySummary summary = summaries.computeIfAbsent(key, id -> loadOrCreate(id, created));
+        StudentActivitySummary summary = summaries.get(key);
+        if (summary == null) {
+            summary = loadOrCreate(key, created, organizationId);
+            summaries.put(key, summary);
+        }
+        if (!organizationId.equals(summary.getOrganizationId())) {
+            log.warn("Skipping challenge event: course activity is already assigned to another organization");
+            return;
+        }
         countVerdict(summary, outcome.verdict());
         countLives(summary, outcome);
         challengeSettler.settle(outcome, summary, settled);
@@ -362,7 +390,7 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
             summary.setLastActivityAt(completedAt);
         }
         if (!properties.isT02RosterEnabled() && rosterChecked.add(key)) {
-            deriveRosterEntry(key, completedAt);
+            deriveRosterEntry(key, organizationId, completedAt);
         }
     }
 
@@ -407,12 +435,14 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      * @param created students whose summary this batch created
      * @return the summary to update
      */
-    private StudentActivitySummary loadOrCreate(CohortStudentId key, Set<CohortStudentId> created) {
+    private StudentActivitySummary loadOrCreate(CohortStudentId key, Set<CohortStudentId> created,
+                                                UUID organizationId) {
         return studentActivitySummaryRepository.findById(key).orElseGet(() -> {
             created.add(key);
             StudentActivitySummary summary = new StudentActivitySummary();
             summary.setCourseId(key.getCourseId());
             summary.setStudentId(key.getStudentId());
+            summary.setOrganizationId(organizationId);
             return summary;
         });
     }
@@ -423,10 +453,11 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      * @param key course and student
      * @param seenAt when the student was first seen, used as enrollment date
      */
-    private void deriveRosterEntry(CohortStudentId key, OffsetDateTime seenAt) {
+    private void deriveRosterEntry(CohortStudentId key, UUID organizationId, OffsetDateTime seenAt) {
         if (!cohortRosterRepository.existsById(key)) {
-            cohortRosterRepository.save(
-                    new CohortRoster(key.getCourseId(), key.getStudentId(), seenAt, DERIVED_ROSTER_SOURCE));
+            CohortRoster roster = new CohortRoster(key.getCourseId(), key.getStudentId(), seenAt, DERIVED_ROSTER_SOURCE);
+            roster.setOrganizationId(organizationId);
+            cohortRosterRepository.save(roster);
         }
     }
 
@@ -436,11 +467,11 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      * @param enrollment the enrollment action
      */
     @SuppressWarnings("PMD.UnusedPrivateMethod")
-    private void applyRosterChange(RosterEnrollment enrollment) {
+    private void applyRosterChange(RosterEnrollment enrollment, UUID organizationId) {
         if (enrollment.action() == RosterAction.UNENROLL) {
-            unenroll(enrollment);
+            unenroll(enrollment, organizationId);
         } else {
-            enroll(enrollment);
+            enroll(enrollment, organizationId);
         }
     }
 
@@ -451,10 +482,10 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      *
      * @param enrollment the unenrollment
      */
-    private void unenroll(RosterEnrollment enrollment) {
+    private void unenroll(RosterEnrollment enrollment, UUID organizationId) {
         CohortStudentId key = new CohortStudentId(enrollment.courseId(), enrollment.studentId());
         Optional<CohortRoster> existing = cohortRosterRepository.findById(key);
-        if (existing.isPresent()) {
+        if (existing.isPresent() && organizationId.equals(existing.get().getOrganizationId())) {
             CohortRoster entry = existing.get();
             boolean isT02Entry = T02_ROSTER_SOURCE.equals(entry.getSource());
             if (isT02Entry && enrollment.enrolledAt() != null && entry.getEnrolledAt() != null
@@ -475,10 +506,15 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
      *
      * @param enrollment the enrollment
      */
-    private void enroll(RosterEnrollment enrollment) {
+    private void enroll(RosterEnrollment enrollment, UUID organizationId) {
         CohortStudentId key = new CohortStudentId(enrollment.courseId(), enrollment.studentId());
         CohortRoster entry = cohortRosterRepository.findById(key)
                 .orElseGet(() -> new CohortRoster(key.getCourseId(), key.getStudentId(), null, null));
+        if (entry.getEnrolledAt() != null && !organizationId.equals(entry.getOrganizationId())) {
+            log.warn("Skipping roster event: course is already assigned to another organization");
+            return;
+        }
+        entry.setOrganizationId(organizationId);
         boolean isT02Entry = T02_ROSTER_SOURCE.equals(entry.getSource());
         if (isT02Entry && entry.getEnrolledAt() != null && enrollment.enrolledAt() != null
                 && enrollment.enrolledAt().isBefore(entry.getEnrolledAt())) {
@@ -506,5 +542,10 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
             return false;
         }
         return true;
+    }
+
+    private UUID organizationIdOf(IngestedEvent event) {
+        return event.getOrganizationId() == null
+                ? OrganizationContext.TUP_ORGANIZATION_ID : event.getOrganizationId();
     }
 }

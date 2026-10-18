@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Spring Data JPA repository of the saved report templates (US-15). Every
@@ -20,7 +21,8 @@ public interface ReportTemplateRepository extends JpaRepository<ReportTemplate, 
      * @param ownerId the owner
      * @return their templates, empty when there are none
      */
-    List<ReportTemplate> findByOwnerIdOrderByFavoriteDescNameAscIdAsc(String ownerId);
+    List<ReportTemplate> findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(
+            UUID organizationId, String ownerId);
 
     /**
      * Finds a template of one owner. The template of someone else is not found.
@@ -29,5 +31,5 @@ public interface ReportTemplateRepository extends JpaRepository<ReportTemplate, 
      * @param ownerId the owner
      * @return the template, empty when it does not exist or belongs to another owner
      */
-    Optional<ReportTemplate> findByIdAndOwnerId(Long id, String ownerId);
+    Optional<ReportTemplate> findByIdAndOrganizationIdAndOwnerId(Long id, UUID organizationId, String ownerId);
 }

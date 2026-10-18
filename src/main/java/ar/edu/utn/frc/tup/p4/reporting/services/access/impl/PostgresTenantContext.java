@@ -33,12 +33,22 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class PostgresTenantContext implements TenantContext {
 
-    /** Sets the course of the scope for this transaction only. */
-    static final String COURSE_SQL = "select set_config('app.current_course', ?1, true)";
+    /** Sets the organization and course of the scope for this transaction only. */
+    static final String COURSE_SQL = "select set_config('app.current_organization', ?1, true), "
+            + "set_config('app.current_course', ?2, true)";
 
     /** Sets the course and switches to the RLS role, for this transaction only. */
     static final String COURSE_AND_ROLE_SQL =
-            "select set_config('app.current_course', ?1, true), set_config('role', ?2, true)";
+            "select set_config('app.current_organization', ?1, true), "
+                    + "set_config('app.current_course', ?2, true), set_config('role', ?3, true)";
+
+    /** Sets the internal batch scope for this transaction only. */
+    static final String SYSTEM_SQL = "select set_config('app.current_organization', 'SYSTEM', true), "
+            + "set_config('app.current_course', 'ALL', true)";
+
+    /** Sets the internal batch scope and read role for a read-only transaction. */
+    static final String SYSTEM_AND_ROLE_SQL = "select set_config('app.current_organization', 'SYSTEM', true), "
+            + "set_config('app.current_course', 'ALL', true), set_config('role', ?1, true)";
 
     /** Persistence context bound to the current transaction. */
     private final EntityManager entityManager;
@@ -60,18 +70,48 @@ public class PostgresTenantContext implements TenantContext {
         if (!scope.isAllCourses() && ALL_COURSES.equalsIgnoreCase(scope.getCourseId())) {
             throw new IllegalArgumentException("A course cannot be named like the platform scope marker");
         }
+        String organization = scope.getOrganizationId() == null ? "" : scope.getOrganizationId().toString();
         String course = scope.isAllCourses() ? ALL_COURSES : scope.getCourseId();
         String role = properties.getRlsRole();
         boolean readOnly = TransactionSynchronizationManager.isCurrentTransactionReadOnly();
         Query query;
         if (readOnly && StringUtils.hasText(role)) {
             query = entityManager.createNativeQuery(COURSE_AND_ROLE_SQL)
-                    .setParameter(1, course)
-                    .setParameter(2, role.trim());
+                    .setParameter(1, organization)
+                    .setParameter(2, course)
+                    .setParameter(3, role.trim());
         } else {
-            query = entityManager.createNativeQuery(COURSE_SQL).setParameter(1, course);
+            query = entityManager.createNativeQuery(COURSE_SQL)
+                    .setParameter(1, organization)
+                    .setParameter(2, course);
         }
         query.getSingleResult();
-        log.debug("Report scope applied to the transaction: {} (read-only role: {})", course, readOnly);
+        log.debug("Report scope applied to the transaction (organization present: {}, read-only role: {})",
+                scope.getOrganizationId() != null, readOnly);
+    }
+
+    /**
+     * Applies system-wide access for trusted projection and maintenance jobs only.
+     *
+     * @throws IllegalStateException when no transaction is active
+     */
+    @Override
+    public void applySystemScope() {
+        if (!properties.isRlsEnabled()) {
+            return;
+        }
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("The report scope needs an active transaction to apply");
+        }
+        String role = properties.getRlsRole();
+        boolean readOnly = TransactionSynchronizationManager.isCurrentTransactionReadOnly();
+        Query query;
+        if (readOnly && StringUtils.hasText(role)) {
+            query = entityManager.createNativeQuery(SYSTEM_AND_ROLE_SQL).setParameter(1, role.trim());
+        } else {
+            query = entityManager.createNativeQuery(SYSTEM_SQL);
+        }
+        query.getSingleResult();
+        log.debug("Internal reporting batch scope applied (read-only role: {})", readOnly);
     }
 }

@@ -59,4 +59,11 @@ public interface AlertEvaluatorService {
      * @return list of processed alerts
      */
     List<AlertResponseDto> evaluateAll();
+
+    /**
+     * Evaluates this request's organization without exposing alerts from other organizations.
+     *
+     * @return list of generated or updated alert responses for the current organization
+     */
+    List<AlertResponseDto> evaluateOrganization();
 }

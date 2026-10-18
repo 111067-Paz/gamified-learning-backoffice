@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -53,6 +54,10 @@ public class AlertThreshold {
     @Column(name = "indicator", nullable = false, length = INDICATOR_LENGTH)
     private AlertIndicator indicator;
 
+    /** Organization whose alert policy this threshold configures. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+
     /** Course/cohort this threshold applies to, or null if it applies globally. */
     @Column(name = "course_id", length = COURSE_ID_LENGTH)
     private String courseId;
@@ -86,6 +91,9 @@ public class AlertThreshold {
      */
     @PrePersist
     void onPrePersist() {
+        if (organizationId == null) {
+            organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+        }
         if (id == null) {
             id = UUID.randomUUID();
         }
@@ -103,6 +111,25 @@ public class AlertThreshold {
     void onPreUpdate() {
         updatedAt = OffsetDateTime.now(ZoneOffset.UTC);
     }
-}
 
+    /**
+     * Compatibility constructor for the original single-organization threshold shape.
+     *
+     * @param id threshold identifier
+     * @param indicator monitored indicator
+     * @param courseId course identifier, or null for the organization
+     * @param minValue minimum boundary
+     * @param maxValue maximum boundary
+     * @param enabled enabled flag
+     * @param createdAt creation instant
+     * @param updatedAt update instant
+     * @param deletedAt soft-delete instant
+     */
+    public AlertThreshold(UUID id, AlertIndicator indicator, String courseId, BigDecimal minValue,
+                          BigDecimal maxValue, boolean enabled, OffsetDateTime createdAt,
+                          OffsetDateTime updatedAt, OffsetDateTime deletedAt) {
+        this(id, indicator, OrganizationContext.TUP_ORGANIZATION_ID, courseId, minValue, maxValue,
+                enabled, createdAt, updatedAt, deletedAt);
+    }
+}
 

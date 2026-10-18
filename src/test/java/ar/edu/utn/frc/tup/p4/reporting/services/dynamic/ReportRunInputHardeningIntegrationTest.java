@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,6 +96,9 @@ class ReportRunInputHardeningIntegrationTest {
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
+        registerCourse(COURSE_A);
+        registerCourse(COURSE_B);
+        registerCourse(COURSE_CAP);
         insertStudent(COURSE_A, "a-1");
         insertStudent(COURSE_A, "a-2");
         insertStudent(COURSE_B, "b-1");
@@ -109,7 +113,8 @@ class ReportRunInputHardeningIntegrationTest {
         for (int i = 1; i <= MAX_FACTS + 1; i++) {
             insertAttempt("hard-cap-" + i, COURSE_CAP, "cap-1");
         }
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR,
+                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -145,6 +150,7 @@ class ReportRunInputHardeningIntegrationTest {
     @DisplayName("A hostile course_id is only a value for an ADMIN: 200 with no rows and every table intact")
     void run_hostileCourseIdAsAdmin_isOnlyABindValue(String courseId) throws Exception {
         // GIVEN
+        registerCourse(courseId);
         long students = count("reporting.student_activity_summary");
         long events = count("reporting.ingested_event");
 
@@ -178,6 +184,7 @@ class ReportRunInputHardeningIntegrationTest {
     void run_courseIdOfTheColumnLength_returns200() throws Exception {
         // GIVEN
         String body = weeklyActivity("\"" + "C".repeat(64) + "\"");
+        registerCourse("C".repeat(64));
 
         // WHEN
         ResultActions result = mockMvc.perform(runAs(ADMIN, "ADMIN", body));
@@ -306,7 +313,15 @@ class ReportRunInputHardeningIntegrationTest {
         return post(RUN_PATH).contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
-                .header("X-User-Roles", roles);
+                .header("X-User-Roles", roles)
+                .header(OrganizationContext.ORGANIZATION_HEADER,
+                        OrganizationContext.TUP_ORGANIZATION_ID.toString());
+    }
+
+    private void registerCourse(String courseId) {
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                        + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING",
+                courseId, OrganizationContext.TUP_ORGANIZATION_ID);
     }
 
     private void insertStudent(String courseId, String studentId) {

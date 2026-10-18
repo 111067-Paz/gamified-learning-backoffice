@@ -6,7 +6,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.access;
  */
 public interface TenantContext {
 
-    /** Value of app.current_course for the platform scope, reserved to ADMIN. */
+    /** Value of app.current_course for every course in the current organization or system scope. */
     String ALL_COURSES = "ALL";
 
     /**
@@ -16,4 +16,12 @@ public interface TenantContext {
      * @throws IllegalStateException when no transaction is active
      */
     void apply(ReportScope scope);
+
+    /**
+     * Applies the internal batch-processing scope for trusted background projections.
+     * HTTP requests must resolve a caller scope and never use this method.
+     */
+    default void applySystemScope() {
+        apply(ReportScope.all());
+    }
 }

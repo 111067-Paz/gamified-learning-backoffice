@@ -59,6 +59,12 @@ public class ChallengeEventConsumer {
     /** JSON mapper used to parse the typed envelope and the payload. */
     private final ObjectMapper objectMapper;
 
+    /** Resolves the event organization from the envelope and Kafka metadata. */
+    private final KafkaOrganizationResolver organizationResolver;
+
+    /** Rejects known cross-organization course references. */
+    private final CourseOrganizationGuard courseOrganizationGuard;
+
     /** Idempotency registry used to discard duplicate events (US-08 T3). */
     private final ProcessedEventRegistry processedEventRegistry;
 
@@ -108,6 +114,26 @@ public class ChallengeEventConsumer {
             return;
         }
 
+        try {
+            envelope = envelope.withOrganizationId(organizationResolver.resolve(envelope, record));
+        } catch (IllegalArgumentException exception) {
+            log.error("Invalid organization context on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "event organization does not match its trusted context");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
+        if (!courseOrganizationGuard.matchesKnownCourse(envelope.payload(), envelope.organizationId())) {
+            log.error("Challenge event organization conflicts with its stored course ownership on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "event course does not match the stored organization");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
         String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
@@ -119,7 +145,8 @@ public class ChallengeEventConsumer {
             return;
         }
 
-        if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), CONSUMER_NAME)) {
+        if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, eventType,
+                record.topic(), CONSUMER_NAME)) {
             log.debug("Discarded duplicate challenges.events eventId={}", eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;

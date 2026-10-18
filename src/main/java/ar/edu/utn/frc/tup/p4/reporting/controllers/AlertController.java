@@ -27,12 +27,12 @@ import java.util.UUID;
 /**
  * Controller querying and managing internal reporting alerts (HU14).
  * Strictly internal to Backoffice: does not publish events to Kafka (D-08).
- * Access restricted to platform administrators (ADMIN).
+ * Access restricted to organization administrators (ADMIN) with trusted organization context.
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports/alerts", "/api/reports/alerts"})
 @RequiredArgsConstructor
-@Tag(name = "Alerts", description = "Query and manual resolution of Backoffice internal alerts (HU14, ADMIN only)")
+@Tag(name = "Alerts", description = "Query and manual resolution of organization-scoped Backoffice alerts (ADMIN only)")
 public class AlertController {
 
     /** HTTP 200 status code string. */
@@ -57,7 +57,7 @@ public class AlertController {
      * @return list of alerts
      */
     @Operation(summary = "List alerts",
-            description = "Retrieves internal alerts. Role: ADMIN only.")
+            description = "Retrieves alerts for the caller's organization. Role: ADMIN only.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "List of internal alerts",
                     content = @Content(array = @ArraySchema(
@@ -79,18 +79,20 @@ public class AlertController {
      * @return list of generated or updated alerts
      */
     @Operation(summary = "Evaluate all thresholds",
-            description = "Triggers immediate threshold evaluation. Role: ADMIN only.")
+            description = "Triggers threshold evaluation for the caller's organization. Role: ADMIN only.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "Processed alerts",
                     content = @Content(array = @ArraySchema(
                             schema = @Schema(implementation = AlertResponseDto.class)))),
+            @ApiResponse(responseCode = STATUS_NOT_FOUND, description = "Organization context is required",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/evaluate")
     @PreAuthorize(SecurityExpressions.ADMIN)
     public List<AlertResponseDto> evaluateThresholds() {
-        return alertEvaluatorService.evaluateAll();
+        return alertEvaluatorService.evaluateOrganization();
     }
 
     /**

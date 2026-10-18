@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
@@ -235,14 +236,14 @@ class AsyncReportExportProcessorImplTest {
         doAnswer(invocation -> {
             assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
             return null;
-        }).when(tenantContext).apply(ReportScope.ofCourse(COURSE_ID));
+        }).when(tenantContext).apply(ReportScope.forCourse(COURSE_ID, OrganizationContext.TUP_ORGANIZATION_ID));
         when(csvStreamGenerator.generateCsvBytes(any(), any())).thenReturn(new byte[0]);
 
         // WHEN
         asyncProcessor.processExportAsync(jobId);
 
         // THEN
-        verify(tenantContext).apply(ReportScope.ofCourse(COURSE_ID));
+        verify(tenantContext).apply(ReportScope.forCourse(COURSE_ID, OrganizationContext.TUP_ORGANIZATION_ID));
         assertEquals(ExportStatus.COMPLETED, job.getStatus());
     }
 
@@ -263,7 +264,7 @@ class AsyncReportExportProcessorImplTest {
         asyncProcessor.processExportAsync(jobId);
 
         // THEN
-        verify(tenantContext).apply(ReportScope.all());
+        verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         assertEquals(ExportStatus.COMPLETED, job.getStatus());
     }
 

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
@@ -9,10 +10,13 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
@@ -23,7 +27,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import org.junit.jupiter.api.Tag;
+import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
@@ -48,6 +52,12 @@ class CourseEventConsumerTest {
     private ProcessedEventRegistry processedEventRegistry;
 
     @Mock
+    private KafkaOrganizationResolver organizationResolver;
+
+    @Mock
+    private CourseOrganizationGuard courseOrganizationGuard;
+
+    @Mock
     private DeadLetterPublisher deadLetterPublisher;
 
     @Mock
@@ -57,8 +67,12 @@ class CourseEventConsumerTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(organizationResolver.resolve(any(), any()))
+                .thenReturn(OrganizationContext.TUP_ORGANIZATION_ID);
+        lenient().when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenReturn(true);
         courseEventConsumer = new CourseEventConsumer(
-                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder);
+                OBJECT_MAPPER, organizationResolver, courseOrganizationGuard, processedEventRegistry,
+                deadLetterPublisher, ingestionRecorder);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -69,20 +83,21 @@ class CourseEventConsumerTest {
     @DisplayName("A ROSTER_UPDATED envelope is evaluated by the idempotency registry")
     void onCourseEvent_rosterUpdated_evaluatesIdempotency() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
 
         // THEN
         verify(processedEventRegistry)
-                .shouldProcess("29d0e1f2-a3b4-4567-89cd-012345678901", "ROSTER_UPDATED", TOPIC, CONSUMER_NAME);
+                .shouldProcess(OrganizationContext.TUP_ORGANIZATION_ID,
+                        "29d0e1f2-a3b4-4567-89cd-012345678901", "ROSTER_UPDATED", TOPIC, CONSUMER_NAME);
     }
 
     @Test
     @DisplayName("A SURVEY_SUBMITTED envelope is accepted without throwing")
     void onCourseEvent_surveySubmitted_doesNotThrow() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE)))
                 .doesNotThrowAnyException();
     }
@@ -90,7 +105,7 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("A duplicate eventId is discarded without throwing")
     void onCourseEvent_duplicateEventId_doesNotThrow() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(false);
         assertThatCode(() -> courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE)))
                 .doesNotThrowAnyException();
     }
@@ -125,7 +140,7 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("A valid event is never sent to the DLT")
     void onCourseEvent_validEvent_neverSendsToDlt() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
     }
@@ -134,7 +149,7 @@ class CourseEventConsumerTest {
     @DisplayName("A new courses.events event is recorded as processed for T02")
     void onCourseEvent_newEvent_recordsProcessed() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
@@ -144,10 +159,27 @@ class CourseEventConsumerTest {
     }
 
     @Test
+    @DisplayName("A course event that conflicts with its recorded organization goes to the DLT")
+    void onCourseEvent_crossOrganization_deadLettersWithoutDeduplication() {
+        // GIVEN
+        UUID organizationB = UUID.fromString("20000000-0000-4000-8000-000000000002");
+        when(organizationResolver.resolve(any(), any())).thenReturn(organizationB);
+        when(courseOrganizationGuard.registerCourse("cur-2026-2w2", organizationB)).thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(ROSTER_UPDATED_ENVELOPE), anyString());
+        verifyNoInteractions(processedEventRegistry);
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+
+    @Test
     @DisplayName("A duplicate eventId is recorded as duplicate and never as processed")
     void onCourseEvent_duplicateEventId_recordsDuplicate() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(false);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));

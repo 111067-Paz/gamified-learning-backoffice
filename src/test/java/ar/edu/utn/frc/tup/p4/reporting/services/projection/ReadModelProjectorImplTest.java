@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ChallengeOutcomeStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortRoster;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProjectionCheckpoint;
 import ar.edu.utn.frc.tup.p4.reporting.entities.StudentActivitySummary;
@@ -115,6 +116,14 @@ class ReadModelProjectorImplTest {
         event.setReceivedAt(NOW.minusMinutes(minutesAgo));
         event.setPayload(payload);
         return event;
+    }
+
+    private static StudentActivitySummary summary() {
+        StudentActivitySummary summary = new StudentActivitySummary();
+        summary.setCourseId("c-1");
+        summary.setStudentId("u-1");
+        summary.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+        return summary;
     }
 
     private static IngestedEvent completed(String status, int minutesAgo) {
@@ -834,6 +843,7 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.of(summary()));
 
         // WHEN
         projector.recomputeStudentRisk(KEY, true, NOW);
@@ -848,6 +858,8 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
+        when(studentActivitySummaryRepository.findDistinctOrganizationIdsByCourseId("c-1"))
+                .thenReturn(List.of(OrganizationContext.TUP_ORGANIZATION_ID));
 
         // WHEN
         projector.recomputeCourseRisk("c-1", NOW);
@@ -882,8 +894,9 @@ class ReadModelProjectorImplTest {
 
         // THEN
         InOrder order = inOrder(tenantContext, projectionCheckpointRepository, studentActivitySummaryRepository);
-        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(tenantContext).applySystemScope();
         order.verify(projectionCheckpointRepository).lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME);
+        order.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         order.verify(studentActivitySummaryRepository).findById(KEY);
     }
 
@@ -899,7 +912,8 @@ class ReadModelProjectorImplTest {
 
         // THEN
         InOrder order = inOrder(tenantContext, cohortRosterRepository);
-        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(tenantContext).applySystemScope();
+        order.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         order.verify(cohortRosterRepository).findById(KEY);
         order.verify(cohortRosterRepository).save(any(CohortRoster.class));
     }
@@ -910,13 +924,15 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.of(summary()));
 
         // WHEN
         projector.recomputeStudentRisk(KEY, false, NOW);
 
         // THEN
         InOrder order = inOrder(tenantContext, studentRiskRecomputationService);
-        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(tenantContext).applySystemScope();
+        order.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         order.verify(studentRiskRecomputationService).recomputeStudentRisk("c-1", "u-1", NOW, false);
     }
 
@@ -926,13 +942,16 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
+        when(studentActivitySummaryRepository.findDistinctOrganizationIdsByCourseId("c-1"))
+                .thenReturn(List.of(OrganizationContext.TUP_ORGANIZATION_ID));
 
         // WHEN
         projector.recomputeCourseRisk("c-1", NOW);
 
         // THEN
         InOrder order = inOrder(tenantContext, studentRiskRecomputationService);
-        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(tenantContext).applySystemScope();
+        order.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         order.verify(studentRiskRecomputationService).recomputeCourseRisk("c-1", NOW);
     }
 
@@ -948,7 +967,7 @@ class ReadModelProjectorImplTest {
 
         // THEN
         InOrder order = inOrder(tenantContext, studentActivitySummaryRepository);
-        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(tenantContext).applySystemScope();
         order.verify(studentActivitySummaryRepository).findDistinctCourseIds();
     }
 

@@ -48,6 +48,12 @@ public class RawEnvelopeIngestor {
     /** JSON mapper used to parse the envelope. */
     private final ObjectMapper objectMapper;
 
+    /** Resolves the event organization from the envelope and Kafka metadata. */
+    private final KafkaOrganizationResolver organizationResolver;
+
+    /** Rejects known cross-organization course references. */
+    private final CourseOrganizationGuard courseOrganizationGuard;
+
     /** Idempotency registry used to discard duplicate events. */
     private final ProcessedEventRegistry processedEventRegistry;
 
@@ -112,7 +118,22 @@ public class RawEnvelopeIngestor {
             return;
         }
 
-        if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), consumerName)) {
+        try {
+            envelope = envelope.withOrganizationId(organizationResolver.resolve(envelope, record));
+        } catch (IllegalArgumentException exception) {
+            rejectUnreadable(record, sourceTeam, envelope, acceptedEventTypes,
+                    "event organization does not match the trusted organization context", null);
+            return;
+        }
+
+        if (!courseOrganizationGuard.matchesKnownCourse(envelope.payload(), envelope.organizationId())) {
+            rejectUnreadable(record, sourceTeam, envelope, acceptedEventTypes,
+                    "event course does not match the stored organization", null);
+            return;
+        }
+
+        if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, eventType,
+                record.topic(), consumerName)) {
             log.debug("Discarded duplicate {} eventId={}", record.topic(), eventId);
             ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;

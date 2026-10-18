@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
@@ -22,6 +23,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -72,6 +77,7 @@ class AlertEvaluatorServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        RequestContextHolder.resetRequestAttributes();
         modelMapper = new ModelMapper();
         alertEvaluatorService = new AlertEvaluatorServiceImpl(
                 alertThresholdRepository,
@@ -528,6 +534,35 @@ class AlertEvaluatorServiceImplTest {
         assertNotNull(result);
         assertEquals(1, result.size());
         verify(alertSystemEvaluator).evaluateAll();
+    }
+
+    @Test
+    @DisplayName("evaluateOrganization: delegates with the trusted organization context")
+    void evaluateOrganization_withOrganizationContext_delegatesForThatOrganization() {
+        // GIVEN
+        UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        AlertResponseDto dto = new AlertResponseDto();
+        when(alertSystemEvaluator.evaluateOrganization(organizationId)).thenReturn(List.of(dto));
+
+        // WHEN
+        List<AlertResponseDto> result = alertEvaluatorService.evaluateOrganization();
+
+        // THEN
+        assertEquals(List.of(dto), result);
+        verify(alertSystemEvaluator).evaluateOrganization(organizationId);
+    }
+
+    @Test
+    @DisplayName("evaluateOrganization: a platform request without organization is not allowed")
+    void evaluateOrganization_withoutOrganizationContext_throwsNotFound() {
+        // GIVEN: no organization header in the request context
+
+        // WHEN / THEN
+        assertThrows(ResponseStatusException.class, () -> alertEvaluatorService.evaluateOrganization());
+        verify(alertSystemEvaluator, never()).evaluateOrganization(any());
     }
 
     @Test

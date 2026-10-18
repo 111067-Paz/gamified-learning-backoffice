@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -15,6 +16,7 @@ import lombok.Setter;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.UUID;
 
 /**
  * Read model entity for student activity metrics and risk level.
@@ -46,6 +48,10 @@ public class StudentActivitySummary {
     @Id
     @Column(name = "student_id", nullable = false, length = ID_LENGTH)
     private String studentId;
+
+    /** Organization that owns the course activity summary. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
 
     /** Instant of the last recorded activity or challenge submission. */
     @Column(name = "last_activity_at")
@@ -94,10 +100,40 @@ public class StudentActivitySummary {
     private RiskLevel previousRiskLevel;
 
     /**
+     * Compatibility constructor for read-model rows from the TUP-only schema.
+     *
+     * @param courseId course identifier
+     * @param studentId student identifier
+     * @param lastActivityAt latest activity instant
+     * @param attempts total attempts
+     * @param passed passed attempts
+     * @param failed failed attempts
+     * @param challengesPassed challenges passed
+     * @param challengesFailed challenges failed
+     * @param livesExhausted times the student's lives ran out
+     * @param riskLevel current risk
+     * @param riskFactors risk explanation
+     * @param riskComputedAt latest risk computation instant
+     * @param previousRiskLevel previous risk
+     */
+    public StudentActivitySummary(String courseId, String studentId, OffsetDateTime lastActivityAt,
+                                  Integer attempts, Integer passed, Integer failed,
+                                  Integer challengesPassed, Integer challengesFailed, Integer livesExhausted,
+                                  RiskLevel riskLevel, String riskFactors, OffsetDateTime riskComputedAt,
+                                  RiskLevel previousRiskLevel) {
+        this(courseId, studentId, OrganizationContext.TUP_ORGANIZATION_ID, lastActivityAt,
+                attempts, passed, failed, challengesPassed, challengesFailed, livesExhausted,
+                riskLevel, riskFactors, riskComputedAt, previousRiskLevel);
+    }
+
+    /**
      * Initializes default values and timestamps before persisting.
      */
     @PrePersist
     void prePersist() {
+        if (organizationId == null) {
+            organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+        }
         if (riskComputedAt == null) {
             riskComputedAt = OffsetDateTime.now(ZoneOffset.UTC);
         }
@@ -122,5 +158,32 @@ public class StudentActivitySummary {
         if (livesExhausted == null) {
             livesExhausted = 0;
         }
+    }
+
+    /**
+     * Compatibility constructor for summaries created before organization context existed.
+     *
+     * @param courseId course identifier
+     * @param studentId student identifier
+     * @param lastActivityAt last activity instant
+     * @param attempts attempts count
+     * @param passed passed attempts count
+     * @param failed failed attempts count
+     * @param challengesPassed passed challenges count
+     * @param challengesFailed failed challenges count
+     * @param livesExhausted lost lives count
+     * @param riskLevel current risk level
+     * @param riskFactors risk factors description
+     * @param riskComputedAt last risk evaluation instant
+     * @param previousRiskLevel previous risk level
+     */
+    public StudentActivitySummary(String courseId, String studentId, OffsetDateTime lastActivityAt,
+                                  Integer attempts, Integer passed, Integer failed,
+                                  Integer challengesPassed, Integer challengesFailed, Integer livesExhausted,
+                                  RiskLevel riskLevel, String riskFactors, OffsetDateTime riskComputedAt,
+                                  RiskLevel previousRiskLevel) {
+        this(courseId, studentId, OrganizationContext.TUP_ORGANIZATION_ID, lastActivityAt, attempts, passed,
+                failed, challengesPassed, challengesFailed, livesExhausted, riskLevel, riskFactors,
+                riskComputedAt, previousRiskLevel);
     }
 }

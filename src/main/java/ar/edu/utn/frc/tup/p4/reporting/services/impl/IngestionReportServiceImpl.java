@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
@@ -63,6 +64,7 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
      */
     @Override
     public List<SourceIngestionStatsDto> findAllSourceStats() {
+        OrganizationContext.requirePlatformContext();
         int thresholdMinutes = freshnessThresholdMinutes();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         return ingestionCounterRepository.findAllByOrderBySourceTeamAsc().stream()
@@ -80,6 +82,7 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     @Override
     @Transactional(readOnly = true)
     public List<IngestedEventDto> findLatestEvents(String sourceTeam, int limit) {
+        OrganizationContext.requirePlatformContext();
         if (limit < 1 || limit > MAX_EVENTS_LIMIT) {
             throw new IllegalArgumentException("limit debe estar entre 1 y " + MAX_EVENTS_LIMIT);
         }

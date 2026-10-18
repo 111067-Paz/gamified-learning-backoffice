@@ -47,7 +47,8 @@ public class IngestionReportController {
     @Operation(
             summary = "Frescura y contadores por tema",
             description = "Devuelve por tema el ultimo evento, los contadores de procesados, duplicados y DLT, "
-                    + "y si esta desactualizado segun PAR-23 (15 minutos si no esta configurado). Rol: solo ADMIN.")
+                    + "y si esta desactualizado segun PAR-23 (15 minutos si no esta configurado). "
+                    + "Solo ADMIN de plataforma sin organizacion.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Frescura por tema"),
             @ApiResponse(
@@ -74,7 +75,7 @@ public class IngestionReportController {
     @Operation(
             summary = "Ultimos eventos ingeridos",
             description = "Devuelve los ultimos eventos aceptados, del mas nuevo al mas viejo, opcionalmente "
-                    + "filtrados por tema. Rol: solo ADMIN.")
+                    + "filtrados por tema. Solo ADMIN de plataforma sin organizacion.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Ultimos eventos"),
             @ApiResponse(

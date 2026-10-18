@@ -32,7 +32,8 @@ import static org.mockito.Mockito.doThrow;
  */
 @DataJpaTest
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({ChallengeEventConsumer.class, JpaProcessedEventRegistry.class,
+@Import({ChallengeEventConsumer.class, KafkaOrganizationResolver.class, CourseOrganizationGuard.class,
+        JpaProcessedEventRegistry.class,
         ChallengeEventConsumerTransactionTest.MapperConfig.class})
 class ChallengeEventConsumerTransactionTest {
 

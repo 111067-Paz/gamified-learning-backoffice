@@ -70,8 +70,9 @@ class PostgresTenantContextTest {
         tenantContext.apply(ReportScope.ofCourse("CURS-2W2"));
 
         // THEN
-        verify(query).setParameter(1, "CURS-2W2");
-        verify(query).setParameter(2, "backoffice_rls");
+        verify(query).setParameter(1, "");
+        verify(query).setParameter(2, "CURS-2W2");
+        verify(query).setParameter(3, "backoffice_rls");
         verify(query).getSingleResult();
     }
 
@@ -85,7 +86,8 @@ class PostgresTenantContextTest {
         tenantContext.apply(ReportScope.all());
 
         // THEN
-        verify(query).setParameter(1, TenantContext.ALL_COURSES);
+        verify(query).setParameter(1, "");
+        verify(query).setParameter(2, TenantContext.ALL_COURSES);
     }
 
     @Test
@@ -101,7 +103,8 @@ class PostgresTenantContextTest {
         tenantContext.apply(ReportScope.ofCourse("CURS-2W2"));
 
         // THEN
-        verify(query).setParameter(1, "CURS-2W2");
+        verify(query).setParameter(1, "");
+        verify(query).setParameter(2, "CURS-2W2");
         verify(query).getSingleResult();
     }
 
@@ -119,7 +122,8 @@ class PostgresTenantContextTest {
         tenantContext.apply(ReportScope.ofCourse("CURS-2W2"));
 
         // THEN
-        verify(query).setParameter(1, "CURS-2W2");
+        verify(query).setParameter(1, "");
+        verify(query).setParameter(2, "CURS-2W2");
         verify(query).getSingleResult();
         verify(entityManager, never()).createNativeQuery(PostgresTenantContext.COURSE_AND_ROLE_SQL);
     }
@@ -137,7 +141,8 @@ class PostgresTenantContextTest {
         tenantContext.apply(ReportScope.ofCourse("CURS-2W2"));
 
         // THEN
-        verify(query).setParameter(1, "CURS-2W2");
+        verify(query).setParameter(1, "");
+        verify(query).setParameter(2, "CURS-2W2");
         verify(query).getSingleResult();
         verify(entityManager, never()).createNativeQuery(PostgresTenantContext.COURSE_AND_ROLE_SQL);
     }
@@ -213,6 +218,6 @@ class PostgresTenantContextTest {
         tenantContext.apply(ReportScope.ofCourse("CURS-2W2"));
 
         // THEN
-        verify(query).setParameter(2, "backoffice_rls");
+        verify(query).setParameter(3, "backoffice_rls");
     }
 }
