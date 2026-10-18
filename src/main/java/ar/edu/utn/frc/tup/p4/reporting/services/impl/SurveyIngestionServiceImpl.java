@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +22,9 @@ public class SurveyIngestionServiceImpl implements SurveyIngestionService {
     /** Aggregated counts repository. */
     private final SurveySummaryRepository surveySummaryRepository;
 
+    /** Database transaction scope coordinator. */
+    private final TenantContext tenantContext;
+
     /**
      * {@inheritDoc}
      */
@@ -29,6 +34,7 @@ public class SurveyIngestionServiceImpl implements SurveyIngestionService {
         if (answered == null || answered.courseId() == null || answered.dimension() == null) {
             return;
         }
+        tenantContext.apply(ReportScope.all());
         int affected = surveySummaryRepository.upsertAnswer(answered);
         if (affected == 0) {
             log.info("Survey answer ignored for closed survey courseId={} dimension={}",

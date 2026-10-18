@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,11 +27,14 @@ class SurveyIngestionServiceImplTest {
     @Mock
     private SurveySummaryRepository repository;
 
+    @Mock
+    private TenantContext tenantContext;
+
     private SurveyIngestionServiceImpl ingestionService;
 
     @BeforeEach
     void setUp() {
-        ingestionService = new SurveyIngestionServiceImpl(repository);
+        ingestionService = new SurveyIngestionServiceImpl(repository, tenantContext);
     }
 
     @Test
@@ -42,7 +47,7 @@ class SurveyIngestionServiceImplTest {
         ingestionService.record(answered);
 
         // THEN
-        verifyNoInteractions(repository);
+        verifyNoInteractions(repository, tenantContext);
     }
 
     @Test
@@ -57,7 +62,7 @@ class SurveyIngestionServiceImplTest {
         ingestionService.record(nullDim);
 
         // THEN
-        verifyNoInteractions(repository);
+        verifyNoInteractions(repository, tenantContext);
     }
 
     @Test
@@ -70,6 +75,7 @@ class SurveyIngestionServiceImplTest {
         ingestionService.record(answered);
 
         // THEN
+        verify(tenantContext).apply(ReportScope.all());
         verify(repository).upsertAnswer(answered);
     }
 
@@ -83,6 +89,7 @@ class SurveyIngestionServiceImplTest {
         ingestionService.record(answered);
 
         // THEN
+        verify(tenantContext).apply(ReportScope.all());
         verify(repository).upsertAnswer(answered);
     }
 
@@ -97,6 +104,7 @@ class SurveyIngestionServiceImplTest {
         ingestionService.record(answered);
 
         // THEN
+        verify(tenantContext).apply(ReportScope.all());
         verify(repository).upsertAnswer(answered);
     }
 }
