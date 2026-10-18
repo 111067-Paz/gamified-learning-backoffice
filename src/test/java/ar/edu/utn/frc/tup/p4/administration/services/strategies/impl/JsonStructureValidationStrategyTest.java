@@ -7,6 +7,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -352,6 +353,106 @@ class JsonStructureValidationStrategyTest {
         // THEN
         assertFalse(result.isValid());
         assertEquals(ValidationErrorCode.INVALID_STRUCTURE, result.getErrors().get(0).getCode());
+    }
+
+    @Test
+    @DisplayName("validate should accept a level curve sent as a list of ten XP values")
+    void validate_levelCurveAsList_accepts() {
+        // GIVEN: the level curve rule reads lists as well as maps
+        Map<String, Object> rules = Map.of("rule", "level_curve");
+        List<Integer> tenLevels = List.of(0, 250, 600, 1100, 1800, 2800, 4200, 6000, 8500, 12000);
+
+        // WHEN
+        ValidationResult result = strategy.validate("PAR-09", tenLevels, rules);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
+    }
+
+    @Test
+    @DisplayName("validate should accept a level curve sent as a list of level objects")
+    void validate_levelCurveAsListOfObjects_accepts() {
+        // GIVEN
+        Map<String, Object> rules = Map.of("rule", "level_curve");
+        List<Object> tenLevels = levelObjects(0, 250, 600, 1100, 1800, 2800, 4200, 6000, 8500, 12000);
+
+        // WHEN
+        ValidationResult result = strategy.validate("PAR-09", tenLevels, rules);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertTrue(result.getErrors().isEmpty());
+    }
+
+    @Test
+    @DisplayName("validate should report fractional XP in a level curve list as a business rule")
+    void validate_levelCurveListWithFractionalXp_reportsBusinessRuleViolation() {
+        // GIVEN: the last level asks for 12000.5 XP
+        Map<String, Object> rules = Map.of("rule", "level_curve");
+        List<Number> fractional = List.of(0, 250, 600, 1100, 1800, 2800, 4200, 6000, 8500, 12000.5);
+
+        // WHEN
+        ValidationResult result = strategy.validate("PAR-09", fractional, rules);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(BUSINESS_RULE_VIOLATION, result.getErrors().get(0).getCode());
+    }
+
+    @Test
+    @DisplayName("validate should still reject a list when the definition has no rule")
+    void validate_listWithoutRule_returnsWrongType() {
+        // GIVEN
+        List<Integer> list = List.of(1, 2, 3);
+
+        // WHEN
+        ValidationResult result = strategy.validate("test.object", list, null);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
+    }
+
+    @Test
+    @DisplayName("validate should still reject a list when the rule is not a known one")
+    void validate_listWithUnknownRule_returnsWrongType() {
+        // GIVEN
+        Map<String, Object> rules = Map.of("rule", "unknown_rule");
+        List<Integer> list = List.of(1, 2, 3);
+
+        // WHEN
+        ValidationResult result = strategy.validate("test.object", list, rules);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
+    }
+
+    @Test
+    @DisplayName("validate should reject a list when the rule only reads maps")
+    void validate_listForMapOnlyRule_returnsInvalid() {
+        // GIVEN: the difficulty XP rule needs a map of difficulties
+        Map<String, Object> rules = Map.of("rule", "difficulty_xp");
+        List<Integer> list = List.of(100, 250, 500);
+
+        // WHEN
+        ValidationResult result = strategy.validate("PAR-01", list, rules);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+    }
+
+    private static List<Object> levelObjects(int... xp) {
+        List<Object> levels = new ArrayList<>();
+        for (int amount : xp) {
+            levels.add(Map.of("xpRequerida", amount));
+        }
+        return levels;
     }
 }
 

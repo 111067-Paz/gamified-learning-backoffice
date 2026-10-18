@@ -47,42 +47,61 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
                     "Parameter value cannot be null for " + paramKey));
         }
 
-        if (!(value instanceof Map<?, ?> map)) {
-            return ValidationResult.invalid(new ValidationError(
-                    FIELD_NAME,
-                    ValidationErrorCode.WRONG_TYPE,
-                    "Value for " + paramKey + " must be a JSON object/map, got: " + value.getClass().getSimpleName()));
-        }
-
-        List<ValidationError> errors = new ArrayList<>();
         Map<String, Object> rules = StrategyValidationHelper.asMap(validationRules);
+        List<ValidationError> errors = new ArrayList<>();
 
-        String ruleName = String.valueOf(rules.getOrDefault("rule", ""));
-        if (!ruleName.isBlank()) {
-            try {
-                StructureRules.validateByRule(ruleName, paramKey, value);
-            } catch (BusinessRuleViolationException ex) {
-                // getReason() is the plain text; getMessage() adds the status
-                errors.add(new ValidationError(
-                        FIELD_NAME,
-                        ValidationErrorCode.BUSINESS_RULE_VIOLATION,
-                        ex.getReason()));
-            } catch (InvalidParameterValueException ex) {
-                errors.add(new ValidationError(
-                        FIELD_NAME,
-                        ValidationErrorCode.INVALID_STRUCTURE,
-                        ex.getMessage()));
-            } catch (IllegalArgumentException ex) {
-                // If not a predefined canonical rule, proceed with declarative checks
-            }
+        if (value instanceof List<?>) {
+            // Only a known rule reads a list (the level curve does)
+            return applyRule(paramKey, value, rules, errors) ? resultOf(errors) : wrongType(paramKey, value);
+        }
+        if (!(value instanceof Map<?, ?> map)) {
+            return wrongType(paramKey, value);
         }
 
+        applyRule(paramKey, value, rules, errors);
         validatePropertyCount(paramKey, map, rules, errors);
         validateRequiredKeys(paramKey, map, rules, errors);
         validateNumericValues(paramKey, map, rules, errors);
         validateRelations(paramKey, map, rules, errors);
 
+        return resultOf(errors);
+    }
+
+    private boolean applyRule(String paramKey, Object value, Map<String, Object> rules,
+                              List<ValidationError> errors) {
+        String ruleName = String.valueOf(rules.getOrDefault("rule", ""));
+        if (ruleName.isBlank()) {
+            return false;
+        }
+        try {
+            StructureRules.validateByRule(ruleName, paramKey, value);
+        } catch (BusinessRuleViolationException ex) {
+            // getReason() is the plain text; getMessage() adds the status
+            errors.add(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.BUSINESS_RULE_VIOLATION,
+                    ex.getReason()));
+        } catch (InvalidParameterValueException ex) {
+            errors.add(new ValidationError(
+                    FIELD_NAME,
+                    ValidationErrorCode.INVALID_STRUCTURE,
+                    ex.getMessage()));
+        } catch (IllegalArgumentException ex) {
+            // Not a predefined canonical rule: only the declarative checks apply
+            return false;
+        }
+        return true;
+    }
+
+    private ValidationResult resultOf(List<ValidationError> errors) {
         return errors.isEmpty() ? ValidationResult.valid() : ValidationResult.invalid(errors);
+    }
+
+    private ValidationResult wrongType(String paramKey, Object value) {
+        return ValidationResult.invalid(new ValidationError(
+                FIELD_NAME,
+                ValidationErrorCode.WRONG_TYPE,
+                "Value for " + paramKey + " must be a JSON object/map, got: " + value.getClass().getSimpleName()));
     }
 
     private void validatePropertyCount(String paramKey, Map<?, ?> map, Map<String, Object> rules,
