@@ -354,6 +354,27 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
+    @DisplayName("V40 enforces at most one pending flow per integration scope")
+    void migrate_v40_enforcesUniquePendingFlowPerScope() throws SQLException {
+        // GIVEN
+        String flow1 = "INSERT INTO administration.git_installation_flow (integration_scope, "
+                + "requested_organization, state_hash, expires_at) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-v40-1', now())";
+        String flow2 = "INSERT INTO administration.git_installation_flow (integration_scope, "
+                + "requested_organization, state_hash, expires_at) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-v40-2', now())";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate(flow1);
+            SQLException secondFlow = assertThrows(SQLException.class, () -> statement.executeUpdate(flow2));
+            assertEquals("23505", secondFlow.getSQLState(), "pending flow must be unique per scope");
+            statement.executeUpdate("DELETE FROM administration.git_installation_flow");
+        }
+    }
+
+    @Test
     @DisplayName("V18 updates source contracts to canonical topics")
     void migrate_v18_updatesSourceContractTopics() throws SQLException {
         // GIVEN

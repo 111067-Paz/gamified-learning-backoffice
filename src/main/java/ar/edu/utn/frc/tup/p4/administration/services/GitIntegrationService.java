@@ -28,6 +28,12 @@ public interface GitIntegrationService {
     void completeInstallation(String installationId, String state);
 
     /**
+     * Cancels an installation flow and invalidates its single-use state.
+     * @param state plain state of the authorization URL
+     */
+    void cancelInstallation(String state);
+
+    /**
      * Reads the administrative view of the integration.
      * @return the current configuration
      */

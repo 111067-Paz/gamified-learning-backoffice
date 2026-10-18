@@ -45,4 +45,28 @@ public interface GitInstallationFlowRepository extends JpaRepository<GitInstalla
     int consume(@Param("stateHash") String stateHash,
                 @Param("installationId") Long installationId,
                 @Param("now") Instant now);
+
+    /**
+     * Cancels a flow atomically: invalidates its state.
+     * @param stateHash SHA-256 hex of the state
+     * @param now reference instant
+     * @return 1 when this call cancelled the flow, 0 otherwise
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update GitInstallationFlow f set f.consumedAt = :now "
+            + "where f.stateHash = :stateHash and f.consumedAt is null and f.expiresAt > :now")
+    int cancel(@Param("stateHash") String stateHash,
+               @Param("now") Instant now);
+
+    /**
+     * Marks expired flows as consumed to release pending constraint.
+     * @param scope scope to clean up
+     * @param now reference instant
+     * @return number of expired flows marked
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update GitInstallationFlow f set f.consumedAt = :now "
+            + "where f.integrationScope = :scope and f.consumedAt is null and f.expiresAt <= :now")
+    int expirePendingFlows(@Param("scope") GitIntegrationScope scope,
+                           @Param("now") Instant now);
 }
