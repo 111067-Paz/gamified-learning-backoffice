@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,6 +19,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import java.util.List;
 import java.util.Map;
@@ -199,6 +202,47 @@ class SystemSettingServiceImplTest {
         assertThrows(InvalidParameterValueException.class, () -> service.update("SYS-01", "fr", ADMIN_ID));
         assertEquals("es", current.getValue());
         verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(auditPublisher);
+    }
+
+    @Test
+    @DisplayName("update without an acting user names the missing header and touches nothing")
+    void update_blankActor_throwsMissingHeader() {
+        // GIVEN
+        String actorId = " ";
+
+        // WHEN
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.update("SYS-01", "en", actorId));
+
+        // THEN
+        assertEquals("Missing required header X-User-Id", ex.getMessage());
+        verifyNoInteractions(repository, auditPublisher);
+    }
+
+    @Test
+    @DisplayName("update without an actor id rejects a null header too")
+    void update_nullActor_throwsMissingHeader() {
+        // GIVEN / WHEN / THEN
+        assertThrows(IllegalArgumentException.class, () -> service.update("SYS-01", "en", null));
+        verifyNoInteractions(repository, auditPublisher);
+    }
+
+    @Test
+    @DisplayName("update saved by another admin first answers conflict and audits nothing")
+    void update_concurrentSave_throwsConflict() {
+        // GIVEN
+        SystemSetting current = setting("SYS-01", "es", SystemSetting.TYPE_TEXT);
+        when(repository.findById("SYS-01")).thenReturn(Optional.of(current));
+        when(repository.saveAndFlush(current)).thenThrow(
+                new ObjectOptimisticLockingFailureException(SystemSetting.class, "SYS-01"));
+
+        // WHEN
+        BusinessConflictException ex = assertThrows(BusinessConflictException.class,
+                () -> service.update("SYS-01", "en", ADMIN_ID));
+
+        // THEN
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
         verifyNoInteractions(auditPublisher);
     }
 

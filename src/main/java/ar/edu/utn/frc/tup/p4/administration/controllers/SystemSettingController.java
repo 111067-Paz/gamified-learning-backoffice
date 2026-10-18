@@ -88,7 +88,7 @@ public class SystemSettingController {
             @ApiResponse(responseCode = HTTP_OK, description = "Setting saved; returns its value and version"),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Missing value, or a value that breaks the rule of its key",
+                    description = "Missing value or X-User-Id header, or a value that breaks the rule of its key",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = HTTP_FORBIDDEN,
@@ -97,6 +97,10 @@ public class SystemSettingController {
             @ApiResponse(
                     responseCode = "404",
                     description = "The setting does not exist",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "409",
+                    description = "Another admin saved the setting at the same time; reload and retry",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = HTTP_SERVER_ERROR,

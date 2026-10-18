@@ -10,10 +10,14 @@ import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublishe
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +36,12 @@ import java.util.Optional;
 @Service
 @RequiredArgsConstructor
 public class SystemSettingServiceImpl implements SystemSettingService {
+
+    /** Logger instance. */
+    private static final Logger LOG = LoggerFactory.getLogger(SystemSettingServiceImpl.class);
+
+    /** Header the gateway injects with the acting user; the audit event needs it. */
+    static final String ACTOR_HEADER = "X-User-Id";
 
     /** Audit target of a system setting change. */
     static final String AUDIT_TARGET = "SystemSetting";
@@ -75,10 +85,17 @@ public class SystemSettingServiceImpl implements SystemSettingService {
      * @param value new value as it arrived on the wire
      * @param actorId identifier of the acting user
      * @return the setting with its current version
+     * @throws IllegalArgumentException when the gateway sent no acting user
+     * @throws BusinessConflictException when another admin saved the setting first
      */
     @Override
     @Transactional
     public SystemSettingResponseDto update(String key, Object value, String actorId) {
+        if (actorId == null || actorId.isBlank()) {
+            // The header is optional in the controller so a missing role answers 403 first;
+            // without it the audit publisher would fail with a message about its own field.
+            throw new IllegalArgumentException("Missing required header " + ACTOR_HEADER);
+        }
         SystemSetting setting = systemSettingRepository.findById(key)
                 .orElseThrow(() -> new ParameterNotFoundException(key));
         String stored = SystemSettingRules.toStoredValue(key, value);
@@ -91,7 +108,14 @@ public class SystemSettingServiceImpl implements SystemSettingService {
         setting.setValue(stored);
         setting.setUpdatedBy(actorId);
         setting.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
-        SystemSetting saved = systemSettingRepository.saveAndFlush(setting);
+        SystemSetting saved;
+        try {
+            saved = systemSettingRepository.saveAndFlush(setting);
+        } catch (ObjectOptimisticLockingFailureException ex) {
+            // Two admins saved at once: the second one reloads instead of getting a 500.
+            throw new BusinessConflictException(
+                    "System setting " + key + " was modified by another user; reload and try again", ex);
+        }
 
         publishAuditEvent(saved, previousValue, actorId);
         return toDto(saved);
@@ -108,12 +132,17 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     public ReportLimits findReportLimits() {
         Optional<Object> stored = systemSettingRepository.findById(SystemSettingRules.REPORT_LIMITS)
                 .map(this::readValue);
+        // The warnings name the key but never the stored value.
         if (stored.isEmpty() || !(stored.get() instanceof Map<?, ?> limits)) {
+            LOG.warn("System setting {} is missing or unreadable; using the default report limits",
+                    SystemSettingRules.REPORT_LIMITS);
             return ReportLimits.DEFAULTS;
         }
         try {
             SystemSettingRules.toStoredValue(SystemSettingRules.REPORT_LIMITS, limits);
         } catch (InvalidParameterValueException ex) {
+            LOG.warn("System setting {} breaks its rule; using the default report limits",
+                    SystemSettingRules.REPORT_LIMITS);
             return ReportLimits.DEFAULTS;
         }
         return new ReportLimits(
