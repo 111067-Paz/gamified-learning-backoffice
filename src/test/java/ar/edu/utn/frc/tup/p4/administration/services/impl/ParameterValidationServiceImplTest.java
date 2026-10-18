@@ -279,5 +279,27 @@ class ParameterValidationServiceImplTest {
         // THEN
         assertEquals("initial_lives <= max_lives is required", ex.getMessage());
     }
+
+    @Test
+    @DisplayName("validateOrThrow(definition, value) should name the key when the result is invalid without errors")
+    void validateOrThrow_invalidWithoutErrors_throwsGenericMessage() {
+        // GIVEN
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("test.param")
+                .valueType("INTEGER")
+                .build();
+
+        when(strategy.supports("INTEGER")).thenReturn(true);
+        when(strategy.validate(eq("test.param"), eq(7), any())).thenReturn(ValidationResult.invalid(List.of()));
+
+        // WHEN
+        InvalidParameterValueException ex = assertThrows(
+                InvalidParameterValueException.class,
+                () -> service.validateOrThrow(definition, 7)
+        );
+
+        // THEN
+        assertEquals("Invalid parameter value for test.param", ex.getMessage());
+    }
 }
 
