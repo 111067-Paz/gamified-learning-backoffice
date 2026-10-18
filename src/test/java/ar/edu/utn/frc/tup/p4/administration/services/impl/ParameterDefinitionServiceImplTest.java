@@ -1,9 +1,9 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
-import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.ParameterDefinitionCreatedPayloadDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
@@ -240,6 +240,36 @@ class ParameterDefinitionServiceImplTest {
         assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
         verify(parameterDefinitionRepository, never()).save(any());
         verify(globalParameterRepository, never()).save(any());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("createDefinition should throw Conflict and emit no event when the key already exists as a global parameter")
+    void createDefinition_keyExistsAsGlobalParameter_throwsConflictWithoutEvent() {
+        // GIVEN
+        ParameterDefinitionRequestDto request = ParameterDefinitionRequestDto.builder()
+                .paramKey("t10.unit.limit")
+                .name("Unit limit")
+                .ownerMicroservice("T10_ROADMAP")
+                .parameterType("COURSE")
+                .valueType("INTEGER")
+                .defaultValue(50)
+                .build();
+
+        when(parameterDefinitionRepository.existsById("t10.unit.limit")).thenReturn(false);
+        when(globalParameterRepository.existsByParamKey("t10.unit.limit")).thenReturn(true);
+
+        // WHEN
+        BackofficeException ex = assertThrows(
+                BackofficeException.class,
+                () -> service.createDefinition(request, "admin-user")
+        );
+
+        // THEN
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        verify(parameterDefinitionRepository, never()).save(any());
+        verify(globalParameterRepository, never()).save(any());
+        verify(globalParameterHistoryRepository, never()).save(any());
         verify(domainEventOutbox, never()).append(any());
     }
 

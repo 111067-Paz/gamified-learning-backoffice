@@ -119,7 +119,7 @@ class ParameterChangeRecorderImplTest {
 
     @Test
     @DisplayName("record should publish the fields of contratos-kafka v8 section 4.10 plus value, version and parameter_type, nothing else")
-    void record_cambioValido_publicaCamposDeLaSeccion410MasValueYVersion() throws JsonProcessingException {
+    void record_validChange_publishesSection410FieldsPlusValueVersionAndParameterType() throws JsonProcessingException {
         // GIVEN
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
@@ -138,7 +138,7 @@ class ParameterChangeRecorderImplTest {
 
     @Test
     @DisplayName("record should send the parameter type of the saved parameter in the payload")
-    void record_parametroDeCurso_enviaParameterTypeEnElPayload() throws JsonProcessingException {
+    void record_courseParameter_sendsParameterTypeInPayload() throws JsonProcessingException {
         // GIVEN
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
@@ -154,7 +154,7 @@ class ParameterChangeRecorderImplTest {
 
     @Test
     @DisplayName("record should send a null parameter_type when the parameter has no type yet")
-    void record_parametroSinTipo_enviaParameterTypeNulo() throws JsonProcessingException {
+    void record_parameterWithoutType_sendsNullParameterType() throws JsonProcessingException {
         // GIVEN
         savedParameter.setParameterType(null);
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);

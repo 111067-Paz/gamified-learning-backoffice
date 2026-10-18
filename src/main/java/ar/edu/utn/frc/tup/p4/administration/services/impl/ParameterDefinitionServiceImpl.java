@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 /**
@@ -73,7 +74,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     public ParameterDefinitionResponseDto createDefinition(ParameterDefinitionRequestDto request, String actorId) {
         String key = request.getParamKey().trim();
 
-        if (parameterDefinitionRepository.existsById(key)) {
+        if (parameterDefinitionRepository.existsById(key) || globalParameterRepository.existsByParamKey(key)) {
             throw new BackofficeException(HttpStatus.CONFLICT, "Parameter definition already exists: " + key);
         }
 
@@ -99,32 +100,30 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         ParameterDefinition saved = parameterDefinitionRepository.save(transientDef);
 
         // Keep runtime global_parameter table and its immutable history synchronized with new definition
-        if (!globalParameterRepository.existsByParamKey(key)) {
-            GlobalParameter globalParam = GlobalParameter.builder()
-                    .paramKey(key)
-                    .name(saved.getName())
-                    .description(saved.getDescription())
-                    .value(saved.getDefaultValue())
-                    .version(1)
-                    .status("CONFIRMED")
-                    .valueType(saved.getValueType())
-                    .consumers(extractShortConsumer(saved.getOwnerMicroservice()))
-                    .parameterType(saved.getParameterType())
-                    .updatedBy(saved.getCreatedBy())
-                    .updatedAt(saved.getCreatedAt())
-                    .build();
-            globalParameterRepository.save(globalParam);
+        GlobalParameter globalParam = GlobalParameter.builder()
+                .paramKey(key)
+                .name(saved.getName())
+                .description(saved.getDescription())
+                .value(saved.getDefaultValue())
+                .version(INITIAL_VERSION)
+                .status("CONFIRMED")
+                .valueType(saved.getValueType())
+                .consumers(extractShortConsumer(saved.getOwnerMicroservice()))
+                .parameterType(saved.getParameterType())
+                .updatedBy(saved.getCreatedBy())
+                .updatedAt(saved.getCreatedAt())
+                .build();
+        globalParameterRepository.save(globalParam);
 
-            GlobalParameterHistory initialHistory = GlobalParameterHistory.builder()
-                    .paramKey(key)
-                    .value(saved.getDefaultValue())
-                    .version(1)
-                    .reason("Initial dynamic parameter definition creation")
-                    .updatedBy(saved.getCreatedBy())
-                    .updatedAt(saved.getCreatedAt())
-                    .build();
-            globalParameterHistoryRepository.save(initialHistory);
-        }
+        GlobalParameterHistory initialHistory = GlobalParameterHistory.builder()
+                .paramKey(key)
+                .value(saved.getDefaultValue())
+                .version(INITIAL_VERSION)
+                .reason("Initial dynamic parameter definition creation")
+                .updatedBy(saved.getCreatedBy())
+                .updatedAt(saved.getCreatedAt())
+                .build();
+        globalParameterHistoryRepository.save(initialHistory);
 
         appendDefinitionCreatedEvent(saved);
 
@@ -171,7 +170,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .defaultValue(saved.getDefaultValue())
                 .status(saved.getStatus())
                 .version(INITIAL_VERSION)
-                .createdAt(saved.getCreatedAt().toInstant(ZoneOffset.UTC).toString())
+                .createdAt(saved.getCreatedAt().truncatedTo(ChronoUnit.SECONDS).toInstant(ZoneOffset.UTC).toString())
                 .createdBy(saved.getCreatedBy())
                 .build();
 

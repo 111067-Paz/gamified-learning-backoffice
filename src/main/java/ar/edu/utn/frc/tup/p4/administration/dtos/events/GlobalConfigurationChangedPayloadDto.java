@@ -7,8 +7,8 @@ import lombok.Getter;
 /**
  * Payload of the event that announces the change of a global parameter.
  * It carries the fields of section 4.10 of contratos-kafka v8 (SkillHub) plus
- * value and version, added without a new event_version (issue #181): a
- * consumer that ignores unknown fields keeps working.
+ * value and version (issue #181) and parameter_type (S3-04), all added without
+ * a new event_version: a consumer that ignores unknown fields keeps working.
  */
 @Getter
 @Builder
