@@ -10,11 +10,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit tests for {@link SurveyIngestionServiceImpl}.
@@ -75,8 +77,9 @@ class SurveyIngestionServiceImplTest {
         ingestionService.record(answered);
 
         // THEN
-        verify(tenantContext).apply(ReportScope.all());
-        verify(repository).upsertAnswer(answered);
+        InOrder inOrder = inOrder(tenantContext, repository);
+        inOrder.verify(tenantContext).apply(ReportScope.all());
+        inOrder.verify(repository).upsertAnswer(answered);
     }
 
     @Test
@@ -89,8 +92,9 @@ class SurveyIngestionServiceImplTest {
         ingestionService.record(answered);
 
         // THEN
-        verify(tenantContext).apply(ReportScope.all());
-        verify(repository).upsertAnswer(answered);
+        InOrder inOrder = inOrder(tenantContext, repository);
+        inOrder.verify(tenantContext).apply(ReportScope.all());
+        inOrder.verify(repository).upsertAnswer(answered);
     }
 
     @Test
@@ -98,13 +102,14 @@ class SurveyIngestionServiceImplTest {
     void record_whenSurveyIsClosed_completesNormally() {
         // GIVEN
         SurveyAnswered answered = new SurveyAnswered("COH-3", SurveyDimension.COURSE, 4, false);
-        org.mockito.Mockito.when(repository.upsertAnswer(answered)).thenReturn(0);
+        when(repository.upsertAnswer(answered)).thenReturn(0);
 
         // WHEN
         ingestionService.record(answered);
 
         // THEN
-        verify(tenantContext).apply(ReportScope.all());
-        verify(repository).upsertAnswer(answered);
+        InOrder inOrder = inOrder(tenantContext, repository);
+        inOrder.verify(tenantContext).apply(ReportScope.all());
+        inOrder.verify(repository).upsertAnswer(answered);
     }
 }
