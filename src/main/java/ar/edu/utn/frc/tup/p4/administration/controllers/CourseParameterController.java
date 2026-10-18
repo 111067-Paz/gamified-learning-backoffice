@@ -26,8 +26,9 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * Course parameter contract consumed by Courses (T02): defaults for its cache and override validation (S3-05).
- * Literal paths ({@code /course-defaults}) win over {@code GET /parameters/{key}} in Spring mapping.
+ * Course parameter contract consumed by Courses (T02): defaults for its cache
+ * and override validation (S3-05). Literal paths ({@code /course-defaults}) win
+ * over {@code GET /parameters/{key}} in Spring mapping.
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/parameters", "/api/administration/parameters"})

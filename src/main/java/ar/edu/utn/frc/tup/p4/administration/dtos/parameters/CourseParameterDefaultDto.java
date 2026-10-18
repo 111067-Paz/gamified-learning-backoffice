@@ -7,9 +7,10 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Course parameter default consumed by Courses (T02): the current global state of the parameter
- * plus the declarative constraints of its definition. The parent fields (including
- * {@code parameter_type}) are serialized as they are in {@link ParameterResponseDto}.
+ * Course parameter default consumed by Courses (T02): the current global state
+ * of the parameter plus the declarative constraints of its definition. The
+ * parent fields (including {@code parameter_type}) are serialized as they are in
+ * {@link ParameterResponseDto}.
  */
 @Getter
 @Setter
@@ -18,7 +19,7 @@ import lombok.Setter;
 public class CourseParameterDefaultDto extends ParameterResponseDto {
 
     /**
-     * Declarative constraints of the definition (min, max, required keys, schema) or null.
+     * Declarative constraints of the definition (min, max, schema) or null.
      */
     @Schema(description = "Declarative constraints of the parameter definition (min, max, schema), or null",
             example = "{\"min\": 1, \"max\": 10}")

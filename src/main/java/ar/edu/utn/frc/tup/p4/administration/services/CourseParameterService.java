@@ -6,7 +6,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import java.util.List;
 
 /**
- * Read and validation use cases of the course parameters (COURSE) that Courses (T02) consumes (S3-05).
+ * Read and validation use cases of the course parameters (COURSE) that
+ * Courses (T02) consumes (S3-05).
  * System parameters (SYSTEM) are never exposed here.
  */
 public interface CourseParameterService {
@@ -23,7 +24,7 @@ public interface CourseParameterService {
      *
      * @param paramKey parameter identifier
      * @return the course parameter
-     * @throws ParameterNotFoundException if the key does not exist or is a SYSTEM parameter
+     * @throws ParameterNotFoundException if the key is unknown or SYSTEM
      */
     CourseParameterDefaultDto getCourseDefault(String paramKey);
 
@@ -33,7 +34,7 @@ public interface CourseParameterService {
      * @param paramKey parameter identifier
      * @param value candidate value
      * @return validation outcome carrying the current global version
-     * @throws ParameterNotFoundException if the key does not exist or is a SYSTEM parameter
+     * @throws ParameterNotFoundException if the key is unknown or SYSTEM
      */
     ValidationResult validateCourseOverride(String paramKey, Object value);
 }

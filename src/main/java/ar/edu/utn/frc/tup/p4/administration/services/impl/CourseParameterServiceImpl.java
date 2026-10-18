@@ -26,8 +26,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * Implementation of {@link CourseParameterService} (S3-05). Reuses the validation strategies
- * through {@link ParameterValidationService} instead of duplicating them.
+ * Implementation of {@link CourseParameterService} (S3-05). Reuses the
+ * validation strategies through {@link ParameterValidationService} instead of
+ * duplicating them.
  */
 @Service
 @RequiredArgsConstructor
