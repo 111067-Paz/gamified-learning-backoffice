@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import java.util.Locale;
+
 /**
  * Structure rules of the global parameters (US-01 CA4). It dispatches to
  * {@link DifficultyXpRules} (PAR-01, PAR-02), {@link LevelCurveRules}
@@ -38,7 +40,7 @@ public final class StructureRules {
         if (ruleName == null) {
             return;
         }
-        switch (ruleName.toLowerCase()) {
+        switch (ruleName.toLowerCase(Locale.ROOT)) {
             case "difficulty_xp" -> DifficultyXpRules.validate(key, value);
             case "catalog_amount" -> CatalogAmountRules.validate(key, value);
             case "level_curve" -> LevelCurveRules.validate(key, value);

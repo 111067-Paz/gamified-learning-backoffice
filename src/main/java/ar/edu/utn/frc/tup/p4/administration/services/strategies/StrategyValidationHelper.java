@@ -9,9 +9,14 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Utility methods for parsing and extracting values from declarative validation rules.
+ * Utility methods to parse and extract values from declarative rules.
  */
 public final class StrategyValidationHelper {
+
+    /**
+     * Prefix shared by the validation messages that name the parameter.
+     */
+    public static final String VALUE_FOR = "Value for ";
 
     /**
      * Shared ObjectMapper instance for converting rules objects into typed Maps.
@@ -36,7 +41,7 @@ public final class StrategyValidationHelper {
             return (Map<String, Object>) rawMap;
         }
         try {
-            return OBJECT_MAPPER.convertValue(rules, new TypeReference<Map<String, Object>>() { });
+            return OBJECT_MAPPER.convertValue(rules, new TypeReference<>() { });
         } catch (IllegalArgumentException e) {
             return Collections.emptyMap();
         }

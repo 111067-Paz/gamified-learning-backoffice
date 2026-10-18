@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.impl.EmailDomainRules;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.StrategyValidationHelper;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -16,15 +17,22 @@ import java.util.Optional;
 
 /**
  * Validation strategy for ARRAY/LIST parameter values (SL-02).
- * Enforces list data type, element boundaries and structural rules like email domains.
+ * Enforces list data type, element boundaries and structural rules
+ * like email domains.
  */
 @Component
+@NoArgsConstructor
 public final class ArrayValidationStrategy implements ParameterValidationStrategy {
 
     /**
      * Default field name for validation error reports.
      */
     private static final String FIELD_NAME = "value";
+
+    /**
+     * Name of the structural rule that checks a list of email domains.
+     */
+    private static final String EMAIL_DOMAINS_RULE = "email_domains";
 
     @Override
     public boolean supports(String valueType) {
@@ -67,7 +75,7 @@ public final class ArrayValidationStrategy implements ParameterValidationStrateg
         }
 
         String ruleName = String.valueOf(rules.getOrDefault("rule", ""));
-        if ("email_domains".equalsIgnoreCase(ruleName)) {
+        if (EMAIL_DOMAINS_RULE.equalsIgnoreCase(ruleName)) {
             try {
                 EmailDomainRules.validate(paramKey, value);
             } catch (InvalidParameterValueException ex) {

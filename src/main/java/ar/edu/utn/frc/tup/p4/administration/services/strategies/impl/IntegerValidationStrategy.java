@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.StrategyValidationHelper;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import java.util.Optional;
  * Enforces whole numbers and optional min/max boundaries.
  */
 @Component
+@NoArgsConstructor
 public final class IntegerValidationStrategy implements ParameterValidationStrategy {
 
     /**
@@ -53,7 +55,8 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
             errors.add(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " must be greater than or equal to " + minOpt.get()));
+                    StrategyValidationHelper.VALUE_FOR + paramKey
+                            + " must be greater than or equal to " + minOpt.get()));
         }
 
         Optional<Long> maxOpt = StrategyValidationHelper.extractLong(rules, "max");
@@ -61,7 +64,8 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
             errors.add(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " must be less than or equal to " + maxOpt.get()));
+                    StrategyValidationHelper.VALUE_FOR + paramKey
+                            + " must be less than or equal to " + maxOpt.get()));
         }
 
         return errors.isEmpty() ? ValidationResult.valid() : ValidationResult.invalid(errors);
@@ -73,16 +77,27 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
             if (Double.isNaN(doubleVal) || Double.isInfinite(doubleVal) || doubleVal != Math.floor(doubleVal)) {
                 throw new NumberExtractionException(
                         ValidationErrorCode.NOT_WHOLE_NUMBER,
-                        "Value for " + paramKey + " must be a whole integer number, got: " + value);
+                        StrategyValidationHelper.VALUE_FOR + paramKey
+                                + " must be a whole integer number, got: " + value);
             }
             return number.longValue();
         }
         throw new NumberExtractionException(
                 ValidationErrorCode.WRONG_TYPE,
-                "Value for " + paramKey + " must be an integer number, got: " + value.getClass().getSimpleName());
+                StrategyValidationHelper.VALUE_FOR + paramKey
+                        + " must be an integer number, got: " + value.getClass().getSimpleName());
     }
 
+    /**
+     * Signals a value that is not a whole number, with a stable error code.
+     */
     private static final class NumberExtractionException extends RuntimeException {
+
+        /**
+         * Serialization version of this exception.
+         */
+        private static final long serialVersionUID = 1L;
+
         /**
          * Stable validation error code.
          */

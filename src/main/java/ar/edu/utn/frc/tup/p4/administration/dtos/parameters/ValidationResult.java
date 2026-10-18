@@ -14,7 +14,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Result returned by the parameter validation engine without throwing exceptions (SL-02).
+ * Result of the validation engine, returned without throwing (SL-02).
  * Formats validation feedback according to the T02 integration agreement.
  */
 @Getter
@@ -26,9 +26,11 @@ import java.util.List;
 public class ValidationResult {
 
     /**
-     * Whether the value satisfied all validation rules.
+     * Whether the value satisfied all validation rules. It keeps the name of
+     * the wire property, which the {@code valid()} factory shares on purpose.
      */
     @Schema(description = "True if value is valid, false otherwise", example = "true")
+    @SuppressWarnings("PMD.AvoidFieldNameMatchingMethodName")
     private boolean valid;
 
     /**

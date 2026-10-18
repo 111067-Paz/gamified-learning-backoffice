@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidat
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.StrategyValidationHelper;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
+import lombok.NoArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -17,21 +19,19 @@ import java.util.Optional;
 
 /**
  * Validation strategy for OBJECT/JSON_STRUCTURE parameter values (SL-02).
- * Validates JSON structures, required keys, property counts, numeric value bounds,
- * and relational constraints (e.g. initial_lives <= max_lives).
+ * Validates JSON structures, required keys, property counts, numeric value
+ * bounds and, through {@link StructureRelationRules}, relational constraints
+ * (e.g. initial_lives <= max_lives).
  */
+@Slf4j
 @Component
+@NoArgsConstructor
 public final class JsonStructureValidationStrategy implements ParameterValidationStrategy {
 
     /**
      * Default field name for validation error reports.
      */
     private static final String FIELD_NAME = "value";
-
-    /**
-     * Maximum percentage limit for tolerance dimension.
-     */
-    private static final double MAX_TOLERANCE_PERCENTAGE = 100.0;
 
     @Override
     public boolean supports(String valueType) {
@@ -51,7 +51,8 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
             return ValidationResult.invalid(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.WRONG_TYPE,
-                    "Value for " + paramKey + " must be a JSON object/map, got: " + value.getClass().getSimpleName()));
+                    StrategyValidationHelper.VALUE_FOR + paramKey
+                            + " must be a JSON object/map, got: " + value.getClass().getSimpleName()));
         }
 
         List<ValidationError> errors = new ArrayList<>();
@@ -67,14 +68,14 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
                         ValidationErrorCode.INVALID_STRUCTURE,
                         ex.getMessage()));
             } catch (IllegalArgumentException ex) {
-                // If not a predefined canonical rule, proceed with declarative checks
+                log.debug("Rule '{}' is not canonical; declarative checks only", ruleName);
             }
         }
 
         validatePropertyCount(paramKey, map, rules, errors);
         validateRequiredKeys(paramKey, map, rules, errors);
         validateNumericValues(paramKey, map, rules, errors);
-        validateRelations(paramKey, map, rules, errors);
+        StructureRelationRules.validate(paramKey, map, rules, errors);
 
         return errors.isEmpty() ? ValidationResult.valid() : ValidationResult.invalid(errors);
     }
@@ -86,7 +87,8 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
             errors.add(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " requires at least " + minProps.get() + " properties, got: " + map.size()));
+                    StrategyValidationHelper.VALUE_FOR + paramKey
+                            + " requires at least " + minProps.get() + " properties, got: " + map.size()));
         }
 
         Optional<Long> maxProps = StrategyValidationHelper.extractLong(rules, "max_properties");
@@ -94,7 +96,8 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
             errors.add(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " allows at most " + maxProps.get() + " properties, got: " + map.size()));
+                    StrategyValidationHelper.VALUE_FOR + paramKey
+                            + " allows at most " + maxProps.get() + " properties, got: " + map.size()));
         }
     }
 
@@ -106,7 +109,8 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
                 errors.add(new ValidationError(
                         reqKey,
                         ValidationErrorCode.REQUIRED_FIELD_MISSING,
-                        "Value for " + paramKey + " is missing required key: '" + reqKey + "'"));
+                        StrategyValidationHelper.VALUE_FOR + paramKey
+                                + " is missing required key: '" + reqKey + "'"));
             }
         }
     }
@@ -145,81 +149,4 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
             }
         }
     }
-
-    private void validateRelations(String paramKey, Map<?, ?> map, Map<String, Object> rules,
-                                   List<ValidationError> errors) {
-        Object relationObj = rules.get("relation");
-        String relation = relationObj instanceof String s ? s : "";
-        Object ruleObj = rules.get("rule");
-        String rule = ruleObj instanceof String s ? s : "";
-
-        if (relation.contains("initial_lives <= max_lives")
-                || "lives".equalsIgnoreCase(relation)
-                || "lives".equalsIgnoreCase(rule)
-                || (map.containsKey("initial_lives") && map.containsKey("max_lives"))) {
-            validateLivesRelation(paramKey, map, errors);
-        }
-        if (relation.contains("average <= dimension")
-                || "tolerance".equalsIgnoreCase(relation)
-                || "tolerance".equalsIgnoreCase(rule)
-                || (map.containsKey("average") && map.containsKey("dimension"))) {
-            validateToleranceRelation(paramKey, map, errors);
-        }
-    }
-
-    private void validateLivesRelation(String paramKey, Map<?, ?> map, List<ValidationError> errors) {
-        Object initialObj = map.get("initial_lives");
-        Object maxObj = map.get("max_lives");
-
-        if (!(initialObj instanceof Number initialNum) || !(maxObj instanceof Number maxNum)) {
-            errors.add(new ValidationError(
-                    "lives",
-                    ValidationErrorCode.WRONG_TYPE,
-                    "Properties initial_lives and max_lives for " + paramKey + " must be numbers"));
-            return;
-        }
-
-        if (initialNum.doubleValue() != Math.floor(initialNum.doubleValue())
-                || maxNum.doubleValue() != Math.floor(maxNum.doubleValue())) {
-            errors.add(new ValidationError(
-                    "lives",
-                    ValidationErrorCode.NOT_WHOLE_NUMBER,
-                    "Properties initial_lives and max_lives for " + paramKey + " must be whole numbers"));
-            return;
-        }
-
-        double initial = initialNum.doubleValue();
-        double max = maxNum.doubleValue();
-
-        if (initial < 0 || max < 0 || initial > max) {
-            errors.add(new ValidationError(
-                    "lives",
-                    ValidationErrorCode.INVALID_STRUCTURE,
-                    "Value for " + paramKey + " must satisfy 0 <= initial_lives <= max_lives"));
-        }
-    }
-
-    private void validateToleranceRelation(String paramKey, Map<?, ?> map, List<ValidationError> errors) {
-        Object avgObj = map.get("average");
-        Object dimObj = map.get("dimension");
-
-        if (!(avgObj instanceof Number avgNum) || !(dimObj instanceof Number dimNum)) {
-            errors.add(new ValidationError(
-                    "tolerance",
-                    ValidationErrorCode.WRONG_TYPE,
-                    "Properties average and dimension for " + paramKey + " must be numbers"));
-            return;
-        }
-
-        double average = avgNum.doubleValue();
-        double dimension = dimNum.doubleValue();
-
-        if (average <= 0 || dimension <= 0 || average > dimension || dimension > MAX_TOLERANCE_PERCENTAGE) {
-            errors.add(new ValidationError(
-                    "tolerance",
-                    ValidationErrorCode.INVALID_STRUCTURE,
-                    "Value for " + paramKey + " must satisfy 0 < average <= dimension <= " + (int) MAX_TOLERANCE_PERCENTAGE));
-        }
-    }
 }
-
