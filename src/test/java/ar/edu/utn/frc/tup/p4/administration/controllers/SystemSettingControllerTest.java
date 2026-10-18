@@ -2,8 +2,9 @@ package ar.edu.utn.frc.tup.p4.administration.controllers;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
-import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +24,7 @@ import java.util.Map;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -70,7 +72,7 @@ class SystemSettingControllerTest {
 
     @Test
     @DisplayName("GET lists the settings with SYS-05 as a snake_case object")
-    void findAll_returnsSettings() throws Exception {
+    void findAll_existingSettings_returnsWireValues() throws Exception {
         // GIVEN
         when(systemSettingService.findAll()).thenReturn(List.of(
                 new SystemSettingResponseDto("SYS-01", "es", 1),
@@ -132,17 +134,65 @@ class SystemSettingControllerTest {
     }
 
     @Test
-    @DisplayName("PUT of an unknown key answers 404")
-    void update_unknownKey_returns404() throws Exception {
+    @DisplayName("PUT of an unknown key answers 404 naming the system setting")
+    void update_unknownKey_returns404WithMessage() throws Exception {
         // GIVEN
         when(systemSettingService.update(eq("SYS-99"), any(), anyString()))
-                .thenThrow(new ParameterNotFoundException("SYS-99"));
+                .thenThrow(new ResourceNotFoundException("System setting not found with key: SYS-99"));
 
         // WHEN / THEN
         mockMvc.perform(put(BASE_URL + "/SYS-99")
                         .header(USER_ID_HEADER, "admin-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"value\": \"es\"}"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("System setting not found with key: SYS-99"));
+    }
+
+    @Test
+    @DisplayName("PUT without X-User-Id passes no actor and answers 400 naming the header")
+    void update_missingActorHeader_returns400WithMessage() throws Exception {
+        // GIVEN
+        when(systemSettingService.update(eq("SYS-01"), any(), isNull()))
+                .thenThrow(new IllegalArgumentException("Missing required header X-User-Id"));
+
+        // WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/SYS-01")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"value\": \"en\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Missing required header X-User-Id"));
+        verify(systemSettingService).update("SYS-01", "en", null);
+    }
+
+    @Test
+    @DisplayName("PUT with an explicit null value answers 400 like a missing one")
+    void update_nullValue_returns400() throws Exception {
+        // WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/SYS-03")
+                        .header(USER_ID_HEADER, "admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"value\": null}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Value is mandatory"));
+        verifyNoInteractions(systemSettingService);
+    }
+
+    @Test
+    @DisplayName("PUT saved by another admin first answers 409 with the message")
+    void update_concurrentSave_returns409WithMessage() throws Exception {
+        // GIVEN
+        when(systemSettingService.update(eq("SYS-01"), any(), anyString()))
+                .thenThrow(new BusinessConflictException(
+                        "System setting SYS-01 was modified by another user; reload and try again"));
+
+        // WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/SYS-01")
+                        .header(USER_ID_HEADER, "admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"value\": \"en\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message")
+                        .value("System setting SYS-01 was modified by another user; reload and try again"));
     }
 }

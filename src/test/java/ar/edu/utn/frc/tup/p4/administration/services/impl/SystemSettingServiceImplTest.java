@@ -4,12 +4,12 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventD
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
-import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -181,13 +181,18 @@ class SystemSettingServiceImplTest {
     }
 
     @Test
-    @DisplayName("update of a missing key answers not found")
+    @DisplayName("update of a missing key answers not found naming the system setting")
     void update_missingKey_throwsNotFound() {
         // GIVEN
         when(repository.findById("SYS-99")).thenReturn(Optional.empty());
 
-        // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class, () -> service.update("SYS-99", "es", ADMIN_ID));
+        // WHEN
+        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                () -> service.update("SYS-99", "es", ADMIN_ID));
+
+        // THEN
+        assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
+        assertEquals("System setting not found with key: SYS-99", ex.getReason());
         verifyNoInteractions(auditPublisher);
     }
 
@@ -198,8 +203,12 @@ class SystemSettingServiceImplTest {
         SystemSetting current = setting("SYS-01", "es", SystemSetting.TYPE_TEXT);
         when(repository.findById("SYS-01")).thenReturn(Optional.of(current));
 
-        // WHEN / THEN
-        assertThrows(InvalidParameterValueException.class, () -> service.update("SYS-01", "fr", ADMIN_ID));
+        // WHEN
+        InvalidParameterValueException ex = assertThrows(InvalidParameterValueException.class,
+                () -> service.update("SYS-01", "fr", ADMIN_ID));
+
+        // THEN
+        assertEquals("Value for SYS-01 must be es or en", ex.getMessage());
         assertEquals("es", current.getValue());
         verify(repository, never()).saveAndFlush(any());
         verifyNoInteractions(auditPublisher);
@@ -223,9 +232,46 @@ class SystemSettingServiceImplTest {
     @Test
     @DisplayName("update without an actor id rejects a null header too")
     void update_nullActor_throwsMissingHeader() {
-        // GIVEN / WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> service.update("SYS-01", "en", null));
+        // GIVEN / WHEN
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.update("SYS-01", "en", null));
+
+        // THEN
+        assertEquals("Missing required header X-User-Id", ex.getMessage());
         verifyNoInteractions(repository, auditPublisher);
+    }
+
+    @Test
+    @DisplayName("update with an actor id longer than updated_by answers 400 before touching the base")
+    void update_tooLongActor_throwsBeforeSaving() {
+        // GIVEN
+        String actorId = "a".repeat(SystemSettingServiceImpl.ACTOR_MAX_LENGTH + 1);
+
+        // WHEN
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.update("SYS-01", "en", actorId));
+
+        // THEN
+        assertEquals("Header X-User-Id must be at most 100 characters", ex.getMessage());
+        verifyNoInteractions(repository, auditPublisher);
+    }
+
+    @Test
+    @DisplayName("update stores and audits the actor id without surrounding blanks")
+    void update_paddedActor_storesTrimmedActor() {
+        // GIVEN
+        SystemSetting current = setting("SYS-01", "es", SystemSetting.TYPE_TEXT);
+        when(repository.findById("SYS-01")).thenReturn(Optional.of(current));
+        when(repository.saveAndFlush(current)).thenReturn(current);
+
+        // WHEN
+        service.update("SYS-01", "en", "  " + ADMIN_ID + " ");
+
+        // THEN
+        assertEquals(ADMIN_ID, current.getUpdatedBy());
+        ArgumentCaptor<AdministrativeAuditEventDto> event = ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
+        verify(auditPublisher).publish(event.capture());
+        assertEquals(ADMIN_ID, event.getValue().getActorId());
     }
 
     @Test
@@ -243,6 +289,7 @@ class SystemSettingServiceImplTest {
 
         // THEN
         assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        assertEquals("System setting SYS-01 was modified by another user; reload and try again", ex.getReason());
         verifyNoInteractions(auditPublisher);
     }
 

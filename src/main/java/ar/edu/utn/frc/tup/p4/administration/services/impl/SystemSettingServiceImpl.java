@@ -4,13 +4,13 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventD
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
-import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,6 +42,9 @@ public class SystemSettingServiceImpl implements SystemSettingService {
 
     /** Header the gateway injects with the acting user; the audit event needs it. */
     static final String ACTOR_HEADER = "X-User-Id";
+
+    /** Longest actor id that fits the updated_by column. */
+    static final int ACTOR_MAX_LENGTH = 100;
 
     /** Audit target of a system setting change. */
     static final String AUDIT_TARGET = "SystemSetting";
@@ -85,19 +88,16 @@ public class SystemSettingServiceImpl implements SystemSettingService {
      * @param value new value as it arrived on the wire
      * @param actorId identifier of the acting user
      * @return the setting with its current version
-     * @throws IllegalArgumentException when the gateway sent no acting user
+     * @throws IllegalArgumentException when the gateway sent no acting user, or one too long to store
+     * @throws ResourceNotFoundException when the key is not a system setting
      * @throws BusinessConflictException when another admin saved the setting first
      */
     @Override
     @Transactional
     public SystemSettingResponseDto update(String key, Object value, String actorId) {
-        if (actorId == null || actorId.isBlank()) {
-            // The header is optional in the controller so a missing role answers 403 first;
-            // without it the audit publisher would fail with a message about its own field.
-            throw new IllegalArgumentException("Missing required header " + ACTOR_HEADER);
-        }
+        String actor = requireActor(actorId);
         SystemSetting setting = systemSettingRepository.findById(key)
-                .orElseThrow(() -> new ParameterNotFoundException(key));
+                .orElseThrow(() -> new ResourceNotFoundException("System setting not found with key: " + key));
         String stored = SystemSettingRules.toStoredValue(key, value);
         if (stored.equals(setting.getValue())) {
             // Same value: no new version and nothing to audit, so a repeated save is harmless.
@@ -106,7 +106,7 @@ public class SystemSettingServiceImpl implements SystemSettingService {
 
         Object previousValue = readValue(setting);
         setting.setValue(stored);
-        setting.setUpdatedBy(actorId);
+        setting.setUpdatedBy(actor);
         setting.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
         SystemSetting saved;
         try {
@@ -117,8 +117,28 @@ public class SystemSettingServiceImpl implements SystemSettingService {
                     "System setting " + key + " was modified by another user; reload and try again", ex);
         }
 
-        publishAuditEvent(saved, previousValue, actorId);
+        publishAuditEvent(saved, previousValue, actor);
         return toDto(saved);
+    }
+
+    /**
+     * Checks the acting user the gateway sent. The header is optional in the controller so a
+     * missing role answers 403 first; without it the audit publisher would fail with a message
+     * about its own field, and an id longer than updated_by would fail the flush with a 500.
+     *
+     * @param actorId raw value of the actor header
+     * @return the actor id without surrounding blanks
+     */
+    private static String requireActor(String actorId) {
+        String actor = actorId == null ? "" : actorId.trim();
+        if (actor.isEmpty()) {
+            throw new IllegalArgumentException("Missing required header " + ACTOR_HEADER);
+        }
+        if (actor.length() > ACTOR_MAX_LENGTH) {
+            throw new IllegalArgumentException(
+                    "Header " + ACTOR_HEADER + " must be at most " + ACTOR_MAX_LENGTH + " characters");
+        }
+        return actor;
     }
 
     /**
