@@ -298,25 +298,27 @@ class JsonStructureValidationStrategyTest {
         Map<String, Object> toleranceRule = Map.of("rule", "tolerance");
         Map<String, Object> invalidToleranceAvgExceeds = Map.of("average", 25, "dimension", 10);
 
-        // WHEN / THEN: the difficulty XP and level curve rules are business rules (BUSINESS_RULE_VIOLATION);
-        // the catalog, lives and tolerance rules report RULE_VIOLATION
+        // WHEN
         ValidationResult resDiff = strategy.validate("PAR-01", invalidDiffOrder, diffXpRule);
+        ValidationResult resCat = strategy.validate("PAR-03", invalidCatalogNegative, catalogRule);
+        ValidationResult resLvl = strategy.validate("PAR-09", invalidLevelFewer, levelCurveRule);
+        ValidationResult resLives = strategy.validate("PAR-12", invalidLivesInitialExceeds, livesRule);
+        ValidationResult resTol = strategy.validate("PAR-14", invalidToleranceAvgExceeds, toleranceRule);
+
+        // THEN: the difficulty XP and level curve rules are business rules (BUSINESS_RULE_VIOLATION);
+        // the catalog, lives and tolerance rules report RULE_VIOLATION
         assertFalse(resDiff.isValid());
         assertEquals(BUSINESS_RULE_VIOLATION, resDiff.getErrors().get(0).getCode());
 
-        ValidationResult resCat = strategy.validate("PAR-03", invalidCatalogNegative, catalogRule);
         assertFalse(resCat.isValid());
         assertEquals(ValidationErrorCode.RULE_VIOLATION, resCat.getErrors().get(0).getCode());
 
-        ValidationResult resLvl = strategy.validate("PAR-09", invalidLevelFewer, levelCurveRule);
         assertFalse(resLvl.isValid());
         assertEquals(BUSINESS_RULE_VIOLATION, resLvl.getErrors().get(0).getCode());
 
-        ValidationResult resLives = strategy.validate("PAR-12", invalidLivesInitialExceeds, livesRule);
         assertFalse(resLives.isValid());
         assertEquals(ValidationErrorCode.RULE_VIOLATION, resLives.getErrors().get(0).getCode());
 
-        ValidationResult resTol = strategy.validate("PAR-14", invalidToleranceAvgExceeds, toleranceRule);
         assertFalse(resTol.isValid());
         assertEquals(ValidationErrorCode.RULE_VIOLATION, resTol.getErrors().get(0).getCode());
     }

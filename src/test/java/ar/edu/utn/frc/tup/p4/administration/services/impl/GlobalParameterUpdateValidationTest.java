@@ -47,8 +47,8 @@ import static org.mockito.Mockito.when;
 
 /**
  * The PUT of a global parameter with the real validation service and the real
- * strategies: a rejected value answers 400 or 422 and nothing is written. The
- * messages are tested in each strategy.
+ * strategies: a rejected value answers 400 or 422 with the message of its
+ * rule and nothing is written.
  */
 @Tag("unit")
 @ExtendWith(MockitoExtension.class)
@@ -94,15 +94,15 @@ class GlobalParameterUpdateValidationTest {
                 administrativeAuditPublisher, validation);
     }
 
-    @ParameterizedTest(name = "{0}: {3}")
+    @ParameterizedTest(name = "{0}: {4}")
     @MethodSource("rejectedValues")
-    @DisplayName("update should reject the value with the status of its rule and write nothing")
+    @DisplayName("update should reject the value with the status and message of its rule and write nothing")
     void update_invalidValue_isRejectedAndNothingIsWritten(String key, Object value,
                                                            Class<? extends RuntimeException> expected,
-                                                           String scenario) {
+                                                           String expectedMessage, String scenario) {
         // GIVEN
         givenStoredParameter(key);
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(value).reason("Cambio").build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(value).reason("Change").build();
 
         // WHEN
         RuntimeException thrown = assertThrows(RuntimeException.class,
@@ -110,6 +110,7 @@ class GlobalParameterUpdateValidationTest {
 
         // THEN
         assertEquals(expected, thrown.getClass(), scenario);
+        assertEquals(expectedMessage, messageOf(thrown), scenario);
         verifyNothingWasWritten();
     }
 
@@ -120,7 +121,7 @@ class GlobalParameterUpdateValidationTest {
         String key = "PAR-13";
         givenStoredParameter(key);
         when(globalParameterRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Cambio").build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Change").build();
 
         // WHEN
         ParameterResponseDto response = service.update(key, request, "k", "admin");
@@ -138,7 +139,7 @@ class GlobalParameterUpdateValidationTest {
         when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(storedParameter(key)));
         when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.empty());
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Cambio").build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Change").build();
 
         // WHEN
         ParameterNotFoundException thrown = assertThrows(ParameterNotFoundException.class,
@@ -152,27 +153,44 @@ class GlobalParameterUpdateValidationTest {
     private static Stream<Arguments> rejectedValues() {
         Class<InvalidParameterValueException> badRequest = InvalidParameterValueException.class;
         Class<BusinessRuleViolationException> unprocessable = BusinessRuleViolationException.class;
+        String par13 = "Value for PAR-13 must be an integer between 1 and 2147483647";
+        String par04 = "Value for PAR-04 must be an integer between 0 and 100";
+        String par19 = "Value for PAR-19 must be an integer between 0 and 100";
+        String par20 = "Value for PAR-20 must be an integer between 1 and 168";
+        String par22 = "Value for PAR-22 must be an integer between 1 and 20";
+        String par23 = "Value for PAR-23 must be an integer between 1 and 120";
         return Stream.of(
-                Arguments.of("PAR-13", null, badRequest, "null value"),
-                Arguments.of("PAR-13", 2.5, badRequest, "decimal where a whole number is needed"),
-                Arguments.of("PAR-13", 0, badRequest, "zero below the minimum"),
-                Arguments.of("PAR-04", -0.01, badRequest, "negative percentage"),
-                Arguments.of("PAR-04", 100.01, badRequest, "percentage above 100"),
-                Arguments.of("PAR-04", 15.5, badRequest, "decimal percentage"),
-                Arguments.of("PAR-10", "25", badRequest, "text for a numeric parameter"),
-                Arguments.of("PAR-15", "   ", badRequest, "blank text"),
-                Arguments.of("PAR-15", 123, badRequest, "number for a text parameter"),
-                Arguments.of("PAR-19", -0.1, badRequest, "negative decimal percentage"),
-                Arguments.of("PAR-19", 100.1, badRequest, "decimal percentage above 100"),
-                Arguments.of("PAR-20", 0, badRequest, "below 1 hour"),
-                Arguments.of("PAR-20", 169, badRequest, "above 168 hours"),
-                Arguments.of("PAR-20", 12.5, badRequest, "decimal hours"),
-                Arguments.of("PAR-22", 0, badRequest, "below 1 challenge"),
-                Arguments.of("PAR-22", 21, badRequest, "above 20 challenges"),
-                Arguments.of("PAR-23", 0, badRequest, "below 1 minute"),
-                Arguments.of("PAR-23", 121, badRequest, "above 120 minutes"),
-                Arguments.of("PAR-01", Map.of(), badRequest, "empty map"),
-                Arguments.of("PAR-01", difficulties(1000, 250, 500), unprocessable, "easy above medium and hard"));
+                Arguments.of("PAR-13", null, badRequest, "Parameter value cannot be null for PAR-13", "null value"),
+                Arguments.of("PAR-13", 2.5, badRequest, par13, "decimal where a whole number is needed"),
+                Arguments.of("PAR-13", 0, badRequest, par13, "zero below the minimum"),
+                Arguments.of("PAR-04", -0.01, badRequest, par04, "negative percentage"),
+                Arguments.of("PAR-04", 100.01, badRequest, par04, "percentage above 100"),
+                Arguments.of("PAR-04", 15.5, badRequest, par04, "decimal percentage"),
+                Arguments.of("PAR-10", "25", badRequest,
+                        "Value for PAR-10 must be an integer number, got: String", "text for a numeric parameter"),
+                Arguments.of("PAR-15", "   ", badRequest,
+                        "Value for PAR-15 must be a non-blank string", "blank text"),
+                Arguments.of("PAR-15", 123, badRequest,
+                        "Value for PAR-15 must be a text string, got: Integer", "number for a text parameter"),
+                Arguments.of("PAR-19", -0.1, badRequest, par19, "negative decimal percentage"),
+                Arguments.of("PAR-19", 100.1, badRequest, par19, "decimal percentage above 100"),
+                Arguments.of("PAR-20", 0, badRequest, par20, "below 1 hour"),
+                Arguments.of("PAR-20", 169, badRequest, par20, "above 168 hours"),
+                Arguments.of("PAR-20", 12.5, badRequest, par20, "decimal hours"),
+                Arguments.of("PAR-22", 0, badRequest, par22, "below 1 challenge"),
+                Arguments.of("PAR-22", 21, badRequest, par22, "above 20 challenges"),
+                Arguments.of("PAR-23", 0, badRequest, par23, "below 1 minute"),
+                Arguments.of("PAR-23", 121, badRequest, par23, "above 120 minutes"),
+                Arguments.of("PAR-01", Map.of(), badRequest,
+                        "Value structure for PAR-01 cannot be empty", "empty map"),
+                Arguments.of("PAR-01", difficulties(1000, 250, 500), unprocessable,
+                        "XP values for PAR-01 must increase from easy to medium to hard",
+                        "easy above medium and hard"));
+    }
+
+    // The 422 carries its text in getReason(); getMessage() adds the status.
+    private static String messageOf(RuntimeException thrown) {
+        return thrown instanceof BusinessRuleViolationException rule ? rule.getReason() : thrown.getMessage();
     }
 
     private static Map<String, Object> difficulties(int easy, int medium, int hard) {

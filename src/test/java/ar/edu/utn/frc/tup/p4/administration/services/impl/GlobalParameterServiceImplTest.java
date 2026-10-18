@@ -372,7 +372,7 @@ class GlobalParameterServiceImplTest {
         sent.put("easy", 100.0);
         sent.put("medium", 250.0);
         sent.put("hard", 500.0);
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(sent).reason("Decimales").build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(sent).reason("Decimals").build();
 
         when(idempotencyKeyGuard.findCached("k")).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param01));
@@ -390,7 +390,7 @@ class GlobalParameterServiceImplTest {
     void update_validationRejectsValue_propagatesAndSavesNothing() {
         // GIVEN
         String key = "PAR-13";
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Ajuste").build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Adjustment").build();
         givenExistingParameter(key, sampleParameter);
         doThrow(new InvalidParameterValueException("Value out of range"))
                 .when(parameterValidationService).validateOrThrow(eq(key), any());
@@ -410,7 +410,7 @@ class GlobalParameterServiceImplTest {
     void update_businessRuleViolation_propagatesAndSavesNothing() {
         // GIVEN
         String key = "PAR-13";
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Ajuste").build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Adjustment").build();
         givenExistingParameter(key, sampleParameter);
         doThrow(new BusinessRuleViolationException("XP values must increase"))
                 .when(parameterValidationService).validateOrThrow(eq(key), any());
@@ -430,7 +430,7 @@ class GlobalParameterServiceImplTest {
     void update_keyWithoutDefinition_throwsParameterNotFoundAndSavesNothing() {
         // GIVEN: the global parameter exists but no definition describes it
         String key = "PAR-13";
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Ajuste").build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Adjustment").build();
         givenExistingParameter(key, sampleParameter);
         doThrow(new ParameterNotFoundException(key))
                 .when(parameterValidationService).validateOrThrow(eq(key), any());
@@ -468,7 +468,7 @@ class GlobalParameterServiceImplTest {
         // GIVEN
         ParameterResponseDto cached = ParameterResponseDto.builder().key("PAR-13").value(3).version(1).build();
         when(idempotencyKeyGuard.findCached("cached")).thenReturn(Optional.of(cached));
-        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Ajuste").build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Adjustment").build();
 
         // WHEN
         globalParameterService.update("PAR-13", request, "cached", "admin");

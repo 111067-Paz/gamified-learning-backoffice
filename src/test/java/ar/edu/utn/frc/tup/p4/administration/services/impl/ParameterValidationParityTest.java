@@ -95,12 +95,12 @@ class ParameterValidationParityTest {
     @Test
     @DisplayName("Every seeded definition is exercised by at least one scenario")
     void scenarios_seededDefinitions_areAllCovered() {
-        // GIVEN
+        // WHEN
         Set<String> covered = scenarios()
                 .map(arguments -> (String) arguments.get()[0])
                 .collect(Collectors.toSet());
 
-        // WHEN / THEN
+        // THEN
         assertEquals(DEFINITIONS.keySet(), covered);
     }
 
