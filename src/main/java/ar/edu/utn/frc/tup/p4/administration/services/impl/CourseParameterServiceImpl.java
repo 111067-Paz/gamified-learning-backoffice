@@ -113,6 +113,9 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     }
 
     private ParameterDefinition findCourseDefinition(String paramKey) {
+        if (paramKey == null || paramKey.isBlank()) {
+            throw new ParameterNotFoundException(paramKey);
+        }
         return parameterDefinitionRepository.findById(paramKey)
                 .filter(definition -> COURSE_TYPE.equals(definition.getParameterType())
                         && STATUS_ACTIVE.equals(definition.getStatus()))

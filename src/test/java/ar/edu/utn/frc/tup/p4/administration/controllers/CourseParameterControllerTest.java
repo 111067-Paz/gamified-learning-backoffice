@@ -16,6 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
@@ -67,9 +68,11 @@ class CourseParameterControllerTest {
         CourseParameterDefaultDto dto = courseDefault();
         when(courseParameterService.getCourseDefaults()).thenReturn(List.of(dto));
 
-        // WHEN / THEN
-        mockMvc.perform(get(BASE_URL + "/course-defaults"))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/course-defaults"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].key").value("PAR-12"))
                 .andExpect(jsonPath("$[0].value_type").value("OBJECT"))
                 .andExpect(jsonPath("$[0].parameter_type").value("COURSE"))
@@ -84,9 +87,11 @@ class CourseParameterControllerTest {
         when(courseParameterService.getCourseDefault("PAR-12"))
                 .thenReturn(courseDefault());
 
-        // WHEN / THEN
-        mockMvc.perform(get(BASE_URL + "/course-defaults/PAR-12"))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/course-defaults/PAR-12"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.key").value("PAR-12"))
                 .andExpect(jsonPath("$.parameter_type").value("COURSE"))
                 .andExpect(jsonPath("$.constraints.max").value(10));
@@ -98,9 +103,11 @@ class CourseParameterControllerTest {
         // GIVEN
         when(courseParameterService.getCourseDefault("PAR-06")).thenThrow(new ParameterNotFoundException("PAR-06"));
 
-        // WHEN / THEN
-        mockMvc.perform(get(BASE_URL + "/course-defaults/PAR-06"))
-                .andExpect(status().isNotFound());
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/course-defaults/PAR-06"));
+
+        // THEN
+        result.andExpect(status().isNotFound());
     }
 
     @Test
@@ -112,11 +119,13 @@ class CourseParameterControllerTest {
         when(courseParameterService.validateCourseOverride("PAR-12", -5))
                 .thenReturn(ValidationResult.invalid(List.of(error), 4));
 
-        // WHEN / THEN
-        mockMvc.perform(post(BASE_URL + "/PAR-12/validate")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"value\":-5}"))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL + "/PAR-12/validate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"value\":-5}"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(false))
                 .andExpect(jsonPath("$.errors[0].code").value("OUT_OF_RANGE"))
                 .andExpect(jsonPath("$.global_version").value(4));
@@ -128,11 +137,13 @@ class CourseParameterControllerTest {
         // GIVEN
         when(courseParameterService.validateCourseOverride("PAR-12", 5)).thenReturn(ValidationResult.valid(4));
 
-        // WHEN / THEN
-        mockMvc.perform(post(BASE_URL + "/PAR-12/validate")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"value\":5}"))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL + "/PAR-12/validate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"value\":5}"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(true))
                 .andExpect(jsonPath("$.errors").isEmpty());
         verify(courseParameterService).validateCourseOverride("PAR-12", 5);
@@ -145,11 +156,13 @@ class CourseParameterControllerTest {
         when(courseParameterService.validateCourseOverride("PAR-06", 5))
                 .thenThrow(new ParameterNotFoundException("PAR-06"));
 
-        // WHEN / THEN
-        mockMvc.perform(post(BASE_URL + "/PAR-06/validate")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"value\":5}"))
-                .andExpect(status().isNotFound());
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL + "/PAR-06/validate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"value\":5}"));
+
+        // THEN
+        result.andExpect(status().isNotFound());
     }
 
     @Test
@@ -161,11 +174,13 @@ class CourseParameterControllerTest {
         when(courseParameterService.validateCourseOverride("PAR-12", null))
                 .thenReturn(ValidationResult.invalid(List.of(error), 4));
 
-        // WHEN / THEN
-        mockMvc.perform(post(BASE_URL + "/PAR-12/validate")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("null"))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL + "/PAR-12/validate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("null"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(false))
                 .andExpect(jsonPath("$.errors[0].code").value("EMPTY_VALUE"));
         verify(courseParameterService).validateCourseOverride("PAR-12", null);

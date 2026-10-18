@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -87,8 +88,11 @@ class CourseParameterControllerSecurityTest {
         authenticateWith("ROLE_ADMIN");
         when(courseParameterService.getCourseDefaults()).thenReturn(List.of());
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> controller.getCourseDefaults());
+        // WHEN
+        Executable call = () -> controller.getCourseDefaults();
+
+        // THEN
+        assertDoesNotThrow(call);
         verify(courseParameterService).getCourseDefaults();
     }
 
@@ -99,8 +103,11 @@ class CourseParameterControllerSecurityTest {
         authenticateWith("ROLE_PROFESSOR");
         when(courseParameterService.getCourseDefaults()).thenReturn(List.of());
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> controller.getCourseDefaults());
+        // WHEN
+        Executable call = () -> controller.getCourseDefaults();
+
+        // THEN
+        assertDoesNotThrow(call);
     }
 
     @Test
@@ -110,8 +117,11 @@ class CourseParameterControllerSecurityTest {
         authenticateWith("ROLE_MS", "backoffice.parameters.read");
         when(courseParameterService.getCourseDefaults()).thenReturn(List.of());
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> controller.getCourseDefaults());
+        // WHEN
+        Executable call = () -> controller.getCourseDefaults();
+
+        // THEN
+        assertDoesNotThrow(call);
     }
 
     @Test
@@ -120,8 +130,11 @@ class CourseParameterControllerSecurityTest {
         // GIVEN
         authenticateWith("ROLE_STUDENT");
 
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.getCourseDefaults());
+        // WHEN
+        Executable call = () -> controller.getCourseDefaults();
+
+        // THEN
+        assertThrows(AccessDeniedException.class, call);
         verifyNoInteractions(courseParameterService);
     }
 
@@ -131,8 +144,11 @@ class CourseParameterControllerSecurityTest {
         // GIVEN
         authenticateWith("ROLE_MS");
 
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.getCourseDefaults());
+        // WHEN
+        Executable call = () -> controller.getCourseDefaults();
+
+        // THEN
+        assertThrows(AccessDeniedException.class, call);
         verifyNoInteractions(courseParameterService);
     }
 
@@ -143,8 +159,11 @@ class CourseParameterControllerSecurityTest {
         authenticateWith("ROLE_ADMIN");
         when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new CourseParameterDefaultDto());
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> controller.getCourseDefault("PAR-12"));
+        // WHEN
+        Executable call = () -> controller.getCourseDefault("PAR-12");
+
+        // THEN
+        assertDoesNotThrow(call);
         verify(courseParameterService).getCourseDefault("PAR-12");
     }
 
@@ -155,8 +174,11 @@ class CourseParameterControllerSecurityTest {
         authenticateWith("ROLE_MS", "backoffice.parameters.read");
         when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new CourseParameterDefaultDto());
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> controller.getCourseDefault("PAR-12"));
+        // WHEN
+        Executable call = () -> controller.getCourseDefault("PAR-12");
+
+        // THEN
+        assertDoesNotThrow(call);
     }
 
     @Test
@@ -166,8 +188,11 @@ class CourseParameterControllerSecurityTest {
         authenticateWith("ROLE_PROFESSOR");
         when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new CourseParameterDefaultDto());
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> controller.getCourseDefault("PAR-12"));
+        // WHEN
+        Executable call = () -> controller.getCourseDefault("PAR-12");
+
+        // THEN
+        assertDoesNotThrow(call);
     }
 
     @Test
@@ -177,8 +202,11 @@ class CourseParameterControllerSecurityTest {
         authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
         when(courseParameterService.getCourseDefault("PAR-12")).thenReturn(new CourseParameterDefaultDto());
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> controller.getCourseDefault("PAR-12"));
+        // WHEN
+        Executable call = () -> controller.getCourseDefault("PAR-12");
+
+        // THEN
+        assertDoesNotThrow(call);
     }
 
     @Test
@@ -187,8 +215,11 @@ class CourseParameterControllerSecurityTest {
         // GIVEN
         authenticateWith("ROLE_MS");
 
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.getCourseDefault("PAR-12"));
+        // WHEN
+        Executable call = () -> controller.getCourseDefault("PAR-12");
+
+        // THEN
+        assertThrows(AccessDeniedException.class, call);
         verifyNoInteractions(courseParameterService);
     }
 
@@ -198,8 +229,11 @@ class CourseParameterControllerSecurityTest {
         // GIVEN
         authenticateWith("ROLE_STUDENT");
 
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.getCourseDefault("PAR-12"));
+        // WHEN
+        Executable call = () -> controller.getCourseDefault("PAR-12");
+
+        // THEN
+        assertThrows(AccessDeniedException.class, call);
         verifyNoInteractions(courseParameterService);
     }
 
@@ -210,8 +244,11 @@ class CourseParameterControllerSecurityTest {
         authenticateWith("ROLE_MS", "backoffice.parameters.read");
         when(courseParameterService.validateCourseOverride("PAR-12", 5)).thenReturn(ValidationResult.valid(1));
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> controller.validate("PAR-12", request()));
+        // WHEN
+        Executable call = () -> controller.validate("PAR-12", request());
+
+        // THEN
+        assertDoesNotThrow(call);
         verify(courseParameterService).validateCourseOverride("PAR-12", 5);
     }
 
@@ -222,8 +259,11 @@ class CourseParameterControllerSecurityTest {
         authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
         when(courseParameterService.validateCourseOverride("PAR-12", 5)).thenReturn(ValidationResult.valid(1));
 
-        // WHEN / THEN
-        assertDoesNotThrow(() -> controller.validate("PAR-12", request()));
+        // WHEN
+        Executable call = () -> controller.validate("PAR-12", request());
+
+        // THEN
+        assertDoesNotThrow(call);
     }
 
     @Test
@@ -232,8 +272,11 @@ class CourseParameterControllerSecurityTest {
         // GIVEN
         authenticateWith("ROLE_MS");
 
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.validate("PAR-12", request()));
+        // WHEN
+        Executable call = () -> controller.validate("PAR-12", request());
+
+        // THEN
+        assertThrows(AccessDeniedException.class, call);
         verifyNoInteractions(courseParameterService);
     }
 
@@ -243,8 +286,11 @@ class CourseParameterControllerSecurityTest {
         // GIVEN
         authenticateWith("ROLE_ADMIN");
 
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.validate("PAR-12", request()));
+        // WHEN
+        Executable call = () -> controller.validate("PAR-12", request());
+
+        // THEN
+        assertThrows(AccessDeniedException.class, call);
         verifyNoInteractions(courseParameterService);
     }
 
@@ -254,8 +300,11 @@ class CourseParameterControllerSecurityTest {
         // GIVEN
         authenticateWith("ROLE_PROFESSOR");
 
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.validate("PAR-12", request()));
+        // WHEN
+        Executable call = () -> controller.validate("PAR-12", request());
+
+        // THEN
+        assertThrows(AccessDeniedException.class, call);
         verifyNoInteractions(courseParameterService);
     }
 
@@ -265,8 +314,11 @@ class CourseParameterControllerSecurityTest {
         // GIVEN
         authenticateWith("ROLE_STUDENT");
 
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.validate("PAR-12", request()));
+        // WHEN
+        Executable call = () -> controller.validate("PAR-12", request());
+
+        // THEN
+        assertThrows(AccessDeniedException.class, call);
         verifyNoInteractions(courseParameterService);
     }
 }

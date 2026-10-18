@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterReposito
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +26,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -153,8 +155,13 @@ class CourseParameterServiceImplTest {
         when(parameterDefinitionRepository.findById(SYSTEM_KEY))
                 .thenReturn(Optional.of(definition(SYSTEM_KEY, "SYSTEM")));
 
-        // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class, () -> service.getCourseDefault(SYSTEM_KEY));
+        // WHEN
+        Executable call = () -> service.getCourseDefault(SYSTEM_KEY);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(SYSTEM_KEY));
         verifyNoInteractions(globalParameterRepository);
     }
 
@@ -164,8 +171,13 @@ class CourseParameterServiceImplTest {
         // GIVEN
         when(parameterDefinitionRepository.findById("NOPE")).thenReturn(Optional.empty());
 
-        // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class, () -> service.getCourseDefault("NOPE"));
+        // WHEN
+        Executable call = () -> service.getCourseDefault("NOPE");
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains("NOPE"));
     }
 
     @Test
@@ -175,8 +187,45 @@ class CourseParameterServiceImplTest {
         when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(definition(KEY, "COURSE")));
         when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.empty());
 
-        // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class, () -> service.getCourseDefault(KEY));
+        // WHEN
+        Executable call = () -> service.getCourseDefault(KEY);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(KEY));
+    }
+
+    @Test
+    @DisplayName("getCourseDefault throws not found when key is null")
+    void getCourseDefault_nullKey_throwsNotFound() {
+        // GIVEN
+        String nullKey = null;
+
+        // WHEN
+        Executable call = () -> service.getCourseDefault(nullKey);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        verifyNoInteractions(parameterDefinitionRepository);
+        verifyNoInteractions(globalParameterRepository);
+    }
+
+    @Test
+    @DisplayName("getCourseDefault throws not found when key is blank")
+    void getCourseDefault_blankKey_throwsNotFound() {
+        // GIVEN
+        String blankKey = "   ";
+
+        // WHEN
+        Executable call = () -> service.getCourseDefault(blankKey);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        verifyNoInteractions(parameterDefinitionRepository);
+        verifyNoInteractions(globalParameterRepository);
     }
 
     @Test
@@ -225,8 +274,13 @@ class CourseParameterServiceImplTest {
         when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
         when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.empty());
 
-        // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class, () -> service.validateCourseOverride(KEY, 5));
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(KEY, 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(KEY));
     }
 
     @Test
@@ -240,8 +294,13 @@ class CourseParameterServiceImplTest {
                 .build();
         when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
 
-        // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class, () -> service.getCourseDefault(KEY));
+        // WHEN
+        Executable call = () -> service.getCourseDefault(KEY);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(KEY));
     }
 
     @Test
@@ -255,8 +314,13 @@ class CourseParameterServiceImplTest {
                 .build();
         when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
 
-        // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class, () -> service.validateCourseOverride(KEY, 5));
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(KEY, 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(KEY));
     }
 
     @Test
@@ -293,8 +357,13 @@ class CourseParameterServiceImplTest {
         when(parameterDefinitionRepository.findById(SYSTEM_KEY))
                 .thenReturn(Optional.of(definition(SYSTEM_KEY, "SYSTEM")));
 
-        // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class, () -> service.validateCourseOverride(SYSTEM_KEY, 5));
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(SYSTEM_KEY, 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains(SYSTEM_KEY));
         verify(parameterValidationService, never()).validate(any(ParameterDefinition.class), any());
     }
 
@@ -304,7 +373,44 @@ class CourseParameterServiceImplTest {
         // GIVEN
         when(parameterDefinitionRepository.findById("NOPE")).thenReturn(Optional.empty());
 
-        // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class, () -> service.validateCourseOverride("NOPE", 5));
+        // WHEN
+        Executable call = () -> service.validateCourseOverride("NOPE", 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        assertTrue(exception.getMessage().contains("NOPE"));
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride throws not found when key is null")
+    void validateCourseOverride_nullKey_throwsNotFound() {
+        // GIVEN
+        String nullKey = null;
+
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(nullKey, 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        verifyNoInteractions(parameterDefinitionRepository);
+        verifyNoInteractions(globalParameterRepository);
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride throws not found when key is blank")
+    void validateCourseOverride_blankKey_throwsNotFound() {
+        // GIVEN
+        String blankKey = "   ";
+
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(blankKey, 5);
+
+        // THEN
+        ParameterNotFoundException exception = assertThrows(ParameterNotFoundException.class, call);
+        assertNotNull(exception.getMessage());
+        verifyNoInteractions(parameterDefinitionRepository);
+        verifyNoInteractions(globalParameterRepository);
     }
 }
