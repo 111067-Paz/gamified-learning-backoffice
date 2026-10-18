@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.configs.MappersConfig;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionHealthStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
@@ -25,6 +26,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -259,5 +261,25 @@ class IngestionFreshnessScenariosTest {
         assertTrue(updatedStats.isStale());
         assertEquals(12L, updatedStats.getMinutesSinceLastEvent());
         assertEquals(10, updatedStats.getThresholdMinutes());
+    }
+
+    @Test
+    @DisplayName("Scenario 5: T03 had 10 events and 2 went to the DLT, so the ratio is 20% and the light DEGRADED")
+    void record_tenEventsTwoDeadLettered_reportsTwentyPercentAndDegraded() {
+        // GIVEN: 8 accepted events, 1 duplicate and 2 to the DLT
+        for (int i = 0; i < 8; i++) {
+            recorder.record(TEAM, TOPIC, envelope(UUID.randomUUID()), IngestionOutcome.PROCESSED);
+        }
+        recorder.record(TEAM, TOPIC, envelope(UUID.randomUUID()), IngestionOutcome.DUPLICATE);
+        recorder.record(TEAM, TOPIC, null, IngestionOutcome.DEAD_LETTERED);
+        recorder.record(TEAM, TOPIC, null, IngestionOutcome.DEAD_LETTERED);
+
+        // WHEN
+        SourceIngestionStatsDto stats = statsOf(TEAM);
+
+        // THEN
+        assertEquals(8L, stats.getEventsLastHour());
+        assertEquals(new BigDecimal("0.2000"), stats.getErrorRatio());
+        assertEquals(IngestionHealthStatus.DEGRADED, stats.getHealthStatus());
     }
 }
