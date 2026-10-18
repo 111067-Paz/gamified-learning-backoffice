@@ -346,8 +346,36 @@ class CourseParameterServiceImplTest {
         // THEN
         assertFalse(result.isValid());
         assertEquals(1, result.getErrors().size());
-        assertEquals("INVALID_STRUCTURE", result.getErrors().get(0).getCode());
+        assertEquals("RULE_VIOLATION", result.getErrors().get(0).getCode());
         assertEquals(1, result.getGlobalVersion());
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride reports a lives rule failure as a rule violation")
+    void validateCourseOverride_initialLivesAboveMax_returnsRuleViolation() {
+        // GIVEN
+        ParameterDefinition def = ParameterDefinition.builder()
+                .paramKey(KEY)
+                .parameterType("COURSE")
+                .status("ACTIVE")
+                .valueType("OBJECT")
+                .validationRules(Map.of("type", "object", "rule", "lives"))
+                .build();
+        Map<String, Object> livesAboveMax = Map.of("initial_lives", 5, "max_lives", 3);
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+        when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.of(global(KEY, 4)));
+        when(parameterValidationService.validate(def, livesAboveMax)).thenReturn(ValidationResult.valid());
+
+        // WHEN
+        ValidationResult result = service.validateCourseOverride(KEY, livesAboveMax);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals("value", result.getErrors().get(0).getField());
+        assertEquals("RULE_VIOLATION", result.getErrors().get(0).getCode());
+        assertTrue(result.getErrors().get(0).getMessage().contains("initial_lives <= max_lives"));
+        assertEquals(4, result.getGlobalVersion());
     }
 
     @Test

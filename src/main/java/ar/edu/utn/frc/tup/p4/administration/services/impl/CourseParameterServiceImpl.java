@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,6 +31,7 @@ import java.util.stream.Collectors;
  * validation strategies through {@link ParameterValidationService} instead of
  * duplicating them.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class CourseParameterServiceImpl implements CourseParameterService {
@@ -66,9 +68,18 @@ public class CourseParameterServiceImpl implements CourseParameterService {
                 .collect(Collectors.toMap(GlobalParameter::getParamKey, Function.identity()));
 
         return definitions.stream()
-                .filter(definition -> globalsByKey.containsKey(definition.getParamKey()))
+                .filter(definition -> hasGlobalValue(definition, globalsByKey))
                 .map(definition -> toCourseDefault(definition, globalsByKey.get(definition.getParamKey())))
                 .toList();
+    }
+
+    // A COURSE definition without its global row is bad seed data: skip and log it.
+    private static boolean hasGlobalValue(ParameterDefinition definition, Map<String, GlobalParameter> globalsByKey) {
+        if (globalsByKey.containsKey(definition.getParamKey())) {
+            return true;
+        }
+        log.warn("Course parameter {} has no global value; left out of course-defaults", definition.getParamKey());
+        return false;
     }
 
     /** {@inheritDoc} */
@@ -97,9 +108,10 @@ public class CourseParameterServiceImpl implements CourseParameterService {
                 Object normalizedValue = ParameterValueRules.normalize(paramKey, value);
                 ParameterValueRules.validate(paramKey, normalizedValue);
             } catch (InvalidParameterValueException | BusinessRuleViolationException e) {
+                // The definition checks passed: what failed is a domain rule of the key.
                 errors.add(ValidationError.builder()
                         .field("value")
-                        .code(ValidationErrorCode.INVALID_STRUCTURE)
+                        .code(ValidationErrorCode.RULE_VIOLATION)
                         .message(e.getMessage())
                         .build());
             }
