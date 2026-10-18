@@ -72,4 +72,22 @@ class AlertTest {
         assertEquals(triggeredAt, alert.getTriggeredAt());
         assertEquals(AlertStatus.ACTIVE, alert.getStatus());
     }
+
+    @Test
+    @DisplayName("durationMinutes, notifiedAt and notifiedBy getters and setters work as expected")
+    void gettersAndSetters_durationAndNotification_storesValues() {
+        // GIVEN
+        final Alert alert = new Alert();
+        final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+
+        // WHEN
+        alert.setDurationMinutes(30);
+        alert.setNotifiedAt(now);
+        alert.setNotifiedBy("admin-1");
+
+        // THEN
+        assertEquals(30, alert.getDurationMinutes());
+        assertEquals(now, alert.getNotifiedAt());
+        assertEquals("admin-1", alert.getNotifiedBy());
+    }
 }

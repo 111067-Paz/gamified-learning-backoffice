@@ -51,4 +51,8 @@ public class AlertThresholdRequestDto {
     /** Whether the threshold is enabled. Defaults to true if null. */
     @Builder.Default
     private Boolean enabled = true;
+
+    /** Evaluation frequency or duration in minutes (>= 15 and multiple of 15) (S3-27). */
+    @JsonProperty("duration_minutes")
+    private Integer durationMinutes;
 }

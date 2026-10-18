@@ -78,6 +78,14 @@ public class ParameterResponseDto {
     private List<String> consumers;
 
     /**
+     * Classification: COURSE or SYSTEM.
+     */
+    @Schema(description = "Parameter classification: COURSE or SYSTEM", example = "COURSE")
+    @JsonProperty("parameter_type")
+    @JsonAlias("parameterType")
+    private String parameterType;
+
+    /**
      * Timestamp of the last update.
      */
     @Schema(description = "Timestamp of the last update")

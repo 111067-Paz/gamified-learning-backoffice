@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  * Rule of the PAR-26 institutional email domains, read by T01 on
  * self-registration (issue #181).
  */
-final class EmailDomainRules {
+public final class EmailDomainRules {
 
     /**
      * A lowercase host name with at least one dot, e.g. frc.utn.edu.ar:
@@ -33,7 +33,7 @@ final class EmailDomainRules {
      * @param value new value
      * @throws InvalidParameterValueException if the value breaks the rule
      */
-    static void validate(String key, Object value) {
+    public static void validate(String key, Object value) {
         if (!(value instanceof List<?> domains) || domains.isEmpty()) {
             throw new InvalidParameterValueException(
                     ValueRulesSupport.VALUE_FOR + key + " must be a non-empty list of email domains");
