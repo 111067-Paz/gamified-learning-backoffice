@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.StrategyValidationHelper;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -18,6 +19,7 @@ import java.util.Optional;
  * Enforces numeric validity, optional min/max boundaries and decimal scale.
  */
 @Component
+@NoArgsConstructor
 public final class DecimalValidationStrategy implements ParameterValidationStrategy {
 
     /**
@@ -68,7 +70,8 @@ public final class DecimalValidationStrategy implements ParameterValidationStrat
             errors.add(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
-                    "Value for " + paramKey + " must not exceed " + maxScaleOpt.get() + " decimal places"));
+                    StrategyValidationHelper.VALUE_FOR + paramKey
+                            + " must not exceed " + maxScaleOpt.get() + " decimal places"));
         }
 
         return errors.isEmpty() ? ValidationResult.valid() : ValidationResult.invalid(errors);
@@ -77,7 +80,7 @@ public final class DecimalValidationStrategy implements ParameterValidationStrat
     private static String rangeMessage(String paramKey, Map<String, Object> rules) {
         Optional<Double> min = StrategyValidationHelper.extractDouble(rules, "min");
         Optional<Double> max = StrategyValidationHelper.extractDouble(rules, "max");
-        String prefix = "Value for " + paramKey + " must be a number ";
+        String prefix = StrategyValidationHelper.VALUE_FOR + paramKey + " must be a number ";
         if (min.isPresent() && max.isPresent()) {
             return prefix + "between " + min.get() + " and " + max.get();
         }
@@ -95,7 +98,8 @@ public final class DecimalValidationStrategy implements ParameterValidationStrat
             double doubleVal = number.doubleValue();
             if (Double.isNaN(doubleVal) || Double.isInfinite(doubleVal)) {
                 throw new IllegalArgumentException(
-                        "Value for " + paramKey + " must be a finite decimal number, got: " + value);
+                        StrategyValidationHelper.VALUE_FOR + paramKey
+                                + " must be a finite decimal number, got: " + value);
             }
             return BigDecimal.valueOf(doubleVal);
         }
@@ -104,10 +108,12 @@ public final class DecimalValidationStrategy implements ParameterValidationStrat
                 return new BigDecimal(str.trim());
             } catch (NumberFormatException e) {
                 throw new IllegalArgumentException(
-                        "Value for " + paramKey + " must be a valid decimal number, got: '" + str + "'");
+                        StrategyValidationHelper.VALUE_FOR + paramKey
+                                + " must be a valid decimal number, got: '" + str + "'", e);
             }
         }
         throw new IllegalArgumentException(
-                "Value for " + paramKey + " must be a decimal number, got: " + value.getClass().getSimpleName());
+                StrategyValidationHelper.VALUE_FOR + paramKey
+                        + " must be a decimal number, got: " + value.getClass().getSimpleName());
     }
 }

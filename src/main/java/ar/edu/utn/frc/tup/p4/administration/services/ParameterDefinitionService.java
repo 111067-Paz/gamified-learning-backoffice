@@ -11,7 +11,7 @@ import java.util.List;
 public interface ParameterDefinitionService {
 
     /**
-     * Registers a new parameter definition in the catalog and syncs it with global_parameter.
+     * Registers a new definition in the catalog and syncs global_parameter.
      *
      * @param request creation request data
      * @param actorId identifier of the administrator registering the definition

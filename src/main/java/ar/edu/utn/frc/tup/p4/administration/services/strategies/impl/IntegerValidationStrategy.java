@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.StrategyValidationHelper;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -15,6 +16,7 @@ import java.util.Optional;
  * Enforces whole numbers and optional min/max boundaries.
  */
 @Component
+@NoArgsConstructor
 public final class IntegerValidationStrategy implements ParameterValidationStrategy {
 
     /**
@@ -66,13 +68,15 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
                         ValidationErrorCode.NOT_WHOLE_NUMBER,
                         hasBounds(rules)
                                 ? rangeMessage(paramKey, rules)
-                                : "Value for " + paramKey + " must be a whole integer number, got: " + value);
+                                : StrategyValidationHelper.VALUE_FOR + paramKey
+                                        + " must be a whole integer number, got: " + value);
             }
             return number.longValue();
         }
         throw new NumberExtractionException(
                 ValidationErrorCode.WRONG_TYPE,
-                "Value for " + paramKey + " must be an integer number, got: " + value.getClass().getSimpleName());
+                StrategyValidationHelper.VALUE_FOR + paramKey
+                        + " must be an integer number, got: " + value.getClass().getSimpleName());
     }
 
     private static boolean hasBounds(Map<String, Object> rules) {
@@ -84,7 +88,7 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
     private static String rangeMessage(String paramKey, Map<String, Object> rules) {
         Optional<Long> min = StrategyValidationHelper.extractLong(rules, "min");
         Optional<Long> max = StrategyValidationHelper.extractLong(rules, "max");
-        String prefix = "Value for " + paramKey + " must be an integer ";
+        String prefix = StrategyValidationHelper.VALUE_FOR + paramKey + " must be an integer ";
         if (min.isPresent() && max.isPresent()) {
             return prefix + "between " + min.get() + " and " + max.get();
         }
@@ -94,7 +98,16 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
         return prefix + "less than or equal to " + max.orElseThrow();
     }
 
+    /**
+     * Signals a value that is not a whole number, with a stable error code.
+     */
     private static final class NumberExtractionException extends RuntimeException {
+
+        /**
+         * Serialization version of this exception.
+         */
+        private static final long serialVersionUID = 1L;
+
         /**
          * Stable validation error code.
          */

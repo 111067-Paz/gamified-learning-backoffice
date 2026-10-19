@@ -4,12 +4,14 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
  * Validation strategy for BOOLEAN parameter values (SL-02).
  */
 @Component
+@NoArgsConstructor
 public final class BooleanValidationStrategy implements ParameterValidationStrategy {
 
     /**

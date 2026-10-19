@@ -81,8 +81,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
     List<Alert> findByThresholdIdAndStatus(UUID thresholdId, AlertStatus status);
 
     /**
-     * Atomically marks an alert as notified if active and not yet notified.
-     * Prevents race conditions and duplicate dispatches (TOCTOU) (S3-28).
+     * Atomically marks an active, not yet notified alert as notified (S3-28).
      *
      * @param id alert identifier
      * @param now timestamp when notices were dispatched
