@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -23,4 +24,13 @@ public interface GlobalParameterHistoryRepository extends JpaRepository<GlobalPa
      * @return lista de registros históricos ordenados por versión ascendente
      */
     List<GlobalParameterHistory> findByParamKeyOrderByVersionAsc(String paramKey);
+
+    /**
+     * Reads every version of several parameters in one query, so the audit
+     * can find the value before each change without one query per row.
+     *
+     * @param paramKeys keys of the parameters
+     * @return every history row of those keys, in no particular order
+     */
+    List<GlobalParameterHistory> findByParamKeyIn(Collection<String> paramKeys);
 }

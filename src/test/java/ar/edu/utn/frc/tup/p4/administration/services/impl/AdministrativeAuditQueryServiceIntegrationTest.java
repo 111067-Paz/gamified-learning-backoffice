@@ -3,9 +3,11 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -18,6 +20,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * Runs the administrative audit service against a real JPA repository (FX-03):
@@ -32,15 +35,28 @@ class AdministrativeAuditQueryServiceIntegrationTest {
 
     private final GlobalParameterHistoryRepository repository;
 
+    private final GlobalParameterRepository parameterRepository;
+
     private AdministrativeAuditQueryServiceImpl service;
 
-    AdministrativeAuditQueryServiceIntegrationTest(GlobalParameterHistoryRepository repository) {
+    AdministrativeAuditQueryServiceIntegrationTest(GlobalParameterHistoryRepository repository,
+                                                   GlobalParameterRepository parameterRepository) {
         this.repository = repository;
+        this.parameterRepository = parameterRepository;
     }
 
     @BeforeEach
     void setUp() {
-        service = new AdministrativeAuditQueryServiceImpl(repository, new AuditEntryMapper());
+        service = new AdministrativeAuditQueryServiceImpl(repository, parameterRepository, new AuditEntryMapper());
+        // Only PAR-13 has a current parameter: PAR-01 must fall back to its key.
+        parameterRepository.saveAndFlush(GlobalParameter.builder()
+                .paramKey("PAR-13")
+                .name("Tiempo maximo por desafio")
+                .value(3)
+                .version(3)
+                .status("CONFIRMED")
+                .valueType("INTEGER")
+                .build());
         save("PAR-01", 1, "SYSTEM_SEED", BASE);
         save("PAR-13", 1, "SYSTEM_SEED", BASE.plusMinutes(1));
         save("PAR-13", 2, "usr-admin-1", BASE.plusDays(1));
@@ -78,6 +94,42 @@ class AdministrativeAuditQueryServiceIntegrationTest {
         assertThat(resourcesAndVersions(page)).containsExactly("PAR-13#3", "PAR-13#2", "PAR-13#1", "PAR-01#1");
         assertThat(page.getTotal()).isEqualTo(4L);
         assertThat(page.getNextOffset()).isNull();
+    }
+
+    @Test
+    @DisplayName("Each entry carries the value before and after its change and the parameter name")
+    void findAuditEvents_withoutFilters_returnsBeforeAndAfterValues() {
+        // GIVEN
+        AuditQueryDto query = AuditQueryDto.builder().build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(page.getItems()).extracting(AuditEntryDto::getEntityType, AuditEntryDto::getEntityKey,
+                        AuditEntryDto::getSummaryLabel, AuditEntryDto::getOldValue, AuditEntryDto::getNewValue)
+                .containsExactly(
+                        tuple("GLOBAL_PARAMETER", "PAR-13", "Tiempo maximo por desafio", 2, 3),
+                        tuple("GLOBAL_PARAMETER", "PAR-13", "Tiempo maximo por desafio", 1, 2),
+                        tuple("GLOBAL_PARAMETER", "PAR-13", "Tiempo maximo por desafio", null, 1),
+                        tuple("GLOBAL_PARAMETER", "PAR-01", "PAR-01", null, 1));
+    }
+
+    @Test
+    @DisplayName("A filtered page still finds the value before its change outside the page")
+    void findAuditEvents_actorFilter_findsPreviousVersionOutsideThePage() {
+        // GIVEN: only version 3 matches, version 2 is not in the page
+        AuditQueryDto query = AuditQueryDto.builder().actorId("usr-admin-2").build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(page.getItems()).singleElement()
+                .satisfies(entry -> {
+                    assertThat(entry.getOldValue()).isEqualTo(2);
+                    assertThat(entry.getNewValue()).isEqualTo(3);
+                });
     }
 
     @Test

@@ -3,9 +3,11 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OffsetLimitRequest;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
@@ -21,7 +23,12 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Serves GET /audit from the global parameter history (FX-03). Every row of
@@ -42,6 +49,9 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     /** History of every version of the global parameters. */
     private final GlobalParameterHistoryRepository historyRepository;
 
+    /** Current parameters, read for their names. */
+    private final GlobalParameterRepository parameterRepository;
+
     /** Maps each history row to its audit entry. */
     private final AuditEntryMapper auditEntryMapper;
 
@@ -55,22 +65,85 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     @Transactional(readOnly = true)
     public AuditPageDto findAuditEvents(AuditQueryDto query) {
         AuditQueryDto effectiveQuery = query == null ? AuditQueryDto.builder().build() : query;
-        if (StringUtils.hasText(effectiveQuery.getEventType())
-                && !AuditActions.PARAMETER_CHANGED.equals(effectiveQuery.getEventType().trim())) {
-            // The history only holds parameter changes: any other action has no rows.
+        Set<String> eventTypes = requestedEventTypes(effectiveQuery.getEventType());
+        if (!eventTypes.isEmpty() && !eventTypes.contains(AuditActions.PARAMETER_CHANGED)) {
+            // The history only holds parameter changes: other actions have no rows.
             return AuditPageDto.builder().items(List.of()).total(0L).nextOffset(null).build();
         }
         int limit = normalizeLimit(effectiveQuery.getLimit());
         int offset = normalizeOffset(effectiveQuery.getOffset());
         Page<GlobalParameterHistory> page = historyRepository.findAll(
                 filtersOf(effectiveQuery), new OffsetLimitRequest(offset, limit, NEWEST_FIRST));
-        List<AuditEntryDto> items = page.getContent().stream().map(auditEntryMapper::toEntry).toList();
+        List<AuditEntryDto> items = toEntries(page.getContent());
         long nextOffset = (long) offset + items.size();
         return AuditPageDto.builder()
                 .items(items)
                 .total(page.getTotalElements())
                 .nextOffset(nextOffset < page.getTotalElements() ? (int) nextOffset : null)
                 .build();
+    }
+
+    /**
+     * Cleans the event types of the query: trimmed, without blanks or repeats.
+     *
+     * @param eventTypes event types as they came, possibly null
+     * @return the types to match; empty means no event type filter
+     */
+    private static Set<String> requestedEventTypes(List<String> eventTypes) {
+        if (eventTypes == null) {
+            return Set.of();
+        }
+        return eventTypes.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /**
+     * Maps the rows of one page with the value before each change and the
+     * name of its parameter. Two queries per page, whatever its size.
+     *
+     * @param rows history rows of the page
+     * @return one entry per row, in the same order
+     */
+    private List<AuditEntryDto> toEntries(List<GlobalParameterHistory> rows) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Set<String> keys = rows.stream().map(GlobalParameterHistory::getParamKey).collect(Collectors.toSet());
+        Map<String, List<GlobalParameterHistory>> historyByKey = historyRepository.findByParamKeyIn(keys).stream()
+                .collect(Collectors.groupingBy(GlobalParameterHistory::getParamKey));
+        // Not Collectors.toMap: a parameter without name must not fail the page.
+        Map<String, String> names = new HashMap<>();
+        for (GlobalParameter parameter : parameterRepository.findByParamKeyIn(keys)) {
+            names.put(parameter.getParamKey(), parameter.getName());
+        }
+        return rows.stream()
+                .map(row -> auditEntryMapper.toEntry(
+                        row,
+                        previousOf(row, historyByKey.getOrDefault(row.getParamKey(), List.of())),
+                        names.get(row.getParamKey())))
+                .toList();
+    }
+
+    /**
+     * Finds the version right before a row: the highest one below it. A gap
+     * in the numbering still finds the last value that was in force.
+     *
+     * @param row history row of the page
+     * @param history every version of the same parameter
+     * @return the previous version, or null when the row is the first one
+     */
+    private static GlobalParameterHistory previousOf(GlobalParameterHistory row,
+                                                     List<GlobalParameterHistory> history) {
+        GlobalParameterHistory previous = null;
+        for (GlobalParameterHistory candidate : history) {
+            boolean earlier = candidate.getVersion() < row.getVersion();
+            if (earlier && (previous == null || candidate.getVersion() > previous.getVersion())) {
+                previous = candidate;
+            }
+        }
+        return previous;
     }
 
     /**

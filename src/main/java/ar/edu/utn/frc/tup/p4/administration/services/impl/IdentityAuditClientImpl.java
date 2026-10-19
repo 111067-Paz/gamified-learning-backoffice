@@ -140,7 +140,10 @@ public class IdentityAuditClientImpl implements IdentityAuditClient {
         uriBuilder.path(AUDIT_PATH);
         addParam(uriBuilder, PARAM_RESOURCE, query.getResource());
         addParam(uriBuilder, PARAM_ACTOR_ID, query.getActorId());
-        addParam(uriBuilder, PARAM_EVENT_TYPE, query.getEventType());
+        // One repeated parameter per type, the shape asked to T01 in C3-06.
+        if (query.getEventType() != null) {
+            query.getEventType().forEach(eventType -> addParam(uriBuilder, PARAM_EVENT_TYPE, eventType));
+        }
         if (query.getFrom() != null) {
             uriBuilder.queryParam(PARAM_FROM, query.getFrom().toString());
         }
