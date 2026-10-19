@@ -12,7 +12,6 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -54,10 +53,6 @@ public class SystemSettingServiceImpl implements SystemSettingService {
 
     /** Snapshot key of a text value in the audit event. */
     private static final String SNAPSHOT_VALUE = "value";
-
-    /** Type of a JSON object value. */
-    private static final TypeReference<Map<String, Object>> JSON_OBJECT = new TypeReference<>() {
-    };
 
     /** Settings repository. */
     private final SystemSettingRepository systemSettingRepository;
@@ -188,7 +183,7 @@ public class SystemSettingServiceImpl implements SystemSettingService {
             return setting.getValue();
         }
         try {
-            return objectMapper.readValue(setting.getValue(), JSON_OBJECT);
+            return objectMapper.readValue(setting.getValue(), Object.class);
         } catch (JsonProcessingException ex) {
             return setting.getValue();
         }

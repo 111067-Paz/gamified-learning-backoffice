@@ -120,7 +120,8 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[4].value.default_days").value(30))
                 .andExpect(jsonPath("$[4].value.max_days").value(180))
                 .andExpect(jsonPath("$[5].key").value("SYS-06"))
-                .andExpect(jsonPath("$[5].value").value("institucion.edu"));
+                .andExpect(jsonPath("$[5].value").isArray())
+                .andExpect(jsonPath("$[5].value[0]").value("institucion.edu"));
     }
 
     @ParameterizedTest(name = "GET as {0} returns 200")
@@ -229,6 +230,28 @@ class SystemSettingEndpointsIntegrationTest {
                 .filter(m -> "SYS-05".equals(m.getAggregateId()))
                 .toList();
         assertThat(outboxList).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-06 as ADMIN updates institutional domains array")
+    void update_validDomainsSys06_asAdmin_updatesDomainsArray() throws Exception {
+        // GIVEN SYS-06 default domain
+        int initialVersion = systemSettingRepository.findById("SYS-06").orElseThrow().getVersion();
+        String body = """
+                {"value": ["institucion.edu", "frc.utn.edu.ar", "gmail.com"]}
+                """;
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("SYS-06"))
+                .andExpect(jsonPath("$.version").value(initialVersion + 1))
+                .andExpect(jsonPath("$.value").isArray())
+                .andExpect(jsonPath("$.value[0]").value("institucion.edu"))
+                .andExpect(jsonPath("$.value[1]").value("frc.utn.edu.ar"))
+                .andExpect(jsonPath("$.value[2]").value("gmail.com"));
     }
 
     @Test
@@ -544,7 +567,7 @@ class SystemSettingEndpointsIntegrationTest {
                 setting("SYS-03", "Formato de fecha y hora", "dd/MM/yyyy HH:mm", SystemSetting.TYPE_TEXT),
                 setting("SYS-04", "Configuración regional numérica", "es-AR", SystemSetting.TYPE_TEXT),
                 setting("SYS-05", "Límites de rango de reportes", DEFAULT_LIMITS_JSON, SystemSetting.TYPE_JSON),
-                setting("SYS-06", "Dominio institucional", "institucion.edu", SystemSetting.TYPE_TEXT)
+                setting("SYS-06", "Dominio institucional", "[\"institucion.edu\"]", SystemSetting.TYPE_JSON)
         ));
     }
 
