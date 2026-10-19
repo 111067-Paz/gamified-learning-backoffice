@@ -7,8 +7,8 @@ import lombok.Getter;
 /**
  * Payload of the event that announces the change of a global parameter.
  * It carries the fields of section 4.10 of contratos-kafka v8 (SkillHub) plus
- * value and version, added without a new event_version (issue #181): a
- * consumer that ignores unknown fields keeps working.
+ * value and version (issue #181) and parameter_type (S3-04), all added without
+ * a new event_version: a consumer that ignores unknown fields keeps working.
  */
 @Getter
 @Builder
@@ -32,6 +32,14 @@ public final class GlobalConfigurationChangedPayloadDto {
      * drops an event whose version is not greater than the one it applied.
      */
     private final Integer version;
+
+    /**
+     * Classification of the parameter ("COURSE" or "SYSTEM"), added without a
+     * new event_version (S3-04). The Courses service (T02) processes only
+     * COURSE and ignores the rest. Null for a legacy parameter without type.
+     */
+    @JsonProperty("parameter_type")
+    private final String parameterType;
 
     /**
      * Value before the change, as a string, or null when there was none

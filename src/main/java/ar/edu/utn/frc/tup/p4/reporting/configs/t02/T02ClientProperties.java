@@ -13,9 +13,10 @@ import org.springframework.validation.annotation.Validated;
 import java.util.List;
 
 /**
- * Settings of the HTTP client to course-service (T02, Cursos y Matricula) used to
- * check the cohort membership of a professor (app.integration.t02). The client
- * exists only when reporting.access.t02-membership-enabled is true.
+ * Settings of the HTTP clients to course-service (T02, Cursos y Matricula)
+ * (app.integration.t02): the teacher membership of a cohort, only with
+ * reporting.access.t02-membership-enabled, and the effective configuration of
+ * a cohort, only with reporting.access.t02-course-config-enabled.
  */
 @Getter
 @Setter
@@ -47,6 +48,17 @@ public class T02ClientProperties {
     /** Scope that course-service checks on the service teaching membership lookup. */
     @NotBlank
     private String membershipScope = "course.teaching-membership.read";
+
+    /** Scope that course-service checks on the cohort configuration read. */
+    @NotBlank
+    private String courseConfigScope = "course.cohort-configuration.read";
+
+    /**
+     * Effective configuration of a cohort, relative to the base path; the
+     * {courseCohortId} variable is the cohort. Assumed until T02 confirms it.
+     */
+    @NotBlank
+    private String courseConfigPath = "/course-cohorts/{courseCohortId}/configuration";
 
     /** Cohort roles that count as teaching staff; a student never does. */
     @NotEmpty

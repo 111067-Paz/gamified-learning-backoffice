@@ -139,6 +139,6 @@ class CsvStreamGeneratorTest {
         // THEN
         assertNotNull(bytes);
         String result = new String(bytes, StandardCharsets.UTF_8);
-        assertEquals("col1,col2\r\nval1,val2\r\n", result);
+        assertEquals("﻿col1,col2\r\nval1,val2\r\n", result);
     }
 }

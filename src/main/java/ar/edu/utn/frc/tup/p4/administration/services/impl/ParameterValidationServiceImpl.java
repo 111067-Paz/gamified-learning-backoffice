@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
@@ -7,6 +8,8 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -67,10 +70,7 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
     public void validateOrThrow(ParameterDefinition definition, Object value) {
         ValidationResult result = validate(definition, value);
         if (!result.isValid()) {
-            String message = result.getErrors().isEmpty()
-                    ? "Invalid parameter value for " + definition.getParamKey()
-                    : result.getErrors().get(0).getMessage();
-            throw new InvalidParameterValueException(message);
+            throw rejectionOf(definition, result);
         }
     }
 
@@ -83,6 +83,17 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
 
         validateOrThrow(definition, value);
+    }
+
+    private RuntimeException rejectionOf(ParameterDefinition definition, ValidationResult result) {
+        if (result.getErrors().isEmpty()) {
+            return new InvalidParameterValueException("Invalid parameter value for " + definition.getParamKey());
+        }
+        ValidationError first = result.getErrors().get(0);
+        if (ValidationErrorCode.BUSINESS_RULE_VIOLATION.equals(first.getCode())) {
+            return new BusinessRuleViolationException(first.getMessage());
+        }
+        return new InvalidParameterValueException(first.getMessage());
     }
 }
 

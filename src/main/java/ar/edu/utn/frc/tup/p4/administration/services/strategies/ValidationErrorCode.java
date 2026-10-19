@@ -23,6 +23,12 @@ public final class ValidationErrorCode {
     /** Object is missing one or more required keys. */
     public static final String REQUIRED_FIELD_MISSING = "REQUIRED_FIELD_MISSING";
 
+    /** Value passes the definition but breaks a domain rule of its key. */
+    public static final String RULE_VIOLATION = "RULE_VIOLATION";
+
+    /** Value breaks a business rule of its key: the PUT answers 422. */
+    public static final String BUSINESS_RULE_VIOLATION = "BUSINESS_RULE_VIOLATION";
+
     private ValidationErrorCode() {
     }
 }

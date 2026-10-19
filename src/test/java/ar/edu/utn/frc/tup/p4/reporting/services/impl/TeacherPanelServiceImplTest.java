@@ -2,10 +2,13 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.CohortLivesConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.LivesConfigSource;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.courseconfig.CohortLivesConfigPort;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,7 +32,10 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -48,11 +54,15 @@ class TeacherPanelServiceImplTest {
     @Mock
     private Authentication authentication;
 
+    @Mock
+    private CohortLivesConfigPort cohortLivesConfigPort;
+
     private TeacherPanelServiceImpl teacherPanelService;
 
     @BeforeEach
     void setUp() {
-        teacherPanelService = new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.of(reportScopeResolver));
+        teacherPanelService = new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.of(reportScopeResolver),
+                cohortLivesConfigPort);
     }
 
     @AfterEach
@@ -179,7 +189,7 @@ class TeacherPanelServiceImplTest {
                         List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR"))));
 
         TeacherPanelServiceImpl serviceWithoutResolver =
-                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty());
+                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty(), cohortLivesConfigPort);
 
         assertThrows(AccessDeniedException.class,
                 () -> serviceWithoutResolver.getTeacherPanel(COURSE_ID));
@@ -193,7 +203,7 @@ class TeacherPanelServiceImplTest {
                         List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
 
         TeacherPanelServiceImpl serviceWithoutResolver =
-                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty());
+                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty(), cohortLivesConfigPort);
 
         CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
         when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
@@ -231,7 +241,7 @@ class TeacherPanelServiceImplTest {
         // GIVEN
         SecurityContextHolder.clearContext();
         TeacherPanelServiceImpl serviceWithoutResolver =
-                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty());
+                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty(), cohortLivesConfigPort);
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class,
@@ -245,7 +255,7 @@ class TeacherPanelServiceImplTest {
         when(authentication.getAuthorities()).thenReturn(null);
         SecurityContextHolder.getContext().setAuthentication(authentication);
         TeacherPanelServiceImpl serviceWithoutResolver =
-                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty());
+                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty(), cohortLivesConfigPort);
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class,
@@ -260,7 +270,7 @@ class TeacherPanelServiceImplTest {
                 new UsernamePasswordAuthenticationToken("admin-1", null,
                         List.of(new SimpleGrantedAuthority("ADMIN"))));
         TeacherPanelServiceImpl serviceWithoutResolver =
-                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty());
+                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty(), cohortLivesConfigPort);
         CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
         when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of());
@@ -340,5 +350,50 @@ class TeacherPanelServiceImplTest {
         // THEN
         assertEquals(2L, response.getRiskDistribution().get(RiskLevel.RED));
         assertEquals(0L, response.getRiskDistribution().get(RiskLevel.GREEN));
+    }
+
+    @Test
+    @DisplayName("getTeacherPanel adds the effective PAR-12 of the cohort once, for the whole cohort")
+    void getTeacherPanel_livesConfigResolved_addsItAtCohortLevel() {
+        // GIVEN
+        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
+        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of());
+        CohortLivesConfigDto lives = CohortLivesConfigDto.builder()
+                .initialLives(4).maxLives(5).source(LivesConfigSource.COHORT).build();
+        when(cohortLivesConfigPort.resolve(COURSE_ID)).thenReturn(lives);
+
+        // WHEN
+        TeacherPanelResponseDto response = teacherPanelService.getTeacherPanel(" " + COURSE_ID + " ");
+
+        // THEN
+        assertSame(lives, response.getLivesConfig());
+        verify(cohortLivesConfigPort).resolve(COURSE_ID);
+    }
+
+    @Test
+    @DisplayName("getTeacherPanel never resolves the PAR-12 of a course that does not exist")
+    void getTeacherPanel_courseNotFound_doesNotResolveLivesConfig() {
+        // GIVEN
+        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of());
+
+        // WHEN
+        assertThrows(ResponseStatusException.class, () -> teacherPanelService.getTeacherPanel(COURSE_ID));
+
+        // THEN
+        verify(cohortLivesConfigPort, never()).resolve(anyString());
+    }
+
+    @Test
+    @DisplayName("getTeacherPanel never resolves the PAR-12 for a caller without access")
+    void getTeacherPanel_accessDenied_doesNotResolveLivesConfig() {
+        // GIVEN
+        when(reportScopeResolver.resolve(COURSE_ID)).thenThrow(new AccessDeniedException("denied"));
+
+        // WHEN
+        assertThrows(AccessDeniedException.class, () -> teacherPanelService.getTeacherPanel(COURSE_ID));
+
+        // THEN
+        verify(cohortLivesConfigPort, never()).resolve(anyString());
     }
 }

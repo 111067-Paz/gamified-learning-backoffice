@@ -1,0 +1,566 @@
+package ar.edu.utn.frc.tup.p4.administration.controllers;
+
+import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
+import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
+import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.TestConstructor.AutowireMode;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Cross-testing of the system settings tasks of teammate (S3-09, S3-10, S3-11) for HU19.
+ * Exercises the real HTTP endpoints (/api/backoffice/system-settings) through the Spring Security
+ * chain and the Gateway header filter, with H2 persistence and optimistic locking (@Version),
+ * the transactional outbox and the report limits DTO (ReportLimits). It covers the HTTP and
+ * security layer; the real V36 seed and PostgreSQL are covered by the Testcontainers tests.
+ */
+@Tag("integration")
+@SpringBootTest(properties = {
+        "app.api.private-path=/api/backoffice",
+        "app.api.public-path=/api/backoffice/public"
+})
+@TestConstructor(autowireMode = AutowireMode.ALL)
+@DisplayName("HU19 system settings endpoints integration (cross-testing teammate S3-09, S3-10, S3-11)")
+class SystemSettingEndpointsIntegrationTest {
+
+    private static final String BASE_URL = "/api/backoffice/system-settings";
+    private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
+    private static final String UNAUTHORIZED_MESSAGE = "Missing or invalid credentials";
+    private static final String DEFAULT_LIMITS_JSON = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
+
+    private final WebApplicationContext webApplicationContext;
+    private final SystemSettingRepository systemSettingRepository;
+    private final OutboxMessageRepository outboxMessageRepository;
+    private final SystemSettingService systemSettingService;
+    private final ObjectMapper objectMapper;
+
+    private MockMvc mockMvc;
+
+    SystemSettingEndpointsIntegrationTest(WebApplicationContext webApplicationContext,
+                                         SystemSettingRepository systemSettingRepository,
+                                         OutboxMessageRepository outboxMessageRepository,
+                                         SystemSettingService systemSettingService,
+                                         ObjectMapper objectMapper) {
+        this.webApplicationContext = webApplicationContext;
+        this.systemSettingRepository = systemSettingRepository;
+        this.outboxMessageRepository = outboxMessageRepository;
+        this.systemSettingService = systemSettingService;
+        this.objectMapper = objectMapper;
+    }
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .apply(springSecurity())
+                .build();
+        resetSystemSettings();
+        clearSettingsOutbox();
+    }
+
+    @AfterEach
+    void tearDown() {
+        clearSettingsOutbox();
+        systemSettingRepository.deleteAll();
+        systemSettingRepository.flush();
+    }
+
+    @Test
+    @DisplayName("GET /system-settings as ADMIN returns 200 with all five settings in order")
+    void findAll_asAdmin_returns200WithAllFiveSettingsInOrder() throws Exception {
+        // GIVEN default seeded settings
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "admin-it"));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$[0].key").value("SYS-01"))
+                .andExpect(jsonPath("$[0].value").value("es"))
+                .andExpect(jsonPath("$[1].key").value("SYS-02"))
+                .andExpect(jsonPath("$[1].value").value("America/Argentina/Cordoba"))
+                .andExpect(jsonPath("$[2].key").value("SYS-03"))
+                .andExpect(jsonPath("$[2].value").value("dd/MM/yyyy HH:mm"))
+                .andExpect(jsonPath("$[3].key").value("SYS-04"))
+                .andExpect(jsonPath("$[3].value").value("es-AR"))
+                .andExpect(jsonPath("$[4].key").value("SYS-05"))
+                .andExpect(jsonPath("$[4].value.min_days").value(7))
+                .andExpect(jsonPath("$[4].value.default_days").value(30))
+                .andExpect(jsonPath("$[4].value.max_days").value(180));
+    }
+
+    @ParameterizedTest(name = "GET as {0} returns 200")
+    @ValueSource(strings = {"PROFESSOR", "STUDENT", "GESTOR"})
+    @DisplayName("GET /system-settings is open to all authenticated roles")
+    void findAll_asAuthenticatedRoles_returns200(String role) throws Exception {
+        // GIVEN default seeded settings
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(get(BASE_URL), role, "usr-" + role.toLowerCase()));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(5));
+    }
+
+    @Test
+    @DisplayName("GET /system-settings as SERVICE returns 200 with all settings")
+    void findAll_asService_returns200WithAllSettings() throws Exception {
+        // GIVEN default seeded settings and a service principal
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(get(BASE_URL)));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(5));
+    }
+
+    @Test
+    @DisplayName("GET /system-settings without authentication returns 401")
+    void findAll_withoutAuthentication_returns401() throws Exception {
+        // GIVEN no identity headers
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL).contentType(MediaType.APPLICATION_JSON));
+
+        // THEN
+        result.andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value(UNAUTHORIZED_MESSAGE));
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-01 as ADMIN updates DB, increments version and writes outbox event")
+    void update_validLanguageSys01_asAdmin_updatesDatabaseAndWritesOutbox() throws Exception {
+        // GIVEN SYS-01 initial version
+        int initialVersion = systemSettingRepository.findById("SYS-01").orElseThrow().getVersion();
+        String body = "{\"value\": \"en\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("SYS-01"))
+                .andExpect(jsonPath("$.value").value("en"))
+                .andExpect(jsonPath("$.version").value(initialVersion + 1));
+
+        SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
+        assertEquals("en", stored.getValue());
+        assertEquals(initialVersion + 1, stored.getVersion());
+        assertEquals("admin-it", stored.getUpdatedBy());
+
+        List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
+                .filter(m -> "SYS-01".equals(m.getAggregateId()) && "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
+                .toList();
+        assertThat(outboxList).hasSize(1);
+        OutboxMessage outbox = outboxList.get(0);
+        assertEquals("admin-it", outbox.getParamKey());
+
+        JsonNode payload = objectMapper.readTree(outbox.getPayload()).get("payload");
+        assertNotNull(payload);
+        assertEquals("SYSTEM_SETTING_CHANGED", payload.get("action").asText());
+        assertEquals("SYS-01", payload.get("target_key").asText());
+        assertEquals("es", payload.get("old_value").get("value").asText());
+        assertEquals("en", payload.get("new_value").get("value").asText());
+        assertEquals("admin-it", payload.get("actor_id").asText());
+        assertEquals("ADMIN", payload.get("actor_role").asText());
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-05 as ADMIN updates report limits and ReportLimits reflects it")
+    void update_validLimitsSys05_asAdmin_updatesLimitsAndServiceReflects() throws Exception {
+        // GIVEN SYS-05 default limits
+        int initialVersion = systemSettingRepository.findById("SYS-05").orElseThrow().getVersion();
+        String body = """
+                {"value": {"min_days": 10, "default_days": 45, "max_days": 120}}
+                """;
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("SYS-05"))
+                .andExpect(jsonPath("$.version").value(initialVersion + 1))
+                .andExpect(jsonPath("$.value.min_days").value(10))
+                .andExpect(jsonPath("$.value.default_days").value(45))
+                .andExpect(jsonPath("$.value.max_days").value(120));
+
+        ReportLimits limits = systemSettingService.findReportLimits();
+        assertEquals(10, limits.minDays());
+        assertEquals(45, limits.defaultDays());
+        assertEquals(120, limits.maxDays());
+
+        List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
+                .filter(m -> "SYS-05".equals(m.getAggregateId()))
+                .toList();
+        assertThat(outboxList).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("PUT with identical value returns 200 without bumping version or generating audit outbox")
+    void update_sameValue_returns200WithoutBumpingVersionOrOutbox() throws Exception {
+        // GIVEN SYS-01 initial version
+        int initialVersion = systemSettingRepository.findById("SYS-01").orElseThrow().getVersion();
+        String body = "{\"value\": \"es\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("SYS-01"))
+                .andExpect(jsonPath("$.value").value("es"))
+                .andExpect(jsonPath("$.version").value(initialVersion));
+
+        SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
+        assertEquals(initialVersion, stored.getVersion());
+
+        List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
+                .filter(m -> "SYS-01".equals(m.getAggregateId()))
+                .toList();
+        assertThat(outboxList).isEmpty();
+    }
+
+    @ParameterizedTest(name = "PUT as {0} returns 403")
+    @ValueSource(strings = {"PROFESSOR", "STUDENT", "GESTOR"})
+    @DisplayName("PUT /system-settings/{key} rejects any non-ADMIN role with 403 and leaves DB untouched")
+    void update_asNonAdminRole_returns403AndLeavesDbUntouched(String role) throws Exception {
+        // GIVEN
+        int initialVersion = systemSettingRepository.findById("SYS-01").orElseThrow().getVersion();
+        String body = "{\"value\": \"en\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), role, "usr-" + role.toLowerCase())
+                .content(body));
+
+        // THEN
+        result.andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.message").value(FORBIDDEN_MESSAGE));
+
+        SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
+        assertEquals("es", stored.getValue());
+        assertEquals(initialVersion, stored.getVersion());
+
+        List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
+                .filter(m -> "SYS-01".equals(m.getAggregateId()) && "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
+                .toList();
+        assertThat(outboxList).isEmpty();
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/{key} as SERVICE returns 403")
+    void update_asService_returns403() throws Exception {
+        // GIVEN service caller attempting to modify setting
+        String body = "{\"value\": \"en\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(put(BASE_URL + "/SYS-01")).content(body));
+
+        // THEN
+        result.andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.message").value(FORBIDDEN_MESSAGE));
+
+        List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
+                .filter(m -> "SYS-01".equals(m.getAggregateId()) && "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
+                .toList();
+        assertThat(outboxList).isEmpty();
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/{key} without authentication returns 401")
+    void update_withoutAuthentication_returns401() throws Exception {
+        // GIVEN no identity headers
+        String body = "{\"value\": \"en\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(put(BASE_URL + "/SYS-01")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+
+        // THEN
+        result.andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value(UNAUTHORIZED_MESSAGE));
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/{key} as ADMIN with blank X-User-Id returns 401")
+    void update_blankXUserIdHeader_returns401() throws Exception {
+        // GIVEN ADMIN credentials with blank X-User-Id header
+        String body = "{\"value\": \"en\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(put(BASE_URL + "/SYS-01")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", "   ")
+                .header("X-User-Roles", "ADMIN")
+                .content(body));
+
+        // THEN
+        result.andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value(UNAUTHORIZED_MESSAGE));
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/{key} as ADMIN with actor ID exceeding max length returns 400")
+    void update_tooLongXUserIdHeader_returns400() throws Exception {
+        // GIVEN ADMIN credentials with actor ID of 101 characters
+        String body = "{\"value\": \"en\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(put(BASE_URL + "/SYS-01")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", "u".repeat(101))
+                .header("X-User-Roles", "ADMIN")
+                .content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Header X-User-Id must be at most 100 characters"));
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/{key} as ADMIN with actor ID of exactly 100 characters returns 200")
+    void update_exactMax100CharXUserId_returns200() throws Exception {
+        // GIVEN ADMIN credentials with actor ID of exactly 100 characters
+        String maxActorId = "u".repeat(100);
+        String body = "{\"value\": \"en\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(put(BASE_URL + "/SYS-01")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", maxActorId)
+                .header("X-User-Roles", "ADMIN")
+                .content(body));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("SYS-01"))
+                .andExpect(jsonPath("$.value").value("en"));
+
+        SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
+        assertEquals("en", stored.getValue());
+        assertEquals(maxActorId, stored.getUpdatedBy());
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-99 for unknown key returns 404")
+    void update_unknownKey_returns404() throws Exception {
+        // GIVEN non-existent key
+        String body = "{\"value\": \"es\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-99"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").value("System setting not found with key: SYS-99"));
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-01 with invalid language returns 400 and leaves DB untouched")
+    void update_invalidLanguageSys01_returns400() throws Exception {
+        // GIVEN invalid language
+        String body = "{\"value\": \"fr\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Value for SYS-01 must be es or en"));
+
+        SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
+        assertEquals("es", stored.getValue());
+
+        List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
+                .filter(m -> "SYS-01".equals(m.getAggregateId()) && "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
+                .toList();
+        assertThat(outboxList).isEmpty();
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-02 with invalid timezone returns 400")
+    void update_invalidTimezoneSys02_returns400() throws Exception {
+        // GIVEN invalid timezone
+        String body = "{\"value\": \"Atlantis/City\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-02"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(containsString("must be an IANA time zone")));
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-03 with invalid date pattern returns 400")
+    void update_invalidDatePatternSys03_returns400() throws Exception {
+        // GIVEN invalid pattern lacking day/month/year
+        String body = "{\"value\": \"HH:mm:ss\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-03"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(containsString("must be a date pattern with day, month and year")));
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-04 with invalid locale returns 400")
+    void update_invalidLocaleSys04_returns400() throws Exception {
+        // GIVEN invalid locale
+        String body = "{\"value\": \"invalid-tag\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-04"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(containsString("must be a supported locale")));
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-05 with min_days greater than default_days returns 400")
+    void update_invalidSys05Ordering_returns400() throws Exception {
+        // GIVEN min_days > default_days
+        String body = """
+                {"value": {"min_days": 50, "default_days": 20, "max_days": 100}}
+                """;
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(containsString("must keep min_days <= default_days <= max_days")));
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-05 with missing fields returns 400")
+    void update_invalidSys05MissingFields_returns400() throws Exception {
+        // GIVEN missing default_days and max_days
+        String body = """
+                {"value": {"min_days": 10}}
+                """;
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(containsString("needs default_days as a whole number of days")));
+    }
+
+    @Test
+    @DisplayName("PUT with missing or null value returns 400")
+    void update_nullValue_returns400() throws Exception {
+        // GIVEN null value
+        String body = "{\"value\": null}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Value is mandatory"));
+    }
+
+    private static MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder builder,
+                                                        String role,
+                                                        String userId) {
+        return builder
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", userId)
+                .header("X-User-Roles", role);
+    }
+
+    private static MockHttpServletRequestBuilder asService(MockHttpServletRequestBuilder builder) {
+        return builder
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "service")
+                .header("X-Service-Id", "challenge-service")
+                .header("X-Service-Scopes", "MS");
+    }
+
+    private void resetSystemSettings() {
+        systemSettingRepository.deleteAll();
+        systemSettingRepository.flush();
+        systemSettingRepository.saveAllAndFlush(List.of(
+                setting("SYS-01", "Idioma predeterminado", "es", SystemSetting.TYPE_TEXT),
+                setting("SYS-02", "Zona horaria de referencia", "America/Argentina/Cordoba", SystemSetting.TYPE_TEXT),
+                setting("SYS-03", "Formato de fecha y hora", "dd/MM/yyyy HH:mm", SystemSetting.TYPE_TEXT),
+                setting("SYS-04", "Configuración regional numérica", "es-AR", SystemSetting.TYPE_TEXT),
+                setting("SYS-05", "Límites de rango de reportes", DEFAULT_LIMITS_JSON, SystemSetting.TYPE_JSON)
+        ));
+    }
+
+    private static SystemSetting setting(String key, String name, String value, String valueType) {
+        return SystemSetting.builder()
+                .settingKey(key)
+                .name(name)
+                .description("Seed description for " + key)
+                .value(value)
+                .valueType(valueType)
+                .updatedBy("SYSTEM_SEED")
+                .updatedAt(LocalDateTime.now(ZoneOffset.UTC))
+                .build();
+    }
+
+    private void clearSettingsOutbox() {
+        List<OutboxMessage> stale = outboxMessageRepository.findAll().stream()
+                .filter(m -> "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
+                .toList();
+        outboxMessageRepository.deleteAll(stale);
+    }
+}

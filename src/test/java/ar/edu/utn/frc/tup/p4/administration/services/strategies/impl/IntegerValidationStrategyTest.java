@@ -7,9 +7,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -114,7 +117,7 @@ class IntegerValidationStrategyTest {
         assertFalse(result.isValid());
         assertEquals(1, result.getErrors().size());
         assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
-        assertTrue(result.getErrors().get(0).getMessage().contains("must be an integer, got string"));
+        assertTrue(result.getErrors().get(0).getMessage().contains("must be an integer number, got: String"));
     }
 
     @Test
@@ -132,7 +135,8 @@ class IntegerValidationStrategyTest {
         assertFalse(result.isValid());
         assertEquals(1, result.getErrors().size());
         assertEquals(ValidationErrorCode.OUT_OF_RANGE, result.getErrors().get(0).getCode());
-        assertEquals("Value for test.min must be greater than or equal to 1", result.getErrors().get(0).getMessage());
+        assertEquals("Value for test.min must be an integer greater than or equal to 1",
+                result.getErrors().get(0).getMessage());
     }
 
     @Test
@@ -166,7 +170,8 @@ class IntegerValidationStrategyTest {
         assertFalse(result.isValid());
         assertEquals(1, result.getErrors().size());
         assertEquals(ValidationErrorCode.OUT_OF_RANGE, result.getErrors().get(0).getCode());
-        assertEquals("Value for test.max must be less than or equal to 100", result.getErrors().get(0).getMessage());
+        assertEquals("Value for test.max must be an integer less than or equal to 100",
+                result.getErrors().get(0).getMessage());
     }
 
     @Test
@@ -198,6 +203,87 @@ class IntegerValidationStrategyTest {
         // THEN
         assertFalse(result.isValid());
         assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("valuesOutsideTheRange")
+    @DisplayName("validate should explain a value outside the range as an integer between min and max")
+    void validate_valueOutsideTheRange_explainsTheRange(String key, Object value, long min, long max,
+                                                        String expectedCode) {
+        // GIVEN
+        Map<String, Object> rules = Map.of("min", min, "max", max);
+
+        // WHEN
+        ValidationResult result = strategy.validate(key, value, rules);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(expectedCode, result.getErrors().get(0).getCode());
+        assertEquals("Value for " + key + " must be an integer between " + min + " and " + max,
+                result.getErrors().get(0).getMessage());
+    }
+
+    @Test
+    @DisplayName("validate should explain a decimal with a lower bound only as an integer from that bound")
+    void validate_decimalWithMinOnly_explainsTheLowerBound() {
+        // GIVEN
+        Map<String, Object> rules = Map.of("min", 1L);
+
+        // WHEN
+        ValidationResult result = strategy.validate("test.min", 2.5, rules);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.NOT_WHOLE_NUMBER, result.getErrors().get(0).getCode());
+        assertEquals("Value for test.min must be an integer greater than or equal to 1",
+                result.getErrors().get(0).getMessage());
+    }
+
+    @Test
+    @DisplayName("validate should reject text for a numeric parameter and say which type came")
+    void validate_textForNumericParameter_saysTheTypeReceived() {
+        // GIVEN
+        Map<String, Object> rules = Map.of("min", 0L, "max", 100L);
+
+        // WHEN
+        ValidationResult result = strategy.validate("PAR-10", "25", rules);
+
+        // THEN
+        assertFalse(result.isValid());
+        assertEquals(1, result.getErrors().size());
+        assertEquals(ValidationErrorCode.WRONG_TYPE, result.getErrors().get(0).getCode());
+        assertEquals("Value for PAR-10 must be an integer number, got: String",
+                result.getErrors().get(0).getMessage());
+    }
+
+    private static Stream<Arguments> valuesOutsideTheRange() {
+        long percentMin = 0L;
+        String range = ValidationErrorCode.OUT_OF_RANGE;
+        String notWhole = ValidationErrorCode.NOT_WHOLE_NUMBER;
+        long intMax = Integer.MAX_VALUE;
+        return Stream.of(
+                // Percentages (PAR-04, PAR-05, PAR-10, PAR-11, PAR-19)
+                Arguments.of("PAR-04", -1, percentMin, 100L, range),
+                Arguments.of("PAR-04", 101, percentMin, 100L, range),
+                Arguments.of("PAR-04", -0.01, percentMin, 100L, notWhole),
+                Arguments.of("PAR-04", 100.01, percentMin, 100L, notWhole),
+                Arguments.of("PAR-04", 15.5, percentMin, 100L, notWhole),
+                Arguments.of("PAR-19", 50.5, percentMin, 100L, notWhole),
+                // Positive integers (PAR-06, PAR-08, PAR-13, PAR-16, PAR-17, PAR-18, PAR-24)
+                Arguments.of("PAR-13", 0, 1L, intMax, range),
+                Arguments.of("PAR-08", -3, 1L, intMax, range),
+                Arguments.of("PAR-18", 2147483648L, 1L, intMax, range),
+                Arguments.of("PAR-13", 2.5, 1L, intMax, notWhole),
+                // Windows and limits (PAR-20, PAR-22, PAR-23)
+                Arguments.of("PAR-20", 0, 1L, 168L, range),
+                Arguments.of("PAR-20", 169, 1L, 168L, range),
+                Arguments.of("PAR-20", 12.5, 1L, 168L, notWhole),
+                Arguments.of("PAR-22", 0, 1L, 20L, range),
+                Arguments.of("PAR-22", 21, 1L, 20L, range),
+                Arguments.of("PAR-23", 0, 1L, 120L, range),
+                Arguments.of("PAR-23", 121, 1L, 120L, range));
     }
 }
 

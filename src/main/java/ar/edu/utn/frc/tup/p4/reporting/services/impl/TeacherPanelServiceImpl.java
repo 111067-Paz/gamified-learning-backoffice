@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.TeacherPanelService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.courseconfig.CohortLivesConfigPort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -47,6 +48,9 @@ public class TeacherPanelServiceImpl implements TeacherPanelService {
     /** Optional access scope resolver (integrated when #311 is present). */
     private final Optional<ReportScopeResolver> reportScopeResolver;
 
+    /** Effective PAR-12 of the cohort; it runs outside this transaction. */
+    private final CohortLivesConfigPort cohortLivesConfigPort;
+
     /**
      * Retrieves the teacher panel for a course, aggregating student risk and metrics.
      *
@@ -77,6 +81,7 @@ public class TeacherPanelServiceImpl implements TeacherPanelService {
                 .students(safeStudents)
                 .riskDistribution(riskDistribution)
                 .courseApprovalRate(approvalRate)
+                .livesConfig(cohortLivesConfigPort.resolve(cleanCourseId))
                 .build();
     }
 

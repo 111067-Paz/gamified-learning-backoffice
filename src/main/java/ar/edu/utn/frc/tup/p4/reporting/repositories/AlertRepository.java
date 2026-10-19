@@ -3,8 +3,12 @@ package ar.edu.utn.frc.tup.p4.reporting.repositories;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -75,4 +79,17 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @return list of matching alerts
      */
     List<Alert> findByThresholdIdAndStatus(UUID thresholdId, AlertStatus status);
+
+    /**
+     * Atomically marks an active, not yet notified alert as notified (S3-28).
+     *
+     * @param id alert identifier
+     * @param now timestamp when notices were dispatched
+     * @param actor user who dispatched the notification
+     * @return count of updated rows (1 if successful, 0 if conflict)
+     */
+    @Modifying
+    @Query("UPDATE Alert a SET a.notifiedAt = :now, a.notifiedBy = :actor "
+            + "WHERE a.id = :id AND a.status = 'ACTIVE' AND a.notifiedAt IS NULL")
+    int markNotified(@Param("id") UUID id, @Param("now") OffsetDateTime now, @Param("actor") String actor);
 }

@@ -54,4 +54,20 @@ public class AlertResponseDto {
 
     /** Contextual details or description of the breach. */
     private String details;
+
+    /** Duration in minutes of the alert condition (S3-27). */
+    @JsonProperty("duration_minutes")
+    private Integer durationMinutes;
+
+    /** Timestamp when students affected by this alert were notified (S3-27). */
+    @JsonProperty("notified_at")
+    private OffsetDateTime notifiedAt;
+
+    /** User who dispatched the student notification (S3-27). */
+    @JsonProperty("notified_by")
+    private String notifiedBy;
+
+    /** Count of notices dispatched during the notification call (S3-28). */
+    @JsonProperty("dispatched_notices_count")
+    private Integer dispatchedNoticesCount;
 }

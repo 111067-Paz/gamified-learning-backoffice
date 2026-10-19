@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Checks the PAR-03 coins and PAR-07 prices rule: a non-empty object of whole
- * numbers between 0 and the Java int limit, reached through ParameterValueRules.
+ * numbers between 0 and the Java int limit, reached through ParameterRulesByKey.
  */
 @Tag("unit")
 @DisplayName("CatalogAmountRules - PAR-03 coins and PAR-07 prices")
@@ -54,7 +54,7 @@ class CatalogAmountRulesTest {
 
         // WHEN
         InvalidParameterValueException error = assertThrows(InvalidParameterValueException.class,
-                () -> ParameterValueRules.validate(key, value));
+                () -> ParameterRulesByKey.validate(key, value));
 
         // THEN
         assertEquals(expected, error.getMessage());
@@ -68,7 +68,7 @@ class CatalogAmountRulesTest {
         Map<String, Object> value = Map.of("first", 0, "second", 150L, "third", Integer.MAX_VALUE);
 
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate(key, value));
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate(key, value));
     }
 
     @Test
@@ -78,7 +78,7 @@ class CatalogAmountRulesTest {
         Object normalized = ParameterValueRules.normalize("PAR-07", Map.of("avatarBorder", 150.0));
 
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-07", normalized));
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-07", normalized));
         assertEquals(150L, ((Map<?, ?>) normalized).get("avatarBorder"));
     }
 }

@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * {@code {"initial_lives", "max_lives"}} integers with 0 <= initial_lives <= max_lives.
  */
 @Tag("unit")
-@DisplayName("ParameterValueRules - PAR-14 and PAR-12 boundaries")
+@DisplayName("PAR-14 and PAR-12 rule boundaries")
 class ParameterValueRulesBoundaryTest {
 
     private static final String PAR14_RANGE = "Value for PAR-14 must satisfy 0 < average <= dimension <= 100";
@@ -32,7 +32,7 @@ class ParameterValueRulesBoundaryTest {
 
     private static void assertRejected(String key, Object value, String expectedMessage) {
         InvalidParameterValueException ex = assertThrows(InvalidParameterValueException.class,
-                () -> ParameterValueRules.validate(key, value));
+                () -> ParameterRulesByKey.validate(key, value));
         assertEquals(expectedMessage, ex.getMessage());
     }
 
@@ -93,7 +93,7 @@ class ParameterValueRulesBoundaryTest {
     @DisplayName("PAR-14 accepts every value inside 0 < average <= dimension <= 100")
     void validate_par14InsideRange_isAccepted(String partition, Map<String, Object> value) {
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-14", value), partition);
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-14", value), partition);
     }
 
     @ParameterizedTest(name = "PAR-14 rejects {0}")
@@ -151,7 +151,7 @@ class ParameterValueRulesBoundaryTest {
     @DisplayName("PAR-12 accepts integers with 0 <= initial_lives <= max_lives")
     void validate_par12InsideRange_isAccepted(String partition, Map<String, Object> value) {
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-12", value), partition);
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-12", value), partition);
     }
 
     @ParameterizedTest(name = "PAR-12 rejects {0}")
