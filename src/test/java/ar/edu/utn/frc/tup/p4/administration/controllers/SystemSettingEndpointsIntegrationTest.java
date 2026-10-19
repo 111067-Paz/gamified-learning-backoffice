@@ -97,7 +97,7 @@ class SystemSettingEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /system-settings as ADMIN returns 200 with all five settings in order")
+    @DisplayName("GET /system-settings as ADMIN returns 200 with all six settings in order")
     void findAll_asAdmin_returns200WithAllFiveSettingsInOrder() throws Exception {
         // GIVEN default seeded settings
         // WHEN
@@ -106,7 +106,7 @@ class SystemSettingEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$.length()").value(6))
                 .andExpect(jsonPath("$[0].key").value("SYS-01"))
                 .andExpect(jsonPath("$[0].value").value("es"))
                 .andExpect(jsonPath("$[1].key").value("SYS-02"))
@@ -118,7 +118,9 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[4].key").value("SYS-05"))
                 .andExpect(jsonPath("$[4].value.min_days").value(7))
                 .andExpect(jsonPath("$[4].value.default_days").value(30))
-                .andExpect(jsonPath("$[4].value.max_days").value(180));
+                .andExpect(jsonPath("$[4].value.max_days").value(180))
+                .andExpect(jsonPath("$[5].key").value("SYS-06"))
+                .andExpect(jsonPath("$[5].value").value("institucion.edu"));
     }
 
     @ParameterizedTest(name = "GET as {0} returns 200")
@@ -131,7 +133,7 @@ class SystemSettingEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(5));
+                .andExpect(jsonPath("$.length()").value(6));
     }
 
     @Test
@@ -144,7 +146,7 @@ class SystemSettingEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(5));
+                .andExpect(jsonPath("$.length()").value(6));
     }
 
     @Test
@@ -541,7 +543,8 @@ class SystemSettingEndpointsIntegrationTest {
                 setting("SYS-02", "Zona horaria de referencia", "America/Argentina/Cordoba", SystemSetting.TYPE_TEXT),
                 setting("SYS-03", "Formato de fecha y hora", "dd/MM/yyyy HH:mm", SystemSetting.TYPE_TEXT),
                 setting("SYS-04", "Configuración regional numérica", "es-AR", SystemSetting.TYPE_TEXT),
-                setting("SYS-05", "Límites de rango de reportes", DEFAULT_LIMITS_JSON, SystemSetting.TYPE_JSON)
+                setting("SYS-05", "Límites de rango de reportes", DEFAULT_LIMITS_JSON, SystemSetting.TYPE_JSON),
+                setting("SYS-06", "Dominio institucional", "institucion.edu", SystemSetting.TYPE_TEXT)
         ));
     }
 

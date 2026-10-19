@@ -27,12 +27,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SystemSettingRulesTest {
 
     @Test
-    @DisplayName("SYS-01..05 are known and any other key is not")
-    void isKnown_systemAndOtherKeys_onlyAcceptsSys01To05() {
+    @DisplayName("SYS-01..06 are known and any other key is not")
+    void isKnown_systemAndOtherKeys_onlyAcceptsSys01To06() {
         // WHEN / THEN
         assertTrue(SystemSettingRules.isKnown("SYS-01"));
         assertTrue(SystemSettingRules.isKnown("SYS-05"));
-        assertFalse(SystemSettingRules.isKnown("SYS-06"));
+        assertTrue(SystemSettingRules.isKnown("SYS-06"));
+        assertFalse(SystemSettingRules.isKnown("SYS-07"));
         assertFalse(SystemSettingRules.isKnown("PAR-01"));
     }
 
@@ -57,7 +58,9 @@ class SystemSettingRulesTest {
                 Arguments.of("SYS-03", "yyyy-MM-dd"),
                 Arguments.of("SYS-03", "d.M.yy h:mm a"),
                 Arguments.of("SYS-04", "es-AR"),
-                Arguments.of("SYS-04", "en-US"));
+                Arguments.of("SYS-04", "en-US"),
+                Arguments.of("SYS-06", "institucion.edu"),
+                Arguments.of("SYS-06", "frc.utn.edu.ar"));
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -83,7 +86,10 @@ class SystemSettingRulesTest {
                 Arguments.of("SYS-03", "dd/MM/yyyy HH:mm:ss - dd/MM/yyyy HH:mm:ss"),
                 Arguments.of("SYS-04", "es"),
                 Arguments.of("SYS-04", "es_AR"),
-                Arguments.of("SYS-04", "xx-XX"));
+                Arguments.of("SYS-04", "xx-XX"),
+                Arguments.of("SYS-06", "notadomain"),
+                Arguments.of("SYS-06", "user@institucion.edu"),
+                Arguments.of("SYS-06", "http://institucion.edu"));
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -95,7 +101,7 @@ class SystemSettingRulesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"SYS-01", "SYS-02", "SYS-03", "SYS-04"})
+    @ValueSource(strings = {"SYS-01", "SYS-02", "SYS-03", "SYS-04", "SYS-06"})
     @DisplayName("a blank or non-text value is rejected for the text settings")
     void toStoredValue_blankOrNonText_throws(String key) {
         // WHEN / THEN
