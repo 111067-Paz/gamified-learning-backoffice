@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -24,6 +25,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,11 +40,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Testing cruzado de las tareas de Team Member 02 (S3-09, S3-10, S3-11) para HU19.
- * Valida los endpoints HTTP reales de configuracion de sistema (/api/backoffice/system-settings)
- * integrando la cadena de seguridad Spring Security, el filtro de cabeceras de Gateway,
- * la persistencia en base de datos H2 con versionado optimista (@Version), el outbox
- * transaccional y el DTO de limites de reportes (ReportLimits).
+ * Cross-testing of the system settings tasks of teammate (S3-09, S3-10, S3-11) for HU19.
+ * Exercises the real HTTP endpoints (/api/backoffice/system-settings) through the Spring Security
+ * chain and the Gateway header filter, with H2 persistence and optimistic locking (@Version),
+ * the transactional outbox and the report limits DTO (ReportLimits). It covers the HTTP and
+ * security layer; the real V36 seed and PostgreSQL are covered by the Testcontainers tests.
  */
 @Tag("integration")
 @SpringBootTest(properties = {
@@ -49,7 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.api.public-path=/api/backoffice/public"
 })
 @TestConstructor(autowireMode = AutowireMode.ALL)
-@DisplayName("HU19 system settings endpoints integration (testing cruzado teammate S3-09, S3-10, S3-11)")
+@DisplayName("HU19 system settings endpoints integration (cross-testing teammate S3-09, S3-10, S3-11)")
 class SystemSettingEndpointsIntegrationTest {
 
     private static final String BASE_URL = "/api/backoffice/system-settings";
@@ -84,6 +87,13 @@ class SystemSettingEndpointsIntegrationTest {
                 .build();
         resetSystemSettings();
         clearSettingsOutbox();
+    }
+
+    @AfterEach
+    void tearDown() {
+        clearSettingsOutbox();
+        systemSettingRepository.deleteAll();
+        systemSettingRepository.flush();
     }
 
     @Test
@@ -121,6 +131,19 @@ class SystemSettingEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(5));
+    }
+
+    @Test
+    @DisplayName("GET /system-settings as SERVICE returns 200 with all settings")
+    void findAll_asService_returns200WithAllSettings() throws Exception {
+        // GIVEN default seeded settings and a service principal
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(get(BASE_URL)));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$.length()").value(5));
     }
 
@@ -251,6 +274,31 @@ class SystemSettingEndpointsIntegrationTest {
         SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
         assertEquals("es", stored.getValue());
         assertEquals(initialVersion, stored.getVersion());
+
+        List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
+                .filter(m -> "SYS-01".equals(m.getAggregateId()) && "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
+                .toList();
+        assertThat(outboxList).isEmpty();
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/{key} as SERVICE returns 403")
+    void update_asService_returns403() throws Exception {
+        // GIVEN service caller attempting to modify setting
+        String body = "{\"value\": \"en\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(put(BASE_URL + "/SYS-01")).content(body));
+
+        // THEN
+        result.andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.message").value(FORBIDDEN_MESSAGE));
+
+        List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
+                .filter(m -> "SYS-01".equals(m.getAggregateId()) && "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
+                .toList();
+        assertThat(outboxList).isEmpty();
     }
 
     @Test
@@ -311,6 +359,31 @@ class SystemSettingEndpointsIntegrationTest {
     }
 
     @Test
+    @DisplayName("PUT /system-settings/{key} as ADMIN with actor ID of exactly 100 characters returns 200")
+    void update_exactMax100CharXUserId_returns200() throws Exception {
+        // GIVEN ADMIN credentials with actor ID of exactly 100 characters
+        String maxActorId = "u".repeat(100);
+        String body = "{\"value\": \"en\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(put(BASE_URL + "/SYS-01")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", maxActorId)
+                .header("X-User-Roles", "ADMIN")
+                .content(body));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("SYS-01"))
+                .andExpect(jsonPath("$.value").value("en"));
+
+        SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
+        assertEquals("en", stored.getValue());
+        assertEquals(maxActorId, stored.getUpdatedBy());
+    }
+
+    @Test
     @DisplayName("PUT /system-settings/SYS-99 for unknown key returns 404")
     void update_unknownKey_returns404() throws Exception {
         // GIVEN non-existent key
@@ -341,6 +414,11 @@ class SystemSettingEndpointsIntegrationTest {
 
         SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
         assertEquals("es", stored.getValue());
+
+        List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
+                .filter(m -> "SYS-01".equals(m.getAggregateId()) && "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
+                .toList();
+        assertThat(outboxList).isEmpty();
     }
 
     @Test
@@ -447,6 +525,14 @@ class SystemSettingEndpointsIntegrationTest {
                 .header("X-User-Roles", role);
     }
 
+    private static MockHttpServletRequestBuilder asService(MockHttpServletRequestBuilder builder) {
+        return builder
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "service")
+                .header("X-Service-Id", "challenge-service")
+                .header("X-Service-Scopes", "MS");
+    }
+
     private void resetSystemSettings() {
         systemSettingRepository.deleteAll();
         systemSettingRepository.flush();
@@ -467,7 +553,7 @@ class SystemSettingEndpointsIntegrationTest {
                 .value(value)
                 .valueType(valueType)
                 .updatedBy("SYSTEM_SEED")
-                .updatedAt(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC))
+                .updatedAt(LocalDateTime.now(ZoneOffset.UTC))
                 .build();
     }
 
