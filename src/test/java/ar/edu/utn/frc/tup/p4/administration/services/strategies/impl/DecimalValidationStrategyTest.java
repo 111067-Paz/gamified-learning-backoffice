@@ -81,7 +81,8 @@ class DecimalValidationStrategyTest {
         assertFalse(result.isValid());
         assertEquals(1, result.getErrors().size());
         assertEquals(ValidationErrorCode.OUT_OF_RANGE, result.getErrors().get(0).getCode());
-        assertEquals("Value for test.decimal must be greater than or equal to 10.0", result.getErrors().get(0).getMessage());
+        assertEquals("Value for test.decimal must be a number greater than or equal to 10.0",
+                result.getErrors().get(0).getMessage());
     }
 
     @Test
@@ -98,7 +99,26 @@ class DecimalValidationStrategyTest {
         assertFalse(result.isValid());
         assertEquals(1, result.getErrors().size());
         assertEquals(ValidationErrorCode.OUT_OF_RANGE, result.getErrors().get(0).getCode());
-        assertEquals("Value for test.decimal must be less than or equal to 100.0", result.getErrors().get(0).getMessage());
+        assertEquals("Value for test.decimal must be a number less than or equal to 100.0",
+                result.getErrors().get(0).getMessage());
+    }
+
+    @Test
+    @DisplayName("validate should explain a value outside both bounds as a number between min and max")
+    void validate_outsideBothBounds_explainsTheRange() {
+        // GIVEN
+        String key = "test.decimal";
+        Map<String, Object> rules = Map.of("min", 0.5, "max", 99.5);
+
+        // WHEN
+        ValidationResult below = strategy.validate(key, 0.25, rules);
+        ValidationResult above = strategy.validate(key, 99.75, rules);
+
+        // THEN
+        assertEquals("Value for test.decimal must be a number between 0.5 and 99.5",
+                below.getErrors().get(0).getMessage());
+        assertEquals("Value for test.decimal must be a number between 0.5 and 99.5",
+                above.getErrors().get(0).getMessage());
     }
 
     @Test

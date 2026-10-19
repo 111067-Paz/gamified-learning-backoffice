@@ -86,7 +86,7 @@ class StructureRulesTest {
     @DisplayName("PAR-01 accepts the base difficulties and an extra one with its own XP")
     void validate_baseDifficultiesPlusCustom_accepted() {
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-01",
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-01",
                 Map.of("easy", 100, "medium", 250, "hard", 500, "legendary", 900)));
     }
 
@@ -94,7 +94,7 @@ class StructureRulesTest {
     @DisplayName("A custom difficulty has no order against the base ones")
     void validate_customDifficultyAboveHard_accepted() {
         // WHEN / THEN: muy_facil grants more than hard and nothing complains
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-01",
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-01",
                 Map.of("easy", 100, "medium", 250, "hard", 500, "muy_facil", 900)));
     }
 
@@ -102,7 +102,7 @@ class StructureRulesTest {
     @DisplayName("A difficulty map accepts up to ten difficulties")
     void validate_tenDifficulties_accepted() {
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-01", difficultyMap(10)));
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-01", difficultyMap(10)));
     }
 
     @Test
@@ -110,7 +110,7 @@ class StructureRulesTest {
     void validate_elevenDifficulties_rejected() {
         // WHEN / THEN
         assertRuleBroken("allows at most 10 difficulties",
-                () -> ParameterValueRules.validate("PAR-01", difficultyMap(11)));
+                () -> ParameterRulesByKey.validate("PAR-01", difficultyMap(11)));
     }
 
     @Test
@@ -118,7 +118,7 @@ class StructureRulesTest {
     void validate_missingBaseDifficulty_rejected() {
         // WHEN / THEN
         assertRuleBroken("must keep the difficulties easy, medium, hard",
-                () -> ParameterValueRules.validate("PAR-01", Map.of("easy", 100, "hard", 500)));
+                () -> ParameterRulesByKey.validate("PAR-01", Map.of("easy", 100, "hard", 500)));
     }
 
     @Test
@@ -126,7 +126,7 @@ class StructureRulesTest {
     void validate_missingBaseDifficultyInPar02_rejected() {
         // WHEN / THEN
         assertRuleBroken("must keep the difficulties low, medium, high",
-                () -> ParameterValueRules.validate("PAR-02", Map.of("low", 10, "medium", 20, "legendary", 40)));
+                () -> ParameterRulesByKey.validate("PAR-02", Map.of("low", 10, "medium", 20, "legendary", 40)));
     }
 
     @Test
@@ -134,7 +134,7 @@ class StructureRulesTest {
     void validate_baseXpNotGrowing_rejected() {
         // WHEN / THEN: easy was raised above the others
         assertRuleBroken("must increase from easy to medium to hard",
-                () -> ParameterValueRules.validate("PAR-01", Map.of("easy", 1000, "medium", 250, "hard", 500)));
+                () -> ParameterRulesByKey.validate("PAR-01", Map.of("easy", 1000, "medium", 250, "hard", 500)));
     }
 
     @Test
@@ -142,17 +142,17 @@ class StructureRulesTest {
     void validate_baseXpNotGrowingInPar02_rejected() {
         // WHEN / THEN
         assertRuleBroken("must increase from low to medium to high",
-                () -> ParameterValueRules.validate("PAR-02", Map.of("low", 10, "medium", 30, "high", 20)));
+                () -> ParameterRulesByKey.validate("PAR-02", Map.of("low", 10, "medium", 30, "high", 20)));
     }
 
     @Test
     @DisplayName("A difficulty XP at the limit is accepted and one above it is rejected")
     void validate_difficultyXpBoundary_acceptsLimitRejectsAbove() {
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-01",
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-01",
                 Map.of("easy", 100, "medium", 250, "hard", 10_000)));
         assertRuleBroken("XP values for PAR-01 must be whole numbers between 0 and 10000",
-                () -> ParameterValueRules.validate("PAR-01",
+                () -> ParameterRulesByKey.validate("PAR-01",
                         Map.of("easy", 100, "medium", 250, "hard", 10_001)));
     }
 
@@ -161,7 +161,7 @@ class StructureRulesTest {
     void validate_xpFarAboveCap_rejected() {
         // WHEN / THEN
         assertRuleBroken("must be whole numbers between 0 and 10000",
-                () -> ParameterValueRules.validate("PAR-01",
+                () -> ParameterRulesByKey.validate("PAR-01",
                         Map.of("easy", 100, "medium", 250, "hard", 123_123)));
     }
 
@@ -169,9 +169,9 @@ class StructureRulesTest {
     @DisplayName("A negative or fractional difficulty XP is rejected")
     void validate_negativeOrFractionalXp_rejected() {
         // WHEN / THEN
-        assertRuleBroken("must be whole numbers", () -> ParameterValueRules.validate("PAR-02",
+        assertRuleBroken("must be whole numbers", () -> ParameterRulesByKey.validate("PAR-02",
                 Map.of("low", -1, "medium", 20, "high", 30)));
-        assertRuleBroken("must be whole numbers", () -> ParameterValueRules.validate("PAR-02",
+        assertRuleBroken("must be whole numbers", () -> ParameterRulesByKey.validate("PAR-02",
                 Map.of("low", 2.5, "medium", 20, "high", 30)));
     }
 
@@ -179,7 +179,7 @@ class StructureRulesTest {
     @DisplayName("A difficulty name that starts with a digit is rejected")
     void validate_difficultyNameStartingWithDigit_rejected() {
         // WHEN / THEN
-        assertRejected("must start with a letter", () -> ParameterValueRules.validate("PAR-01",
+        assertRejected("must start with a letter", () -> ParameterRulesByKey.validate("PAR-01",
                 Map.of("easy", 100, "medium", 250, "hard", 500, "1facil", 50)));
     }
 
@@ -187,7 +187,7 @@ class StructureRulesTest {
     @DisplayName("Two difficulties with the same XP are rejected")
     void validate_sameXpInTwoDifficulties_rejected() {
         // WHEN / THEN
-        assertRuleBroken("must be different for each difficulty", () -> ParameterValueRules.validate("PAR-01",
+        assertRuleBroken("must be different for each difficulty", () -> ParameterRulesByKey.validate("PAR-01",
                 Map.of("easy", 100, "medium", 100, "hard", 500)));
     }
 
@@ -199,9 +199,9 @@ class StructureRulesTest {
 
         // WHEN / THEN
         assertRuleBroken("allows at most 10 levels",
-                () -> ParameterValueRules.validate("PAR-09", levelMap(11)));
+                () -> ParameterRulesByKey.validate("PAR-09", levelMap(11)));
         assertRuleBroken("allows at most 10 levels",
-                () -> ParameterValueRules.validate("PAR-09", elevenLevels));
+                () -> ParameterRulesByKey.validate("PAR-09", elevenLevels));
     }
 
     @Test
@@ -215,14 +215,14 @@ class StructureRulesTest {
         }
 
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", levels));
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-09", levels));
     }
 
     @Test
     @DisplayName("A level that earns less than the one before is rejected, not corrected")
     void validate_levelBelowThePreviousOne_rejected() {
         // WHEN / THEN: level_2 1000 and level_3 600
-        assertRuleBroken("XP must increase strictly", () -> ParameterValueRules.validate("PAR-09",
+        assertRuleBroken("XP must increase strictly", () -> ParameterRulesByKey.validate("PAR-09",
                 Map.of("level_1", 0, "level_2", 1000, "level_3", 600)));
     }
 
@@ -231,9 +231,9 @@ class StructureRulesTest {
     void validate_nonIncreasingXp_rejected() {
         // WHEN / THEN
         assertRuleBroken("XP must increase strictly",
-                () -> ParameterValueRules.validate("PAR-09", List.of(0, 500, 500)));
+                () -> ParameterRulesByKey.validate("PAR-09", List.of(0, 500, 500)));
         assertRuleBroken("XP must increase strictly",
-                () -> ParameterValueRules.validate("PAR-09", Map.of("level_1", 0, "level_2", 300, "level_3", 200)));
+                () -> ParameterRulesByKey.validate("PAR-09", Map.of("level_1", 0, "level_2", 300, "level_3", 200)));
     }
 
     @Test
@@ -241,16 +241,16 @@ class StructureRulesTest {
     void validate_levelKeyWithoutNumber_rejected() {
         // WHEN / THEN
         assertRejected("must end with the level number",
-                () -> ParameterValueRules.validate("PAR-09", Map.of("basic", 0, "advanced", 100)));
+                () -> ParameterRulesByKey.validate("PAR-09", Map.of("basic", 0, "advanced", 100)));
         assertRejected("must end with the level number",
-                () -> ParameterValueRules.validate("PAR-09", Map.of("level", 1)));
+                () -> ParameterRulesByKey.validate("PAR-09", Map.of("level", 1)));
     }
 
     @Test
     @DisplayName("A level curve accepts exactly ten levels")
     void validate_tenLevels_accepted() {
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", levelMap(10)));
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-09", levelMap(10)));
     }
 
     @Test
@@ -263,7 +263,7 @@ class StructureRulesTest {
         seed.put("hard", 500);
 
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-01", seed));
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-01", seed));
     }
 
     @Test
@@ -276,7 +276,7 @@ class StructureRulesTest {
         seed.put("high", 30);
 
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-02", seed));
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-02", seed));
     }
 
     @Test
@@ -296,7 +296,7 @@ class StructureRulesTest {
         prdCurve.put("level_10", 12000);
 
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", prdCurve));
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-09", prdCurve));
     }
 
     @Test
@@ -304,9 +304,9 @@ class StructureRulesTest {
     void validate_fewerThanTenLevels_rejected() {
         // WHEN / THEN
         assertRuleBroken("requires at least 10 levels",
-                () -> ParameterValueRules.validate("PAR-09", levelMap(9)));
+                () -> ParameterRulesByKey.validate("PAR-09", levelMap(9)));
         assertRuleBroken("requires at least 10 levels",
-                () -> ParameterValueRules.validate("PAR-09", List.of(0, 100, 200, 300, 400, 500, 600, 700, 800)));
+                () -> ParameterRulesByKey.validate("PAR-09", List.of(0, 100, 200, 300, 400, 500, 600, 700, 800)));
     }
 
     @Test
@@ -314,7 +314,7 @@ class StructureRulesTest {
     void validate_levelNumberTooLong_rejected() {
         // WHEN / THEN: level_1234567 must not be read as 234567
         assertRejected("must end with the level number",
-                () -> ParameterValueRules.validate("PAR-09", Map.of("level_1234567", 100, "level_2", 200)));
+                () -> ParameterRulesByKey.validate("PAR-09", Map.of("level_1234567", 100, "level_2", 200)));
     }
 
     @Test
@@ -322,7 +322,7 @@ class StructureRulesTest {
     void validate_duplicateLevelNumber_rejected() {
         // WHEN / THEN
         assertRuleBroken("has two levels with the same number",
-                () -> ParameterValueRules.validate("PAR-09", Map.of("level_1", 100, "nivel_1", 200)));
+                () -> ParameterRulesByKey.validate("PAR-09", Map.of("level_1", 100, "nivel_1", 200)));
     }
 
     @Test
@@ -335,7 +335,7 @@ class StructureRulesTest {
         }
 
         // WHEN / THEN
-        assertDoesNotThrow(() -> ParameterValueRules.validate("PAR-09", levels));
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-09", levels));
     }
 
     @Test
@@ -349,7 +349,7 @@ class StructureRulesTest {
 
         // WHEN / THEN
         assertRuleBroken("XP must increase strictly",
-                () -> ParameterValueRules.validate("PAR-09", levels));
+                () -> ParameterRulesByKey.validate("PAR-09", levels));
     }
 
     @Test
@@ -361,7 +361,7 @@ class StructureRulesTest {
 
         // WHEN / THEN
         assertRejected("must be a number or an object with xpRequerida",
-                () -> ParameterValueRules.validate("PAR-09", List.of(level)));
+                () -> ParameterRulesByKey.validate("PAR-09", List.of(level)));
     }
 
     @Test

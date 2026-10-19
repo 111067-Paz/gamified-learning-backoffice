@@ -2,8 +2,12 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 
-/** Scalar rules of the global parameters (US-01 CA4). */
-final class ScalarRules {
+/**
+ * Applies the value rule of each parameter key the way the global PUT did before the
+ * validation service replaced it. It is the oracle of {@link ParameterValidationParityTest}
+ * and the way the unit tests of the rule classes reach them by key.
+ */
+final class ParameterRulesByKey {
 
     /** Upper bound of PAR-20, grace window in hours (one week). */
     private static final int MAX_GRACE_HOURS = 168;
@@ -14,18 +18,34 @@ final class ScalarRules {
     /** Upper bound of PAR-23, freshness threshold in minutes. */
     private static final int MAX_FRESHNESS_MINUTES = 120;
 
-    /** Constants and static rules only: it must not be instantiated. */
-    private ScalarRules() {
+    /** The only scalar that is text. */
+    private static final String TEXT_SCALAR_KEY = "PAR-15";
+
+    private ParameterRulesByKey() {
     }
 
-    /**
-     * Validates a scalar value against the rule of its key.
-     *
-     * @param key parameter key
-     * @param value new value
-     * @throws InvalidParameterValueException if the value breaks the rule
-     */
     static void validate(String key, Object value) {
+        if (value == null) {
+            throw new InvalidParameterValueException("Parameter value cannot be null");
+        }
+        if (ParameterValueRules.INTEGER_KEYS.contains(key) || TEXT_SCALAR_KEY.equals(key)) {
+            validateScalar(key, value);
+            return;
+        }
+        switch (key) {
+            case "PAR-09" -> LevelCurveRules.validate(key, value);
+            case "PAR-01", "PAR-02" -> DifficultyXpRules.validate(key, value);
+            case "PAR-03", "PAR-07" -> CatalogAmountRules.validate(key, value);
+            case "PAR-14" -> Par14ToleranceRules.validate(key, value);
+            case "PAR-12" -> LivesRules.validate(key, value);
+            case "PAR-26" -> EmailDomainRules.validate(key, value);
+            default -> {
+                // No rule: any non-null value is accepted.
+            }
+        }
+    }
+
+    private static void validateScalar(String key, Object value) {
         switch (key) {
             case "PAR-04", "PAR-05", "PAR-10", "PAR-11", "PAR-19" -> validatePercentage(key, value);
             case "PAR-06", "PAR-08", "PAR-13", "PAR-16", "PAR-17", "PAR-18", "PAR-24" ->
@@ -38,56 +58,37 @@ final class ScalarRules {
         }
     }
 
-    /**
-     * Requires a whole percentage between 0 and 100.
-     *
-     * @param key parameter key
-     * @param value new value
-     */
+    private static double requireNumeric(String key, Object value) {
+        if (value instanceof Number number) {
+            return number.doubleValue();
+        }
+        throw new InvalidParameterValueException("Data type for " + key + " must be numeric");
+    }
+
     private static void validatePercentage(String key, Object value) {
-        double num = ValueRulesSupport.requireNumeric(key, value);
+        double num = requireNumeric(key, value);
         if (num < 0 || num > ValueRulesSupport.MAX_PERCENTAGE || num != Math.floor(num)) {
             throw new InvalidParameterValueException(
                     ValueRulesSupport.VALUE_FOR + key + " must be an integer percentage between 0 and 100");
         }
     }
 
-    /**
-     * Requires a whole number above zero that fits a Java int.
-     *
-     * @param key parameter key
-     * @param value new value
-     */
     private static void validatePositiveInteger(String key, Object value) {
-        double num = ValueRulesSupport.requireNumeric(key, value);
+        double num = requireNumeric(key, value);
         if (num <= 0 || num > Integer.MAX_VALUE || num != Math.floor(num)) {
             throw new InvalidParameterValueException(
                     ValueRulesSupport.VALUE_FOR + key + " must be an integer greater than 0");
         }
     }
 
-    /**
-     * Requires a whole number inside an inclusive range.
-     *
-     * @param key parameter key
-     * @param value new value
-     * @param min lowest accepted value
-     * @param max highest accepted value
-     */
     private static void validateIntegerRange(String key, Object value, int min, int max) {
-        double num = ValueRulesSupport.requireNumeric(key, value);
+        double num = requireNumeric(key, value);
         if (num < min || num > max || num != Math.floor(num)) {
             throw new InvalidParameterValueException(
                     ValueRulesSupport.VALUE_FOR + key + " must be an integer between " + min + " and " + max);
         }
     }
 
-    /**
-     * Requires a non-blank string.
-     *
-     * @param key parameter key
-     * @param value new value
-     */
     private static void validateNonBlankString(String key, Object value) {
         if (!(value instanceof String str) || str.isBlank()) {
             throw new InvalidParameterValueException(
