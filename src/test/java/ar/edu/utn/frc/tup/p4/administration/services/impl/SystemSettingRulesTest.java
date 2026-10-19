@@ -58,9 +58,7 @@ class SystemSettingRulesTest {
                 Arguments.of("SYS-03", "yyyy-MM-dd"),
                 Arguments.of("SYS-03", "d.M.yy h:mm a"),
                 Arguments.of("SYS-04", "es-AR"),
-                Arguments.of("SYS-04", "en-US"),
-                Arguments.of("SYS-06", "institucion.edu"),
-                Arguments.of("SYS-06", "frc.utn.edu.ar"));
+                Arguments.of("SYS-04", "en-US"));
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -86,10 +84,7 @@ class SystemSettingRulesTest {
                 Arguments.of("SYS-03", "dd/MM/yyyy HH:mm:ss - dd/MM/yyyy HH:mm:ss"),
                 Arguments.of("SYS-04", "es"),
                 Arguments.of("SYS-04", "es_AR"),
-                Arguments.of("SYS-04", "xx-XX"),
-                Arguments.of("SYS-06", "notadomain"),
-                Arguments.of("SYS-06", "user@institucion.edu"),
-                Arguments.of("SYS-06", "http://institucion.edu"));
+                Arguments.of("SYS-04", "xx-XX"));
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -101,13 +96,62 @@ class SystemSettingRulesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"SYS-01", "SYS-02", "SYS-03", "SYS-04", "SYS-06"})
+    @ValueSource(strings = {"SYS-01", "SYS-02", "SYS-03", "SYS-04"})
     @DisplayName("a blank or non-text value is rejected for the text settings")
     void toStoredValue_blankOrNonText_throws(String key) {
         // WHEN / THEN
         assertThrows(InvalidParameterValueException.class, () -> SystemSettingRules.toStoredValue(key, "  "));
         assertThrows(InvalidParameterValueException.class, () -> SystemSettingRules.toStoredValue(key, null));
         assertThrows(InvalidParameterValueException.class, () -> SystemSettingRules.toStoredValue(key, 5));
+    }
+
+    static Stream<Arguments> validInstitutionalDomains() {
+        return Stream.of(
+                Arguments.of("institucion.edu", "[\"institucion.edu\"]"),
+                Arguments.of("frc.utn.edu.ar", "[\"frc.utn.edu.ar\"]"),
+                Arguments.of("institucion.edu, frc.utn.edu.ar, gmail.com",
+                        "[\"institucion.edu\", \"frc.utn.edu.ar\", \"gmail.com\"]"),
+                Arguments.of("  UTN.EDU.AR , frc.utn.edu.ar, utn.edu.ar ",
+                        "[\"utn.edu.ar\", \"frc.utn.edu.ar\"]"),
+                Arguments.of(List.of("institucion.edu", "outlook.com"),
+                        "[\"institucion.edu\", \"outlook.com\"]"),
+                Arguments.of(List.of("FRC.UTN.EDU.AR", "frc.utn.edu.ar", "GMAIL.COM"),
+                        "[\"frc.utn.edu.ar\", \"gmail.com\"]"));
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @MethodSource("validInstitutionalDomains")
+    @DisplayName("valid institutional domains (string or list) are normalized and stored as JSON array")
+    void toStoredValue_validInstitutionalDomains_returnsJsonArray(Object input, String expected) {
+        // WHEN
+        String stored = SystemSettingRules.toStoredValue("SYS-06", input);
+
+        // THEN
+        assertEquals(expected, stored);
+    }
+
+    static Stream<Arguments> invalidInstitutionalDomains() {
+        return Stream.of(
+                Arguments.of("notadomain"),
+                Arguments.of("user@institucion.edu"),
+                Arguments.of("http://institucion.edu"),
+                Arguments.of("@gmail"),
+                Arguments.of("institucion.edu, notadomain"),
+                Arguments.of("institucion.edu, user@institucion.edu"),
+                Arguments.of("   "),
+                Arguments.of(List.of()),
+                Arguments.of(List.of("institucion.edu", "notadomain")),
+                Arguments.of(List.of("institucion.edu", "   ")),
+                Arguments.of(List.of("   ")),
+                Arguments.of(5));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidInstitutionalDomains")
+    @DisplayName("invalid institutional domains are rejected with InvalidParameterValueException")
+    void toStoredValue_invalidInstitutionalDomains_throws(Object input) {
+        // WHEN / THEN
+        assertThrows(InvalidParameterValueException.class, () -> SystemSettingRules.toStoredValue("SYS-06", input));
     }
 
     @Test

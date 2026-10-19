@@ -67,8 +67,8 @@ class SystemSettingsMigrationIntegrationTest {
             assertRow(resultSet, "SYS-03", "dd/MM/yyyy HH:mm", "TEXT");
             assertRow(resultSet, "SYS-04", "es-AR", "TEXT");
             assertRow(resultSet, "SYS-05", "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}", "JSON");
-            assertRow(resultSet, "SYS-06", "institucion.edu", "TEXT");
-            assertFalse(resultSet.next(), "V36 and V41 seed exactly six settings");
+            assertRow(resultSet, "SYS-06", "[\"institucion.edu\"]", "JSON");
+            assertFalse(resultSet.next(), "V36, V41 and V42 configure exactly six settings");
         }
     }
 
@@ -91,6 +91,26 @@ class SystemSettingsMigrationIntegrationTest {
             assertEquals(7, resultSet.getInt("min_days"));
             assertEquals(30, resultSet.getInt("default_days"));
             assertEquals(180, resultSet.getInt("max_days"));
+        }
+    }
+
+    @Test
+    @DisplayName("The SYS-06 seed is a JSON array with the institutional domains")
+    void migrate_v42_seedsInstitutionalDomainsAsJsonArray() throws SQLException {
+        // GIVEN
+        String sql = "SELECT jsonb_array_length(value::jsonb) AS domain_count, "
+                + "value::jsonb ->> 0 AS first_domain "
+                + "FROM administration.system_setting WHERE setting_key = 'SYS-06'";
+
+        // WHEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+
+            // THEN
+            assertTrue(resultSet.next(), "SYS-06 must exist");
+            assertEquals(1, resultSet.getInt("domain_count"));
+            assertEquals("institucion.edu", resultSet.getString("first_domain"));
         }
     }
 

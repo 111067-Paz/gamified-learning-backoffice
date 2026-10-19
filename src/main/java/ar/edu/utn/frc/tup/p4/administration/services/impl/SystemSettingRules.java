@@ -6,12 +6,16 @@ import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Rules of the system settings SYS-01..05 (HU19 CA2), one per key. Each rule
@@ -181,12 +185,64 @@ final class SystemSettingRules {
     }
 
     private static String checkInstitutionalDomain(String key, Object value) {
-        String text = requireText(key, value).trim().toLowerCase(Locale.ROOT);
-        if (!DOMAIN_PATTERN.matcher(text).matches()) {
-            throw new InvalidParameterValueException(VALUE_FOR + key
-                    + " must be a valid lowercase domain name with at least one dot, e.g. institucion.edu");
+        List<String> rawDomains = extractDomainStrings(key, value);
+        List<String> normalizedDomains = new ArrayList<>();
+        for (String raw : rawDomains) {
+            if (raw == null || raw.isBlank()) {
+                throw new InvalidParameterValueException(VALUE_FOR + key
+                        + " must not contain blank domain names");
+            }
+            String domain = raw.trim().toLowerCase(Locale.ROOT);
+            if (!DOMAIN_PATTERN.matcher(domain).matches()) {
+                throw new InvalidParameterValueException(VALUE_FOR + key
+                        + " contains an invalid domain: " + raw
+                        + ". Each entry must be a valid lowercase domain name with at least one dot, e.g. institucion.edu");
+            }
+            if (!normalizedDomains.contains(domain)) {
+                normalizedDomains.add(domain);
+            }
         }
-        return text;
+        if (normalizedDomains.isEmpty()) {
+            throw new InvalidParameterValueException(VALUE_FOR + key
+                    + " must contain at least one valid domain name");
+        }
+        return normalizedDomains.stream()
+                .map(d -> "\"" + d + "\"")
+                .collect(Collectors.joining(", ", "[", "]"));
+    }
+
+    private static List<String> extractDomainStrings(String key, Object value) {
+        if (value instanceof Collection<?> collection) {
+            List<String> list = new ArrayList<>();
+            for (Object item : collection) {
+                if (!(item instanceof String text) || text.isBlank()) {
+                    throw new InvalidParameterValueException(VALUE_FOR + key
+                            + " must be a list of non-blank domain names");
+                }
+                list.add(text);
+            }
+            return list;
+        }
+        if (value instanceof String text) {
+            if (text.isBlank()) {
+                throw new InvalidParameterValueException(VALUE_FOR + key + " must not be blank");
+            }
+            String trimmed = text.trim();
+            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                String inner = trimmed.substring(1, trimmed.length() - 1).trim();
+                if (inner.isEmpty()) {
+                    return List.of();
+                }
+                return Arrays.stream(inner.split(","))
+                        .map(s -> s.trim().replaceAll("^\"|\"$", ""))
+                        .toList();
+            }
+            return Arrays.stream(trimmed.split(","))
+                    .map(String::trim)
+                    .toList();
+        }
+        throw new InvalidParameterValueException(VALUE_FOR + key
+                + " must be a domain name or a list of domain names");
     }
 
     private static String requireText(String key, Object value) {
