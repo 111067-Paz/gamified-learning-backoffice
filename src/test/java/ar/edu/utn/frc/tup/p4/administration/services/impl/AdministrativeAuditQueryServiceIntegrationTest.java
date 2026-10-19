@@ -133,6 +133,21 @@ class AdministrativeAuditQueryServiceIntegrationTest {
     }
 
     @Test
+    @DisplayName("A gap in the versions still finds the last value that was in force")
+    void findAuditEvents_versionGap_findsTheHighestEarlierVersion() {
+        // GIVEN: PAR-13 jumps from version 3 to 5
+        save("PAR-13", 5, "usr-admin-3", BASE.plusDays(3));
+        AuditQueryDto query = AuditQueryDto.builder().resource("PAR-13").limit(2).build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(page.getItems()).extracting(AuditEntryDto::getOldValue, AuditEntryDto::getNewValue)
+                .containsExactly(tuple(3, 5), tuple(2, 3));
+    }
+
+    @Test
     @DisplayName("Resource and actor filters combine with AND")
     void findAuditEvents_resourceAndActor_returnsOnlyMatchingRows() {
         // GIVEN

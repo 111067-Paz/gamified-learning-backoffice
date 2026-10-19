@@ -131,13 +131,14 @@ class AdministrativeAuditQueryServiceImplTest {
     @Test
     @DisplayName("findAuditEvents pairs each row with the highest earlier version of its parameter")
     void findAuditEvents_severalVersions_pairsEachRowWithThePreviousOne() {
-        // GIVEN: PAR-13 skips version 2, and version 4 is newer than the page row
+        // GIVEN: PAR-13 skips versions 2 and 4; the query answers the version
+        // before each page row, so v3 is the one before v5 and v1 before v3
+        GlobalParameterHistory par13v5 = version("PAR-13", 5, 25);
         GlobalParameterHistory par13v3 = version("PAR-13", 3, 15);
         GlobalParameterHistory par13v1 = version("PAR-13", 1, 5);
         GlobalParameterHistory par01v1 = version("PAR-01", 1, Map.of("easy", 10));
-        givenHistory(List.of(par13v3, par13v1, par01v1), 3);
-        when(historyRepository.findByParamKeyIn(any())).thenReturn(List.of(
-                version("PAR-13", 4, 20), par13v3, par13v1, par01v1));
+        givenHistory(List.of(par13v5, par13v3, par01v1), 3);
+        when(historyRepository.findPreviousVersionsOf(any())).thenReturn(List.of(par13v3, par13v1));
         when(parameterRepository.findByParamKeyIn(any())).thenReturn(List.of(
                 parameter("PAR-13", "Tiempo maximo por desafio")));
 
@@ -148,27 +149,30 @@ class AdministrativeAuditQueryServiceImplTest {
         assertThat(page.getItems()).extracting(AuditEntryDto::getEntityKey, AuditEntryDto::getOldValue,
                         AuditEntryDto::getNewValue, AuditEntryDto::getSummaryLabel)
                 .containsExactly(
+                        tuple("PAR-13", 15, 25, "Tiempo maximo por desafio"),
                         tuple("PAR-13", 5, 15, "Tiempo maximo por desafio"),
-                        tuple("PAR-13", null, 5, "Tiempo maximo por desafio"),
                         tuple("PAR-01", null, Map.of("easy", 10), "PAR-01"));
     }
 
     @Test
-    @DisplayName("findAuditEvents reads the versions and names of each parameter of the page once")
+    @DisplayName("findAuditEvents asks once for the previous versions of the page rows and their names")
     @SuppressWarnings("unchecked")
-    void findAuditEvents_repeatedParameters_queriesEachKeyOnce() {
+    void findAuditEvents_pageRows_queriesPreviousVersionsAndNamesOnce() {
         // GIVEN
-        givenHistory(List.of(version("PAR-13", 2, 7), version("PAR-13", 1, 5), version("PAR-01", 1, 3)), 3);
+        List<GlobalParameterHistory> rows = List.of(
+                version("PAR-13", 2, 7), version("PAR-13", 1, 5), version("PAR-01", 1, 3));
+        givenHistory(rows, 3);
 
         // WHEN
         service.findAuditEvents(AuditQueryDto.builder().build());
 
-        // THEN
-        ArgumentCaptor<Collection<String>> historyKeys = ArgumentCaptor.forClass(Collection.class);
+        // THEN: the previous versions are asked for the rows of the page only
+        ArgumentCaptor<Collection<UUID>> rowIds = ArgumentCaptor.forClass(Collection.class);
         ArgumentCaptor<Collection<String>> parameterKeys = ArgumentCaptor.forClass(Collection.class);
-        verify(historyRepository).findByParamKeyIn(historyKeys.capture());
+        verify(historyRepository).findPreviousVersionsOf(rowIds.capture());
         verify(parameterRepository).findByParamKeyIn(parameterKeys.capture());
-        assertThat(historyKeys.getValue()).containsExactlyInAnyOrder("PAR-13", "PAR-01");
+        assertThat(rowIds.getValue()).containsExactlyElementsOf(
+                rows.stream().map(GlobalParameterHistory::getId).toList());
         assertThat(parameterKeys.getValue()).containsExactlyInAnyOrder("PAR-13", "PAR-01");
     }
 
@@ -183,7 +187,7 @@ class AdministrativeAuditQueryServiceImplTest {
 
         // THEN
         assertThat(page.getItems()).isEmpty();
-        verify(historyRepository, never()).findByParamKeyIn(any());
+        verify(historyRepository, never()).findPreviousVersionsOf(any());
         verifyNoInteractions(parameterRepository);
     }
 
