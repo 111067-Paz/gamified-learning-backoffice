@@ -35,6 +35,9 @@ final class SystemSettingRules {
     /** Day limits of the report periods. */
     static final String REPORT_LIMITS = "SYS-05";
 
+    /** Institutional email domain for self-registration. */
+    static final String INSTITUTIONAL_DOMAIN = "SYS-06";
+
     /** Wire name of the shortest report period. */
     static final String MIN_DAYS = "min_days";
 
@@ -70,13 +73,21 @@ final class SystemSettingRules {
     /** Locales the JVM can format numbers for. */
     private static final Set<Locale> NUMBER_LOCALES = Set.copyOf(Arrays.asList(NumberFormat.getAvailableLocales()));
 
+    /**
+     * Domain pattern: lowercase labels of letters, digits and inner hyphens,
+     * separated by dots, with at least one dot (e.g. institucion.edu).
+     */
+    private static final Pattern DOMAIN_PATTERN = Pattern.compile(
+            "^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$");
+
     /** The rule of each key. */
     private static final Map<String, BiFunction<String, Object, String>> RULES = Map.of(
             LANGUAGE, SystemSettingRules::checkLanguage,
             TIME_ZONE, SystemSettingRules::checkTimeZone,
             DATE_TIME_FORMAT, SystemSettingRules::checkDateTimeFormat,
             NUMBER_LOCALE, SystemSettingRules::checkNumberLocale,
-            REPORT_LIMITS, SystemSettingRules::checkReportLimits);
+            REPORT_LIMITS, SystemSettingRules::checkReportLimits,
+            INSTITUTIONAL_DOMAIN, SystemSettingRules::checkInstitutionalDomain);
 
     /** Constants and static rules only: it must not be instantiated. */
     private SystemSettingRules() {
@@ -167,6 +178,15 @@ final class SystemSettingRules {
         }
         return "{\"%s\": %d, \"%s\": %d, \"%s\": %d}"
                 .formatted(MIN_DAYS, minDays, DEFAULT_DAYS, defaultDays, MAX_DAYS, maxDays);
+    }
+
+    private static String checkInstitutionalDomain(String key, Object value) {
+        String text = requireText(key, value).trim().toLowerCase(Locale.ROOT);
+        if (!DOMAIN_PATTERN.matcher(text).matches()) {
+            throw new InvalidParameterValueException(VALUE_FOR + key
+                    + " must be a valid lowercase domain name with at least one dot, e.g. institucion.edu");
+        }
+        return text;
     }
 
     private static String requireText(String key, Object value) {

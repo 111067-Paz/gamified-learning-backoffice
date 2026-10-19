@@ -50,8 +50,8 @@ class SystemSettingsMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V36 seeds SYS-01..05 in version 1 with their default values")
-    void migrate_v36_seedsTheFiveSystemSettings() throws SQLException {
+    @DisplayName("V36 and V41 seed SYS-01..06 in version 1 with their default values")
+    void migrate_v36AndV41_seedsTheSixSystemSettings() throws SQLException {
         // GIVEN
         String sql = "SELECT setting_key, value, value_type, version, updated_by "
                 + "FROM administration.system_setting ORDER BY setting_key";
@@ -67,7 +67,8 @@ class SystemSettingsMigrationIntegrationTest {
             assertRow(resultSet, "SYS-03", "dd/MM/yyyy HH:mm", "TEXT");
             assertRow(resultSet, "SYS-04", "es-AR", "TEXT");
             assertRow(resultSet, "SYS-05", "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}", "JSON");
-            assertFalse(resultSet.next(), "V36 seeds exactly five settings");
+            assertRow(resultSet, "SYS-06", "institucion.edu", "TEXT");
+            assertFalse(resultSet.next(), "V36 and V41 seed exactly six settings");
         }
     }
 
@@ -96,11 +97,12 @@ class SystemSettingsMigrationIntegrationTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
         "('PAR-01', 'n', 'v', 'TEXT', 1)",
-        "('SYS-6', 'n', 'v', 'TEXT', 1)",
-        "('SYS-06', 'n', 'v', 'XML', 1)",
-        "('SYS-06', 'n', '   ', 'TEXT', 1)",
-        "('SYS-06', 'n', 'v', 'TEXT', 0)",
-        "('SYS-01', 'n', 'v', 'TEXT', 1)"
+        "('SYS-7', 'n', 'v', 'TEXT', 1)",
+        "('SYS-07', 'n', 'v', 'XML', 1)",
+        "('SYS-07', 'n', '   ', 'TEXT', 1)",
+        "('SYS-07', 'n', 'v', 'TEXT', 0)",
+        "('SYS-01', 'n', 'v', 'TEXT', 1)",
+        "('SYS-06', 'n', 'v', 'TEXT', 1)"
     })
     @DisplayName("The table rejects a bad key, value type, blank value, version below 1 or a repeated key")
     void insert_rowBreakingAConstraint_isRejected(String row) throws SQLException {

@@ -60,15 +60,34 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V40")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV40() {
+    @DisplayName("Every migration applies on an empty database, up to V41")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV41() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("40", migrateResult.targetSchemaVersion);
+        assertEquals("41", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V41 seeds SYS-06 institutional domain")
+    void migrate_v41_seedsSys06InstitutionalDomain() throws SQLException {
+        // GIVEN
+        String sql = "SELECT value, value_type, version, updated_by "
+                + "FROM administration.system_setting WHERE setting_key = 'SYS-06'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            assertTrue(resultSet.next(), "V41 must seed SYS-06");
+            assertEquals("institucion.edu", resultSet.getString("value"));
+            assertEquals("TEXT", resultSet.getString("value_type"));
+            assertEquals(1, resultSet.getInt("version"));
+            assertEquals("SYSTEM_SEED", resultSet.getString("updated_by"));
+        }
     }
 
     @Test
