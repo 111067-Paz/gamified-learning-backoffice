@@ -296,4 +296,4 @@ release/* / hotfix/*  →  main
 
 ### 👥 Equipo Responsable — UTN FRC (2W2-G06)
 * **Tema 12:** Backoffice, Analítica y Gobernanza.
-* **Integrantes:** 10 desarrolladores con división funcional de responsabilidades (Backend, Frontend, Testing, Review y Documentación).
+* **Integrantes:** 8 desarrolladores con división funcional de responsabilidades (Backend, Frontend, Testing, Review y Documentación).
