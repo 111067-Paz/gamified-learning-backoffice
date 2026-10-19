@@ -5,9 +5,11 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -37,17 +39,22 @@ class AdministrativeAuditQueryServiceIntegrationTest {
 
     private final GlobalParameterRepository parameterRepository;
 
+    private final ParameterDefinitionRepository definitionRepository;
+
     private AdministrativeAuditQueryServiceImpl service;
 
     AdministrativeAuditQueryServiceIntegrationTest(GlobalParameterHistoryRepository repository,
-                                                   GlobalParameterRepository parameterRepository) {
+                                                   GlobalParameterRepository parameterRepository,
+                                                   ParameterDefinitionRepository definitionRepository) {
         this.repository = repository;
         this.parameterRepository = parameterRepository;
+        this.definitionRepository = definitionRepository;
     }
 
     @BeforeEach
     void setUp() {
-        service = new AdministrativeAuditQueryServiceImpl(repository, parameterRepository, new AuditEntryMapper());
+        service = new AdministrativeAuditQueryServiceImpl(
+                repository, parameterRepository, definitionRepository, new AuditEntryMapper());
         // Only PAR-13 has a current parameter: PAR-01 must fall back to its key.
         parameterRepository.saveAndFlush(GlobalParameter.builder()
                 .paramKey("PAR-13")
@@ -175,5 +182,54 @@ class AdministrativeAuditQueryServiceIntegrationTest {
         assertThat(resourcesAndVersions(page)).containsExactly("PAR-13#2", "PAR-13#1");
         assertThat(page.getTotal()).isEqualTo(4L);
         assertThat(page.getNextOffset()).isEqualTo(3);
+    }
+    private void define(String key, String author) {
+        definitionRepository.saveAndFlush(ParameterDefinition.builder()
+                .paramKey(key)
+                .name("Characters per unit")
+                .ownerMicroservice("T10_ROADMAP")
+                .parameterType("COURSE")
+                .valueType("INTEGER")
+                .defaultValue(250)
+                .status("ACTIVE")
+                .createdBy(author)
+                .build());
+    }
+
+    @Test
+    @DisplayName("The first version of a created definition is a creation; a seeded one stays a change")
+    void findAuditEvents_creationFilter_returnsOnlyCreatedDefinitions() {
+        // GIVEN: PAR-30 created from the catalogue, PAR-01 seeded by a migration
+        define("PAR-30", "usr-admin-1");
+        define("PAR-01", "SYSTEM_SEED");
+        save("PAR-30", 1, "usr-admin-1", BASE.plusDays(3));
+        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_DEFINITION_CREATED")).build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(page.getItems()).extracting(AuditEntryDto::getEventType, AuditEntryDto::getEntityKey)
+                .containsExactly(tuple("PARAMETER_DEFINITION_CREATED", "PAR-30"));
+        assertThat(page.getTotal()).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("The change filter leaves the creations out and keeps the seeded first versions")
+    void findAuditEvents_changeFilter_leavesCreationsOut() {
+        // GIVEN
+        define("PAR-30", "usr-admin-1");
+        define("PAR-01", "SYSTEM_SEED");
+        save("PAR-30", 1, "usr-admin-1", BASE.plusDays(3));
+        save("PAR-30", 2, "usr-admin-2", BASE.plusDays(4));
+        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_CHANGED")).build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(resourcesAndVersions(page))
+                .containsExactly("PAR-30#2", "PAR-13#3", "PAR-13#2", "PAR-13#1", "PAR-01#1");
+        assertThat(page.getItems()).extracting(AuditEntryDto::getEventType).containsOnly("PARAMETER_CHANGED");
     }
 }
