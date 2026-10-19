@@ -37,9 +37,21 @@
 
 ```mermaid
 flowchart LR
-    A["⚙️ 1. Configurar"] -->|"Outbox + Kafka"| D["Demás Equipos (T01..T11)"]
-    B["🤖 2. Gobernar IA"] <-->|"REST M2M + Vault"| E["Motor LLM (T07)"]
-    C["📊 3. Observar & Alertar"] <--|"Ingesta de Eventos"| F["Cursos, Desafíos, Banco..."]
+    subgraph BO["🏛️ Backoffice (Tema 12)"]
+        A["⚙️ 1. Configurar"]
+        B["🤖 2. Gobernar IA"]
+        C["📊 3. Observar & Alertar"]
+    end
+
+    subgraph EXT["🌐 Plataforma & Otros Microservicios"]
+        D["Demás Equipos (T01..T11)"]
+        E["Motor LLM (T07)"]
+        F["Cursos, Desafíos, Banco..."]
+    end
+
+    A -->|"Outbox + Kafka"| D
+    B <-->|"REST M2M + Vault"| E
+    F -->|"Ingesta de Eventos"| C
 
     style A fill:#e1f5fe,stroke:#0288d1,stroke-width:2px;
     style B fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px;
@@ -230,17 +242,23 @@ Requiere PostgreSQL y Apache Kafka activos vía variables de entorno:
 
 Antes de enviar cualquier Pull Request, se debe validar que el código cumpla con los estándares de la cátedra:
 
+#### ▶️ 1. Compilación y ejecución de tests unitarios
 ```bash
-# 1. Compilación y ejecución de tests unitarios
 ./mvnw test
+```
 
-# 2. Análisis estático con Checkstyle (reglas UTN)
+#### ▶️ 2. Análisis estático con Checkstyle (reglas UTN)
+```bash
 ./mvnw checkstyle:check
+```
 
-# 3. Análisis de código con PMD y detección de código duplicado
+#### ▶️ 3. Detección de errores y malas prácticas PMD / CPD
+```bash
 ./mvnw pmd:check pmd:cpd-check
+```
 
-# 4. Verificación integral completa (incluye tests de integración)
+#### ▶️ 4. Verificación integral completa (Quality Gate antes de push)
+```bash
 ./mvnw clean verify
 ```
 
@@ -249,6 +267,18 @@ Antes de enviar cualquier Pull Request, se debe validar que el código cumpla co
 ---
 
 ## 9. Flujo de Trabajo y Convenciones Git
+
+### Flujo de ramas (obligatorio)
+
+```text
+feature/<algo> o fix/<algo>  (desde develop)
+      │ PR con ≥1 review
+      ▼
+   develop   ← se integra el trabajo del sprint
+      │ (release)
+      ▼
+release/* / hotfix/*  →  main
+```
 
 * **Branching Model:**  
   `feature/<nombre>` o `fix/<nombre>` siempre creadas a partir de `develop`.
