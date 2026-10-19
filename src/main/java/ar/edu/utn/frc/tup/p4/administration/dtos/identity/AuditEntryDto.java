@@ -77,9 +77,10 @@ public class AuditEntryDto {
     @Schema(description = "Readable key of the audited entity, never a UUID", example = "PAR-12")
     private String entityKey;
 
-    /** Readable name of the entity; its key when it has no name. */
+    /** Current name of the entity (not the historical one), else its key. */
     @JsonProperty("summary_label")
-    @Schema(description = "Readable name of the audited entity, or its key when it has none",
+    @Schema(description = "Current name of the audited entity, not the one it had at that version; "
+            + "its key when it has none",
             example = "Vidas del alumno")
     private String summaryLabel;
 

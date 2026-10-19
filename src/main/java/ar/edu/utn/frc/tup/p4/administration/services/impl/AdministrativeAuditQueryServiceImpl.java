@@ -32,6 +32,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -128,7 +129,9 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
             return List.of();
         }
         Set<String> keys = rows.stream().map(GlobalParameterHistory::getParamKey).collect(Collectors.toSet());
-        Map<String, List<GlobalParameterHistory>> historyByKey = historyRepository.findByParamKeyIn(keys).stream()
+        List<UUID> rowIds = rows.stream().map(GlobalParameterHistory::getId).toList();
+        Map<String, List<GlobalParameterHistory>> priorByKey = historyRepository.findPreviousVersionsOf(rowIds)
+                .stream()
                 .collect(Collectors.groupingBy(GlobalParameterHistory::getParamKey));
         // Not Collectors.toMap: a parameter without name must not fail the page.
         Map<String, String> names = new HashMap<>();
@@ -146,7 +149,7 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
                         ? auditEntryMapper.toDefinitionCreatedEntry(row, created.get(row.getParamKey()))
                         : auditEntryMapper.toEntry(
                                 row,
-                                previousOf(row, historyByKey.getOrDefault(row.getParamKey(), List.of())),
+                                previousOf(row, priorByKey.getOrDefault(row.getParamKey(), List.of())),
                                 names.get(row.getParamKey())))
                 .toList();
     }
@@ -186,7 +189,7 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
      * in the numbering still finds the last value that was in force.
      *
      * @param row history row of the page
-     * @param history every version of the same parameter
+     * @param history previous versions of the page rows of the same parameter
      * @return the previous version, or null when the row is the first one
      */
     private static GlobalParameterHistory previousOf(GlobalParameterHistory row,

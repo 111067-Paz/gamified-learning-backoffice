@@ -27,6 +27,7 @@ public class AuditEntryMapper {
 
     /**
      * Maps a history row to its PARAMETER_CHANGED entry (S3-13).
+     *
      * @param row version of a parameter; updatedAt is read as UTC
      * @param previous version right before row, or null for the first
      * @param parameterName parameter name; the key is shown when blank

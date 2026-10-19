@@ -99,6 +99,22 @@ class SystemSettingServiceImplTest {
     }
 
     @Test
+    @DisplayName("findAll returns JSON arrays as lists")
+    void findAll_jsonArraySetting_returnsList() {
+        // GIVEN
+        when(repository.findAllByOrderBySettingKeyAsc()).thenReturn(List.of(
+                setting("SYS-06", "[\"institucion.edu\", \"gmail.com\"]", SystemSetting.TYPE_JSON)));
+
+        // WHEN
+        List<SystemSettingResponseDto> settings = service.findAll();
+
+        // THEN
+        assertEquals(1, settings.size());
+        assertEquals("SYS-06", settings.get(0).getKey());
+        assertEquals(List.of("institucion.edu", "gmail.com"), settings.get(0).getValue());
+    }
+
+    @Test
     @DisplayName("findAll returns an unreadable JSON value as its raw text")
     void findAll_corruptJson_returnsRawText() {
         // GIVEN
@@ -162,6 +178,27 @@ class SystemSettingServiceImplTest {
         verify(auditPublisher).publish(event.capture());
         assertEquals(30, event.getValue().getOldValue().get("default_days"));
         assertEquals(14, event.getValue().getNewValue().get("default_days"));
+    }
+
+    @Test
+    @DisplayName("update stores SYS-06 as JSON array and audits it")
+    void update_validDomainsSys06_savesAndAudits() {
+        // GIVEN
+        SystemSetting current = setting("SYS-06", "[\"institucion.edu\"]", SystemSetting.TYPE_JSON);
+        when(repository.findById("SYS-06")).thenReturn(Optional.of(current));
+        when(repository.saveAndFlush(current)).thenAnswer(invocation -> {
+            current.setVersion(2);
+            return current;
+        });
+
+        // WHEN
+        SystemSettingResponseDto result = service.update(
+                "SYS-06", List.of("institucion.edu", "gmail.com"), ADMIN_ID);
+
+        // THEN
+        assertEquals(List.of("institucion.edu", "gmail.com"), result.getValue());
+        assertEquals(2, result.getVersion());
+        assertEquals("[\"institucion.edu\", \"gmail.com\"]", current.getValue());
     }
 
     @Test
