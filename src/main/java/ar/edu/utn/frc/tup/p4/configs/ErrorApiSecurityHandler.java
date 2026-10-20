@@ -6,7 +6,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
@@ -53,7 +52,6 @@ public final class ErrorApiSecurityHandler
      *
      * @param mapper Jackson object mapper
      */
-    @Autowired
     public ErrorApiSecurityHandler(ObjectMapper mapper) {
         this(mapper, Clock.systemUTC());
     }
@@ -114,7 +112,7 @@ public final class ErrorApiSecurityHandler
         body.put("errors", Collections.emptyList());
         body.put("timestamp", DateTimeFormatter.ISO_INSTANT.format(clock.instant()));
 
-        // Retrocompatibilidad con ErrorApi y frontend actual
+        // Backward compatibility with legacy ErrorApi and current frontend
         body.put("error", status.getReasonPhrase());
         body.put("message", message);
 

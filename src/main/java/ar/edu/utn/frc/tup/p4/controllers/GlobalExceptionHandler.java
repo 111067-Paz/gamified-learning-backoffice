@@ -10,7 +10,6 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -63,7 +62,6 @@ public class GlobalExceptionHandler {
      *
      * @param systemClock system UTC clock
      */
-    @Autowired
     public GlobalExceptionHandler(Clock systemClock) {
         this.clock = systemClock != null ? systemClock : Clock.systemUTC();
     }
@@ -261,7 +259,7 @@ public class GlobalExceptionHandler {
         HttpStatus resolvedStatus = status != null ? status : HttpStatus.INTERNAL_SERVER_ERROR;
         String message = ex.getReason() != null ? ex.getReason() : resolvedStatus.getReasonPhrase();
         if (resolvedStatus.is5xxServerError()) {
-            LOG.error("Backoffice server error ({}): {}", resolvedStatus.value(), message);
+            LOG.error("Backoffice server error ({}): {}", resolvedStatus.value(), message, ex);
         } else {
             LOG.warn("Backoffice exception ({}): {}", resolvedStatus.value(), message);
         }
@@ -343,7 +341,7 @@ public class GlobalExceptionHandler {
         problemDetail.setProperty("errors", errors != null ? errors : Collections.emptyList());
         problemDetail.setProperty("timestamp", DateTimeFormatter.ISO_INSTANT.format(clock.instant()));
 
-        // Retrocompatibilidad con ErrorApi y Frontend existente
+        // Backward compatibility with legacy ErrorApi and existing frontend
         problemDetail.setProperty("error", status.getReasonPhrase());
         problemDetail.setProperty("message", detail);
 
