@@ -306,4 +306,27 @@ class ReportExportRlsIntegrationTest {
         // THEN
         assertThat(csv).contains("student-a1");
     }
+
+    @Test
+    @DisplayName("Scenario 4: requesting a PDF export with STUDENTS_AT_RISK persists and completes with V43 migration")
+    void requestExport_pdfStudentsAtRisk_persistsAndCompletes() throws Exception {
+        // GIVEN
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A)).thenReturn(true);
+        String body = "{\"export_type\":\"STUDENTS_AT_RISK\",\"format\":\"PDF\",\"course_id\":\"" + COURSE_A + "\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+
+        String format = jdbcTemplate.queryForObject(
+                "SELECT format FROM reporting.export_job WHERE id = ?", String.class, jobId);
+        String exportType = jdbcTemplate.queryForObject(
+                "SELECT export_type FROM reporting.export_job WHERE id = ?", String.class, jobId);
+        assertThat(format).isEqualTo("PDF");
+        assertThat(exportType).isEqualTo("STUDENTS_AT_RISK");
+    }
 }

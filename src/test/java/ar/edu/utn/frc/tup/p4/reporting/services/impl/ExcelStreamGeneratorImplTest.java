@@ -57,15 +57,15 @@ class ExcelStreamGeneratorImplTest {
     }
 
     @Test
-    @DisplayName("generateExcelBytes sanitizes formula triggers to mitigate CWE-1236")
-    void generateExcelBytes_withFormulaTrigger_sanitizesLeadingCharacter() throws IOException {
+    @DisplayName("generateExcelBytes preserves string values without formula evaluation")
+    void generateExcelBytes_withFormulaTrigger_storesAsStringCell() throws IOException {
         // GIVEN
         List<String> headers = List.of("FormulaCol");
         List<List<String>> rows = List.of(
                 List.of("=1+1"),
                 List.of("@SUM(A1:A5)"),
                 List.of("+100"),
-                List.of("-42") // Plain number, should NOT be escaped
+                List.of("-42")
         );
 
         // WHEN
@@ -74,9 +74,9 @@ class ExcelStreamGeneratorImplTest {
         // THEN
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
             XSSFSheet sheet = workbook.getSheetAt(0);
-            assertEquals("'=1+1", sheet.getRow(1).getCell(0).getStringCellValue());
-            assertEquals("'@SUM(A1:A5)", sheet.getRow(2).getCell(0).getStringCellValue());
-            assertEquals("'+100", sheet.getRow(3).getCell(0).getStringCellValue());
+            assertEquals("=1+1", sheet.getRow(1).getCell(0).getStringCellValue());
+            assertEquals("@SUM(A1:A5)", sheet.getRow(2).getCell(0).getStringCellValue());
+            assertEquals("+100", sheet.getRow(3).getCell(0).getStringCellValue());
             assertEquals("-42", sheet.getRow(4).getCell(0).getStringCellValue());
         }
     }

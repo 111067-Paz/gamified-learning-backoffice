@@ -60,7 +60,8 @@ public final class ExportFileNames {
      */
     public static String fileName(final ExportType type, final ExportFormat format,
                                   final String courseSlug, final String timestamp) {
-        final StringBuilder name = new StringBuilder("export_").append(type.name().toLowerCase(Locale.ROOT));
+        final String typePrefix = type != null ? type.name().toLowerCase(Locale.ROOT) : "report";
+        final StringBuilder name = new StringBuilder("export_").append(typePrefix);
         if (courseSlug != null && !courseSlug.isEmpty()) {
             name.append('_').append(courseSlug);
         }

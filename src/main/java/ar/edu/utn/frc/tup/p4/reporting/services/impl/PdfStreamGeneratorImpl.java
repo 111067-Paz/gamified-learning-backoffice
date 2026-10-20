@@ -62,7 +62,6 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
             final int columnCount = resolveColumnCount(headers, rows);
             if (columnCount == 0) {
                 document.add(new Paragraph("No records found to display."));
-                document.close();
                 return;
             }
 
@@ -81,6 +80,7 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
                     cell.setPadding(6f);
                     table.addCell(cell);
                 }
+                table.setHeaderRows(1);
             }
 
             if (rows != null) {
@@ -99,9 +99,12 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
             }
 
             document.add(table);
-            document.close();
         } catch (DocumentException e) {
             throw new IOException("Failed to generate PDF document", e);
+        } finally {
+            if (document.isOpen()) {
+                document.close();
+            }
         }
     }
 

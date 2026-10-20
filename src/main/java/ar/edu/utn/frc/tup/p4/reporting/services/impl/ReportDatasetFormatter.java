@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -86,6 +88,9 @@ public class ReportDatasetFormatter {
     /** Repository for parameter history records. */
     private final GlobalParameterHistoryRepository parameterHistoryRepository;
 
+    /** Jackson object mapper for parameter value serialization. */
+    private final ObjectMapper objectMapper;
+
     /**
      * Resolves headers for the requested export type.
      *
@@ -159,20 +164,17 @@ public class ReportDatasetFormatter {
         final Map<String, String> courseLabels = new HashMap<>();
         int position = 1;
         for (StudentActivitySummaryDto s : summaries) {
-            if (onlyAtRisk && s.getRiskLevel() != null
-                    && s.getRiskLevel() != RiskLevel.RED && s.getRiskLevel() != RiskLevel.YELLOW) {
+            if (onlyAtRisk && s.getRiskLevel() != RiskLevel.RED && s.getRiskLevel() != RiskLevel.YELLOW) {
                 position++;
                 continue;
             }
             final String summaryCourse = s.getCourseId() != null ? s.getCourseId() : courseId;
-            rows.add(buildStudentRow(s,
-                    studentLabel(s.getStudentId(), studentNames, position),
-                    courseLabels.computeIfAbsent(summaryCourse, this::courseLabel)));
+            final String student = studentLabel(s.getStudentId(), studentNames, position);
+            final String course = courseLabels.computeIfAbsent(summaryCourse, this::courseLabel);
+            rows.add(onlyAtRisk
+                    ? buildRiskStudentRow(s, student, course)
+                    : buildStudentRow(s, student, course));
             position++;
-        }
-        if (rows.isEmpty() && !summaries.isEmpty()) {
-            final String course = courseLabels.computeIfAbsent(courseId, this::courseLabel);
-            rows.add(List.of("Sin alumnos en riesgo", course, "0", "0", "0", "0", "0", "0", "Riesgo bajo", formatDateTime(generatedAt)));
         }
         return rows;
     }
@@ -180,14 +182,13 @@ public class ReportDatasetFormatter {
     private List<List<String>> buildAuditRows(final OffsetDateTime generatedAt) {
         final List<List<String>> rows = new ArrayList<>();
         final List<GlobalParameterHistory> histories = parameterHistoryRepository != null
-                ? parameterHistoryRepository.findAll() : null;
+                ? parameterHistoryRepository.findAllByOrderByUpdatedAtDesc() : null;
         if (histories != null && !histories.isEmpty()) {
             for (GlobalParameterHistory h : histories) {
                 final String formattedDate = h.getUpdatedAt() != null ? h.getUpdatedAt().format(DATE_TIME) : "";
                 final String updatedBy = h.getUpdatedBy() != null && !UUID_LIKE.matcher(h.getUpdatedBy()).find()
                         ? h.getUpdatedBy() : "Administrador";
-                final String rawValue = h.getValue() != null ? String.valueOf(h.getValue()) : "";
-                final String safeValue = !UUID_LIKE.matcher(rawValue).find() ? rawValue : "{}";
+                final String safeValue = serializeParameterValue(h.getValue());
                 rows.add(List.of(
                         h.getParamKey() != null ? h.getParamKey() : "",
                         h.getVersion() != null ? String.valueOf(h.getVersion()) : "",
@@ -198,15 +199,12 @@ public class ReportDatasetFormatter {
                 ));
             }
         }
-        if (rows.isEmpty()) {
-            rows.add(List.of("Sin cambios de parámetros registrados", "0", "{}", "Inicial", "Sistema", formatDateTime(generatedAt)));
-        }
         return rows;
     }
 
     private List<List<String>> buildAiConsumptionRows(final String courseId, final OffsetDateTime generatedAt) {
         final String targetScope = courseId != null ? courseLabel(courseId) : ALL_COURSES;
-        return List.of(List.of(AI_METRIC_SUMMARY, targetScope, "0 tokens", formatDateTime(generatedAt)));
+        return List.of(List.of("Consumo estimado LLM (Sin registros de eventos)", targetScope, "0 tokens", formatDateTime(generatedAt)));
     }
 
     private Map<String, String> lookUpStudentNames(final List<StudentActivitySummaryDto> summaries) {
@@ -253,6 +251,36 @@ public class ReportDatasetFormatter {
                 s.getRiskLevel() != null ? riskLabel(s.getRiskLevel()) : "",
                 s.getLastActivityAt() != null ? formatDateTime(s.getLastActivityAt()) : ""
         );
+    }
+
+    private List<String> buildRiskStudentRow(final StudentActivitySummaryDto s, final String student,
+                                             final String course) {
+        return List.of(
+                student,
+                course,
+                s.getRiskLevel() != null ? riskLabel(s.getRiskLevel()) : "",
+                s.getAttempts() != null ? String.valueOf(s.getAttempts()) : "0",
+                s.getPassed() != null ? String.valueOf(s.getPassed()) : "0",
+                s.getFailed() != null ? String.valueOf(s.getFailed()) : "0",
+                s.getChallengesPassed() != null ? String.valueOf(s.getChallengesPassed()) : "0",
+                s.getChallengesFailed() != null ? String.valueOf(s.getChallengesFailed()) : "0",
+                s.getLivesExhausted() != null ? String.valueOf(s.getLivesExhausted()) : "0",
+                s.getLastActivityAt() != null ? formatDateTime(s.getLastActivityAt()) : ""
+        );
+    }
+
+    private String serializeParameterValue(final Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (value instanceof String stringValue) {
+            return stringValue;
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            return String.valueOf(value);
+        }
     }
 
     private static String riskLabel(final RiskLevel level) {

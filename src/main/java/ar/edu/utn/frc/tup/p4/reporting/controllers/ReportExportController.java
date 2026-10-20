@@ -113,19 +113,23 @@ public class ReportExportController {
     }
 
     /**
-     * Securely downloads the generated CSV file.
+     * Securely downloads the generated report file.
      *
      * @param id export job identifier
-     * @return binary CSV stream
+     * @return binary report file stream
      */
     @Operation(
             summary = "Download exported report",
-            description = "Roles: `ADMIN`, `PROFESSOR` (requester only). Downloads generated CSV file.")
+            description = "Roles: `ADMIN`, `PROFESSOR` (requester only). Downloads generated report file (CSV, PDF, or XLSX).")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
-                    description = "Exported CSV file content",
-                    content = @Content(mediaType = "text/csv")),
+                    description = "Exported report file content (CSV, PDF, or XLSX)",
+                    content = {
+                            @Content(mediaType = "text/csv"),
+                            @Content(mediaType = "application/pdf"),
+                            @Content(mediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                    }),
             @ApiResponse(
                     responseCode = "400",
                     description = "Bad Request - export is not ready or failed",

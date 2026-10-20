@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -79,7 +80,7 @@ class ReportDatasetFormatterTest {
     @BeforeEach
     void setUp() {
         engineProperties = new ReportEngineProperties();
-        formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver, parameterHistoryRepository);
+        formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver, parameterHistoryRepository, new ObjectMapper());
     }
 
     @Test
@@ -156,7 +157,7 @@ class ReportDatasetFormatterTest {
                 .updatedBy("admin@utn.edu.ar")
                 .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
                 .build();
-        when(parameterHistoryRepository.findAll()).thenReturn(List.of(h1));
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(h1));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
@@ -170,6 +171,51 @@ class ReportDatasetFormatterTest {
     }
 
     @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT with Map value serializes properly as JSON")
+    void getRows_parametersAudit_withMapValue_serializesAsJson() {
+        // GIVEN
+        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
+                .paramKey("PAR-12")
+                .version(1)
+                .value(Map.of("initial_lives", 3))
+                .reason("Initial seed")
+                .updatedBy("admin@utn.edu.ar")
+                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
+                .build();
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(h1));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        assertEquals(1, rows.size());
+        assertEquals("{\"initial_lives\":3}", rows.get(0).get(2));
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT with UUID in value does not wipe configuration")
+    void getRows_parametersAudit_withUuidInValue_doesNotWipeValue() {
+        // GIVEN
+        String jsonWithUuid = "{\"model_id\":\"" + STUDENT_UUID + "\"}";
+        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
+                .paramKey("PAR-15")
+                .version(1)
+                .value(jsonWithUuid)
+                .reason("Config update")
+                .updatedBy("admin@utn.edu.ar")
+                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
+                .build();
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(h1));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        assertEquals(1, rows.size());
+        assertEquals(jsonWithUuid, rows.get(0).get(2));
+    }
+
+    @Test
     @DisplayName("getRows for AI_CONSUMPTION_METRICS returns AI consumption row")
     void getRows_aiConsumptionMetrics_returnsSummaryRow() {
         // GIVEN / WHEN
@@ -177,7 +223,7 @@ class ReportDatasetFormatterTest {
 
         // THEN
         assertEquals(1, rows.size());
-        assertEquals("Consumo total estimado LLM", rows.get(0).get(0));
+        assertEquals("Consumo estimado LLM (Sin registros de eventos)", rows.get(0).get(0));
         assertEquals("Todos los cursos", rows.get(0).get(1));
     }
 
@@ -392,8 +438,20 @@ class ReportDatasetFormatterTest {
     void getRows_everyExportType_neverContainsAnUuid(ExportType type) {
         // GIVEN: the identifiers are UUIDs and no name is known
         StudentActivitySummaryDto summary = StudentActivitySummaryDto.builder()
-                .studentId(STUDENT_UUID).courseId(COURSE_UUID).build();
+                .studentId(STUDENT_UUID)
+                .courseId(COURSE_UUID)
+                .riskLevel(RiskLevel.RED)
+                .build();
         lenient().when(cohortSummaryQuery.getCohortSummary(COURSE_UUID)).thenReturn(List.of(summary));
+        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
+                .paramKey("PAR-12")
+                .version(1)
+                .value("{\"initial_lives\":3}")
+                .reason("Initial seed")
+                .updatedBy("admin@utn.edu.ar")
+                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
+                .build();
+        lenient().when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(h1));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(type, COURSE_UUID, GENERATED_AT);
@@ -401,6 +459,46 @@ class ReportDatasetFormatterTest {
         // THEN
         assertFalse(rows.isEmpty());
         rows.forEach(row -> row.forEach(cell -> assertFalse(cell.matches(UUID_PATTERN), "UUID in cell: " + cell)));
+    }
+
+    @Test
+    @DisplayName("getRows for STUDENTS_AT_RISK includes only RED and YELLOW students")
+    void getRows_studentsAtRisk_filtersOnlyRedAndYellow() {
+        // GIVEN
+        StudentActivitySummaryDto red = StudentActivitySummaryDto.builder()
+                .studentId("s-red").courseId("C-1").riskLevel(RiskLevel.RED).build();
+        StudentActivitySummaryDto yellow = StudentActivitySummaryDto.builder()
+                .studentId("s-yellow").courseId("C-1").riskLevel(RiskLevel.YELLOW).build();
+        StudentActivitySummaryDto green = StudentActivitySummaryDto.builder()
+                .studentId("s-green").courseId("C-1").riskLevel(RiskLevel.GREEN).build();
+        when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(red, yellow, green));
+
+        // WHEN
+        List<String> headers = formatter.getHeaders(ExportType.STUDENTS_AT_RISK);
+        List<List<String>> rows = formatter.getRows(ExportType.STUDENTS_AT_RISK, "C-1", GENERATED_AT);
+
+        // THEN
+        assertEquals(2, rows.size());
+        assertEquals(headers.size(), rows.get(0).size());
+        int riskCol = headers.indexOf("Nivel de riesgo");
+        assertEquals(2, riskCol);
+        assertEquals("Riesgo alto", rows.get(0).get(riskCol));
+        assertEquals("Riesgo medio", rows.get(1).get(riskCol));
+    }
+
+    @Test
+    @DisplayName("getRows for STUDENTS_AT_RISK returns empty when no student is at risk")
+    void getRows_studentsAtRisk_whenNoneAtRisk_returnsEmpty() {
+        // GIVEN
+        StudentActivitySummaryDto green = StudentActivitySummaryDto.builder()
+                .studentId("s-green").courseId("C-1").riskLevel(RiskLevel.GREEN).build();
+        when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(green));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.STUDENTS_AT_RISK, "C-1", GENERATED_AT);
+
+        // THEN
+        assertEquals(0, rows.size());
     }
 
     @Test

@@ -161,6 +161,56 @@ class ReportExportServiceImplTest {
     }
 
     @Test
+    @DisplayName("requestExport for STUDENTS_AT_RISK without courseId fails fast with 400 Bad Request")
+    void requestExport_studentsAtRiskWithoutCourse_throwsBadRequest() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.STUDENTS_AT_RISK)
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertEquals("Course ID is mandatory for cohort, panel, and students at risk reports", ex.getReason());
+    }
+
+    @Test
+    @DisplayName("requestExport for PARAMETERS_AUDIT as non-admin throws AccessDeniedException")
+    void requestExport_parametersAuditAsProfessor_throwsAccessDenied() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.PARAMETERS_AUDIT)
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+    }
+
+    @Test
+    @DisplayName("requestExport for platform-wide AI_CONSUMPTION_METRICS as non-admin throws AccessDeniedException")
+    void requestExport_platformWideAiConsumptionAsProfessor_throwsAccessDenied() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.AI_CONSUMPTION_METRICS)
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+    }
+
+    @Test
     @DisplayName("requestExport throws IllegalArgumentException when request or exportType is null")
     void requestExport_invalidInputs_throwsIllegalArgumentException() {
         // GIVEN

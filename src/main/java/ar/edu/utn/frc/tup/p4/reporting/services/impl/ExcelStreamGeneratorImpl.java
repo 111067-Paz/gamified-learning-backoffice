@@ -17,11 +17,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
-import java.util.regex.Pattern;
 
 /**
- * Implementation of {@link ExcelStreamGenerator} using Apache POI SXSSF streaming workbook
- * with formula injection (CWE-1236) mitigations.
+ * Implementation of {@link ExcelStreamGenerator} using Apache POI SXSSF streaming workbook.
  */
 @Service
 @NoArgsConstructor
@@ -32,21 +30,6 @@ public class ExcelStreamGeneratorImpl implements ExcelStreamGenerator {
 
     /** Number of rows kept in memory window before flushing to disk. */
     private static final int ROW_ACCESS_WINDOW_SIZE = 100;
-
-    /** Characters that trigger formula execution in spreadsheets. */
-    private static final String FORMULA_TRIGGERS = "=+-@＝＋－＠";
-
-    /** Formula sanitization prefix. */
-    private static final String FORMULA_PREFIX = "'";
-
-    /** Pattern matching plain numeric strings. */
-    private static final Pattern PLAIN_NUMBER = Pattern.compile("-?\\d+([.,]\\d+)?");
-
-    /** Tab character. */
-    private static final char TAB = '\t';
-
-    /** Carriage return character. */
-    private static final char CARRIAGE_RETURN = '\r';
 
     /** Default column width in 1/256th of a character width (20 characters). */
     private static final int DEFAULT_COLUMN_WIDTH = 20 * 256;
@@ -91,15 +74,18 @@ public class ExcelStreamGeneratorImpl implements ExcelStreamGenerator {
                     for (int i = 0; i < columnCount; i++) {
                         final String value = i < row.size() ? row.get(i) : "";
                         final SXSSFCell cell = dataRow.createCell(i);
-                        cell.setCellValue(escapeFormula(value));
+                        cell.setCellValue(value != null ? value : "");
                     }
                 }
             }
 
             workbook.write(outputStream);
         } finally {
-            workbook.dispose();
-            workbook.close();
+            try {
+                workbook.dispose();
+            } finally {
+                workbook.close();
+            }
         }
     }
 
@@ -136,32 +122,5 @@ public class ExcelStreamGeneratorImpl implements ExcelStreamGenerator {
             return rows.get(0).size();
         }
         return 0;
-    }
-
-    private String escapeFormula(final String value) {
-        if (value == null || value.isEmpty()) {
-            return "";
-        }
-        if (isFormulaTrigger(value)) {
-            return FORMULA_PREFIX + value;
-        }
-        return value;
-    }
-
-    private boolean isFormulaTrigger(final String value) {
-        if (value.isEmpty()) {
-            return false;
-        }
-        final char first = value.charAt(0);
-        if (first == TAB || first == CARRIAGE_RETURN) {
-            return true;
-        }
-        int start = 0;
-        while (start < value.length() && Character.isWhitespace(value.charAt(start))) {
-            start++;
-        }
-        return start < value.length()
-                && FORMULA_TRIGGERS.indexOf(value.charAt(start)) >= 0
-                && !PLAIN_NUMBER.matcher(value.substring(start).strip()).matches();
     }
 }

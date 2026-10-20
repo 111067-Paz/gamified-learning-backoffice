@@ -76,12 +76,25 @@ public class ReportExportServiceImpl implements ReportExportService {
         final String requesterId = caller.getName();
         final boolean isAdmin = accessGuard.isAdmin(caller);
         final String requesterRole = isAdmin ? "ADMIN" : "PROFESSOR";
-        final String courseId = StringUtils.hasText(request.getCourseId()) ? request.getCourseId().trim() : null;
+        final String courseId = (request.getExportType() == ExportType.PARAMETERS_AUDIT)
+                ? null
+                : (StringUtils.hasText(request.getCourseId()) ? request.getCourseId().trim() : null);
 
-        if ((request.getExportType() == ExportType.COHORT_SUMMARY || request.getExportType() == ExportType.TEACHER_PANEL)
+        if ((request.getExportType() == ExportType.COHORT_SUMMARY
+                || request.getExportType() == ExportType.TEACHER_PANEL
+                || request.getExportType() == ExportType.STUDENTS_AT_RISK)
                 && (courseId == null || courseId.isBlank())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Course ID is mandatory for cohort and panel reports");
+                    "Course ID is mandatory for cohort, panel, and students at risk reports");
+        }
+
+        if (request.getExportType() == ExportType.PARAMETERS_AUDIT && !isAdmin) {
+            throw new AccessDeniedException("Only administrators can export parameters audit");
+        }
+
+        if (request.getExportType() == ExportType.AI_CONSUMPTION_METRICS
+                && !isAdmin && (courseId == null || courseId.isBlank())) {
+            throw new AccessDeniedException("Only administrators can export platform-wide AI consumption metrics");
         }
 
         validateScope(isAdmin, courseId);

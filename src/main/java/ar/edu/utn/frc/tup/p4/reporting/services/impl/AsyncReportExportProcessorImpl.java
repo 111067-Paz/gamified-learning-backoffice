@@ -165,7 +165,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .exportId(job.getId())
                 .requesterId(job.getRequesterId())
                 .courseId(job.getCourseId())
-                .exportType(job.getFormat().name())
+                .exportType((job.getFormat() != null ? job.getFormat() : ExportFormat.CSV).name())
                 .fileUrl(job.getDownloadUrl())
                 .expiresAt(job.getExpiresAt())
                 .build();
