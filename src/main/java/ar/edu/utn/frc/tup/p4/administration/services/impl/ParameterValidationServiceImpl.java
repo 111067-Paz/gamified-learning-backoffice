@@ -145,8 +145,10 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
         return switch (code) {
             case ValidationErrorCode.OUT_OF_RANGE -> BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE;
             case ValidationErrorCode.WRONG_TYPE, ValidationErrorCode.NOT_WHOLE_NUMBER,
-                    ValidationErrorCode.INVALID_STRUCTURE, ValidationErrorCode.RULE_VIOLATION ->
+                    ValidationErrorCode.INVALID_STRUCTURE ->
                     BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_INVALID_FORMAT;
+            case ValidationErrorCode.RULE_VIOLATION ->
+                    BackofficeErrorCode.VALIDATION_ERROR;
             case ValidationErrorCode.EMPTY_VALUE, ValidationErrorCode.REQUIRED_FIELD_MISSING ->
                     BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_REQUIRED;
             default -> BackofficeErrorCode.VALIDATION_ERROR;
