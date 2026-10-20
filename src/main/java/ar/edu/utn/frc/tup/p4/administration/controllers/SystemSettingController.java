@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.configs.PlatformResource;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.UpdateSystemSettingRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
@@ -30,6 +31,7 @@ import java.util.List;
  * Thin layer: validates the input and delegates to the use case port.
  */
 @RestController
+@PlatformResource
 @RequestMapping("${app.api.private-path:/api/backoffice}/system-settings")
 @RequiredArgsConstructor
 @Tag(name = "System settings", description = "Language, time zone, formats and report limits of the platform")

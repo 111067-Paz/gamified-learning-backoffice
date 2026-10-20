@@ -31,13 +31,13 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Controller managing configurable alert thresholds (HU14, Task #326).
- * Access is strictly restricted to platform administrators (ADMIN).
+ * Manages configurable alert thresholds (HU14, Task #326).
+ * Access is limited to organization administrators.
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports/alert-thresholds", "/api/reports/alert-thresholds"})
 @RequiredArgsConstructor
-@Tag(name = "Alert Thresholds", description = "CRUD management of configurable alert thresholds (HU14, ADMIN only)")
+@Tag(name = "Alert Thresholds", description = "CRUD management of organization-scoped alert thresholds (ADMIN only)")
 public class AlertThresholdController {
 
     /** HTTP 200 status code string. */

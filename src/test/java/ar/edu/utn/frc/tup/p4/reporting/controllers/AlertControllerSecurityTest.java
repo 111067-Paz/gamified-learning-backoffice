@@ -129,14 +129,14 @@ class AlertControllerSecurityTest {
     void evaluateThresholds_admin_isAllowed() {
         // GIVEN
         authenticateAs("ADMIN");
-        when(alertEvaluatorService.evaluateAll()).thenReturn(List.of());
+        when(alertEvaluatorService.evaluateOrganization()).thenReturn(List.of());
 
         // WHEN
         final List<AlertResponseDto> response = controller.evaluateThresholds();
 
         // THEN
         assertNotNull(response);
-        verify(alertEvaluatorService).evaluateAll();
+        verify(alertEvaluatorService).evaluateOrganization();
     }
 
     @Test

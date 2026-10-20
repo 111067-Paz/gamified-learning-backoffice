@@ -74,8 +74,9 @@ class ReportTemplateMigrationIntegrationTest {
     }
 
     private static String insert(String owner, String name, String course) {
-        return "INSERT INTO reporting.report_template (owner_id, name, course_id, config) VALUES ("
-                + owner + ", " + name + ", " + course + ", " + CONFIG + ")";
+        return "INSERT INTO reporting.report_template (owner_id, name, course_id, config, organization_id) VALUES ("
+                + owner + ", " + name + ", " + course + ", " + CONFIG + ", "
+                + "'00000000-0000-4000-8000-000000000001')";
     }
 
     @Test

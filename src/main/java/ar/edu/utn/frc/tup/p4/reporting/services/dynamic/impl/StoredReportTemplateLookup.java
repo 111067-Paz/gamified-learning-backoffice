@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.impl;
 
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
 import ar.edu.utn.frc.tup.p4.reporting.mappers.ReportTemplateMapper;
@@ -12,9 +13,8 @@ import org.springframework.stereotype.Component;
 
 import java.util.Optional;
 
-// Privacy rests on the owner filter of the template store: the query is
-// always bound to the caller, so the template of someone else, the ADMIN
-// included, reads exactly like a missing one and the engine answers 404.
+// Privacy rests on both organization and owner filters: a template outside
+// either boundary reads exactly like a missing one and the engine answers 404.
 /**
  * Adapter of {@link ReportTemplateLookup} over the saved templates of
  * US-15 (15-T3): gives the engine the definition of a template to run.
@@ -34,7 +34,8 @@ public class StoredReportTemplateLookup implements ReportTemplateLookup {
      */
     @Override
     public Optional<ReportConfigDto> findOwnedConfig(long templateId, String ownerId) {
-        return reportTemplateRepository.findByIdAndOwnerId(templateId, ownerId).map(this::configOf);
+        return reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
+                templateId, OrganizationContext.requireOrganizationId(), ownerId).map(this::configOf);
     }
 
     // The mapper is strict: a stored value that left the allow-list fails.

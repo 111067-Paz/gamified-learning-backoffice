@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
+import ar.edu.utn.frc.tup.p4.configs.PlatformResource;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import java.util.Map;
  * tables, no cases loaded and no error calculated here.
  */
 @RestController
+@PlatformResource
 @RequestMapping("${app.api.private-path:/api/backoffice}/llm")
 @RequiredArgsConstructor
 public class LlmCalibrationProfileController {

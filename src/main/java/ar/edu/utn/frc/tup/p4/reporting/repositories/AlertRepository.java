@@ -84,9 +84,9 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * Atomically marks an active, not yet notified alert as notified (S3-28).
      *
      * @param id alert identifier
-     * @param now timestamp when notices were dispatched
-     * @param actor user who dispatched the notification
-     * @return count of updated rows (1 if successful, 0 if conflict)
+     * @param now dispatch timestamp
+     * @param actor notifying user
+     * @return updated row count
      */
     @Modifying
     @Query("UPDATE Alert a SET a.notifiedAt = :now, a.notifiedBy = :actor "

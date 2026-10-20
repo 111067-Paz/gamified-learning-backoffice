@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ChallengeOutcomeStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortRoster;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProjectionCheckpoint;
 import ar.edu.utn.frc.tup.p4.reporting.entities.StudentActivitySummary;
@@ -115,6 +116,14 @@ class ReadModelProjectorImplTest {
         event.setReceivedAt(NOW.minusMinutes(minutesAgo));
         event.setPayload(payload);
         return event;
+    }
+
+    private static StudentActivitySummary summary() {
+        StudentActivitySummary summary = new StudentActivitySummary();
+        summary.setCourseId("c-1");
+        summary.setStudentId("u-1");
+        summary.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+        return summary;
     }
 
     private static IngestedEvent completed(String status, int minutesAgo) {
@@ -388,7 +397,7 @@ class ReadModelProjectorImplTest {
         existing.setCourseId("c-1");
         existing.setStudentId("u-1");
         existing.setChallengesFailed(1);
-        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", "ch-1",
+        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, "ch-1",
                 ChallengeOutcomeStatus.FAILED, NOW.minusDays(2));
         givenChallengeEvents(attempt("ch-1", "NORMAL", "APPROVED", false, 3));
         when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.of(existing));
@@ -415,7 +424,7 @@ class ReadModelProjectorImplTest {
         existing.setCourseId("c-1");
         existing.setStudentId("u-1");
         existing.setChallengesPassed(1);
-        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", "ch-1",
+        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, "ch-1",
                 ChallengeOutcomeStatus.APPROVED, NOW.minusDays(2));
         givenChallengeEvents(attempt("ch-1", "NORMAL", "APPROVED", false, 3),
                 attempt("ch-1", "NORMAL", "DISAPPROVE", true, 1));
@@ -430,7 +439,7 @@ class ReadModelProjectorImplTest {
         StudentActivitySummary summary = savedSummary();
         assertEquals(1, summary.getChallengesPassed());
         assertEquals(0, summary.getChallengesFailed());
-        assertEquals(List.of(), savedOutcomes());
+        verify(studentChallengeOutcomeRepository, never()).saveAll(any());
         assertEquals(ChallengeOutcomeStatus.APPROVED, stored.getStatus());
     }
 
@@ -451,7 +460,7 @@ class ReadModelProjectorImplTest {
         assertEquals(2, summary.getAttempts());
         assertEquals(0, summary.getChallengesPassed());
         assertEquals(0, summary.getChallengesFailed());
-        assertEquals(List.of(), savedOutcomes());
+        verify(studentChallengeOutcomeRepository, never()).saveAll(any());
         verify(studentChallengeOutcomeRepository, never()).findById(any());
     }
 
@@ -664,7 +673,7 @@ class ReadModelProjectorImplTest {
     @DisplayName("A T02 enrollment replaces the derived entry and moves only the roster checkpoint")
     void projectRosterBatch_enrollment_replacesDerivedEntryAndMovesRosterCheckpoint() {
         // GIVEN
-        CohortRoster derived = new CohortRoster("c-1", "u-1", NOW.minusDays(3),
+        CohortRoster derived = new CohortRoster("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, NOW.minusDays(3),
                 ReadModelProjectorImpl.DERIVED_ROSTER_SOURCE);
         IngestedEvent enrolled = enrollment(8);
         givenRosterEvents(enrolled);
@@ -743,7 +752,7 @@ class ReadModelProjectorImplTest {
     @DisplayName("An official STUDENT_UNENROLLED event deletes from cohort roster and clears activity summary")
     void projectRosterBatch_studentUnenrolledOfficialEvent_deletesFromCohortRoster() {
         // GIVEN
-        CohortRoster existing = new CohortRoster("c-1", "u-1", NOW.minusDays(5),
+        CohortRoster existing = new CohortRoster("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, NOW.minusDays(5),
                 ReadModelProjectorImpl.T02_ROSTER_SOURCE);
         IngestedEvent unenrolled = event(RosterEnrollmentParser.STUDENT_UNENROLLED,
                 "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\",\"unenrolledAt\":\"2026-10-09T14:45:00Z\"}", 4);
@@ -787,7 +796,7 @@ class ReadModelProjectorImplTest {
     @DisplayName("An outdated STUDENT_UNENROLLED event before current enrollment is skipped without deleting")
     void projectRosterBatch_outdatedUnenrolledEvent_skipsDelete() {
         // GIVEN
-        CohortRoster existing = new CohortRoster("c-1", "u-1", NOW.minusMinutes(5),
+        CohortRoster existing = new CohortRoster("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, NOW.minusMinutes(5),
                 ReadModelProjectorImpl.T02_ROSTER_SOURCE);
         IngestedEvent outdatedUnenroll = event(RosterEnrollmentParser.STUDENT_UNENROLLED,
                 "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\",\"unenrolledAt\":\""
@@ -810,7 +819,7 @@ class ReadModelProjectorImplTest {
     @DisplayName("An outdated STUDENT_ENROLLED event before current enrollment is skipped without saving")
     void projectRosterBatch_outdatedEnrolledEvent_skipsSave() {
         // GIVEN
-        CohortRoster existing = new CohortRoster("c-1", "u-1", NOW.minusMinutes(5),
+        CohortRoster existing = new CohortRoster("c-1", "u-1", OrganizationContext.TUP_ORGANIZATION_ID, NOW.minusMinutes(5),
                 ReadModelProjectorImpl.T02_ROSTER_SOURCE);
         IngestedEvent outdatedEnroll = event(RosterEnrollmentParser.STUDENT_ENROLLED,
                 "{\"courseCohortId\":\"c-1\",\"studentId\":\"u-1\",\"enrolledAt\":\""
@@ -834,6 +843,7 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.of(summary()));
 
         // WHEN
         projector.recomputeStudentRisk(KEY, true, NOW);
@@ -848,6 +858,8 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
+        when(studentActivitySummaryRepository.findDistinctOrganizationIdsByCourseId("c-1"))
+                .thenReturn(List.of(OrganizationContext.TUP_ORGANIZATION_ID));
 
         // WHEN
         projector.recomputeCourseRisk("c-1", NOW);
@@ -882,8 +894,9 @@ class ReadModelProjectorImplTest {
 
         // THEN
         InOrder order = inOrder(tenantContext, projectionCheckpointRepository, studentActivitySummaryRepository);
-        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(tenantContext).applySystemScope();
         order.verify(projectionCheckpointRepository).lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME);
+        order.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         order.verify(studentActivitySummaryRepository).findById(KEY);
     }
 
@@ -899,7 +912,8 @@ class ReadModelProjectorImplTest {
 
         // THEN
         InOrder order = inOrder(tenantContext, cohortRosterRepository);
-        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(tenantContext).applySystemScope();
+        order.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         order.verify(cohortRosterRepository).findById(KEY);
         order.verify(cohortRosterRepository).save(any(CohortRoster.class));
     }
@@ -910,13 +924,15 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
+        when(studentActivitySummaryRepository.findById(KEY)).thenReturn(Optional.of(summary()));
 
         // WHEN
         projector.recomputeStudentRisk(KEY, false, NOW);
 
         // THEN
         InOrder order = inOrder(tenantContext, studentRiskRecomputationService);
-        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(tenantContext).applySystemScope();
+        order.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         order.verify(studentRiskRecomputationService).recomputeStudentRisk("c-1", "u-1", NOW, false);
     }
 
@@ -926,13 +942,16 @@ class ReadModelProjectorImplTest {
         // GIVEN
         when(projectionCheckpointRepository.lockByProjector(ReadModelProjectorImpl.PROJECTOR_NAME))
                 .thenReturn(Optional.of(checkpoint));
+        when(studentActivitySummaryRepository.findDistinctOrganizationIdsByCourseId("c-1"))
+                .thenReturn(List.of(OrganizationContext.TUP_ORGANIZATION_ID));
 
         // WHEN
         projector.recomputeCourseRisk("c-1", NOW);
 
         // THEN
         InOrder order = inOrder(tenantContext, studentRiskRecomputationService);
-        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(tenantContext).applySystemScope();
+        order.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         order.verify(studentRiskRecomputationService).recomputeCourseRisk("c-1", NOW);
     }
 
@@ -948,7 +967,7 @@ class ReadModelProjectorImplTest {
 
         // THEN
         InOrder order = inOrder(tenantContext, studentActivitySummaryRepository);
-        order.verify(tenantContext).apply(ReportScope.all());
+        order.verify(tenantContext).applySystemScope();
         order.verify(studentActivitySummaryRepository).findDistinctCourseIds();
     }
 

@@ -42,6 +42,9 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     /** Kafka header carrying the W3C trace context of the originating HTTP request. */
     private static final String TRACEPARENT_HEADER = "traceparent";
 
+    /** Kafka header carrying the organization associated with the event. */
+    private static final String ORGANIZATION_HEADER = "organization_id";
+
     /** Suffix of the Dead Letter Topic that T11 provisions for every topic. */
     private static final String DLT_SUFFIX = ".DLT";
 
@@ -188,6 +191,8 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
                 new ProducerRecord<>(topic, message.getParamKey(), message.getPayload());
         addHeaderIfPresent(producerRecord, REQUEST_ID_HEADER, message.getRequestId());
         addHeaderIfPresent(producerRecord, TRACEPARENT_HEADER, message.getTraceparent());
+        addHeaderIfPresent(producerRecord, ORGANIZATION_HEADER,
+                message.getOrganizationId() == null ? null : message.getOrganizationId().toString());
         return producerRecord;
     }
 

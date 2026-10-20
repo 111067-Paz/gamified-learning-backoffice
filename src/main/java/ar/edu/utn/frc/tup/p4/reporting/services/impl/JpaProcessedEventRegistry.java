@@ -3,9 +3,12 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProcessedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
 
 // Replaces the temporary InMemoryProcessedEventRegistry now that
 // reporting.processed_event exists (US-08 T1).
@@ -38,15 +41,19 @@ public class JpaProcessedEventRegistry implements ProcessedEventRegistry {
      */
     @Override
     @Transactional
-    public boolean shouldProcess(String eventId, String eventType, String sourceTopic, String consumer) {
+    public boolean shouldProcess(UUID organizationId, String eventId, String eventType,
+                                 String sourceTopic, String consumer) {
         if (eventId == null || eventId.isBlank() || consumer == null || consumer.isBlank()) {
             return false;
         }
-        if (processedEventRepository.existsByConsumerAndEventId(consumer, eventId)) {
+        UUID resolvedOrganizationId = organizationId == null ? OrganizationContext.TUP_ORGANIZATION_ID : organizationId;
+        if (processedEventRepository.existsByOrganizationIdAndConsumerAndEventId(
+                resolvedOrganizationId, consumer, eventId)) {
             return false;
         }
 
         ProcessedEvent processedEvent = new ProcessedEvent();
+        processedEvent.setOrganizationId(resolvedOrganizationId);
         processedEvent.setConsumer(consumer);
         processedEvent.setEventId(eventId);
         processedEvent.setEventType(eventType);

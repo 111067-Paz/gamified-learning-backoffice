@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.SurveyCounts;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -12,6 +13,8 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+
+import java.util.UUID;
 
 /**
  * Survey aggregate of one course and dimension behind the CSAT KPIs (HU13).
@@ -42,6 +45,10 @@ public class SurveySummary {
     @Enumerated(EnumType.STRING)
     @Column(name = "dimension", nullable = false, updatable = false, length = DIMENSION_LENGTH)
     private SurveyDimension dimension;
+
+    /** Organization that owns the course survey aggregate. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
 
     /** Answers with 1 star. */
     @Column(name = "one_star", nullable = false)

@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
@@ -58,6 +61,9 @@ class CsatKpiEndpointsIntegrationTest {
     @Autowired
     private SurveySummaryRepository surveySummaryRepository;
 
+    @Autowired
+    private CourseOrganizationRepository courseOrganizationRepository;
+
     /** T02 membership: a mock answers false (fail-closed) unless a test says otherwise. */
     @MockitoBean
     private TeacherMembershipPort teacherMembershipPort;
@@ -72,6 +78,9 @@ class CsatKpiEndpointsIntegrationTest {
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
         surveySummaryRepository.deleteAll();
+        courseOrganizationRepository.deleteAll();
+        registerCourse("C-1");
+        registerCourse("C-9");
     }
 
     private static MockHttpServletRequestBuilder asRole(MockHttpServletRequestBuilder request, String role) {
@@ -79,11 +88,27 @@ class CsatKpiEndpointsIntegrationTest {
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", "usr-" + role.toLowerCase())
                 .header("X-User-Roles", role)
+                .header(OrganizationContext.ORGANIZATION_HEADER,
+                        OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .accept(MediaType.APPLICATION_JSON);
     }
 
+    private static MockHttpServletRequestBuilder asPlatformRole(MockHttpServletRequestBuilder request, String role) {
+        return request.header("X-Principal-Type", "user")
+                .header("X-User-Id", "usr-" + role.toLowerCase())
+                .header("X-User-Roles", role)
+                .accept(MediaType.APPLICATION_JSON);
+    }
+
+    private void registerCourse(String courseId) {
+        CourseOrganization course = new CourseOrganization();
+        course.setCourseId(courseId);
+        course.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+        courseOrganizationRepository.save(course);
+    }
+
     private void givenSurvey(String courseId, int fourStars, int fiveStars, int abstentions, boolean closed) {
-        surveySummaryRepository.save(new SurveySummary(courseId, SurveyDimension.COURSE,
+        surveySummaryRepository.save(new SurveySummary(courseId, SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID,
                 0, 0, 0, fourStars, fiveStars, abstentions, closed));
     }
 
@@ -173,7 +198,7 @@ class CsatKpiEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk());
-        verify(tenantContext).apply(ReportScope.ofCourse("C-1"));
+        verify(tenantContext).apply(ReportScope.forCourse("C-1", OrganizationContext.TUP_ORGANIZATION_ID));
     }
 
     @Test
@@ -181,7 +206,8 @@ class CsatKpiEndpointsIntegrationTest {
     void getCourseKpis_professorMember_returns200AndAppliesTheCourseScope() throws Exception {
         // GIVEN: a closed survey with enough answers, and T02 confirms the membership
         givenSurvey("C-1", 5, 5, 3, true);
-        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
+        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID,
+                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN
         final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"));
@@ -191,7 +217,7 @@ class CsatKpiEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.course_id").value("C-1"))
                 .andExpect(jsonPath("$.responses").value(10))
                 .andExpect(jsonPath("$.satisfied_pct").value(100.0));
-        verify(tenantContext).apply(ReportScope.ofCourse("C-1"));
+        verify(tenantContext).apply(ReportScope.forCourse("C-1", OrganizationContext.TUP_ORGANIZATION_ID));
     }
 
     @Test
@@ -199,7 +225,8 @@ class CsatKpiEndpointsIntegrationTest {
     void getCourseKpis_professorMemberOpenSurvey_hidesTheValues() throws Exception {
         // GIVEN
         givenSurvey("C-1", 5, 5, 3, false);
-        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
+        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID,
+                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN
         final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"));
@@ -227,17 +254,18 @@ class CsatKpiEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("A PROFESSOR of one course cannot read another course")
+    @DisplayName("A PROFESSOR cannot read a course without an organization association")
     void getCourseKpis_professorOfAnotherCourse_returns403() throws Exception {
         // GIVEN: the professor teaches C-1, not C-2
         givenSurvey("C-2", 5, 5, 0, true);
-        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
+        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID,
+                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN
         final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-2"), "PROFESSOR"));
 
         // THEN
-        result.andExpect(status().isForbidden());
+        result.andExpect(status().isNotFound());
         verify(tenantContext, never()).apply(any());
     }
 
@@ -273,7 +301,8 @@ class CsatKpiEndpointsIntegrationTest {
     @DisplayName("A course called ALL is denied even to a PROFESSOR who claims to teach it")
     void getCourseKpis_courseNamedAll_isForbiddenEvenForAProfessor() throws Exception {
         // GIVEN: T02 would confirm the membership
-        when(teacherMembershipPort.isMember("ALL", PROFESSOR_ID)).thenReturn(true);
+        when(teacherMembershipPort.isMember("ALL", PROFESSOR_ID,
+                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN
         final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "ALL"), "PROFESSOR"));
@@ -326,8 +355,8 @@ class CsatKpiEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("The platform view applies the platform scope to the transaction")
-    void getPlatformKpis_admin_appliesThePlatformScopeToTheTransaction() throws Exception {
+    @DisplayName("An organization ADMIN gets only that organization's consolidated view")
+    void getPlatformKpis_organizationAdmin_appliesOrganizationScopeToTheTransaction() throws Exception {
         // GIVEN
         givenSurvey("C-1", 5, 5, 0, true);
 
@@ -336,7 +365,21 @@ class CsatKpiEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk());
-        verify(tenantContext).apply(ReportScope.all());
+        verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
+    }
+
+    @Test
+    @DisplayName("A platform ADMIN without organization context cannot read organizational CSAT")
+    void getPlatformKpis_platformAdminWithoutOrganization_returnsNotFound() throws Exception {
+        // GIVEN
+        givenSurvey("C-1", 5, 5, 0, true);
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(asPlatformRole(get(PLATFORM_URL), "ADMIN"));
+
+        // THEN
+        result.andExpect(status().isNotFound());
+        verify(tenantContext, never()).apply(any());
     }
 
     @Test
@@ -344,7 +387,8 @@ class CsatKpiEndpointsIntegrationTest {
     void getPlatformKpis_professor_isForbiddenAndAppliesNoScope() throws Exception {
         // GIVEN
         givenSurvey("C-1", 5, 5, 0, true);
-        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID)).thenReturn(true);
+        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID,
+                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN
         final ResultActions result = mockMvc.perform(asRole(get(PLATFORM_URL), "PROFESSOR"));

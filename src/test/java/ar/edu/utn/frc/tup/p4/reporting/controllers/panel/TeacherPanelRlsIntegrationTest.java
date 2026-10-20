@@ -1,21 +1,20 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.StudentActivitySummary;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentActivitySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
-import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -31,6 +30,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -44,7 +45,6 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -121,6 +121,9 @@ class TeacherPanelRlsIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
+        jdbcTemplate.update("DELETE FROM reporting.course_organization");
+        registerCourse(COURSE_A);
+        registerCourse(COURSE_B);
         insertStudent(COURSE_A, "a-green", 8, 2, "GREEN");
         insertStudent(COURSE_A, "a-red", 2, 8, "RED");
         insertStudent(COURSE_B, "b-green", 10, 0, "GREEN");
@@ -129,13 +132,15 @@ class TeacherPanelRlsIntegrationTest {
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+        RequestContextHolder.resetRequestAttributes();
     }
 
     @Test
     @DisplayName("A professor of course A reads only the students of course A (A to A, 200)")
     void getTeacherPanel_professorOfTheCourse_returnsOnlyItsStudents() throws Exception {
         // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+                .thenReturn(true);
 
         // WHEN
         ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A));
@@ -151,7 +156,8 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("The aggregates of course A use only course A: no cross-course comparison (CA4)")
     void getTeacherPanel_professorOfTheCourse_aggregatesOnlyItsCourse() throws Exception {
         // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+                .thenReturn(true);
 
         // WHEN
         ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A));
@@ -168,7 +174,8 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("The panel carries the global PAR-12 of the cohort, read outside the RLS transaction (HU24)")
     void getTeacherPanel_professorOfTheCourse_carriesGlobalLivesConfig() throws Exception {
         // GIVEN: T02 cohort configuration off (default), PAR-12 as seeded by the migrations
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR,
+                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
         Integer initialLives = jdbcTemplate.queryForObject("SELECT (value->>'initial_lives')::int"
                 + " FROM administration.global_parameter WHERE param_key = 'PAR-12'", Integer.class);
         Integer maxLives = jdbcTemplate.queryForObject("SELECT (value->>'max_lives')::int"
@@ -188,7 +195,8 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("A professor of course A asking for course B gets 403 without its data (A to B)")
     void getTeacherPanel_professorOfAnotherCourse_returns403WithoutItsData() throws Exception {
         // GIVEN: member of A only; the mock answers false for B
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+                .thenReturn(true);
 
         // WHEN
         ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_B));
@@ -213,21 +221,17 @@ class TeacherPanelRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("A course that does not exist answers like a foreign one: same 403, same message")
-    void getTeacherPanel_professorUnknownCourse_answersLikeAForeignCourse() throws Exception {
-        // GIVEN: member of A only; B exists without membership, Z does not exist
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+    @DisplayName("A professor gets 404 for a course that does not exist")
+    void getTeacherPanel_professorUnknownCourse_returns404() throws Exception {
+        // GIVEN
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+                .thenReturn(true);
 
         // WHEN
-        MockHttpServletResponse unknown = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", UNKNOWN_COURSE))
-                .andReturn().getResponse();
-        MockHttpServletResponse foreign = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_B))
-                .andReturn().getResponse();
+        ResultActions unknown = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", UNKNOWN_COURSE));
 
         // THEN
-        assertEquals(HttpStatus.FORBIDDEN.value(), unknown.getStatus());
-        assertEquals(foreign.getStatus(), unknown.getStatus());
-        assertEquals(messageOf(foreign), messageOf(unknown));
+        unknown.andExpect(status().isNotFound());
     }
 
     @Test
@@ -261,7 +265,8 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("Inside a course A scope the database hides course B even if the code asks for it")
     void resolve_professorScopedToCourse_databaseHidesOtherCourses() {
         // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+                .thenReturn(true);
         authenticateAs(PROFESSOR, "PROFESSOR");
 
         // WHEN
@@ -277,8 +282,8 @@ class TeacherPanelRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Only ADMIN gets the platform scope (ALL), which sees every course")
-    void resolve_adminWithoutCourse_seesEveryCourse() {
+    @DisplayName("An organization ADMIN gets only their organization's scope")
+    void resolve_adminWithoutCourse_seesOnlyOrganizationCourses() {
         // GIVEN
         authenticateAs(ADMIN, "ADMIN");
 
@@ -292,15 +297,16 @@ class TeacherPanelRlsIntegrationTest {
         });
 
         // THEN
-        assertTrue(scope.get().isAllCourses());
+        assertEquals(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID), scope.get());
         assertEquals(3, visibleRows);
     }
 
     @Test
-    @DisplayName("A professor never gets the platform scope (ALL), even being a member of a course")
+    @DisplayName("A professor never gets an organization-wide report scope")
     void resolve_professorWithoutCourse_isDenied() {
         // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+                .thenReturn(true);
         authenticateAs(PROFESSOR, "PROFESSOR");
 
         // WHEN
@@ -315,16 +321,22 @@ class TeacherPanelRlsIntegrationTest {
         return get(PANEL_PATH, courseId)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
-                .header("X-User-Roles", roles);
-    }
-
-    private static String messageOf(MockHttpServletResponse response) throws Exception {
-        return JsonPath.read(response.getContentAsString(), "$.message");
+                .header("X-User-Roles", roles)
+                .header(OrganizationContext.ORGANIZATION_HEADER,
+                        OrganizationContext.TUP_ORGANIZATION_ID.toString());
     }
 
     private static void authenticateAs(String userId, String role) {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private void registerCourse(String courseId) {
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
+                courseId, OrganizationContext.TUP_ORGANIZATION_ID);
     }
 
     // passed and failed are settled challenges: the approval rate of the panel

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.configs.PlatformResource;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.GitIntegrationResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.ResolvedGitIntegrationDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallationRequestDto;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Thin layer: the contract literals live here, the rules in the service.
  */
 @RestController
+@PlatformResource
 @RequestMapping("${app.api.private-path:/api/backoffice}/git-integrations/global-repository")
 @RequiredArgsConstructor
 @Tag(name = "Git integrations", description = "Global GitHub App integration for Practicos templates")

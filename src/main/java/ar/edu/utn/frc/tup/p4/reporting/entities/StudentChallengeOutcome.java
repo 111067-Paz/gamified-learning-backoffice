@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -13,6 +14,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 /**
  * Settled challenge of a student in a course (V30): what the challenge
@@ -43,6 +45,10 @@ public class StudentChallengeOutcome {
     @Column(name = "student_id", nullable = false, length = ID_LENGTH)
     private String studentId;
 
+    /** Organization that owns the course challenge outcome. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+
     /** Challenge identifier. */
     @Id
     @Column(name = "challenge_id", nullable = false, length = ID_LENGTH)
@@ -56,4 +62,5 @@ public class StudentChallengeOutcome {
     /** When the attempt that settled it closed, or null when unknown. */
     @Column(name = "decided_at")
     private OffsetDateTime decidedAt;
+
 }

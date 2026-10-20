@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
@@ -110,6 +111,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Transactional
     public ParameterResponseDto update(String key, UpdateParameterRequestDto request, String idempotencyKey,
                                        String actorId) {
+        OrganizationContext.requirePlatformContext();
         Optional<ParameterResponseDto> cached = idempotencyKeyGuard.findCached(idempotencyKey);
         if (cached.isPresent()) {
             return cached.get();
@@ -208,6 +210,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Override
     @Transactional(readOnly = true)
     public List<ParameterHistoryResponseDto> findHistoryByKey(String key) {
+        OrganizationContext.requirePlatformContext();
         if (!globalParameterRepository.existsByParamKey(key)) {
             throw new ParameterNotFoundException(key);
         }

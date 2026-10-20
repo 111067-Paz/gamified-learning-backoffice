@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
@@ -64,6 +65,7 @@ class ReportExportRlsIntegrationTest {
     private static final String ADMIN = "usr-admin-1";
     private static final String PROFESSOR_A = "usr-professor-a";
     private static final String PROFESSOR_B = "usr-professor-b";
+    private static final UUID ORGANIZATION_B = UUID.fromString("00000000-0000-4000-8000-000000000002");
     private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
 
     @Container
@@ -100,25 +102,44 @@ class ReportExportRlsIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.export_job");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
-        insertStudent(COURSE_A, "student-a1");
-        insertStudent(COURSE_B, "student-b1");
+        jdbcTemplate.update("DELETE FROM reporting.course_organization");
+        registerCourse(COURSE_A, OrganizationContext.TUP_ORGANIZATION_ID);
+        registerCourse(COURSE_B, ORGANIZATION_B);
+        insertStudent(COURSE_A, "student-a1", OrganizationContext.TUP_ORGANIZATION_ID);
+        insertStudent(COURSE_B, "student-b1", ORGANIZATION_B);
         when(nameResolver.studentNames(anyCollection()))
                 .thenReturn(Map.of("student-a1", "Ana Alfa", "student-b1", "Beto Beta"));
     }
 
-    private void insertStudent(String courseId, String studentId) {
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
-                courseId, studentId);
+    private void registerCourse(String courseId, UUID organizationId) {
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
+                courseId, organizationId);
+    }
+
+    private void insertStudent(String courseId, String studentId, UUID organizationId) {
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id, organization_id) VALUES (?, ?, ?)",
+                courseId, studentId, organizationId);
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
-                + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, 4, 3, 1, 'GREEN')",
-                courseId, studentId);
+                + "(course_id, student_id, organization_id, attempts, passed, failed, risk_level) "
+                + "VALUES (?, ?, ?, 4, 3, 1, 'GREEN')",
+                courseId, studentId, organizationId);
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String userId,
             String roles) {
         return request.header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
-                .header("X-User-Roles", roles);
+                .header("X-User-Roles", roles)
+                .header(OrganizationContext.ORGANIZATION_HEADER,
+                        OrganizationContext.TUP_ORGANIZATION_ID.toString());
+    }
+
+    private static MockHttpServletRequestBuilder asOrganization(MockHttpServletRequestBuilder request,
+            String userId, String roles, UUID organizationId) {
+        return request.header("X-Principal-Type", "user")
+                .header("X-User-Id", userId)
+                .header("X-User-Roles", roles)
+                .header(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
     }
 
     private static MockHttpServletRequestBuilder exportRequest(String body) {
@@ -189,25 +210,25 @@ class ReportExportRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Scenario 1: ADMIN exports platform metrics without a course (scope ALL)")
-    void requestExport_adminPlatformMetrics_returns202AndCompletes() throws Exception {
-        // GIVEN: an ADMIN asking for a report that has no course
+    @DisplayName("A platform ADMIN without organization context cannot export organizational metrics")
+    void requestExport_platformAdminWithoutOrganization_returnsNotFound() throws Exception {
+        // GIVEN
         String body = "{\"export_type\":\"DYNAMIC_METRICS\"}";
 
         // WHEN
-        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
+        ResultActions response = mockMvc.perform(asWithoutOrganization(exportRequest(body), ADMIN, "ADMIN"));
 
         // THEN
-        response.andExpect(status().isAccepted());
-        assertThat(exportJobs()).isEqualTo(1);
-        awaitCompleted(jobIdOf(response.andReturn()));
+        response.andExpect(status().isNotFound());
+        assertThat(exportJobs()).isZero();
     }
 
     @Test
     @DisplayName("Scenario 2: a professor of the course exports it and the CSV only has that course")
     void requestExport_professorOfTheCourse_returns202AndGeneratesOnlyThatCourse() throws Exception {
         // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
+                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
         String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"" + COURSE_A + "\"}";
 
         // WHEN
@@ -223,17 +244,41 @@ class ReportExportRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Scenario 2: a professor asking for a foreign course gets 403 and nothing is saved")
-    void requestExport_professorForeignCourse_returns403AndSavesNothing() throws Exception {
-        // GIVEN: PROFESSOR_A is not a member of course B (the mock answers false)
+    @DisplayName("Scenario 2: a professor asking for another organization's course gets 404")
+    void requestExport_professorForeignCourse_returns404AndSavesNothing() throws Exception {
+        // GIVEN
         String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"" + COURSE_B + "\"}";
 
         // WHEN
         ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
 
         // THEN
-        response.andExpect(status().isForbidden());
+        response.andExpect(status().isNotFound());
         assertThat(exportJobs()).isZero();
+    }
+
+    @Test
+    @DisplayName("An ADMIN of organization B cannot read or download an export job from organization A")
+    void getAndDownloadExportJob_otherOrganization_returnsNotFound() throws Exception {
+        // GIVEN
+        UUID jobOfA = insertCompletedJob(PROFESSOR_A, COURSE_A, OffsetDateTime.now(ZoneOffset.UTC).plusHours(1));
+
+        // WHEN
+        ResultActions summary = mockMvc.perform(asOrganization(get(EXPORTS_PATH + "/{id}", jobOfA),
+                "usr-admin-b", "ADMIN", ORGANIZATION_B));
+        ResultActions download = mockMvc.perform(asOrganization(get(EXPORTS_PATH + "/{id}/download", jobOfA),
+                "usr-admin-b", "ADMIN", ORGANIZATION_B));
+
+        // THEN
+        summary.andExpect(status().isNotFound());
+        download.andExpect(status().isNotFound());
+    }
+
+    private static MockHttpServletRequestBuilder asWithoutOrganization(MockHttpServletRequestBuilder request,
+            String userId, String roles) {
+        return request.header("X-Principal-Type", "user")
+                .header("X-User-Id", userId)
+                .header("X-User-Roles", roles);
     }
 
     @Test

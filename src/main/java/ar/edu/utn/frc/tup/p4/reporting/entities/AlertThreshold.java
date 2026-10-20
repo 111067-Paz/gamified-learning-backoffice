@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -53,6 +54,10 @@ public class AlertThreshold {
     @Column(name = "indicator", nullable = false, length = INDICATOR_LENGTH)
     private AlertIndicator indicator;
 
+    /** Organization whose alert policy this threshold configures. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+
     /** Course/cohort this threshold applies to, or null if it applies globally. */
     @Column(name = "course_id", length = COURSE_ID_LENGTH)
     private String courseId;
@@ -90,6 +95,9 @@ public class AlertThreshold {
      */
     @PrePersist
     void onPrePersist() {
+        if (organizationId == null) {
+            organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+        }
         if (id == null) {
             id = UUID.randomUUID();
         }
@@ -107,6 +115,5 @@ public class AlertThreshold {
     void onPreUpdate() {
         updatedAt = OffsetDateTime.now(ZoneOffset.UTC);
     }
+
 }
-
-

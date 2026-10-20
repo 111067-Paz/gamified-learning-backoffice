@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ReportTemplateRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
@@ -24,6 +27,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.util.List;
+import java.util.UUID;
 
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.nullValue;
@@ -61,11 +65,16 @@ class ReportTemplateEndpointsIntegrationTest {
 
     private static final String PROFESSOR_TWO = "usr-prof-2";
 
+    private static final UUID ORGANIZATION_ID = OrganizationContext.TUP_ORGANIZATION_ID;
+
     @Autowired
     private WebApplicationContext webApplicationContext;
 
     @Autowired
     private ReportTemplateRepository reportTemplateRepository;
+
+    @Autowired
+    private CourseOrganizationRepository courseOrganizationRepository;
 
     /** T02 membership: a mock answers false (fail-closed) unless a test says otherwise. */
     @MockitoBean
@@ -81,8 +90,11 @@ class ReportTemplateEndpointsIntegrationTest {
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
         reportTemplateRepository.deleteAll();
-        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ONE)).thenReturn(true);
-        when(teacherMembershipPort.isMember("C-1", PROFESSOR_TWO)).thenReturn(true);
+        courseOrganizationRepository.deleteAll();
+        registerCourse("C-1");
+        registerCourse("C-9");
+        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ONE, ORGANIZATION_ID.toString())).thenReturn(true);
+        when(teacherMembershipPort.isMember("C-1", PROFESSOR_TWO, ORGANIZATION_ID.toString())).thenReturn(true);
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String userId, String role) {
@@ -90,7 +102,15 @@ class ReportTemplateEndpointsIntegrationTest {
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
                 .header("X-User-Roles", role)
+                .header(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString())
                 .accept(MediaType.APPLICATION_JSON);
+    }
+
+    private void registerCourse(String courseId) {
+        CourseOrganization courseOrganization = new CourseOrganization();
+        courseOrganization.setCourseId(courseId);
+        courseOrganization.setOrganizationId(ORGANIZATION_ID);
+        courseOrganizationRepository.save(courseOrganization);
     }
 
     private static String body(String name, String course) {
@@ -130,7 +150,7 @@ class ReportTemplateEndpointsIntegrationTest {
         List<ReportTemplate> stored = reportTemplateRepository.findAll();
         assertEquals(1, stored.size());
         assertEquals(PROFESSOR_ONE, stored.get(0).getOwnerId());
-        verify(tenantContext).apply(ReportScope.ofCourse("C-1"));
+        verify(tenantContext).apply(ReportScope.forCourse("C-1", ORGANIZATION_ID));
     }
 
     private long latestId() {
@@ -170,7 +190,7 @@ class ReportTemplateEndpointsIntegrationTest {
     @DisplayName("A PROFESSOR cannot save a template for a course named ALL")
     void create_courseNamedAll_returns403() throws Exception {
         // GIVEN: T02 would even confirm the membership
-        when(teacherMembershipPort.isMember("ALL", PROFESSOR_ONE)).thenReturn(true);
+        when(teacherMembershipPort.isMember("ALL", PROFESSOR_ONE, ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN
         ResultActions result = mockMvc.perform(as(post(TEMPLATES_URL), PROFESSOR_ONE, "PROFESSOR")
@@ -182,9 +202,9 @@ class ReportTemplateEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("An ADMIN saves a template of the platform, with the platform scope")
-    void create_adminPlatformTemplate_returns201WithThePlatformScope() throws Exception {
-        // GIVEN: a template with no course
+    @DisplayName("An organization ADMIN saves an organization-wide template")
+    void create_adminOrganizationTemplate_returns201WithTheOrganizationScope() throws Exception {
+        // GIVEN: a template without a course that remains owned by the organization
 
         // WHEN
         ResultActions result = mockMvc.perform(as(post(TEMPLATES_URL), "usr-admin", "ADMIN")
@@ -192,7 +212,7 @@ class ReportTemplateEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isCreated()).andExpect(jsonPath("$.course_id").value(nullValue()));
-        verify(tenantContext).apply(ReportScope.all());
+        verify(tenantContext).apply(ReportScope.forOrganization(ORGANIZATION_ID));
     }
 
     @Test
@@ -406,7 +426,7 @@ class ReportTemplateEndpointsIntegrationTest {
     void delete_ownTemplateAfterLosingTheCourse_returns204() throws Exception {
         // GIVEN: the template was saved while the professor taught C-1, and then T02 stops confirming it
         long id = createAs(PROFESSOR_ONE, "PROFESSOR", "Old", "C-1");
-        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ONE)).thenReturn(false);
+        when(teacherMembershipPort.isMember("C-1", PROFESSOR_ONE, ORGANIZATION_ID.toString())).thenReturn(false);
 
         // WHEN
         ResultActions result = mockMvc.perform(as(delete(TEMPLATES_URL + "/" + id), PROFESSOR_ONE, "PROFESSOR"));

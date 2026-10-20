@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
@@ -9,17 +10,15 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ReportTemplateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
-// Deliberately not @Transactional: the course is authorized in the read-only
-// transaction of the guard, before the write, and each repository call has
-// its own. A template is configuration owned by one user, so changing it
-// needs no wider unit of work. Whose template it is, is decided by the
-// owner filter of every query: a template of someone else is not found.
 /**
  * Implementation of {@link ReportTemplateService}: private templates, bound
  * to their owner, with the course authorized before it is stored.
@@ -42,10 +41,14 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
      * {@inheritDoc}
      */
     @Override
+    @Transactional(readOnly = true)
     public List<ReportTemplateDto> list(String ownerId) {
         requireOwner(ownerId);
-        return reportTemplateRepository.findByOwnerIdOrderByFavoriteDescNameAscIdAsc(ownerId).stream()
-                .map(this::readable)
+        UUID organizationId = OrganizationContext.requireOrganizationId();
+        courseGuard.applyOrganizationScope();
+        return reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(
+                        organizationId, ownerId).stream()
+                .map(this::readableForCaller)
                 .flatMap(Optional::stream)
                 .toList();
     }
@@ -54,11 +57,14 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
      * {@inheritDoc}
      */
     @Override
+    @Transactional
     public ReportTemplateDto create(String ownerId, ReportTemplateDto request) {
         requireOwner(ownerId);
         ReportTemplateDto template = normalize(request);
         courseGuard.authorize(template.getCourseId());
-        ReportTemplate saved = reportTemplateRepository.save(reportTemplateMapper.toEntity(ownerId, template));
+        ReportTemplate entity = reportTemplateMapper.toEntity(ownerId, template);
+        entity.setOrganizationId(OrganizationContext.requireOrganizationId());
+        ReportTemplate saved = reportTemplateRepository.save(entity);
         return reportTemplateMapper.toDto(saved);
     }
 
@@ -66,9 +72,12 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
      * {@inheritDoc}
      */
     @Override
+    @Transactional
     public ReportTemplateDto update(String ownerId, Long id, ReportTemplateDto request) {
         requireOwner(ownerId);
-        ReportTemplate existing = findOwned(ownerId, id);
+        UUID organizationId = OrganizationContext.requireOrganizationId();
+        courseGuard.applyOrganizationScope();
+        ReportTemplate existing = findOwned(ownerId, id, organizationId);
         ReportTemplateDto template = normalize(request);
         courseGuard.authorize(template.getCourseId());
         reportTemplateMapper.apply(existing, template);
@@ -79,18 +88,24 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
      * {@inheritDoc}
      */
     @Override
+    @Transactional
     public void delete(String ownerId, Long id) {
         requireOwner(ownerId);
-        reportTemplateRepository.delete(findOwned(ownerId, id));
+        UUID organizationId = OrganizationContext.requireOrganizationId();
+        courseGuard.applyOrganizationScope();
+        reportTemplateRepository.delete(findOwned(ownerId, id, organizationId));
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
+    @Transactional
     public ReportTemplateDto updateFavorite(String ownerId, Long id, boolean favorite) {
         requireOwner(ownerId);
-        ReportTemplate existing = findOwned(ownerId, id);
+        UUID organizationId = OrganizationContext.requireOrganizationId();
+        courseGuard.applyOrganizationScope();
+        ReportTemplate existing = findOwned(ownerId, id, organizationId);
         existing.setFavorite(favorite);
         return reportTemplateMapper.toDto(reportTemplateRepository.save(existing));
     }
@@ -104,11 +119,14 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
      * @param template the saved template
      * @return its DTO, or nothing when its stored definition cannot be read
      */
-    private Optional<ReportTemplateDto> readable(ReportTemplate template) {
+    private Optional<ReportTemplateDto> readableForCaller(ReportTemplate template) {
         try {
+            courseGuard.authorize(template.getCourseId());
             return Optional.of(reportTemplateMapper.toDto(template));
         } catch (IllegalStateException e) {
             log.warn("Template {} is left out of the list: {}", template.getId(), e.getMessage());
+            return Optional.empty();
+        } catch (AccessDeniedException | ResponseStatusException e) {
             return Optional.empty();
         }
     }
@@ -125,23 +143,19 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     }
 
     /**
-     * Finds a template of the owner. It answers 404 both when it does not
-     * exist and when it is someone else's, so it never says which.
+     * Finds a template owned by the caller in the current organization.
      *
      * @param ownerId the caller
      * @param id template identifier
+     * @param organizationId organization identifier
      * @return the template
      */
-    private ReportTemplate findOwned(String ownerId, Long id) {
-        return reportTemplateRepository.findByIdAndOwnerId(id, ownerId)
+    private ReportTemplate findOwned(String ownerId, Long id, UUID organizationId) {
+        return reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(id, organizationId, ownerId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Template not found"));
     }
 
-    // The course lives in the template and in its configuration; both must
-    // name the same one, and the stored copies end up equal. The platform is
-    // null, never an empty text. Throws IllegalArgumentException when the
-    // request, the name or the configuration is missing, a course is blank,
-    // or the two courses differ.
+    // The template and configuration must name the same course.
     /**
      * Cleans the request: trims the name and reconciles the course.
      *

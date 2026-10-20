@@ -62,6 +62,10 @@ public class CsatKpiController {
                     description = "Forbidden - teacher not assigned to the course or insufficient role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
+                    responseCode = "404",
+                    description = "Not Found - the course is outside the active organization",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
@@ -78,16 +82,16 @@ public class CsatKpiController {
     }
 
     /**
-     * Returns the platform view of the CSAT KPIs.
+     * Returns the organization view of the CSAT KPIs from the legacy platform route.
      *
      * @return the consolidated first, then one entry per course sorted by id
      */
     @Operation(
-            summary = "Platform CSAT KPIs",
-            description = "Role: `ADMIN` only. The first entry is the consolidated, with course id `ALL`; "
-                    + "then one entry per course, sorted by course id and never ranked. Each course follows "
-                    + "the same visibility rules as the course view, and the consolidated adds only the "
-                    + "courses whose values are shown.")
+            summary = "Organization CSAT KPIs",
+            description = "Role: `ADMIN` with a trusted organization context. This legacy route is scoped "
+                    + "to that organization. The first entry is the consolidated, with course id `ALL`; then "
+                    + "one entry per course, sorted by course id and never ranked. Each course follows the "
+                    + "same visibility rules as the course view, and the consolidated adds only visible courses.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
@@ -96,6 +100,10 @@ public class CsatKpiController {
             @ApiResponse(
                     responseCode = "403",
                     description = "Forbidden - the caller is not an ADMIN",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Not Found - trusted organization context is missing",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",

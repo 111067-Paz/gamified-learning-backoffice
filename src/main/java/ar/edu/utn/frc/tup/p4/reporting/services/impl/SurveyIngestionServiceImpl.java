@@ -34,7 +34,7 @@ public class SurveyIngestionServiceImpl implements SurveyIngestionService {
         if (answered == null || answered.courseId() == null || answered.dimension() == null) {
             return;
         }
-        tenantContext.apply(ReportScope.all());
+        tenantContext.apply(ReportScope.forOrganization(answered.organizationId()));
         int affected = surveySummaryRepository.upsertAnswer(answered);
         if (affected == 0) {
             log.info("Survey answer ignored for closed survey courseId={} dimension={}",

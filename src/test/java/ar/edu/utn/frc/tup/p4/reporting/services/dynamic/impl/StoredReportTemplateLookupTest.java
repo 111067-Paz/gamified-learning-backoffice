@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.impl;
 
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportDimension;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
@@ -9,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.reporting.mappers.ReportTemplateMapper;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ReportTemplateRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -17,11 +19,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.io.IOException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -37,6 +43,8 @@ class StoredReportTemplateLookupTest {
 
     private static final String OWNER = "usr-prof-1";
 
+    private static final UUID OTHER_ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000002");
+
     private static final String STORED_DEFINITION = "{\"courseId\": \"c-101\", \"metrics\": [\"WEEKLY_ACTIVITY\"],"
             + " \"groupBy\": [\"COURSE\"], \"riskLevels\": [], \"from\": \"2026-09-01\", \"to\": \"2026-09-30\"}";
 
@@ -49,8 +57,16 @@ class StoredReportTemplateLookupTest {
 
     @BeforeEach
     void createLookup() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         // The real mapper: the adapter must read what the template store writes.
         lookup = new StoredReportTemplateLookup(reportTemplateRepository, new ReportTemplateMapper(objectMapper));
+    }
+
+    @AfterEach
+    void clearRequestContext() {
+        RequestContextHolder.resetRequestAttributes();
     }
 
     private ReportTemplate stored(String definition) throws IOException {
@@ -67,7 +83,8 @@ class StoredReportTemplateLookupTest {
     @DisplayName("findOwnedConfig - template of the caller: gives its stored definition, field by field")
     void findOwnedConfig_ownTemplate_returnsItsStoredDefinition() throws IOException {
         // GIVEN
-        when(reportTemplateRepository.findByIdAndOwnerId(TEMPLATE_ID, OWNER))
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
+                TEMPLATE_ID, OrganizationContext.TUP_ORGANIZATION_ID, OWNER))
                 .thenReturn(Optional.of(stored(STORED_DEFINITION)));
 
         // WHEN
@@ -87,8 +104,10 @@ class StoredReportTemplateLookupTest {
     @DisplayName("findOwnedConfig - template of someone else: empty, exactly like a missing one")
     void findOwnedConfig_templateOfAnotherOwner_isEmptyLikeAMissingOne() {
         // GIVEN: the store is only ever asked with the caller as the owner
-        when(reportTemplateRepository.findByIdAndOwnerId(TEMPLATE_ID, "usr-admin")).thenReturn(Optional.empty());
-        when(reportTemplateRepository.findByIdAndOwnerId(987L, "usr-admin")).thenReturn(Optional.empty());
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
+                TEMPLATE_ID, OrganizationContext.TUP_ORGANIZATION_ID, "usr-admin")).thenReturn(Optional.empty());
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
+                987L, OrganizationContext.TUP_ORGANIZATION_ID, "usr-admin")).thenReturn(Optional.empty());
 
         // WHEN
         Optional<ReportConfigDto> foreign = lookup.findOwnedConfig(TEMPLATE_ID, "usr-admin");
@@ -103,7 +122,8 @@ class StoredReportTemplateLookupTest {
     @DisplayName("findOwnedConfig - stored definition with a metric that left the allow-list: 422, never run")
     void findOwnedConfig_unreadableStoredDefinition_throwsUnprocessable() throws IOException {
         // GIVEN
-        when(reportTemplateRepository.findByIdAndOwnerId(TEMPLATE_ID, OWNER))
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
+                TEMPLATE_ID, OrganizationContext.TUP_ORGANIZATION_ID, OWNER))
                 .thenReturn(Optional.of(stored("{\"metrics\": [\"RETIRED_METRIC\"]}")));
 
         // WHEN
@@ -115,5 +135,22 @@ class StoredReportTemplateLookupTest {
         assertEquals("The saved template is no longer a valid report: its stored definition cannot be read",
                 thrown.getReason());
         assertInstanceOf(IllegalStateException.class, thrown.getCause());
+    }
+
+    @Test
+    @DisplayName("findOwnedConfig - a template outside the request organization is not found")
+    void findOwnedConfig_foreignOrganization_isEmpty() {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, OTHER_ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(TEMPLATE_ID, OTHER_ORGANIZATION_ID, OWNER))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        Optional<ReportConfigDto> found = lookup.findOwnedConfig(TEMPLATE_ID, OWNER);
+
+        // THEN
+        assertTrue(found.isEmpty());
     }
 }

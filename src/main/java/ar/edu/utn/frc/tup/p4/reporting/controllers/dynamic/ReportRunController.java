@@ -42,7 +42,8 @@ public class ReportRunController {
     @Operation(
             operationId = "runReport",
             summary = "Run a dynamic report",
-            description = "Roles: `ADMIN`, `PROFESSOR` (own courses only; the platform scope is for ADMIN). "
+            description = "Roles: `ADMIN` (active organization required), `PROFESSOR` (own courses only in the "
+                    + "active organization). The organization is taken from the trusted Gateway context. "
                     + "Send either `templateId` or `config`, never both. Rows are ordered by their dimensions, "
                     + "never by a metric. Without dates the period is the last 30 days; it may cover up to 180. "
                     + "Metrics that cannot be computed today come back in `unavailableMetrics`, without a column.")
@@ -66,7 +67,8 @@ public class ReportRunController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "404",
-                    description = "Not Found - the template does not exist or belongs to someone else",
+                    description = "Not Found - the course is outside the active organization, or the template "
+                            + "does not exist or belongs to someone else",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "422",

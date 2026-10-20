@@ -2,6 +2,10 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.reporting.exceptions.DeadLetterPublishException;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.JpaProcessedEventRegistry;
@@ -9,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +30,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
 
 /**
  * Checks, over a real transaction, that the dedup row and the handling commit
@@ -32,7 +38,8 @@ import static org.mockito.Mockito.doThrow;
  */
 @DataJpaTest
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({ChallengeEventConsumer.class, JpaProcessedEventRegistry.class,
+@Import({ChallengeEventConsumer.class, KafkaOrganizationResolver.class, CourseOrganizationGuard.class,
+        JpaProcessedEventRegistry.class,
         ChallengeEventConsumerTransactionTest.MapperConfig.class})
 class ChallengeEventConsumerTransactionTest {
 
@@ -61,6 +68,22 @@ class ChallengeEventConsumerTransactionTest {
     @Autowired
     private ProcessedEventRepository processedEventRepository;
 
+    @Autowired
+    private CourseOrganizationRepository courseOrganizationRepository;
+
+    @MockitoBean
+    private OrganizationStatusRepository organizationStatusRepository;
+
+    @BeforeEach
+    void seedCourseOwner() {
+        when(organizationStatusRepository.isActive(OrganizationContext.TUP_ORGANIZATION_ID))
+                .thenReturn(true);
+        CourseOrganization course = new CourseOrganization();
+        course.setCourseId("cur-1");
+        course.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+        courseOrganizationRepository.save(course);
+    }
+
     @MockitoBean
     private DeadLetterPublisher deadLetterPublisher;
 
@@ -73,6 +96,7 @@ class ChallengeEventConsumerTransactionTest {
     @AfterEach
     void cleanUp() {
         processedEventRepository.deleteAll();
+        courseOrganizationRepository.deleteAll();
     }
 
     private static ConsumerRecord<String, String> record(String value) {

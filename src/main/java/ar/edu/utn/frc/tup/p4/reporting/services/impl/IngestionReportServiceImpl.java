@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionHealthStatus;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
@@ -78,6 +79,19 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
      */
     @Override
     public List<SourceIngestionStatsDto> findAllSourceStats() {
+        OrganizationContext.requirePlatformContext();
+        return sourceStats();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public List<SourceIngestionStatsDto> findStatsForReport() {
+        return sourceStats();
+    }
+
+    private List<SourceIngestionStatsDto> sourceStats() {
         int thresholdMinutes = freshnessThresholdMinutes();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         Map<String, Long> eventsLastHour = ingestedEventRepository
@@ -99,6 +113,7 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     @Override
     @Transactional(readOnly = true)
     public List<IngestedEventDto> findLatestEvents(String sourceTeam, int limit) {
+        OrganizationContext.requirePlatformContext();
         if (limit < 1 || limit > MAX_EVENTS_LIMIT) {
             throw new IllegalArgumentException("limit debe estar entre 1 y " + MAX_EVENTS_LIMIT);
         }

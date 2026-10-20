@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobSummaryProjection;
@@ -12,6 +13,8 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
@@ -56,6 +59,12 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** Caller checks: authentication, ADMIN role and job ownership. */
     private final ExportAccessGuard accessGuard;
 
+    /** Applies organization row-level security to job metadata and files. */
+    private final TenantContext tenantContext;
+
+    /** Purges expired file content in a committed organization-scoped transaction. */
+    private final ExpiredExportContentPurger expiredExportContentPurger;
+
     /**
      * {@inheritDoc}
      */
@@ -67,6 +76,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         }
 
         final Authentication caller = accessGuard.currentCaller();
+        final UUID organizationId = OrganizationContext.requireOrganizationId();
         final String requesterId = caller.getName();
         final boolean isAdmin = accessGuard.isAdmin(caller);
         final String requesterRole = isAdmin ? "ADMIN" : "PROFESSOR";
@@ -80,7 +90,8 @@ public class ReportExportServiceImpl implements ReportExportService {
 
         validateScope(isAdmin, courseId);
 
-        final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId);
+        tenantContext.apply(ReportScope.forOrganization(organizationId));
+        final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId, organizationId);
         final ExportJob savedJob = exportJobRepository.save(job);
 
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -103,7 +114,10 @@ public class ReportExportServiceImpl implements ReportExportService {
     @Override
     @Transactional
     public ExportJobResponseDto getExportJob(final UUID jobId) {
-        final ExportJobSummaryProjection summary = exportJobRepository.findSummaryById(jobId)
+        final UUID organizationId = OrganizationContext.requireOrganizationId();
+        tenantContext.apply(ReportScope.forOrganization(organizationId));
+        final ExportJobSummaryProjection summary = exportJobRepository.findSummaryByIdAndOrganizationId(
+                        jobId, organizationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
         accessGuard.checkJobAccess(summary.getRequesterId(), accessGuard.currentCaller());
         checkAndApplyProjectionExpiration(summary);
@@ -117,12 +131,14 @@ public class ReportExportServiceImpl implements ReportExportService {
     @Override
     @Transactional
     public ExportDownloadDto downloadExport(final UUID jobId) {
-        final ExportJob job = exportJobRepository.findById(jobId)
+        final UUID organizationId = OrganizationContext.requireOrganizationId();
+        tenantContext.apply(ReportScope.forOrganization(organizationId));
+        final ExportJob job = exportJobRepository.findByIdAndOrganizationId(jobId, organizationId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
         accessGuard.checkJobAccess(job.getRequesterId(), accessGuard.currentCaller());
 
         if (job.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))) {
-            exportJobRepository.purgeExpiredJobContent(job.getId());
+            expiredExportContentPurger.purge(job.getId(), organizationId);
             throw new ResponseStatusException(HttpStatus.GONE, "Export download link has expired");
         }
 
@@ -148,7 +164,8 @@ public class ReportExportServiceImpl implements ReportExportService {
     private ExportJob buildInitialJob(final ExportRequestDto request,
                                       final String requesterId,
                                       final String requesterRole,
-                                      final String courseId) {
+                                      final String courseId,
+                                      final UUID organizationId) {
         final ExportFormat format = request.getFormat() != null ? request.getFormat() : ExportFormat.CSV;
         final UUID jobId = UUID.randomUUID();
         final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
@@ -159,6 +176,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         job.setId(jobId);
         job.setRequesterId(requesterId);
         job.setRequesterRole(requesterRole);
+        job.setOrganizationId(organizationId);
         job.setCourseId(courseId);
         job.setExportType(request.getExportType());
         job.setFormat(format);

@@ -43,9 +43,12 @@ public class ChallengeSettler {
         StudentChallengeOutcome current = settled.containsKey(key)
                 ? settled.get(key)
                 : studentChallengeOutcomeRepository.findById(key).orElse(null);
+        if (current != null && !summary.getOrganizationId().equals(current.getOrganizationId())) {
+            return;
+        }
         if (current == null) {
             settled.put(key, new StudentChallengeOutcome(key.getCourseId(), key.getStudentId(),
-                    key.getChallengeId(), status, outcome.completedAt()));
+                    summary.getOrganizationId(), key.getChallengeId(), status, outcome.completedAt()));
             if (status == ChallengeOutcomeStatus.APPROVED) {
                 summary.setChallengesPassed(summary.getChallengesPassed() + 1);
             } else {

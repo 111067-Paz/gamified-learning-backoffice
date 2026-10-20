@@ -86,6 +86,7 @@ public class AlertEvaluationEngine {
         final Alert newAlert = new Alert();
         newAlert.setThreshold(threshold);
         newAlert.setIndicator(threshold.getIndicator());
+        newAlert.setOrganizationId(threshold.getOrganizationId());
         newAlert.setCourseId(targetCourseId);
         newAlert.setCurrentValue(metricValue);
         newAlert.setStatus(AlertStatus.ACTIVE);
