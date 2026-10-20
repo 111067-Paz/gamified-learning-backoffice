@@ -166,7 +166,7 @@ public class IdentityAuditClientImplTest {
         AuditQueryDto query = AuditQueryDto.builder()
                 .resource("PAR-01")
                 .actorId("usr-admin")
-                .eventType("ParameterChanged")
+                .eventType(List.of("ParameterChanged"))
                 .from(Instant.parse("2026-09-01T00:00:00Z"))
                 .to(Instant.parse("2026-09-30T23:59:59Z"))
                 .limit(10)
