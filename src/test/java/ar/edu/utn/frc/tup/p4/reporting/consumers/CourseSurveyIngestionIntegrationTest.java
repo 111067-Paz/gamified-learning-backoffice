@@ -1,0 +1,235 @@
+package ar.edu.utn.frc.tup.p4.reporting.consumers;
+
+import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
+import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
+import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
+import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+/**
+ * Cross-testing of teammate's S3-32 (HU25) against a real PostgreSQL: a
+ * SURVEY_SUBMITTED of courses.events goes through the consumer, its
+ * deduplication and the native upsert of the course summary in one
+ * transaction. The unit tests mock each of those steps.
+ */
+@Tag("integration")
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
+@DisplayName("S3-32 survey ingestion through courses.events (cross-testing teammate)")
+class CourseSurveyIngestionIntegrationTest {
+
+    /** Real PostgreSQL instance, same image as the project compose. */
+    @Container
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
+
+    private static final String TOPIC = "courses.events";
+
+    private static final String EVENT_TYPE = "SURVEY_SUBMITTED";
+
+    /** Name the course consumer registers its processed events under. */
+    private static final String CONSUMER = "courses-lifecycle-consumer";
+
+    private static final String SOURCE_TEAM = "T02";
+
+    private static final String PRODUCER = "tema-02-courses-service";
+
+    @MockitoBean
+    private DeadLetterPublisher deadLetterPublisher;
+
+    @MockitoSpyBean
+    private SurveyIngestionProperties surveyIngestionProperties;
+
+    private final CourseEventConsumer courseEventConsumer;
+
+    private final SurveySummaryRepository surveySummaryRepository;
+
+    private final ProcessedEventRepository processedEventRepository;
+
+    private final IngestionCounterRepository counterRepository;
+
+    private long offset;
+
+    CourseSurveyIngestionIntegrationTest(CourseEventConsumer courseEventConsumer,
+                                         SurveySummaryRepository surveySummaryRepository,
+                                         ProcessedEventRepository processedEventRepository,
+                                         IngestionCounterRepository counterRepository) {
+        this.courseEventConsumer = courseEventConsumer;
+        this.surveySummaryRepository = surveySummaryRepository;
+        this.processedEventRepository = processedEventRepository;
+        this.counterRepository = counterRepository;
+    }
+
+    @DynamicPropertySource
+    static void registerPostgres(DynamicPropertyRegistry registry) {
+        ReportingPostgresTestProperties.register(registry, POSTGRES);
+        registry.add("reporting.projection.enabled", () -> "false");
+        registry.add("reporting.ingestion.t02-survey-enabled", () -> "true");
+    }
+
+    /** The container is shared: counters of earlier tests must not leak in. */
+    @BeforeEach
+    void cleanCounters() {
+        counterRepository.deleteAll();
+    }
+
+    private static String newCourse() {
+        return "CURS-IT-" + UUID.randomUUID();
+    }
+
+    private static String envelope(String eventId, String payloadJson) {
+        return "{"
+                + "\"event_id\":\"" + eventId + "\","
+                + "\"event_type\":\"" + EVENT_TYPE + "\","
+                + "\"event_version\":1,"
+                + "\"timestamp\":\"2026-10-19T15:00:00Z\","
+                + "\"producer\":\"" + PRODUCER + "\","
+                + "\"payload\":" + payloadJson
+                + "}";
+    }
+
+    private static String answer(String course, String stars) {
+        return "{\"course_id\":\"" + course + "\",\"dimension\":\"COURSE\",\"stars\":" + stars + "}";
+    }
+
+    private void consume(String course, String value) {
+        offset++;
+        courseEventConsumer.onCourseEvent(new ConsumerRecord<>(TOPIC, 0, offset, course, value));
+    }
+
+    private Optional<SurveySummary> summaryOf(String course) {
+        return surveySummaryRepository.findByCourseIdAndDimension(course, SurveyDimension.COURSE);
+    }
+
+    private IngestionCounter counter() {
+        return counterRepository.findById(SOURCE_TEAM).orElseThrow();
+    }
+
+    @Test
+    @DisplayName("A valid answer adds one star to its course summary and marks the event processed")
+    void onCourseEvent_validAnswer_addsItToTheCourseSummary() {
+        // GIVEN
+        String course = newCourse();
+        String eventId = UUID.randomUUID().toString();
+
+        // WHEN
+        consume(course, envelope(eventId, answer(course, "4")));
+
+        // THEN
+        SurveySummary summary = summaryOf(course).orElseThrow();
+        assertThat(summary.getFourStars()).isEqualTo(1);
+        assertThat(summary.getFiveStars()).isZero();
+        assertThat(summary.getAbstentions()).isZero();
+        assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isTrue();
+        assertThat(counter().getEventsProcessed()).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("Answers of the same course add up in one summary row")
+    void onCourseEvent_twoAnswers_addUpInOneRow() {
+        // GIVEN
+        String course = newCourse();
+
+        // WHEN
+        consume(course, envelope(UUID.randomUUID().toString(), answer(course, "5")));
+        consume(course, envelope(UUID.randomUUID().toString(), answer(course, "5")));
+
+        // THEN
+        assertThat(summaryOf(course).orElseThrow().getFiveStars()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("A redelivered event id is counted once")
+    void onCourseEvent_sameEventIdTwice_countsTheAnswerOnce() {
+        // GIVEN
+        String course = newCourse();
+        String value = envelope(UUID.randomUUID().toString(), answer(course, "5"));
+        consume(course, value);
+
+        // WHEN
+        consume(course, value);
+
+        // THEN
+        assertThat(summaryOf(course).orElseThrow().getFiveStars()).isEqualTo(1);
+        assertThat(counter().getEventsProcessed()).isEqualTo(1L);
+        assertThat(counter().getDuplicatesDiscarded()).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("An abstention is counted apart from the stars")
+    void onCourseEvent_abstention_countsAnAbstention() {
+        // GIVEN
+        String course = newCourse();
+        String abstention = "{\"course_id\":\"" + course + "\",\"dimension\":\"COURSE\",\"abstention\":true}";
+
+        // WHEN
+        consume(course, envelope(UUID.randomUUID().toString(), abstention));
+
+        // THEN
+        SurveySummary summary = summaryOf(course).orElseThrow();
+        assertThat(summary.getAbstentions()).isEqualTo(1);
+        assertThat(summary.getFiveStars()).isZero();
+    }
+
+    @Test
+    @DisplayName("Stars out of 1..5 go to the dead letter topic and store nothing")
+    void onCourseEvent_starsOutOfRange_deadLettersWithoutStoring() {
+        // GIVEN
+        String course = newCourse();
+        String value = envelope(UUID.randomUUID().toString(), answer(course, "7"));
+
+        // WHEN
+        consume(course, value);
+
+        // THEN
+        verify(deadLetterPublisher).publish(TOPIC, course, value, "unparseable SURVEY_SUBMITTED payload");
+        assertThat(summaryOf(course)).isEmpty();
+        assertThat(counter().getDeadLettered()).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("With the T02 flag off an answer is acknowledged but stores nothing")
+    void onCourseEvent_flagOff_storesNothing() {
+        // GIVEN
+        doReturn(false).when(surveyIngestionProperties).isT02SurveyEnabled();
+        String course = newCourse();
+        String eventId = UUID.randomUUID().toString();
+
+        // WHEN
+        consume(course, envelope(eventId, answer(course, "5")));
+
+        // THEN
+        assertThat(summaryOf(course)).isEmpty();
+        assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isTrue();
+        verify(deadLetterPublisher, never()).publish(anyString(), anyString(), anyString(), anyString());
+    }
+}
