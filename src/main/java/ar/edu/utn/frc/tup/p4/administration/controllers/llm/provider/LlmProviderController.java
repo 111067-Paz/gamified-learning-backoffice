@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.provider;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.configs.PlatformResource;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.CreateProviderCredentialRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.DiscoveredModelDto;
@@ -10,7 +11,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseD
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
-import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -25,7 +26,6 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -80,7 +80,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/providers")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<List<ProviderSummaryDto>> listProviders() {
         List<ProviderSummaryDto> providers = providerService.getProviders();
         return ResponseEntity.ok(providers);
@@ -114,7 +114,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/provider-credentials")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<List<ProviderCredentialSummaryDto>> listCredentials() {
         List<ProviderCredentialSummaryDto> credentials = providerService.getCredentials();
         return ResponseEntity.ok(credentials);
@@ -155,7 +155,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/provider-credentials")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<ProviderCredentialSummaryDto> createCredential(
             @Valid @RequestBody CreateProviderCredentialRequestDto request) {
         ProviderCredentialSummaryDto created = providerService.createCredential(request);
@@ -195,7 +195,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @DeleteMapping("/provider-credentials/{credentialId}")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<Void> disableCredential(
             @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId) {
         providerService.disableCredential(credentialId);
@@ -235,7 +235,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/provider-credentials/{credentialId}/discover-models")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<List<DiscoveredModelDto>> discoverModels(
             @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId) {
         List<DiscoveredModelDto> models = providerService.discoverModels(credentialId);
@@ -276,7 +276,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/provider-credentials/{credentialId}/test-model")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<TestModelResponseDto> testModel(
             @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId,
             @Valid @RequestBody TestModelRequestDto request) {

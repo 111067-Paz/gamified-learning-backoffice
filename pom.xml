@@ -115,6 +115,18 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
+        <!--    Person permissions (Identity authz-starter). It is not published in a Maven
+                repository yet: install it locally from tpi-users with
+                ./mvnw -f authz-starter/pom.xml install    -->
+        <dependency>
+            <groupId>ar.edu.utn.frc.tup.p4</groupId>
+            <artifactId>authz-starter</artifactId>
+            <version>0.1.0-SNAPSHOT</version>
+        </dependency>
+        <dependency>
+            <groupId>org.aspectj</groupId>
+            <artifactId>aspectjweaver</artifactId>
+        </dependency>
         <!--    Wires the real security filter chain into MockMvc (US-03 T5)    -->
         <dependency>
             <groupId>org.springframework.security</groupId>

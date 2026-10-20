@@ -1,9 +1,15 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -14,7 +20,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -66,7 +71,7 @@ public class IngestionReportController {
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasRole('ADMIN')")
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {"ADMIN"})
     @GetMapping("/health/freshness")
     public List<SourceIngestionStatsDto> findFreshness() {
         return ingestionStatsQuery.findAllSourceStats();
@@ -97,7 +102,7 @@ public class IngestionReportController {
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasRole('ADMIN')")
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {"ADMIN"})
     @GetMapping("/ingestion/events")
     public List<IngestedEventDto> findLatestEvents(
             @Parameter(description = "Source team filter; omit to return all teams", example = "T03")

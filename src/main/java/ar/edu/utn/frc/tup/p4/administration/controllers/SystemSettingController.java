@@ -1,11 +1,12 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.configs.PlatformResource;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.UpdateSystemSettingRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
-import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -109,7 +110,7 @@ public class SystemSettingController {
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.SETTINGS_WRITE, legacyRoles = {"ADMIN"})
     @PutMapping("/{key}")
     public SystemSettingResponseDto update(
             @Parameter(description = "Setting key (SYS-XX)", example = "SYS-03")

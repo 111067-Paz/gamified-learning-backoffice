@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.CourseParameterService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
-import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -62,7 +61,7 @@ public class CourseParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/course-defaults")
-    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
+    @PreAuthorize("@parameterReadAuthorization.allowed()")
     public List<CourseParameterDefaultDto> getCourseDefaults() {
         return courseParameterService.getCourseDefaults();
     }
@@ -85,7 +84,7 @@ public class CourseParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/course-defaults/{key}")
-    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
+    @PreAuthorize("@parameterReadAuthorization.allowed()")
     public CourseParameterDefaultDto getCourseDefault(
             @Parameter(description = KEY_DESCRIPTION, example = "PAR-12")
             @PathVariable("key") String key) {
@@ -114,7 +113,7 @@ public class CourseParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/{key}/validate")
-    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
+    @PreAuthorize("@parameterReadAuthorization.allowed()")
     public ValidationResult validate(
             @Parameter(description = KEY_DESCRIPTION, example = "PAR-12")
             @PathVariable("key") String key,

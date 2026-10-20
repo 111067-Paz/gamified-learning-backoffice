@@ -1,7 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
-import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateFavoriteRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportTemplateService;
@@ -17,7 +18,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -71,7 +71,7 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/templates")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
     public ResponseEntity<List<ReportTemplateDto>> list(@Parameter(hidden = true) final Principal principal) {
         return ResponseEntity.ok(reportTemplateService.list(principal.getName()));
     }
@@ -104,7 +104,7 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/templates")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"})
     public ResponseEntity<ReportTemplateDto> create(
             @Valid @RequestBody final ReportTemplateDto request,
             @Parameter(hidden = true) final Principal principal,
@@ -145,7 +145,7 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PutMapping("/templates/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"})
     public ResponseEntity<ReportTemplateDto> update(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Valid @RequestBody final ReportTemplateDto request,
@@ -176,7 +176,7 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @DeleteMapping("/templates/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"})
     public ResponseEntity<Void> delete(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Parameter(hidden = true) final Principal principal) {
@@ -214,7 +214,7 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PatchMapping("/templates/{id}/favorite")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
     public ResponseEntity<ReportTemplateDto> updateFavorite(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Valid @RequestBody final ReportTemplateFavoriteRequestDto request,

@@ -1,7 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
-import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertThresholdService;
@@ -16,7 +17,6 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -77,7 +77,7 @@ public class AlertThresholdController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<AlertThresholdResponseDto> createThreshold(
             @Valid @RequestBody final AlertThresholdRequestDto request) {
         final AlertThresholdResponseDto response = alertThresholdService.createThreshold(request);
@@ -100,7 +100,7 @@ public class AlertThresholdController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
     public List<AlertThresholdResponseDto> getThresholds(
             @RequestParam(value = "courseId", required = false) final String courseId) {
         return alertThresholdService.getThresholds(courseId);
@@ -123,7 +123,7 @@ public class AlertThresholdController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
     public AlertThresholdResponseDto getThresholdById(@PathVariable final UUID id) {
         return alertThresholdService.getThresholdById(id);
     }
@@ -148,7 +148,7 @@ public class AlertThresholdController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PutMapping("/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
     public AlertThresholdResponseDto updateThreshold(
             @PathVariable final UUID id,
             @Valid @RequestBody final AlertThresholdRequestDto request) {
@@ -171,7 +171,7 @@ public class AlertThresholdController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @DeleteMapping("/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<Void> deleteThreshold(@PathVariable final UUID id) {
         alertThresholdService.deleteThreshold(id);
         return ResponseEntity.noContent().build();
