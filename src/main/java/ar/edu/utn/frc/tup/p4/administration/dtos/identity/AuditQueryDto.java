@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.identity;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -10,6 +11,7 @@ import lombok.NoArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Query filters of the T01 audit history. Every field is optional; the
@@ -35,9 +37,15 @@ public class AuditQueryDto {
     @Schema(description = "Identifier of the actor who ran the operation")
     private String actorId;
 
-    /** Event type to filter by. */
-    @Schema(description = "Event type to filter by", example = "PARAMETER_CHANGED")
-    private String eventType;
+    /**
+     * Event types to filter by, any of them matches (S3-14). The parameter
+     * can be repeated or carry the values separated by commas.
+     */
+    @ArraySchema(
+            arraySchema = @Schema(description = "Event types to filter by, any of them matches; repeat the "
+                    + "parameter or separate the values with commas"),
+            schema = @Schema(example = "PARAMETER_CHANGED"))
+    private List<String> eventType;
 
     /** Lower bound of the time range. */
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)

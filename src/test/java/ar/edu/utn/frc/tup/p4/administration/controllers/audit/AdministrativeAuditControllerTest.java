@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -106,10 +107,52 @@ class AdministrativeAuditControllerTest {
         return AuditPageDto.builder().items(List.of(entry)).total(1L).nextOffset(null).build();
     }
 
+    private AuditPageDto beforeAndAfterPage() {
+        AuditEntryDto changed = AuditEntryDto.builder()
+                .eventId("evt-2")
+                .eventType("PARAMETER_CHANGED")
+                .entityType("GLOBAL_PARAMETER")
+                .entityKey("PAR-12")
+                .summaryLabel("Vidas del alumno")
+                .oldValue(Map.of("initial_lives", 3, "max_lives", 3))
+                .newValue(Map.of("initial_lives", 5, "max_lives", 5))
+                .build();
+        AuditEntryDto created = AuditEntryDto.builder()
+                .eventId("evt-1")
+                .eventType("PARAMETER_CHANGED")
+                .entityType("GLOBAL_PARAMETER")
+                .entityKey("PAR-13")
+                .summaryLabel("PAR-13")
+                .newValue(10)
+                .build();
+        return AuditPageDto.builder().items(List.of(changed, created)).total(2L).nextOffset(null).build();
+    }
+
     private AuditQueryDto capturedQuery() {
         ArgumentCaptor<AuditQueryDto> captor = ArgumentCaptor.forClass(AuditQueryDto.class);
         verify(auditQueryService).findAuditEvents(captor.capture());
         return captor.getValue();
+    }
+
+    @Test
+    @DisplayName("GET audit writes the entity and the Before / After values in snake_case, keeping the value keys")
+    void findAuditEvents_entryWithBeforeAndAfter_writesTheWireShape() throws Exception {
+        // GIVEN
+        when(auditQueryService.findAuditEvents(any(AuditQueryDto.class))).thenReturn(beforeAndAfterPage());
+
+        // WHEN
+        ResultActions result = mockMvc.perform(getAuditAs("ADMIN"));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].entity_type").value("GLOBAL_PARAMETER"))
+                .andExpect(jsonPath("$.items[0].entity_key").value("PAR-12"))
+                .andExpect(jsonPath("$.items[0].summary_label").value("Vidas del alumno"))
+                .andExpect(jsonPath("$.items[0].old_value.initial_lives").value(3))
+                .andExpect(jsonPath("$.items[0].new_value.max_lives").value(5))
+                .andExpect(jsonPath("$.items[1].old_value").value(nullValue()))
+                .andExpect(jsonPath("$.items[1].new_value").value(10))
+                .andExpect(jsonPath("$.items[0].entityType").doesNotExist());
     }
 
     @Test
@@ -138,11 +181,44 @@ class AdministrativeAuditControllerTest {
         AuditQueryDto query = capturedQuery();
         assertEquals("PAR-13", query.getResource());
         assertEquals(ADMIN_ID, query.getActorId());
-        assertEquals("PARAMETER_CHANGED", query.getEventType());
+        assertEquals(List.of("PARAMETER_CHANGED"), query.getEventType());
         assertEquals(Instant.parse("2026-09-26T00:00:00Z"), query.getFrom());
         assertEquals(Instant.parse("2026-09-27T23:59:59Z"), query.getTo());
         assertEquals(20, query.getLimit());
         assertEquals(40, query.getOffset());
+    }
+
+    @Test
+    @DisplayName("GET audit binds a repeated eventType to every type, in order")
+    void findAuditEvents_repeatedEventType_bindsEveryType() throws Exception {
+        // GIVEN
+        when(auditQueryService.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
+        MockHttpServletRequestBuilder request = getAuditAs("ADMIN")
+                .param("eventType", "PARAMETER_CHANGED")
+                .param("eventType", "PARAMETER_DEFINITION_CREATED");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isOk());
+        assertEquals(List.of("PARAMETER_CHANGED", "PARAMETER_DEFINITION_CREATED"), capturedQuery().getEventType());
+    }
+
+    @Test
+    @DisplayName("GET audit splits a comma separated eventType, as the front sends it today")
+    void findAuditEvents_commaSeparatedEventType_splitsTheTypes() throws Exception {
+        // GIVEN
+        when(auditQueryService.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
+        MockHttpServletRequestBuilder request = getAuditAs("ADMIN")
+                .param("eventType", "PARAMETER_CHANGED,ADMIN_ASSIGNED");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isOk());
+        assertEquals(List.of("PARAMETER_CHANGED", "ADMIN_ASSIGNED"), capturedQuery().getEventType());
     }
 
     @Test
