@@ -3,8 +3,10 @@ package ar.edu.utn.frc.tup.p4.administration.mappers;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditEntityTypes;
 import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
@@ -23,12 +25,14 @@ public class AuditEntryMapper {
     public static final String SOURCE = "backoffice-service";
 
     /**
-     * Maps one history row to the PARAMETER_CHANGED entry the front reads.
+     * Maps a history row to its PARAMETER_CHANGED entry (S3-13).
      *
-     * @param row version of a global parameter; {@code updatedAt} is read as UTC
-     * @return the audit entry of that version, or null for a null row
+     * @param row version of a parameter; updatedAt is read as UTC
+     * @param previous version right before row, or null for the first
+     * @param parameterName parameter name; the key is shown when blank
+     * @return the entry with its value before and after, null for null
      */
-    public AuditEntryDto toEntry(GlobalParameterHistory row) {
+    public AuditEntryDto toEntry(GlobalParameterHistory row, GlobalParameterHistory previous, String parameterName) {
         if (row == null) {
             return null;
         }
@@ -45,6 +49,11 @@ public class AuditEntryMapper {
                 .actorId(row.getUpdatedBy())
                 .source(SOURCE)
                 .payload(payload)
+                .entityType(AuditEntityTypes.GLOBAL_PARAMETER)
+                .entityKey(row.getParamKey())
+                .summaryLabel(StringUtils.hasText(parameterName) ? parameterName : row.getParamKey())
+                .oldValue(previous == null ? null : previous.getValue())
+                .newValue(row.getValue())
                 .build();
     }
 }
