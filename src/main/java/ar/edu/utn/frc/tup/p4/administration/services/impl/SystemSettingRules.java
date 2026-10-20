@@ -213,36 +213,44 @@ final class SystemSettingRules {
 
     private static List<String> extractDomainStrings(String key, Object value) {
         if (value instanceof Collection<?> collection) {
-            List<String> list = new ArrayList<>();
-            for (Object item : collection) {
-                if (!(item instanceof String text) || text.isBlank()) {
-                    throw new InvalidParameterValueException(VALUE_FOR + key
-                            + " must be a list of non-blank domain names");
-                }
-                list.add(text);
-            }
-            return list;
+            return domainsOfCollection(key, collection);
         }
         if (value instanceof String text) {
-            if (text.isBlank()) {
-                throw new InvalidParameterValueException(VALUE_FOR + key + " must not be blank");
-            }
-            String trimmed = text.trim();
-            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-                String inner = trimmed.substring(1, trimmed.length() - 1).trim();
-                if (inner.isEmpty()) {
-                    return List.of();
-                }
-                return Arrays.stream(inner.split(","))
-                        .map(s -> s.trim().replaceAll("^\"|\"$", ""))
-                        .toList();
-            }
-            return Arrays.stream(trimmed.split(","))
-                    .map(String::trim)
-                    .toList();
+            return domainsOfText(key, text);
         }
         throw new InvalidParameterValueException(VALUE_FOR + key
                 + " must be a domain name or a list of domain names");
+    }
+
+    private static List<String> domainsOfCollection(String key, Collection<?> collection) {
+        List<String> list = new ArrayList<>();
+        for (Object item : collection) {
+            if (!(item instanceof String text) || text.isBlank()) {
+                throw new InvalidParameterValueException(VALUE_FOR + key
+                        + " must be a list of non-blank domain names");
+            }
+            list.add(text);
+        }
+        return list;
+    }
+
+    private static List<String> domainsOfText(String key, String text) {
+        if (text.isBlank()) {
+            throw new InvalidParameterValueException(VALUE_FOR + key + " must not be blank");
+        }
+        String trimmed = text.trim();
+        if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+            String inner = trimmed.substring(1, trimmed.length() - 1).trim();
+            if (inner.isEmpty()) {
+                return List.of();
+            }
+            return Arrays.stream(inner.split(","))
+                    .map(s -> s.trim().replaceAll("^\"|\"$", ""))
+                    .toList();
+        }
+        return Arrays.stream(trimmed.split(","))
+                .map(String::trim)
+                .toList();
     }
 
     private static String requireText(String key, Object value) {
