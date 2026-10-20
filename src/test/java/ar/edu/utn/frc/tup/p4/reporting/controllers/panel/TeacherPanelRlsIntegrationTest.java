@@ -39,9 +39,11 @@ import org.testcontainers.utility.DockerImageName;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -119,6 +121,7 @@ class TeacherPanelRlsIntegrationTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
+        jdbcTemplate.update("DELETE FROM reporting.student_lives_balance");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
         insertStudent(COURSE_A, "a-green", 8, 2, "GREEN");
@@ -182,6 +185,27 @@ class TeacherPanelRlsIntegrationTest {
                 .andExpect(jsonPath("$.lives_config.initial_lives").value(initialLives))
                 .andExpect(jsonPath("$.lives_config.max_lives").value(maxLives))
                 .andExpect(jsonPath("$.lives_config.source").value("GLOBAL"));
+    }
+
+    @Test
+    @DisplayName("Each student carries its current lives (V47), read by the RLS role; no row means null lives")
+    void getTeacherPanel_professorOfTheCourse_carriesTheLivesOfItsStudents() throws Exception {
+        // GIVEN: a seed in A, nothing for a-red, and lives in B that must not leak
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        jdbcTemplate.update("INSERT INTO reporting.student_lives_balance "
+                + "(course_id, student_id, current_lives, source, as_of, last_event_id) VALUES "
+                + "(?, 'a-green', 5, 'SEED', now(), NULL), (?, 'b-green', 2, 'EVENT', now(), 'e-b')",
+                COURSE_A, COURSE_B);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A));
+
+        // THEN: 5 is above the 3 hearts of PAR-12 and is kept; the seed is off, so a-red stays null
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.students.length()").value(2))
+                .andExpect(jsonPath("$.students[?(@.student_id == 'a-green')].current_lives").value(5))
+                .andExpect(jsonPath("$.students[?(@.student_id == 'a-red')].current_lives").value(contains(nullValue())))
+                .andExpect(jsonPath("$.students[?(@.student_id == 'a-red')].lives_exhausted").value(0));
     }
 
     @Test

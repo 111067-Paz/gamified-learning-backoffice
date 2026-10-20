@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.reporting.services.lives.StudentLivesEventProjection;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -21,6 +22,7 @@ class FlaggedSourceConsumersTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withBean(RawEnvelopeIngestor.class, () -> mock(RawEnvelopeIngestor.class))
+            .withBean(StudentLivesEventProjection.class, () -> mock(StudentLivesEventProjection.class))
             .withUserConfiguration(EconomyTransactionConsumer.class, RoadmapEventConsumer.class,
                     LlmEventConsumer.class);
 
@@ -97,18 +99,19 @@ class FlaggedSourceConsumersTest {
     }
 
     @Test
-    @DisplayName("The T08 listener delegates with its topic and consumer name")
-    void onEconomyTransaction_delegatesWithT08() {
+    @DisplayName("The T08 listener delegates with its topic, consumer name and the lives projection")
+    void onEconomyTransaction_delegatesWithT08AndLivesProjection() {
         // GIVEN
         RawEnvelopeIngestor ingestor = mock(RawEnvelopeIngestor.class);
+        StudentLivesEventProjection projection = mock(StudentLivesEventProjection.class);
         ConsumerRecord<String, String> record = new ConsumerRecord<>("accounting.events", 0, 0L, "k", "{}");
 
         // WHEN
-        new EconomyTransactionConsumer(ingestor).onEconomyTransaction(record);
+        new EconomyTransactionConsumer(ingestor, projection).onEconomyTransaction(record);
 
         // THEN
         verify(ingestor).ingest(record, EconomyTransactionConsumer.SOURCE_TEAM,
-                EconomyTransactionConsumer.CONSUMER_NAME);
+                EconomyTransactionConsumer.CONSUMER_NAME, projection);
     }
 
     @Test

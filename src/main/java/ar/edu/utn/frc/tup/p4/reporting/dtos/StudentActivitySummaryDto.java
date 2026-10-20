@@ -68,4 +68,11 @@ public class StudentActivitySummaryDto {
     /** Previous risk classification level before the last computation. */
     @JsonProperty("previous_risk_level")
     private RiskLevel previousRiskLevel;
+
+    /**
+     * Lives the student has now in T08 (V47); null without data. May exceed
+     * max_lives of PAR-12. Only the teacher panel fills it.
+     */
+    @JsonProperty("current_lives")
+    private Integer currentLives;
 }

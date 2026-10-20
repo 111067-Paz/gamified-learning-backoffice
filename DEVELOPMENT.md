@@ -241,14 +241,15 @@ Todos los procesos programados comparten un pool de hilos: el publicador del out
 |---|---|---|---|
 | `spring.task.scheduling.pool.size` | `SCHEDULING_POOL_SIZE` | `5` | Hilos del scheduler: uno por proceso programado. Si se agrega un proceso, subir este valor **y** el pool de conexiones |
 | `spring.task.scheduling.shutdown.await-termination` / `-period` | — | `true` / `30s` | Al apagar, la corrida en curso (un lote del proyector, una publicación del outbox) termina en vez de cortarse |
-| `spring.datasource.hikari.maximum-pool-size` | `DB_POOL_MAX_SIZE` | `30` | Conexiones a PostgreSQL, también en el perfil `prod` |
+| `spring.datasource.hikari.maximum-pool-size` | `DB_POOL_MAX_SIZE` | `32` | Conexiones a PostgreSQL, también en el perfil `prod` |
 
 **Pool de conexiones.** Cada hilo en segundo plano puede tener una conexión tomada al mismo tiempo mientras corre su transacción:
 - uno por proceso programado (`@Scheduled`, hoy 5);
 - los workers de exportación de HU09 (`AsyncConfig`, hasta 8);
-- uno por consumidor de Kafka (`@KafkaListener`, cada uno con un solo hilo: hoy `ChallengeEventConsumer`, `CourseEventConsumer`, `ReferenceConfigConsumer`, `EconomyTransactionConsumer` y `RoadmapEventConsumer`, 5 contando los que están detrás de un flag).
+- los 2 hilos de la siembra de vidas de T08 (`LivesSeedExecutorConfig`, `lives-seed-*`);
+- uno por consumidor de Kafka (`@KafkaListener`, cada uno con un solo hilo: hoy `ChallengeEventConsumer`, `CourseEventConsumer`, `ReferenceConfigConsumer`, `EconomyTransactionConsumer`, `LlmEventConsumer` y `RoadmapEventConsumer`, 6 contando los que están detrás de un flag).
 
-Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + consumidores de Kafka + 10 para HTTP** (hoy 5 + 8 + 5 + 10 = 28, por eso 30). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
+Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + hilos de la siembra de vidas + consumidores de Kafka + 10 para HTTP** (hoy 5 + 8 + 2 + 6 + 10 = 31, por eso 32). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
 
 **Apagado.** Docker espera 10 segundos por defecto antes de matar el contenedor. Los dos compose del repo le dan 40 (`stop_grace_period: 40s`) para que entren los 30 de espera del scheduler: el local (`.compose/docker-compose.yml`) y el del despliegue en la plataforma (`.tpi/platform/docker-compose.yml`, servicio `app`). Este último sale de la plantilla de la plataforma: **al sincronizarla con una versión nueva hay que conservar esa línea.** Si se despliega con otra herramienta, darle al menos esos 40 segundos.
 
@@ -324,6 +325,51 @@ El panel docente (`GET .../reports/courses/{courseId}/teacher`) devuelve `lives_
 | `T02_COURSE_CONFIG_SCOPE` | `course.cohort-configuration.read` | Scope del token (asumido) |
 
 Usa además `T02_BASE_PATH`, `T02_AUDIENCE`, los timeouts y los reintentos de la tabla anterior.
+
+### Vidas actuales de cada alumno desde T08 (HU24, C3-03, V47)
+
+El panel docente agrega a cada alumno `current_lives` (aditivo: `lives_exhausted` y `lives_config` no cambian). Es `null` cuando no hay dato, y el front sigue mostrando "veces agotadas". Puede superar `max_lives` del `PAR-12` (si se bajó el máximo, T08 conserva las vidas de más) y se muestra tal cual.
+
+**`reserved_lives` no se expone.** T08 lo devuelve en `lives-availability`, pero los eventos `LIFE_*` no lo traen: quedaría en `null` después de cualquier movimiento, y en las siembras con horas de atraso. Mostrarlo sería engañoso. Si el panel necesita marcar un intento abierto, hay que pedirle a T08 un dato de reserva que se mantenga por evento.
+
+Salen del read model `reporting.student_lives_balance` (V47, misma RLS por curso que el resto del panel; V43 a V45 son de PAR-27, SYS-07 y los formatos de export, y V46 queda para las alertas manuales). Se llena por dos caminos, como recomendó T08:
+
+- **Eventos** (`INGESTION_T08_ENABLED=true`): `EconomyTransactionConsumer` proyecta `LIFE_CREDITED` y `LIFE_DEBITED` de `accounting.events` en la misma transacción en que guarda el evento crudo. Copia `current_lives` (el saldo **después** del movimiento; nunca suma deltas) y deduplica por `eventId`.
+  - Un evento con `course_id` / `student_id` fuera de `[A-Za-z0-9_-]{1,64}` (o `course_id = ALL` en cualquier combinación de mayúsculas), sin `current_lives` entero JSON ≥ 0, sin `timestamp` o con `timestamp` más de 5 minutos en el futuro va al DLT **antes** de reservar su `eventId`. Ese evento inválido tampoco se guarda en crudo: `ingested_event` es único por `topic + event_id` y bloquearía al corregido, y el DLT conserva el registro original.
+  - **Esos rechazos van a `accounting.events.DLT`, que es de T08.** El Backoffice no publica en `accounting.events`, así que reinyectar un evento corregido (con el mismo `eventId`, que queda libre) solo lo puede hacer T08. Cuando aparezcan, hay que avisarles con el `eventId` y el motivo: timestamp adelantado, id fuera de patrón o `current_lives` inválido.
+  - El resto de los tipos de `accounting.events` se guarda crudo como antes.
+- **Siembra por REST en segundo plano** (`REPORTING_T08_LIVES_ENABLED=true`): el panel lee los saldos guardados en una sola consulta, después de validar el acceso y con la transacción del reporte cerrada, y responde con eso. Los alumnos sin fila, o con una fila vencida, se entregan a una siembra **asíncrona**:
+  - Corre en el bean `livesSeedTaskExecutor` (`ThreadPoolTaskExecutor` de Spring: 2 hilos daemon `lives-seed-*` y 20 trabajos en espera, constantes; los 2 hilos entran en la cuenta de `spring.datasource.hikari.maximum-pool-size`). Con la cola llena el trabajo se descarta con un `warn`; con el executor apagado, con un `info`. Hay un solo trabajo en vuelo por curso.
+  - El panel no suma latencia ni retiene conexión mientras se llama a T08 (con Open Session In View el request conserva su conexión hasta terminar, por eso la llamada no puede ir en el hilo del request). Lo sembrado se ve en el próximo refresco del panel (cada 60 s).
+  - El trabajo hereda el MDC del request del panel (`X-Request-Id` y `traceparent`) y **solo** la observación activa (no el `SecurityContext` del docente: la siembra actúa como servicio). La llamada a T08 lleva el mismo `X-Request-Id` y queda en la misma traza que el panel.
+  - Cada trabajo pide `GET /api/accounting/courses/{courseId}/accounts/{studentId}/lives-availability` (variables de plantilla) para hasta `REPORTING_T08_LIVES_MAX_SEEDS` alumnos con ids válidos. Un id fuera del patrón se descarta sin pedirlo ni guardarlo. El orden es: primero los que no tienen fila, después las filas vencidas más viejas y al final los **sospechosos** del curso (ver abajo).
+  - **Cuándo se vuelve a pedir:** `SEED` y `LOOKUP_FAILED` a las `REPORTING_T08_LIVES_RESEED_AFTER` (6 h); `NO_ACCOUNT` a los `REPORTING_T08_LIVES_NO_ACCOUNT_RETRY_AFTER` (10 min). Las filas `EVENT` nunca.
+  - **404:** solo es `NO_ACCOUNT` si el cuerpo es el `ErrorApi` de T08 con `code = ACCOUNTING_ACCOUNT_NOT_FOUND` (o `ACCOUNTING_ACCOUNT_PROVISIONING`, la cuenta todavía se está creando). Cualquier otro 404 (`ROUTE_NOT_FOUND`, cuerpo vacío o que no es JSON, como el del Gateway) es falla de servicio.
+  - **Fallas de un alumno** (400, 409, 422, o un 200 sin `current_lives` entero): se guarda `LOOKUP_FAILED` para ese alumno y el trabajo sigue con los demás. Si el alumno ya tenía un `SEED`, conserva sus vidas y solo se mueve el `as_of` (cuándo se lo vuelve a pedir).
+  - **Fallas de servicio** (5xx, timeout o error de red, 403, 429, un 401 que sigue después de renovar el token una vez, otro 404, token no disponible; **solo el 401 renueva el token**). La regla final:
+    - Si la falla es de la primera llamada que cuenta en el trabajo, o es la segunda seguida, T08 está caído: el trabajo se corta, ese curso no se vuelve a sembrar durante `REPORTING_T08_LIVES_FAILURE_BACKOFF` (5 min) con un solo `WARN` por ventana, y los alumnos que fallaron se suman (unión, no reemplazo) a los **sospechosos** del curso. Si eran dos seguidas, la primera no se guarda como `LOOKUP_FAILED`.
+    - Una falla aislada después de una respuesta buena se guarda como `LOOKUP_FAILED` de ese alumno y el trabajo sigue.
+    - Los sospechosos van al final de la cola. Si un sospechoso vuelve a fallar, se guarda como `LOOKUP_FAILED` y **no cuenta** ni como primera llamada ni como seguida: ya tuvo su segunda oportunidad. Una respuesta que no sea falla de servicio lo saca de los sospechosos.
+    - Resultado: con uno, dos o tres alumnos malos, al cabo de unas pocas corridas (una pausa por alumno malo como mucho) todos tienen fila, los demás quedan sembrados, las filas vencidas se vuelven a pedir aunque haya malos, y un alumno malo solo no genera un `WARN` cada 5 minutos.
+  - Los logs del cliente llevan solo el status o la clase de la excepción: nunca el cuerpo de T08 ni la URL con los ids.
+- **Quién gana:** una siembra (`SEED`, `NO_ACCOUNT`, `LOOKUP_FAILED`) **nunca** pisa una fila `EVENT`, y entre ellas solo pisa datos más viejos. Un evento siempre pisa una fila que no sea `EVENT`, sin mirar `as_of`. Entre eventos gana el de `timestamp` mayor o igual (orden de la partición, key `studentId:courseId`). Solo las filas `EVENT` tienen `last_event_id` (CHECK de V47).
+- **Escritura de una corrida:** las respuestas se validan antes de escribir (ids, vidas ≥ 0), así que una fila inválida se descarta y no revierte las demás.
+- **Peor caso real:** un trabajo hace como máximo `REPORTING_T08_LIVES_MAX_SEEDS` llamadas secuenciales de hasta `T08_CONNECT_TIMEOUT_MS + T08_READ_TIMEOUT_MS` (2,5 s) cada una: unos 25 s si T08 responde lento pero bien, y uno o dos timeouts si se cae (primera llamada o dos seguidas). Como mucho 2 cursos a la vez y 20 en espera, todo fuera del request. Una cohorte de 30 alumnos necesita unos 3 refrescos para quedar sembrada.
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `INGESTION_T08_ENABLED` | `false` | Consume `accounting.events`; con él, los eventos de vidas mantienen el saldo |
+| `REPORTING_T08_LIVES_ENABLED` | `false` | Siembra en segundo plano desde T08. Apagado, nunca se llama a T08 |
+| `REPORTING_T08_LIVES_MAX_SEEDS` | `10` | Alumnos pedidos por trabajo |
+| `REPORTING_T08_LIVES_RESEED_AFTER` | `6h` | Edad a la que se vuelve a pedir una fila `SEED` o `LOOKUP_FAILED`. Sin los eventos prendidos conviene bajarla |
+| `REPORTING_T08_LIVES_NO_ACCOUNT_RETRY_AFTER` | `10m` | Edad a la que se vuelve a pedir una fila `NO_ACCOUNT` |
+| `REPORTING_T08_LIVES_FAILURE_BACKOFF` | `5m` | Pausa de un curso cuando T08 se cae |
+| `T08_LIVES_PATH` | `/courses/{courseId}/accounts/{studentId}/lives-availability` | Ruta relativa a `T08_BASE_PATH` (`/api/accounting`) |
+| `T08_LIVES_SCOPE` | `accounting.account.read` | Scope del token (audience `T08_AUDIENCE`, `accounting-service`) |
+| `T08_CONNECT_TIMEOUT_MS` / `T08_READ_TIMEOUT_MS` | `1000` / `1500` | Timeouts de cada llamada |
+| `T08_MAX_READ_ATTEMPTS` / `T08_RETRY_BACKOFF_MS` | `1` / `200` | Un solo intento: el reintento es el próximo trabajo |
+
+El scope `accounting.account.read` ya está en los `needs` de `tpi-integration.yml`; falta el PR al registro de `tpi-system-compose` para que Identidad emita el token (sin eso T08 responde 403: falla de servicio y el panel sale sin vidas). Con `REPORTING_T08_LIVES_ENABLED=true` y sin el secreto del cliente de servicio, el arranque falla. **Hoy no se puede encender desde los composes:** ni `INGESTION_T08_ENABLED` ni `REPORTING_T08_LIVES_ENABLED` (ni las demás `REPORTING_T08_LIVES_*` / `T08_*`) están en el bloque `environment` de `.compose/docker-compose.yml` ni de `.tpi/platform/docker-compose.yml` (archivos compartidos). Hay que sumarlas ahí antes de prenderlas en un entorno.
 
 ---
 
