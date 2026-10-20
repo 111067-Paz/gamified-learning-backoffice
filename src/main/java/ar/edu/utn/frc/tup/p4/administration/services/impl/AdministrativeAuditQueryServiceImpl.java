@@ -48,7 +48,12 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     /** Page size when the query does not set one. */
     static final int DEFAULT_LIMIT = 50;
 
-    /** Author of the rows a migration seeded: a seed is no one's action. */
+    /**
+     * Author of the rows a migration seeded: a seed is no one's action. Every
+     * migration that seeds a definition must keep writing created_by =
+     * 'SYSTEM_SEED' (docs/Contracts/CONTRATOS.md §4), or its version 1 would
+     * show as a creation.
+     */
     static final String SEED_AUTHOR = "SYSTEM_SEED";
 
     /** Version a parameter gets when it is created. */
@@ -92,7 +97,7 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
         int offset = normalizeOffset(effectiveQuery.getOffset());
         Page<GlobalParameterHistory> page = historyRepository.findAll(
                 filtersOf(effectiveQuery, changes, creations), new OffsetLimitRequest(offset, limit, NEWEST_FIRST));
-        List<AuditEntryDto> items = toEntries(page.getContent());
+        List<AuditEntryDto> items = toEntries(page.getContent(), changes, creations);
         long nextOffset = (long) offset + items.size();
         return AuditPageDto.builder()
                 .items(items)
@@ -118,30 +123,35 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     }
 
     /**
-     * Maps the rows of one page with the value before each change, the name
-     * of its parameter and its definition. Three queries per page at most.
+     * Maps a page with the previous values, names and definitions it needs.
      *
      * @param rows history rows of the page
+     * @param changes whether the page may hold changes
+     * @param creations whether the page may hold creations
      * @return one entry per row, in the same order
      */
-    private List<AuditEntryDto> toEntries(List<GlobalParameterHistory> rows) {
+    private List<AuditEntryDto> toEntries(List<GlobalParameterHistory> rows, boolean changes, boolean creations) {
         if (rows.isEmpty()) {
             return List.of();
         }
         Set<String> keys = rows.stream().map(GlobalParameterHistory::getParamKey).collect(Collectors.toSet());
-        List<UUID> rowIds = rows.stream().map(GlobalParameterHistory::getId).toList();
-        Map<String, List<GlobalParameterHistory>> priorByKey = historyRepository.findPreviousVersionsOf(rowIds)
-                .stream()
-                .collect(Collectors.groupingBy(GlobalParameterHistory::getParamKey));
+        Map<String, List<GlobalParameterHistory>> priorByKey = new HashMap<>();
         // Not Collectors.toMap: a parameter without name must not fail the page.
         Map<String, String> names = new HashMap<>();
-        for (GlobalParameter parameter : parameterRepository.findByParamKeyIn(keys)) {
-            names.put(parameter.getParamKey(), parameter.getName());
+        if (changes) {
+            List<UUID> rowIds = rows.stream().map(GlobalParameterHistory::getId).toList();
+            priorByKey.putAll(historyRepository.findPreviousVersionsOf(rowIds).stream()
+                    .collect(Collectors.groupingBy(GlobalParameterHistory::getParamKey)));
+            for (GlobalParameter parameter : parameterRepository.findByParamKeyIn(keys)) {
+                names.put(parameter.getParamKey(), parameter.getName());
+            }
         }
         Map<String, ParameterDefinition> created = new HashMap<>();
-        for (ParameterDefinition definition : definitionRepository.findAllById(keys)) {
-            if (!SEED_AUTHOR.equals(definition.getCreatedBy())) {
-                created.put(definition.getParamKey(), definition);
+        if (creations) {
+            for (ParameterDefinition definition : definitionRepository.findAllById(keys)) {
+                if (!SEED_AUTHOR.equals(definition.getCreatedBy())) {
+                    created.put(definition.getParamKey(), definition);
+                }
             }
         }
         return rows.stream()
@@ -167,7 +177,7 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     }
 
     /**
-     * Rows that are the creation of a definition, as `isCreation` tells it,
+     * Rows that are the creation of a definition, as {@link #isCreation} tells it,
      * so the event type filter can keep them or leave them out.
      *
      * @return version 1 of the definitions no migration seeded

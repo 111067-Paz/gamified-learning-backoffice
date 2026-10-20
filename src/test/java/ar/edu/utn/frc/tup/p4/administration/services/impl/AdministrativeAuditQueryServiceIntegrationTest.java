@@ -198,6 +198,7 @@ class AdministrativeAuditQueryServiceIntegrationTest {
         assertThat(page.getTotal()).isEqualTo(4L);
         assertThat(page.getNextOffset()).isEqualTo(3);
     }
+
     private void define(String key, String author) {
         definitionRepository.saveAndFlush(ParameterDefinition.builder()
                 .paramKey(key)

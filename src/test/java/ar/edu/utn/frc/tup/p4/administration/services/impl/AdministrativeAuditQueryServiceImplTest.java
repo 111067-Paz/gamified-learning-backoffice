@@ -149,6 +149,38 @@ class AdministrativeAuditQueryServiceImplTest {
         capturedPageable();
     }
 
+    @Test
+    @DisplayName("findAuditEvents with only PARAMETER_CHANGED does not read the definitions")
+    void findAuditEvents_onlyChanges_skipsTheDefinitionLookup() {
+        // GIVEN
+        givenHistory(List.of(row()), 1);
+        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_CHANGED")).build();
+
+        // WHEN
+        service.findAuditEvents(query);
+
+        // THEN
+        verify(definitionRepository, never()).findAllById(any());
+        verify(historyRepository).findPreviousVersionsOf(any());
+        verify(parameterRepository).findByParamKeyIn(any());
+    }
+
+    @Test
+    @DisplayName("findAuditEvents with only PARAMETER_DEFINITION_CREATED does not read previous versions or names")
+    void findAuditEvents_onlyCreations_skipsThePreviousVersionAndNameLookups() {
+        // GIVEN
+        givenHistory(List.of(row()), 1);
+        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_DEFINITION_CREATED")).build();
+
+        // WHEN
+        service.findAuditEvents(query);
+
+        // THEN
+        verify(definitionRepository).findAllById(any());
+        verify(historyRepository, never()).findPreviousVersionsOf(any());
+        verify(parameterRepository, never()).findByParamKeyIn(any());
+    }
+
     @SuppressWarnings("unchecked")
     private Pageable capturedPageable() {
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
