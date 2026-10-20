@@ -1,12 +1,16 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.ingestion;
 
+import ar.edu.utn.frc.tup.p4.reporting.services.challengeformat.ChallengeField;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,6 +36,24 @@ class EventCourseResolverTest {
 
         // THEN
         assertThat(courseId).isEqualTo(COHORT);
+    }
+
+    @ParameterizedTest(name = "reads the course from the parser pointer {0}")
+    @MethodSource("challengeCoursePointers")
+    @DisplayName("courseIdOf reads every pointer ChallengeField.COURSE declares, so the two lists never drift")
+    void courseIdOf_courseUnderAChallengeFieldPointer_returnsIt(String pointer) {
+        // GIVEN
+        String payload = "{\"" + pointer.substring(1) + "\": \"" + COHORT + "\"}";
+
+        // WHEN
+        String courseId = resolver.courseIdOf(payload);
+
+        // THEN
+        assertThat(courseId).isEqualTo(COHORT);
+    }
+
+    static Stream<String> challengeCoursePointers() {
+        return ChallengeField.COURSE.paths(true).stream();
     }
 
     @Test
@@ -60,8 +82,11 @@ class EventCourseResolverTest {
     })
     @DisplayName("courseIdOf answers null, without failing, when there is no usable course")
     void courseIdOf_noUsableCourse_returnsNull(String payload) {
-        // GIVEN / WHEN
-        String courseId = resolver.courseIdOf(payload);
+        // GIVEN a stored payload without a usable course (the parameter)
+        String stored = payload;
+
+        // WHEN
+        String courseId = resolver.courseIdOf(stored);
 
         // THEN
         assertThat(courseId).isNull();
@@ -71,8 +96,11 @@ class EventCourseResolverTest {
     @NullAndEmptySource
     @DisplayName("courseIdOf answers null for an event stored without payload")
     void courseIdOf_noPayload_returnsNull(String payload) {
-        // GIVEN / WHEN
-        String courseId = resolver.courseIdOf(payload);
+        // GIVEN an event stored with a null or empty payload (the parameter)
+        String stored = payload;
+
+        // WHEN
+        String courseId = resolver.courseIdOf(stored);
 
         // THEN
         assertThat(courseId).isNull();

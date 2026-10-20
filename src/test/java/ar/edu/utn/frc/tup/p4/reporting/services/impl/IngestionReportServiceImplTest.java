@@ -504,26 +504,38 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("An event without course is listed as a platform event, and an unreadable one too")
-    void findLatestEvents_eventsWithoutCourse_areListedAsPlatform() {
+    @DisplayName("An event without course is listed as a platform event")
+    void findLatestEvents_eventWithoutCourse_isListedAsPlatform() {
         // GIVEN
         IngestedEvent noCourse = new IngestedEvent();
         noCourse.setEventId("evt-2");
         noCourse.setPayload("{\"model\":\"gpt\"}");
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50)))
+                .thenReturn(List.of(noCourse));
+
+        // WHEN
+        IngestedEventDto dto = service.findLatestEvents(null, 50).get(0);
+
+        // THEN
+        assertNull(dto.getCourseId());
+        assertEquals(IngestionScope.PLATFORM, dto.getScope());
+    }
+
+    @Test
+    @DisplayName("An event whose payload cannot be read is listed as a platform event, without failing")
+    void findLatestEvents_unreadablePayload_isListedAsPlatform() {
+        // GIVEN
         IngestedEvent unreadable = new IngestedEvent();
         unreadable.setEventId("evt-3");
         unreadable.setPayload("{not json");
         when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50)))
-                .thenReturn(List.of(noCourse, unreadable));
+                .thenReturn(List.of(unreadable));
 
         // WHEN
-        List<IngestedEventDto> events = service.findLatestEvents(null, 50);
+        IngestedEventDto dto = service.findLatestEvents(null, 50).get(0);
 
         // THEN
-        assertEquals(2, events.size());
-        for (IngestedEventDto dto : events) {
-            assertNull(dto.getCourseId());
-            assertEquals(IngestionScope.PLATFORM, dto.getScope());
-        }
+        assertNull(dto.getCourseId());
+        assertEquals(IngestionScope.PLATFORM, dto.getScope());
     }
 }
