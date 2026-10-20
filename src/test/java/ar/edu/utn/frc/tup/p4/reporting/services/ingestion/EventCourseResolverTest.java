@@ -69,12 +69,26 @@ class EventCourseResolverTest {
         assertThat(courseId).isEqualTo(COHORT);
     }
 
+    @Test
+    @DisplayName("courseIdOf prefers the cohort over a course code, as the course projections do")
+    void courseIdOf_cohortAndCourseCode_prefersTheCohort() {
+        // GIVEN
+        String payload = "{\"course_id\": \"COH-2026-2W2\", \"course_cohort_id\": \"" + COHORT + "\"}";
+
+        // WHEN
+        String courseId = resolver.courseIdOf(payload);
+
+        // THEN
+        assertThat(courseId).isEqualTo(COHORT);
+    }
+
     @ParameterizedTest(name = "payload {0} is a platform event")
     @ValueSource(strings = {
         "{\"student_id\": \"stu-1\"}",
         "{\"id_course\": null}",
         "{\"id_course\": \"   \"}",
         "{\"id_course\": {\"id\": \"x\"}}",
+        "{\"id_course\": true}",
         "[\"id_course\"]",
         "\"id_course\"",
         "{not json",
