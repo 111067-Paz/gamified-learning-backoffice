@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
@@ -18,6 +20,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -66,6 +69,9 @@ class ReportDatasetFormatterTest {
     @Mock
     private ExportNameResolver nameResolver;
 
+    @Mock
+    private GlobalParameterHistoryRepository parameterHistoryRepository;
+
     private ReportEngineProperties engineProperties;
 
     private ReportDatasetFormatter formatter;
@@ -73,7 +79,7 @@ class ReportDatasetFormatterTest {
     @BeforeEach
     void setUp() {
         engineProperties = new ReportEngineProperties();
-        formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver);
+        formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver, parameterHistoryRepository);
     }
 
     @Test
@@ -104,6 +110,75 @@ class ReportDatasetFormatterTest {
 
         // THEN
         assertEquals(METRIC_HEADERS, headers);
+    }
+
+    @Test
+    @DisplayName("getHeaders for PARAMETERS_AUDIT returns the audit columns")
+    void getHeaders_parametersAudit_returnsAuditColumns() {
+        // GIVEN / WHEN
+        List<String> headers = formatter.getHeaders(ExportType.PARAMETERS_AUDIT);
+
+        // THEN
+        assertEquals(List.of("Clave", "Versión", "Valor", "Motivo", "Modificado por", "Fecha"), headers);
+    }
+
+    @Test
+    @DisplayName("getHeaders for AI_CONSUMPTION_METRICS returns AI metric columns")
+    void getHeaders_aiConsumptionMetrics_returnsAiMetricColumns() {
+        // GIVEN / WHEN
+        List<String> headers = formatter.getHeaders(ExportType.AI_CONSUMPTION_METRICS);
+
+        // THEN
+        assertEquals(List.of("Métrica", "Ámbito", "Valor", "Generado el"), headers);
+    }
+
+    @Test
+    @DisplayName("getHeaders for STUDENTS_AT_RISK returns risk columns")
+    void getHeaders_studentsAtRisk_returnsRiskColumns() {
+        // GIVEN / WHEN
+        List<String> headers = formatter.getHeaders(ExportType.STUDENTS_AT_RISK);
+
+        // THEN
+        assertEquals(10, headers.size());
+        assertEquals("Alumno", headers.get(0));
+        assertEquals("Nivel de riesgo", headers.get(2));
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT returns mapped history rows")
+    void getRows_parametersAudit_returnsHistoryRows() {
+        // GIVEN
+        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
+                .paramKey("PAR-12")
+                .version(1)
+                .value("{\"initial_lives\":3}")
+                .reason("Initial seed")
+                .updatedBy("admin@utn.edu.ar")
+                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
+                .build();
+        when(parameterHistoryRepository.findAll()).thenReturn(List.of(h1));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        assertEquals(1, rows.size());
+        assertEquals("PAR-12", rows.get(0).get(0));
+        assertEquals("1", rows.get(0).get(1));
+        assertEquals("{\"initial_lives\":3}", rows.get(0).get(2));
+        assertEquals("Initial seed", rows.get(0).get(3));
+    }
+
+    @Test
+    @DisplayName("getRows for AI_CONSUMPTION_METRICS returns AI consumption row")
+    void getRows_aiConsumptionMetrics_returnsSummaryRow() {
+        // GIVEN / WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.AI_CONSUMPTION_METRICS, null, GENERATED_AT);
+
+        // THEN
+        assertEquals(1, rows.size());
+        assertEquals("Consumo total estimado LLM", rows.get(0).get(0));
+        assertEquals("Todos los cursos", rows.get(0).get(1));
     }
 
     @Test

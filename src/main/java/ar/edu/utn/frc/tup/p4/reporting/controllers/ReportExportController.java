@@ -143,7 +143,7 @@ public class ReportExportController {
                     description = "Gone - export download link has expired (24h limit)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @GetMapping(value = "/{id}/download", produces = "text/csv")
+    @GetMapping("/{id}/download")
     @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
     public ResponseEntity<byte[]> downloadExport(
             @Parameter(description = "Export job UUID", required = true)

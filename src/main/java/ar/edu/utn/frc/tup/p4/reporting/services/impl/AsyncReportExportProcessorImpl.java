@@ -4,12 +4,15 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExcelStreamGenerator;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
+import ar.edu.utn.frc.tup.p4.reporting.services.PdfStreamGenerator;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +46,12 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     /** Generator for RFC 4180 compliant CSV buffers. */
     private final CsvStreamGenerator csvStreamGenerator;
+
+    /** Generator for PDF buffers. */
+    private final PdfStreamGenerator pdfStreamGenerator;
+
+    /** Generator for Excel XLSX buffers. */
+    private final ExcelStreamGenerator excelStreamGenerator;
 
     /** Helper formatter for report datasets into tabular rows. */
     private final ReportDatasetFormatter datasetFormatter;
@@ -85,21 +94,22 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         }
 
         try {
-            // 2. Read the rows under the job's scope; build the CSV outside transactions
+            // 2. Read the rows under the job's scope; build the file bytes outside transactions
             final OffsetDateTime generatedAt = OffsetDateTime.now(ZoneOffset.UTC);
             final String timestamp = generatedAt.format(FILE_TS_FORMATTER);
             final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
             final List<List<String>> rows = readRows(job, generatedAt);
 
-            final byte[] csvBytes = csvStreamGenerator.generateCsvBytes(headers, rows);
+            final byte[] fileBytes = generateFileBytes(job.getFormat(), headers, rows);
             final String courseLabel = job.getCourseId() != null
                     ? datasetFormatter.getCourseFileLabel(job.getCourseId()) : "";
-            final String fileName = ExportFileNames.fileName(job.getExportType(), courseLabel, timestamp);
+            final String fileName = ExportFileNames.fileName(job.getExportType(), job.getFormat(),
+                    courseLabel, timestamp);
 
             // 3. Atomically persist completed status, binary content, and domain outbox event
             tx.executeWithoutResult(status -> {
                 final ExportJob completedJob = exportJobRepository.findById(jobId).orElse(job);
-                completedJob.setFileContent(csvBytes);
+                completedJob.setFileContent(fileBytes);
                 completedJob.setFileName(fileName);
                 completedJob.setStatus(ExportStatus.COMPLETED);
                 completedJob.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
@@ -121,6 +131,17 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 log.error("Failed to persist FAILED status for export job {}", jobId, persistenceEx);
             }
         }
+    }
+
+    private byte[] generateFileBytes(final ExportFormat format,
+                                     final List<String> headers,
+                                     final List<List<String>> rows) {
+        final ExportFormat targetFormat = format != null ? format : ExportFormat.CSV;
+        return switch (targetFormat) {
+            case CSV -> csvStreamGenerator.generateCsvBytes(headers, rows);
+            case PDF -> pdfStreamGenerator.generatePdfBytes(headers, rows);
+            case XLSX -> excelStreamGenerator.generateExcelBytes(headers, rows);
+        };
     }
 
     // This thread has no request: the scope comes from the job, authorized

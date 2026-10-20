@@ -41,6 +41,12 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** CSV Content-Type with UTF-8 character encoding. */
     private static final String CSV_CONTENT_TYPE = "text/csv; charset=UTF-8";
 
+    /** PDF Content-Type. */
+    private static final String PDF_CONTENT_TYPE = "application/pdf";
+
+    /** XLSX Content-Type. */
+    private static final String XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
 
@@ -132,9 +138,20 @@ public class ReportExportServiceImpl implements ReportExportService {
 
         return ExportDownloadDto.builder()
                 .fileName(job.getFileName())
-                .contentType(CSV_CONTENT_TYPE)
+                .contentType(resolveContentType(job.getFormat()))
                 .content(job.getFileContent())
                 .build();
+    }
+
+    private String resolveContentType(final ExportFormat format) {
+        if (format == null) {
+            return CSV_CONTENT_TYPE;
+        }
+        return switch (format) {
+            case CSV -> CSV_CONTENT_TYPE;
+            case PDF -> PDF_CONTENT_TYPE;
+            case XLSX -> XLSX_CONTENT_TYPE;
+        };
     }
 
     private void validateScope(final boolean isAdmin, final String courseId) {

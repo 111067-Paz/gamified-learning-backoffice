@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
@@ -60,13 +61,16 @@ class ExportCsvSanitizationTest {
     @Mock
     private ExportNameResolver nameResolver;
 
+    @Mock
+    private GlobalParameterHistoryRepository parameterHistoryRepository;
+
     private ReportDatasetFormatter formatter;
 
     private final CsvStreamGeneratorImpl generator = new CsvStreamGeneratorImpl();
 
     @BeforeEach
     void setUp() {
-        formatter = new ReportDatasetFormatter(cohortSummaryQuery, new ReportEngineProperties(), nameResolver);
+        formatter = new ReportDatasetFormatter(cohortSummaryQuery, new ReportEngineProperties(), nameResolver, parameterHistoryRepository);
     }
 
     @Test

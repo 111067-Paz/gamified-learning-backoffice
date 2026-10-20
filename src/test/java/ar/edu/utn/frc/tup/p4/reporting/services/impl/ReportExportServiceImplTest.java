@@ -250,6 +250,48 @@ class ReportExportServiceImplTest {
     }
 
     @Test
+    @DisplayName("downloadExport returns application/pdf content type for PDF jobs")
+    void downloadExport_pdfFormat_returnsPdfContentType() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = createMockJob(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
+        job.setFormat(ExportFormat.PDF);
+        job.setFileName("test.pdf");
+        job.setFileContent("%PDF-1.4".getBytes(StandardCharsets.UTF_8));
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+
+        // WHEN
+        ExportDownloadDto download = reportExportService.downloadExport(jobId);
+
+        // THEN
+        assertNotNull(download);
+        assertEquals("test.pdf", download.getFileName());
+        assertEquals("application/pdf", download.getContentType());
+    }
+
+    @Test
+    @DisplayName("downloadExport returns excel content type for XLSX jobs")
+    void downloadExport_xlsxFormat_returnsExcelContentType() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = createMockJob(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
+        job.setFormat(ExportFormat.XLSX);
+        job.setFileName("test.xlsx");
+        job.setFileContent("PK...".getBytes(StandardCharsets.UTF_8));
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+
+        // WHEN
+        ExportDownloadDto download = reportExportService.downloadExport(jobId);
+
+        // THEN
+        assertNotNull(download);
+        assertEquals("test.xlsx", download.getFileName());
+        assertEquals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", download.getContentType());
+    }
+
+    @Test
     @DisplayName("downloadExport throws 410 GONE when download link has expired and purges binary content")
     void downloadExport_expired_throwsGoneAndPurgesContent() {
         // GIVEN

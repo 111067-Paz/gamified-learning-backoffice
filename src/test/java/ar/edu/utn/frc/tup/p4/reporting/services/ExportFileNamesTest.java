@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -55,6 +56,28 @@ class ExportFileNamesTest {
 
         // THEN
         assertEquals("export_cohort_summary_programacion-iv_20261008_120000.csv", name);
+    }
+
+    @Test
+    @DisplayName("fileName with PDF format gives .pdf extension")
+    void fileName_withPdfFormat_givesPdfExtension() {
+        // GIVEN / WHEN
+        String name = ExportFileNames.fileName(ExportType.PARAMETERS_AUDIT, ExportFormat.PDF,
+                "", TIMESTAMP);
+
+        // THEN
+        assertEquals("export_parameters_audit_20261008_120000.pdf", name);
+    }
+
+    @Test
+    @DisplayName("fileName with XLSX format gives .xlsx extension")
+    void fileName_withXlsxFormat_givesXlsxExtension() {
+        // GIVEN / WHEN
+        String name = ExportFileNames.fileName(ExportType.STUDENTS_AT_RISK, ExportFormat.XLSX,
+                "programacion-iv", TIMESTAMP);
+
+        // THEN
+        assertEquals("export_students_at_risk_programacion-iv_20261008_120000.xlsx", name);
     }
 
     @ParameterizedTest(name = "[{0}] leaves no course fragment")

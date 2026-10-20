@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 
 import java.text.Normalizer;
@@ -49,7 +50,26 @@ public final class ExportFileNames {
     }
 
     /**
-     * Builds the name of an exported file.
+     * Builds the name of an exported file with format-specific extension.
+     *
+     * @param type export type
+     * @param format export format (CSV, PDF, XLSX)
+     * @param courseSlug fragment naming the course, or empty
+     * @param timestamp generation moment, already formatted
+     * @return the file name, ending with the format extension
+     */
+    public static String fileName(final ExportType type, final ExportFormat format,
+                                  final String courseSlug, final String timestamp) {
+        final StringBuilder name = new StringBuilder("export_").append(type.name().toLowerCase(Locale.ROOT));
+        if (courseSlug != null && !courseSlug.isEmpty()) {
+            name.append('_').append(courseSlug);
+        }
+        final String extension = format != null ? format.name().toLowerCase(Locale.ROOT) : "csv";
+        return name.append('_').append(timestamp).append('.').append(extension).toString();
+    }
+
+    /**
+     * Builds the name of an exported file defaulting to CSV format.
      *
      * @param type export type
      * @param courseSlug fragment naming the course, or empty
@@ -57,11 +77,7 @@ public final class ExportFileNames {
      * @return the file name, ending in .csv
      */
     public static String fileName(final ExportType type, final String courseSlug, final String timestamp) {
-        final StringBuilder name = new StringBuilder("export_").append(type.name().toLowerCase(Locale.ROOT));
-        if (courseSlug != null && !courseSlug.isEmpty()) {
-            name.append('_').append(courseSlug);
-        }
-        return name.append('_').append(timestamp).append(".csv").toString();
+        return fileName(type, ExportFormat.CSV, courseSlug, timestamp);
     }
 
     /**

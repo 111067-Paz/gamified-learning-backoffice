@@ -182,6 +182,32 @@ class ReportExportControllerTest {
     }
 
     @Test
+    @DisplayName("GET /api/backoffice/reports/exports/{id}/download returns PDF attachment with 200 OK")
+    void downloadExport_validPdf_returnsPdf() throws Exception {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        byte[] pdfBytes = "%PDF-1.4...".getBytes(StandardCharsets.UTF_8);
+        ExportDownloadDto downloadDto = ExportDownloadDto.builder()
+                .fileName("test.pdf")
+                .contentType("application/pdf")
+                .content(pdfBytes)
+                .build();
+
+        when(reportExportService.downloadExport(jobId)).thenReturn(downloadDto);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/{id}/download", jobId));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"test.pdf\""))
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/pdf"))
+                .andExpect(content().bytes(pdfBytes));
+
+        verify(reportExportService).downloadExport(jobId);
+    }
+
+    @Test
     @DisplayName("GET /api/backoffice/reports/exports/{id}/download sanitizes the file name in the header")
     void downloadExport_unsafeFileName_isSanitizedInTheHeader() throws Exception {
         // GIVEN: a stored name with a quote, a line break and a space
