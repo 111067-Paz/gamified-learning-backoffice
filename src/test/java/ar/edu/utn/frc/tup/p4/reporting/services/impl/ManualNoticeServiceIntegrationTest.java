@@ -1,25 +1,31 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
+import ar.edu.utn.frc.tup.p4.administration.entities.OutboxStatus;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.notices.ManualNoticeRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.notices.ManualNoticeResultDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.NoticeDispatch;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.NoticeDispatchRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualNoticeService;
+import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
 
 import java.util.List;
 import java.util.UUID;
@@ -32,6 +38,8 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 
 /**
  * Cross-testing of teammate's S3-31 (HU24) against a real PostgreSQL: the
@@ -42,24 +50,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest
-@TestPropertySource(properties = {
-        "spring.jpa.hibernate.ddl-auto=none",
-        "spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect",
-        "spring.flyway.enabled=true",
-        "spring.flyway.schemas=administration,reporting",
-        "spring.flyway.default-schema=administration"
-})
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @DisplayName("S3-31 manual notice on PostgreSQL (cross-testing teammate)")
 class ManualNoticeServiceIntegrationTest {
 
+    /** Real PostgreSQL instance, same image as the project compose. */
     @Container
-    @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine")
-            .withDatabaseName("backoffice_db")
-            .withUsername("backoffice")
-            .withPassword("backoffice");
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
 
     private static final String EVENT_TYPE = "MANUAL_STUDENT_NOTICE_REQUESTED";
+
+    private static final String AGGREGATE_TYPE = "NoticeDispatch";
 
     private static final String COHORT = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 
@@ -69,6 +71,10 @@ class ManualNoticeServiceIntegrationTest {
 
     private static final long WAIT_SECONDS = 30L;
 
+    /** Real outbox, so a test can make its append fail and check the rollback. */
+    @MockitoSpyBean
+    private DomainEventOutbox domainEventOutbox;
+
     private final ManualNoticeService manualNoticeService;
 
     private final NoticeDispatchRepository noticeDispatchRepository;
@@ -77,7 +83,6 @@ class ManualNoticeServiceIntegrationTest {
 
     private final ObjectMapper objectMapper;
 
-    @Autowired
     ManualNoticeServiceIntegrationTest(ManualNoticeService manualNoticeService,
                                        NoticeDispatchRepository noticeDispatchRepository,
                                        OutboxMessageRepository outboxMessageRepository,
@@ -86,6 +91,11 @@ class ManualNoticeServiceIntegrationTest {
         this.noticeDispatchRepository = noticeDispatchRepository;
         this.outboxMessageRepository = outboxMessageRepository;
         this.objectMapper = objectMapper;
+    }
+
+    @DynamicPropertySource
+    static void registerPostgres(DynamicPropertyRegistry registry) {
+        ReportingPostgresTestProperties.register(registry, POSTGRES);
     }
 
     private static ManualNoticeRequestDto request(UUID studentId) {
@@ -100,6 +110,13 @@ class ManualNoticeServiceIntegrationTest {
         return outboxMessageRepository.findAll().stream()
                 .filter(message -> EVENT_TYPE.equals(message.getEventType()))
                 .filter(message -> noticeId.toString().equals(message.getAggregateId()))
+                .toList();
+    }
+
+    private List<OutboxMessage> noticeEventsOfStudent(UUID studentId) {
+        return outboxMessageRepository.findAll().stream()
+                .filter(message -> EVENT_TYPE.equals(message.getEventType()))
+                .filter(message -> studentId.toString().equals(message.getParamKey()))
                 .toList();
     }
 
@@ -122,14 +139,41 @@ class ManualNoticeServiceIntegrationTest {
         assertThat(events).hasSize(1);
         OutboxMessage event = events.get(0);
         assertThat(event.getTopic()).isEqualTo("notifications.events");
+        assertThat(event.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(event.getAggregateType()).isEqualTo(AGGREGATE_TYPE);
         // Key of the T11 contract (C3-05): the student, so its notices keep their order.
         assertThat(event.getParamKey()).isEqualTo(studentId.toString());
-        JsonNode payload = objectMapper.readTree(event.getPayload()).get("payload");
+        JsonNode envelope = objectMapper.readTree(event.getPayload());
+        assertThat(envelope.get("event_type").asText()).isEqualTo(EVENT_TYPE);
+        JsonNode payload = envelope.get("payload");
         assertThat(payload.get("notice_id").asText()).isEqualTo(result.getNoticeId().toString());
         assertThat(payload.get("student_id").asText()).isEqualTo(studentId.toString());
         assertThat(payload.get("course_cohort_id").asText()).isEqualTo(COHORT);
+        assertThat(payload.get("course_id").asText()).isEqualTo(COHORT);
+        assertThat(payload.get("reason").asText()).isEqualTo(request(studentId).getReason());
+        assertThat(payload.get("source").asText()).isEqualTo("backoffice-service");
         assertThat(payload.get("sent_by").asText()).isEqualTo(TEACHER);
         assertThat(payload.has("sentBy")).isFalse();
+    }
+
+    @Test
+    @DisplayName("When the outbox fails, the notice is rolled back with it and nothing is stored")
+    void notify_outboxFails_rollsTheNoticeBack() {
+        // GIVEN
+        UUID studentId = UUID.randomUUID();
+        String key = "it-rollback-" + UUID.randomUUID();
+        // Stub the spy itself: the injected bean is the transactional proxy around it (MANDATORY).
+        DomainEventOutbox spy = AopTestUtils.getUltimateTargetObject(domainEventOutbox);
+        doThrow(new IllegalStateException("outbox unavailable")).when(spy).append(any());
+
+        // WHEN
+        assertThatThrownBy(() -> manualNoticeService.notify(request(studentId), key, TEACHER))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("outbox unavailable");
+
+        // THEN: the native insert already ran, so only the rollback can remove it
+        assertThat(noticeDispatchRepository.findByIdempotencyKey(key)).isEmpty();
+        assertThat(noticeEventsOfStudent(studentId)).isEmpty();
     }
 
     @Test
@@ -184,16 +228,21 @@ class ManualNoticeServiceIntegrationTest {
     }
 
     @Test
-    @DisplayName("A reason over 450 characters is rejected before anything is stored")
-    void notify_reasonTooLong_storesNothing() {
-        // GIVEN
-        String key = "it-long-" + UUID.randomUUID();
-        ManualNoticeRequestDto tooLong = request(UUID.randomUUID());
-        tooLong.setReason("x".repeat(NoticeDispatch.REASON_MAX_LENGTH + 1));
+    @DisplayName("A reason and a key at their limits fit the V38 columns and are stored whole")
+    void notify_reasonAndKeyAtTheirLimits_storesThemWhole() {
+        // GIVEN: 450 characters of reason and 200 of key, the longest the service accepts
+        String prefix = "it-limit-" + UUID.randomUUID() + "-";
+        String key = prefix + "k".repeat(NoticeDispatch.IDEMPOTENCY_KEY_MAX_LENGTH - prefix.length());
+        ManualNoticeRequestDto atLimit = request(UUID.randomUUID());
+        atLimit.setReason("ñ".repeat(NoticeDispatch.REASON_MAX_LENGTH));
 
-        // WHEN / THEN
-        assertThatThrownBy(() -> manualNoticeService.notify(tooLong, key, TEACHER))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThat(noticeDispatchRepository.findByIdempotencyKey(key)).isEmpty();
+        // WHEN
+        ManualNoticeResultDto result = manualNoticeService.notify(atLimit, key, TEACHER);
+
+        // THEN
+        NoticeDispatch stored = noticeDispatchRepository.findByIdempotencyKey(key).orElseThrow();
+        assertThat(stored.getId()).isEqualTo(result.getNoticeId());
+        assertThat(stored.getIdempotencyKey()).hasSize(NoticeDispatch.IDEMPOTENCY_KEY_MAX_LENGTH);
+        assertThat(stored.getReason()).isEqualTo(atLimit.getReason());
     }
 }

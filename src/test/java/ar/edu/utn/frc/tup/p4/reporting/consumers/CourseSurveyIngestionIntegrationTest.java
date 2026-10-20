@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,8 +30,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -68,6 +72,10 @@ class CourseSurveyIngestionIntegrationTest {
 
     @MockitoSpyBean
     private SurveyIngestionProperties surveyIngestionProperties;
+
+    /** Real ingestion, so a test can make it fail and check the consumer rollback. */
+    @MockitoSpyBean
+    private SurveyIngestionService surveyIngestionService;
 
     private final CourseEventConsumer courseEventConsumer;
 
@@ -231,5 +239,44 @@ class CourseSurveyIngestionIntegrationTest {
         assertThat(summaryOf(course)).isEmpty();
         assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isTrue();
         verify(deadLetterPublisher, never()).publish(anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("An answer for a closed survey changes no count, is marked processed and is not dead-lettered")
+    void onCourseEvent_closedSurvey_keepsTheCountsAndAcknowledges() {
+        // GIVEN: the survey of the course already ended with two 5-star answers
+        String course = newCourse();
+        surveySummaryRepository.saveAndFlush(
+                new SurveySummary(course, SurveyDimension.COURSE, 0, 0, 0, 0, 2, 0, true));
+        String eventId = UUID.randomUUID().toString();
+
+        // WHEN
+        consume(course, envelope(eventId, answer(course, "5")));
+
+        // THEN: the upsert matched the row but its WHERE survey_closed = false left it alone
+        SurveySummary summary = summaryOf(course).orElseThrow();
+        assertThat(summary.getFiveStars()).isEqualTo(2);
+        assertThat(summary.getAbstentions()).isZero();
+        assertThat(summary.isSurveyClosed()).isTrue();
+        assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isTrue();
+        assertThat(counter().getEventsProcessed()).isEqualTo(1L);
+        verify(deadLetterPublisher, never()).publish(anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("When storing the answer fails, the event is not left as processed, so a redelivery counts it")
+    void onCourseEvent_ingestionFails_doesNotMarkTheEventProcessed() {
+        // GIVEN
+        String course = newCourse();
+        String eventId = UUID.randomUUID().toString();
+        doThrow(new IllegalStateException("database unavailable")).when(surveyIngestionService).record(any());
+
+        // WHEN
+        assertThatThrownBy(() -> consume(course, envelope(eventId, answer(course, "5"))))
+                .isInstanceOf(IllegalStateException.class);
+
+        // THEN: the @Transactional of onCourseEvent rolled the deduplication row back too
+        assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isFalse();
+        assertThat(summaryOf(course)).isEmpty();
     }
 }
