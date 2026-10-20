@@ -50,7 +50,7 @@ flowchart LR
     end
 
     A -->|"Outbox + Kafka"| D
-    B <-->|"REST M2M + Vault"| E
+    B <-->|"REST M2M"| E
     F -->|"Ingesta de Eventos"| C
 
     style A fill:#e1f5fe,stroke:#0288d1,stroke-width:2px;
@@ -58,8 +58,8 @@ flowchart LR
     style C fill:#e8f5e9,stroke:#388e3c,stroke-width:2px;
 ```
 
-1. **Configurar (`administration`):** Administra los **24 parámetros globales del sistema** (`PAR-01..23`: costo de vidas, XP por desafío, niveles de maestría, multiplicadores). Ante cualquier cambio, genera una versión inmutable y emite eventos transaccionales vía Kafka a los microservicios consumidores.
-2. **Gobernar la IA (`administration` ⇄ T07):** Administra credenciales de proveedores LLM (*write-only*, cifradas con AES-256-GCM), gestiona altas y asignaciones de modelos evaluadores y coordina la calibración institucional frente al Golden Set.
+1. **Configurar (`administration`):** Administra los parámetros globales asignados al dominio Backoffice, según el alcance documentado en [`DEVELOPMENT.md`](DEVELOPMENT.md). Ante cualquier cambio, genera una versión inmutable y emite eventos transaccionales vía Kafka a los microservicios consumidores.
+2. **Gobernar la IA (`administration` ⇄ T07):** Coordina la gestión de proveedores LLM, modelos evaluadores y calibración institucional frente al Golden Set. Las credenciales se envían a T07 como datos *write-only*; el contrato de T07 indica que se cifran en su propia base de datos con AES-256-GCM. La integración con Vault sigue como hoja de ruta diferida, no como funcionalidad vigente del Backoffice.
 3. **Observar y Alertar (`reporting`):** Consume asíncronamente eventos de negocio de toda la plataforma (`challenges.events`, `courses.events`, `accounting.events`, etc.), proyecta modelos de lectura optimizados (*Read Models*), detecta alumnos en riesgo académico y expone reportes analíticos con seguridad por fila (**RLS**) para docentes y administradores.
 
 > [!IMPORTANT]
@@ -73,11 +73,11 @@ flowchart LR
 ```mermaid
 flowchart TD
     subgraph CLIENTES["Canales de Usuario"]
-        FE["Frontend Angular 22 (Zoneless + Signals)\nfeatures/admin"]
+        FE["Frontend Angular 22 (Zoneless + Signals)<br/>features/admin"]
     end
 
     subgraph GATEWAY_LAYER["Capa de Entrada & Seguridad"]
-        GW["API Gateway (T01)\nValidación JWT + Inyección X-User-*"]
+        GW["API Gateway (T01)<br/>Validación JWT + Inyección X-User-*"]
     end
 
     subgraph BACKOFFICE["Microservicio Backoffice (Tema 12)"]
@@ -86,7 +86,7 @@ flowchart TD
             CTRL_ADM["Controllers REST (Admin)"]
             SRV_ADM["Servicios de Parámetros & IA"]
             OUTBOX["Transactional Outbox Pattern"]
-            DB_ADM[("Esquema PostgreSQL\n'administration'")]
+            DB_ADM[("Esquema PostgreSQL<br/>'administration'")]
         end
 
         subgraph REP["Bounded Context: reporting"]
@@ -94,7 +94,7 @@ flowchart TD
             PROJ["Projectors & Ingesta Idempotente"]
             SRV_REP["Servicios Analíticos & Alertas"]
             CTRL_REP["Controllers REST (Docente / Admin)"]
-            DB_REP[("Esquema PostgreSQL\n'reporting' (con RLS)")]
+            DB_REP[("Esquema PostgreSQL<br/>'reporting' (con RLS)")]
         end
     end
 
@@ -105,6 +105,7 @@ flowchart TD
         T03["T03 Desafíos"]
         T07["T07 Motor LLM"]
         T08["T08 Banco"]
+        T10["T10 Roadmap y Progreso"]
         T11["T11 Notificaciones"]
     end
 
@@ -145,8 +146,8 @@ La siguiente tabla interactiva te permite ubicar rápidamente cualquier componen
 | [`src/test/`](src/test/) | Testing | Tests unitarios, de integración con **Testcontainers** (PostgreSQL y Kafka) y bases WireMock para simular dependencias externas. |
 | [`docs/Contracts/`](docs/Contracts/) | Contratos | **Registro de Contratos Cross-Team**: solicitudes, respuestas oficiales y firmas técnicas con los demás equipos (`CONTRATOS.md`). |
 | [`docs/guia-backoffice/`](docs/guia-backoffice/) | Guías | **Portal interactivo y guía funcional**: contiene el `index.html` visual y el `README.md` explicativo pantalla por pantalla. |
-| [`DEVELOPMENT.md`](DEVELOPMENT.md) | Dev / Ops | Guía técnica detallada para levantar perfiles locales (`dev` con H2 vs `prod` con PostgreSQL), variables de entorno y troubleshooting. |
-| [`COMMANDS.md`](COMMANDS.md) | Calidad | Comandos de consola para ejecutar linter PMD, Checkstyle, cobertura JaCoCo y tests. |
+| [`DEVELOPMENT.md`](DEVELOPMENT.md) | Dev / Ops | Guía técnica para levantar `dev` con PostgreSQL local o `prod` con PostgreSQL y Kafka, configurar variables de entorno y resolver problemas. |
+| [`COMMANDS.md`](COMMANDS.md) | Calidad | Comandos para ejecutar tests, el quality gate y generar reportes HTML de diagnóstico de calidad. |
 
 ---
 
@@ -160,14 +161,18 @@ El microservicio utiliza **una única conexión a base de datos (PostgreSQL)** p
                      │                             │
     ┌────────────────┴──────────────┐   ┌──────────┴──────────────────┐
     │  Esquema 'administration'     │   │  Esquema 'reporting'        │
-    │  - global_parameters          │   │  - student_risk_snapshots   │
-    │  - global_parameter_history   │   │  - course_kpis              │
-    │  - parameter_definitions      │   │  - alert_definitions        │
-    │  - outbox_message             │   │  - active_alerts            │
-    │  - provider_credentials       │   │  - csat_surveys (anónimo)   │
-    │  - model_evaluator_registry   │   │  - processed_event_log      │
+    │  - global_parameter           │   │  - source_contract          │
+    │  - global_parameter_history   │   │  - ingested_event           │
+    │  - parameter_definition       │   │  - processed_event          │
+    │  - system_setting             │   │  - cohort_roster            │
+    │  - outbox_message             │   │  - student_activity_summary │
+    │  - idempotency_key            │   │  - student_challenge_outcome│
+    │  - git_integration            │   │  - report_template          │
+    │                               │   │  - survey_summary, alert     │
     └───────────────────────────────┘   └─────────────────────────────┘
 ```
+
+*Se muestran ejemplos de tablas creadas por las migraciones Flyway; no es un inventario exhaustivo.*
 
 * **`administration`:**  
   Datos maestros de alta consistencia transaccional. Es la fuente de la verdad de los parámetros del juego. Escribe en la tabla `outbox_message` para notificar al resto del sistema.
@@ -185,7 +190,7 @@ Para evitar inconsistencias entre la base de datos y el broker de Kafka, los cam
 3. Si Kafka se cae, ningún evento se pierde.
 
 ### 🛡️ Ingesta Idempotente
-Cada evento recibido en `reporting` se valida contra la tabla `processed_event_log` mediante su `event_id` o clave de negocio única. Si un evento llega duplicado por reintentos de red, se descarta silenciosamente sin recalcular métricas ni duplicar registros.
+Cada evento recibido en `reporting` se registra en `processed_event`, cuya restricción única `(consumer, event_id)` evita procesar dos veces el mismo evento para el mismo consumidor. También se guardan `aggregate_key` y `event_version` para descartar versiones obsoletas cuando corresponde.
 
 ### 🔒 Autorización Basada en Headers Confiables (Anti-Spoofing)
 El microservicio **no valida contraseñas ni firma tokens directamente**; esa responsabilidad recae en el API Gateway (T01). El Backoffice confía en las cabeceras canónicas inyectadas por el Gateway:
@@ -198,15 +203,15 @@ El microservicio **no valida contraseñas ni firma tokens directamente**; esa re
 
 ## 6. Contratos de Integración Cross-Team
 
-El Backoffice coordina interfaces con **7 microservicios** de la plataforma. La fuente única de verdad del estado de cada contrato vive en [`docs/Contracts/CONTRATOS.md`](docs/Contracts/CONTRATOS.md):
+El Backoffice coordina interfaces con los equipos de la plataforma listados abajo. La fuente única de verdad del estado de cada contrato vive en [`docs/Contracts/CONTRATOS.md`](docs/Contracts/CONTRATOS.md):
 
 | Tema | Nombre | Tipo de Integración | Estado | Documento de Referencia |
 | :---: | :--- | :--- | :---: | :--- |
-| **T01** | Usuarios e Identidad | HTTP (Roles, Auditoría) + Gateway | ✅ **CERRADO** | [`CONTRATOS_T01_RESPUESTA.md`](docs/Contracts/CONTRATOS_T01_RESPUESTA.md) |
+| **T01** | Usuarios e Identidad | HTTP (Roles, Auditoría) + Gateway | ✅ **CERRADO** | [`CONTRATOS_T01_SOLICITUD.md`](docs/Contracts/CONTRATOS_T01_SOLICITUD.md) |
 | **T02** | Cursos y Matrícula | Kafka (`courses.events`) + HTTP Pertenencia | 🟡 **ACUERDO** | [`CONTRATOS_T02_SOLICITUD.md`](docs/Contracts/CONTRATOS_T02_SOLICITUD.md) |
 | **T03** | Motor de Desafíos | Kafka (`challenges.events`) + Reglas XP | 🟡 **ACUERDO** | [`CONTRATOS_T03_RESPUESTA.md`](docs/Contracts/CONTRATOS_T03_RESPUESTA.md) |
-| **T05** | Desafíos Prácticos | Kafka (`practical.events`) | 🟡 **SOLICITUD** | [`CONTRATOS_T05_SOLICITUD.md`](docs/Contracts/CONTRATOS_T05_SOLICITUD.md) |
-| **T07** | Motor LLM (IA) | HTTP M2M (`/admin/consumption/**`, `ai-budget`) | ✅ **CERRADO (E2E)** | [`CONTRATOS_T07_RESPUESTA.md`](docs/Contracts/CONTRATOS_T07_RESPUESTA.md) · [`sprint03`](docs/sprint03/respuesta-final-integracion-llm.md) |
+| **T05** | Desafíos Prácticos | Kafka (`challenges.events`) | 🟡 **SOLICITUD** | [`CONTRATOS_T05_SOLICITUD.md`](docs/Contracts/CONTRATOS_T05_SOLICITUD.md) |
+| **T07** | Motor LLM (IA) | HTTP: administración M2M desde Backoffice; consumos y presupuesto desde Frontend vía Gateway | ✅ **CERRADO (HTTP); E2E PENDIENTE** | [`CONTRATOS_T07_RESPUESTA.md`](docs/Contracts/CONTRATOS_T07_RESPUESTA.md) · [preparación de pruebas E2E (#223)](https://github.com/platform-org/platform-service/pull/223) |
 | **T08** | Banco y Monedas | Kafka (`accounting.events`) + Vidas | ✅ **CERRADO** | [`CONTRATOS_T08_RESPUESTA.md`](docs/Contracts/CONTRATOS_T08_RESPUESTA.md) |
 | **T10** | Roadmap y Progreso | Kafka (`roadmap.events`) | 🟡 **EN CURSO** | [`CONTRATOS_T10_SOLICITUD.md`](docs/Contracts/CONTRATOS_T10_SOLICITUD.md) |
 | **T11** | Notificaciones | Kafka (`notifications.events`) + Avisos | ✅ **CERRADO** | [`CONTRATOS_T11_RESPUESTA.md`](docs/Contracts/CONTRATOS_T11_RESPUESTA.md) |
@@ -217,20 +222,18 @@ El Backoffice coordina interfaces con **7 microservicios** de la plataforma. La 
 
 > Para una guía completa paso a paso con configuración de puertos, bases de datos y solución de problemas, revisá [`DEVELOPMENT.md`](DEVELOPMENT.md).
 
-### Opción A: Modo Rápido / Desarrollo Local (`dev` — H2 en memoria)
-Ideal para desarrollo ágil sin necesidad de levantar contenedores Docker:
+### Opción A: Modo Rápido / Desarrollo Local (`dev` — PostgreSQL local)
+Requiere PostgreSQL local; Kafka solo es necesario para ejercitar los consumers y el Outbox. H2 se usa durante `mvn test` / `mvn verify`, no como perfil de ejecución de la aplicación:
 
 ```bash
 ./mvnw spring-boot:run "-Dspring-boot.run.profiles=dev"
 ```
 
 * **Swagger UI:** [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
-* **Consola H2:** [http://localhost:8080/h2-console](http://localhost:8080/h2-console)  
-  *(JDBC URL: `jdbc:h2:mem:testdb` · Usuario: `sa` · Contraseña: en blanco)*
-* **Health Check:** [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health)
+* **Health Check:** [http://localhost:8081/actuator/health](http://localhost:8081/actuator/health) (`MANAGEMENT_PORT`, por defecto `8081`)
 
 ### Opción B: Modo Producción / Integrado (`prod` — PostgreSQL + Kafka)
-Requiere PostgreSQL y Apache Kafka activos vía variables de entorno:
+Requiere PostgreSQL y Apache Kafka activos vía variables de entorno. El perfil no está hardcodeado en `application.properties`; se selecciona desde el entorno (por ejemplo, `SPRING_PROFILES_ACTIVE=prod`). Son obligatorias `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_KAFKA_BOOTSTRAP_SERVERS`, `GATEWAY_URL`, `EUREKA_URL` (salvo `EUREKA_CLIENT_ENABLED=false`) y `GATEWAY_SHARED_SECRET` (debe existir; puede estar vacío). Consultá la [lista y el detalle de perfiles](DEVELOPMENT.md#perfiles-dev-y-prod).
 
 ```bash
 ./mvnw spring-boot:run "-Dspring-boot.run.profiles=prod"
@@ -242,27 +245,12 @@ Requiere PostgreSQL y Apache Kafka activos vía variables de entorno:
 
 Antes de enviar cualquier Pull Request, se debe validar que el código cumpla con los estándares de la cátedra:
 
-#### ▶️ 1. Compilación y ejecución de tests unitarios
-```bash
-./mvnw test
-```
-
-#### ▶️ 2. Análisis estático con Checkstyle (reglas UTN)
-```bash
-./mvnw checkstyle:check
-```
-
-#### ▶️ 3. Detección de errores y malas prácticas PMD / CPD
-```bash
-./mvnw pmd:check pmd:cpd-check
-```
-
-#### ▶️ 4. Verificación integral completa (Quality Gate antes de push)
+#### ▶️ Quality gate recomendado antes de enviar un PR
 ```bash
 ./mvnw clean verify
 ```
 
-*(Consultá [`COMMANDS.md`](COMMANDS.md) para más detalles).*
+Este comando ejecuta las verificaciones asociadas al ciclo Maven del proyecto. Para generar reportes HTML de diagnóstico de Checkstyle, PMD y CPD (no sustituyen al quality gate), consultá [`COMMANDS.md`](COMMANDS.md).
 
 ---
 
@@ -296,4 +284,4 @@ release/* / hotfix/*  →  main
 
 ### 👥 Equipo Responsable — UTN FRC (2W2-G06)
 * **Tema 12:** Backoffice, Analítica y Gobernanza.
-* **Integrantes:** 8 desarrolladores con división funcional de responsabilidades (Backend, Frontend, Testing, Review y Documentación).
+* **Integrantes:** 10 desarrolladores con división funcional de responsabilidades (Backend, Frontend, Testing, Review y Documentación).
