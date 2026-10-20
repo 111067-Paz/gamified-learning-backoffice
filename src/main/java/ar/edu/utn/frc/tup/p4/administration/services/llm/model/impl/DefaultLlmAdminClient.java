@@ -4,11 +4,13 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.DeployModelRequestDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.model.LlmModelException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmAdminClient;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -74,6 +76,8 @@ public class DefaultLlmAdminClient implements LlmAdminClient {
      * @return the exception to throw.
      */
     private LlmModelException notConfigured() {
-        return new LlmModelException(HttpStatus.SERVICE_UNAVAILABLE, NOT_CONFIGURED_MESSAGE);
+        return new LlmModelException(HttpStatus.SERVICE_UNAVAILABLE,
+                BackofficeErrorCode.BACKOFFICE_LLM_NOT_CONFIGURED,
+                Map.of("dependency", "T07_LLM"), NOT_CONFIGURED_MESSAGE);
     }
 }

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
@@ -10,13 +12,11 @@ import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.courseconfig.CohortLivesConfigPort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -101,7 +101,8 @@ public class TeacherPanelServiceImpl implements TeacherPanelService {
     private void validateCourseExists(final String courseId) {
         final List<CohortRosterDto> roster = cohortSummaryQuery.getCohortRoster(courseId);
         if (roster == null || roster.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Course not found: " + courseId);
+            throw new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_COURSE_NOT_FOUND,
+                    Map.of("courseId", courseId), "Course not found: " + courseId);
         }
     }
 

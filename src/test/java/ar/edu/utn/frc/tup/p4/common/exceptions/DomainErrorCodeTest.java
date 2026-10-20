@@ -1,0 +1,167 @@
+package ar.edu.utn.frc.tup.p4.common.exceptions;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.impl.ParameterValidationServiceImpl;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
+
+/**
+ * Unit tests verifying domain error code and parameter mapping across slices.
+ */
+@Tag("unit")
+@ExtendWith(MockitoExtension.class)
+@DisplayName("Unit tests for domain error code mapping")
+class DomainErrorCodeTest {
+
+    @Mock
+    private ParameterValidationStrategy validationStrategy;
+
+    @Mock
+    private ParameterDefinitionRepository definitionRepository;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Test
+    @DisplayName("OutOfRange validation error maps to BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE")
+    void validateOrThrow_outOfRange_mapsToSpecificErrorCode() {
+        // GIVEN
+        ParameterValidationServiceImpl service = new ParameterValidationServiceImpl(
+                List.of(validationStrategy), definitionRepository);
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-03")
+                .valueType("INTEGER")
+                .build();
+        ValidationError error = new ValidationError("value", ValidationErrorCode.OUT_OF_RANGE,
+                "Value must be between 1 and 100");
+        when(validationStrategy.supports("INTEGER")).thenReturn(true);
+        when(validationStrategy.validate(eq("PAR-03"), eq(150), any()))
+                .thenReturn(ValidationResult.invalid(error));
+
+        // WHEN
+        InvalidParameterValueException ex = assertThrows(
+                InvalidParameterValueException.class,
+                () -> service.validateOrThrow(definition, 150)
+        );
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE, ex.getCode());
+        assertEquals("PAR-03", ex.getParams().get("key"));
+        assertEquals("value", ex.getParams().get("field"));
+        assertEquals(1, ex.getErrors().size());
+        assertEquals("BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE", ex.getErrors().get(0).get("code"));
+    }
+
+    @Test
+    @DisplayName("Difficulty XP business rule maps to BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID")
+    void validateOrThrow_difficultiesViolation_mapsToDifficultiesInvalidCode() {
+        // GIVEN
+        ParameterValidationServiceImpl service = new ParameterValidationServiceImpl(
+                List.of(validationStrategy), definitionRepository);
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-01")
+                .valueType("OBJECT")
+                .build();
+        ValidationError error = new ValidationError("value", ValidationErrorCode.BUSINESS_RULE_VIOLATION,
+                "Value structure for PAR-01 allows at most 10 difficulties");
+        when(validationStrategy.supports("OBJECT")).thenReturn(true);
+        when(validationStrategy.validate(eq("PAR-01"), any(), any()))
+                .thenReturn(ValidationResult.invalid(error));
+
+        // WHEN
+        BusinessRuleViolationException ex = assertThrows(
+                BusinessRuleViolationException.class,
+                () -> service.validateOrThrow(definition, Map.of())
+        );
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID, ex.getCode());
+        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, ex.getStatusCode());
+        assertEquals("PAR-01", ex.getParams().get("key"));
+    }
+
+    @Test
+    @DisplayName("Increasing XP business rule maps to BACKOFFICE_PARAMETER_XP_NOT_INCREASING")
+    void validateOrThrow_increasingXpViolation_mapsToXpNotIncreasingCode() {
+        // GIVEN
+        ParameterValidationServiceImpl service = new ParameterValidationServiceImpl(
+                List.of(validationStrategy), definitionRepository);
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-01")
+                .valueType("OBJECT")
+                .build();
+        ValidationError error = new ValidationError("value", ValidationErrorCode.BUSINESS_RULE_VIOLATION,
+                "XP values for PAR-01 must increase from easy to medium to hard");
+        when(validationStrategy.supports("OBJECT")).thenReturn(true);
+        when(validationStrategy.validate(eq("PAR-01"), any(), any()))
+                .thenReturn(ValidationResult.invalid(error));
+
+        // WHEN
+        BusinessRuleViolationException ex = assertThrows(
+                BusinessRuleViolationException.class,
+                () -> service.validateOrThrow(definition, Map.of())
+        );
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING, ex.getCode());
+        assertEquals("PAR-01", ex.getParams().get("key"));
+    }
+
+    @Test
+    @DisplayName("ExportJobResponseDto serializes error_code and error_params in snake_case")
+    void exportJobResponseDto_withErrorFields_serializesToSnakeCase() throws Exception {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJobResponseDto dto = ExportJobResponseDto.builder()
+                .jobId(jobId)
+                .errorMessage("Export processing failed")
+                .errorCode("BACKOFFICE_EXPORT_FAILED")
+                .errorParams(Collections.emptyMap())
+                .build();
+
+        // WHEN
+        String json = objectMapper.writeValueAsString(dto);
+
+        // THEN
+        assertNotNull(json);
+        assertTrue(json.contains("\"error_code\":\"BACKOFFICE_EXPORT_FAILED\""));
+        assertTrue(json.contains("\"error_params\":{}"));
+        assertTrue(json.contains("\"error_message\":\"Export processing failed\""));
+    }
+
+    @Test
+    @DisplayName("BackofficeErrorCode enum has standard HTTP statuses")
+    void backofficeErrorCode_verifyStatusMappings() {
+        // GIVEN / WHEN / THEN
+        assertEquals(HttpStatus.NOT_FOUND, BackofficeErrorCode.BACKOFFICE_PARAMETER_NOT_FOUND.getHttpStatus());
+        assertEquals(HttpStatus.CONFLICT, BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_DUPLICATE.getHttpStatus());
+        assertEquals(HttpStatus.NOT_FOUND, BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND.getHttpStatus());
+        assertEquals(HttpStatus.GONE, BackofficeErrorCode.BACKOFFICE_EXPORT_EXPIRED.getHttpStatus());
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, BackofficeErrorCode.BACKOFFICE_LLM_NOT_CONFIGURED.getHttpStatus());
+    }
+}

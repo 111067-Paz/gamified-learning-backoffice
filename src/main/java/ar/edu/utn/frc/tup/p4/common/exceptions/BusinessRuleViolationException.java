@@ -4,6 +4,7 @@ import org.springframework.http.HttpStatus;
 
 import java.io.Serial;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -21,7 +22,7 @@ public class BusinessRuleViolationException extends BackofficeException {
      * @param message description of the problem
      */
     public BusinessRuleViolationException(String message) {
-        super(HttpStatus.UNPROCESSABLE_ENTITY, BackofficeErrorCode.VALIDATION_ERROR,
+        super(HttpStatus.UNPROCESSABLE_CONTENT, BackofficeErrorCode.VALIDATION_ERROR,
                 Collections.emptyMap(), message);
     }
 
@@ -33,7 +34,22 @@ public class BusinessRuleViolationException extends BackofficeException {
      * @param message description of the problem
      */
     public BusinessRuleViolationException(BackofficeErrorCode errorCode,
-                                         Map<String, Object> params, String message) {
-        super(HttpStatus.UNPROCESSABLE_ENTITY, errorCode, params, message);
+                                          Map<String, Object> params, String message) {
+        super(HttpStatus.UNPROCESSABLE_CONTENT, errorCode, params, message);
+    }
+
+    /**
+     * Creates the exception with code, params, errors and message.
+     *
+     * @param errorCode specific domain error code
+     * @param params contextual parameters
+     * @param errors per-field validation error list
+     * @param message description of the problem
+     */
+    public BusinessRuleViolationException(BackofficeErrorCode errorCode,
+                                          Map<String, Object> params,
+                                          List<Map<String, Object>> errors,
+                                          String message) {
+        super(HttpStatus.UNPROCESSABLE_CONTENT, errorCode, params, errors, message, null);
     }
 }

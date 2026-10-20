@@ -9,11 +9,16 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepo
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Implementation of {@link ParameterValidationService} leveraging Spring-managed
@@ -87,13 +92,65 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
 
     private RuntimeException rejectionOf(ParameterDefinition definition, ValidationResult result) {
         if (result.getErrors().isEmpty()) {
-            return new InvalidParameterValueException("Invalid parameter value for " + definition.getParamKey());
+            return new InvalidParameterValueException(BackofficeErrorCode.VALIDATION_INVALID_VALUE,
+                    Map.of("key", definition.getParamKey()),
+                    "Invalid parameter value for " + definition.getParamKey());
         }
         ValidationError first = result.getErrors().get(0);
-        if (ValidationErrorCode.BUSINESS_RULE_VIOLATION.equals(first.getCode())) {
-            return new BusinessRuleViolationException(first.getMessage());
+        BackofficeErrorCode primaryCode = mapPrimaryCode(first);
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("key", definition.getParamKey());
+        if (first.getField() != null && !first.getField().isBlank()) {
+            params.put("field", first.getField());
         }
-        return new InvalidParameterValueException(first.getMessage());
+        List<Map<String, Object>> errorList = result.getErrors().stream()
+                .map(err -> toErrorMap(err))
+                .toList();
+
+        if (ValidationErrorCode.BUSINESS_RULE_VIOLATION.equals(first.getCode())) {
+            return new BusinessRuleViolationException(primaryCode, params, errorList, first.getMessage());
+        }
+        return new InvalidParameterValueException(primaryCode, params, errorList, first.getMessage());
+    }
+
+    private static Map<String, Object> toErrorMap(ValidationError err) {
+        Map<String, Object> item = new HashMap<>();
+        item.put("field", err.getField() != null ? err.getField() : "value");
+        item.put("code", mapFieldCode(err.getCode()).name());
+        item.put("message", err.getMessage());
+        return item;
+    }
+
+    private static BackofficeErrorCode mapPrimaryCode(ValidationError first) {
+        if (ValidationErrorCode.BUSINESS_RULE_VIOLATION.equals(first.getCode())) {
+            String msg = first.getMessage() != null ? first.getMessage().toLowerCase(Locale.ROOT) : "";
+            if (msg.contains("difficulties") || msg.contains("difficulty")) {
+                return BackofficeErrorCode.BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID;
+            }
+            if (msg.contains("increase") || msg.contains("growing")) {
+                return BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING;
+            }
+            if (msg.contains("level")) {
+                return BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID;
+            }
+            return BackofficeErrorCode.VALIDATION_ERROR;
+        }
+        return mapFieldCode(first.getCode());
+    }
+
+    private static BackofficeErrorCode mapFieldCode(String code) {
+        if (code == null) {
+            return BackofficeErrorCode.VALIDATION_ERROR;
+        }
+        return switch (code) {
+            case ValidationErrorCode.OUT_OF_RANGE -> BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE;
+            case ValidationErrorCode.WRONG_TYPE, ValidationErrorCode.NOT_WHOLE_NUMBER,
+                    ValidationErrorCode.INVALID_STRUCTURE, ValidationErrorCode.RULE_VIOLATION ->
+                    BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_INVALID_FORMAT;
+            case ValidationErrorCode.EMPTY_VALUE, ValidationErrorCode.REQUIRED_FIELD_MISSING ->
+                    BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_REQUIRED;
+            default -> BackofficeErrorCode.VALIDATION_ERROR;
+        };
     }
 }
 

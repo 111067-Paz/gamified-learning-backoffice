@@ -1,10 +1,13 @@
 package ar.edu.utn.frc.tup.p4.common.exceptions;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.http.HttpStatus;
 
 /**
  * Standard error codes catalog for Backoffice service (RFC 9457).
  */
+@Schema(description = "Standard domain error code for frontend i18n mapping",
+        example = "BACKOFFICE_PARAMETER_NOT_FOUND")
 public enum BackofficeErrorCode {
 
     // --- Platform Generic Error Codes ---
