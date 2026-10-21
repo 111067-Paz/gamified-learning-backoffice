@@ -10,11 +10,12 @@ import java.util.Set;
 public final class ParameterValueRules {
 
     /**
-     * Keys seeded as {@code value_type = 'INTEGER'} (V8, V24).
-     * V33 repeats this list in SQL.
+     * Keys seeded as {@code value_type = 'INTEGER'} (V8, V24, V43).
+     * V33 repeats the list up to PAR-24 in SQL.
      */
     static final Set<String> INTEGER_KEYS = Set.of("PAR-04", "PAR-05", "PAR-06", "PAR-08", "PAR-10",
-            "PAR-11", "PAR-13", "PAR-16", "PAR-17", "PAR-18", "PAR-19", "PAR-20", "PAR-22", "PAR-23", "PAR-24");
+            "PAR-11", "PAR-13", "PAR-16", "PAR-17", "PAR-18", "PAR-19", "PAR-20", "PAR-22", "PAR-23", "PAR-24",
+            "PAR-27");
 
     /** Structured keys whose numbers are all whole: XP, coins, prices and lives. */
     private static final Set<String> WHOLE_NUMBER_STRUCTURES =

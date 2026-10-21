@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * REST controller of the system settings SYS-01..05 (HU19, S3-10).
+ * REST controller of the system settings SYS-01..07 (HU19, S3-10).
  * Thin layer: validates the input and delegates to the use case port.
  */
 @RestController
@@ -59,7 +59,7 @@ public class SystemSettingController {
      */
     @Operation(
             summary = "System settings",
-            description = "Returns SYS-01..05 with their current value and version. Any authenticated caller.")
+            description = "Returns SYS-01..07 with their current value and version. Any authenticated caller.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = HTTP_OK, description = "Current settings"),
             @ApiResponse(

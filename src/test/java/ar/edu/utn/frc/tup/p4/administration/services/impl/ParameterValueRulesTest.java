@@ -298,6 +298,32 @@ class ParameterValueRulesTest {
         assertEquals(domains, ParameterValueRules.normalize("PAR-26", domains));
     }
 
+    @Test
+    @DisplayName("PAR-27 is an INTEGER key: a whole decimal is written as an integer")
+    void normalize_par27WholeDecimal_isWrittenAsInteger() {
+        // GIVEN
+        Object wholeDecimal = 5.0;
+
+        // WHEN
+        Object normalized = ParameterValueRules.normalize("PAR-27", wholeDecimal);
+
+        // THEN
+        assertEquals(5L, normalized);
+    }
+
+    @Test
+    @DisplayName("PAR-27 keeps a real fraction untouched so the range rule can reject it")
+    void normalize_par27Fraction_isLeftUntouched() {
+        // GIVEN
+        Object fraction = 5.5;
+
+        // WHEN
+        Object normalized = ParameterValueRules.normalize("PAR-27", fraction);
+
+        // THEN
+        assertEquals(5.5, normalized);
+    }
+
     @ParameterizedTest(name = "Par14ToleranceRules on {0} -> {1}")
     @MethodSource("par14BoundaryCases")
     @DisplayName("Par14ToleranceRules enforces the average and dimension boundaries when invoked directly")
