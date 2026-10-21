@@ -182,6 +182,40 @@ class ValidationErrorsTest {
     }
 
     @Test
+    @DisplayName("fromConstraint with Positive constraint returns out of range with min 1")
+    void fromConstraint_positiveConstraint_returnsOutOfRangeWithMinOne() {
+        // GIVEN
+        Map<String, Object> attributes = Collections.emptyMap();
+
+        // WHEN
+        Map<String, Object> result = ValidationErrors.fromConstraint("amount", "Positive", attributes, 0);
+
+        // THEN
+        assertEquals("amount", result.get("field"));
+        assertEquals("VALIDATION_OUT_OF_RANGE", result.get("code"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> params = (Map<String, Object>) result.get("params");
+        assertEquals(1, params.get("min"));
+    }
+
+    @Test
+    @DisplayName("fromConstraint with NegativeOrZero constraint returns out of range with max 0")
+    void fromConstraint_negativeOrZeroConstraint_returnsOutOfRangeWithMaxZero() {
+        // GIVEN
+        Map<String, Object> attributes = Collections.emptyMap();
+
+        // WHEN
+        Map<String, Object> result = ValidationErrors.fromConstraint("loss", "NegativeOrZero", attributes, 5);
+
+        // THEN
+        assertEquals("loss", result.get("field"));
+        assertEquals("VALIDATION_OUT_OF_RANGE", result.get("code"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> params = (Map<String, Object>) result.get("params");
+        assertEquals(0, params.get("max"));
+    }
+
+    @Test
     @DisplayName("fromConstraintViolation with valid violation resolves field and code")
     void fromConstraintViolation_validViolation_resolvesFieldAndCode() {
         // GIVEN

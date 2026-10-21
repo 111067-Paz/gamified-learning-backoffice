@@ -59,9 +59,21 @@ public final class ValidationErrors {
     private static final Set<String> BOTH_BOUNDS_CONSTRAINTS = Set.of(
             "Range");
 
+    /** Constraint name for positive values. */
+    private static final String POSITIVE = "Positive";
+
+    /** Constraint name for positive or zero values. */
+    private static final String POSITIVE_OR_ZERO = "PositiveOrZero";
+
+    /** Constraint name for negative values. */
+    private static final String NEGATIVE = "Negative";
+
+    /** Constraint name for negative or zero values. */
+    private static final String NEGATIVE_OR_ZERO = "NegativeOrZero";
+
     /** Constraint annotations indicating sign restrictions. */
     private static final Set<String> SIGN_CONSTRAINTS = Set.of(
-            "Positive", "PositiveOrZero", "Negative", "NegativeOrZero");
+            POSITIVE, POSITIVE_OR_ZERO, NEGATIVE, NEGATIVE_OR_ZERO);
 
     /**
      * Utility constructor preventing instantiation.
@@ -215,29 +227,44 @@ public final class ValidationErrors {
     }
 
     private static Map<String, Object> resolveBounds(String constraint, Map<String, Object> attributes) {
-        Map<String, Object> bounds = new LinkedHashMap<>();
-        if (attributes == null) {
-            return bounds;
+        if (SIGN_CONSTRAINTS.contains(constraint)) {
+            return resolveSignBounds(constraint);
         }
+        if (attributes == null) {
+            return Collections.emptyMap();
+        }
+        return resolveMinMaxBounds(constraint, attributes);
+    }
+
+    private static Map<String, Object> resolveMinMaxBounds(String constraint, Map<String, Object> attributes) {
+        Map<String, Object> bounds = new LinkedHashMap<>();
         if (LOWER_BOUND_CONSTRAINTS.contains(constraint)) {
-            Object val = attributes.get(VALUE);
-            if (val != null) {
-                bounds.put(MIN, val);
-            }
+            putIfPresent(bounds, MIN, attributes.get(VALUE));
         } else if (UPPER_BOUND_CONSTRAINTS.contains(constraint)) {
-            Object val = attributes.get(VALUE);
-            if (val != null) {
-                bounds.put(MAX, val);
-            }
+            putIfPresent(bounds, MAX, attributes.get(VALUE));
         } else if (BOTH_BOUNDS_CONSTRAINTS.contains(constraint)) {
-            Object min = attributes.get(MIN);
-            Object max = attributes.get(MAX);
-            if (min != null) {
-                bounds.put(MIN, min);
-            }
-            if (max != null) {
-                bounds.put(MAX, max);
-            }
+            putIfPresent(bounds, MIN, attributes.get(MIN));
+            putIfPresent(bounds, MAX, attributes.get(MAX));
+        }
+        return bounds;
+    }
+
+    private static void putIfPresent(Map<String, Object> map, String key, Object val) {
+        if (val != null) {
+            map.put(key, val);
+        }
+    }
+
+    private static Map<String, Object> resolveSignBounds(String constraint) {
+        Map<String, Object> bounds = new LinkedHashMap<>();
+        if (POSITIVE.equals(constraint)) {
+            bounds.put(MIN, 1);
+        } else if (POSITIVE_OR_ZERO.equals(constraint)) {
+            bounds.put(MIN, 0);
+        } else if (NEGATIVE.equals(constraint)) {
+            bounds.put(MAX, -1);
+        } else if (NEGATIVE_OR_ZERO.equals(constraint)) {
+            bounds.put(MAX, 0);
         }
         return bounds;
     }
