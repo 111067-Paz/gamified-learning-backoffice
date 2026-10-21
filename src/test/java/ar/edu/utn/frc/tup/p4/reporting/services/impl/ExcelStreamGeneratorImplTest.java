@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.xssf.usermodel.XSSFRow;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -78,6 +80,25 @@ class ExcelStreamGeneratorImplTest {
             assertEquals("@SUM(A1:A5)", sheet.getRow(2).getCell(0).getStringCellValue());
             assertEquals("+100", sheet.getRow(3).getCell(0).getStringCellValue());
             assertEquals("-42", sheet.getRow(4).getCell(0).getStringCellValue());
+        }
+    }
+
+    @Test
+    @DisplayName("generateExcelBytes keeps a formula-looking text as a plain string cell, unchanged")
+    void generateExcelBytes_withFormulaLookingText_keepsItAsPlainText() throws IOException {
+        // GIVEN
+        List<String> texts = List.of("=1+1", "@SUM(A1)", "+cmd", "-2+3");
+
+        // WHEN
+        byte[] bytes = generator.generateExcelBytes(List.of("Col"), texts.stream().map(List::of).toList());
+
+        // THEN
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            for (int i = 0; i < texts.size(); i++) {
+                Cell cell = workbook.getSheetAt(0).getRow(i + 1).getCell(0);
+                assertEquals(CellType.STRING, cell.getCellType());
+                assertEquals(texts.get(i), cell.getStringCellValue());
+            }
         }
     }
 

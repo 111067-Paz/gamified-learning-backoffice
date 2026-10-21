@@ -20,6 +20,8 @@ import java.util.List;
 
 /**
  * {@link ExcelStreamGenerator} backed by the Apache POI SXSSF streaming API.
+ * Every cell is a string cell: Excel never evaluates it as a formula,
+ * so a text like {@code =1+1} needs no sanitizing here (CSV does).
  */
 @Service
 @NoArgsConstructor
