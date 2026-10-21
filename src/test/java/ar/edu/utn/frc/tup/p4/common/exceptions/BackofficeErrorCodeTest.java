@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unit tests for BackofficeErrorCode enum.
@@ -64,12 +65,26 @@ class BackofficeErrorCodeTest {
     }
 
     @Test
-    @DisplayName("all codes have non-null httpStatus and title")
+    @DisplayName("all codes have non-null httpStatus and title, and are error statuses")
     void allCodes_haveNonNullHttpStatusAndTitle() {
         // GIVEN / WHEN / THEN
         for (BackofficeErrorCode code : BackofficeErrorCode.values()) {
             assertNotNull(code.getHttpStatus(), "HttpStatus should not be null for " + code);
             assertNotNull(code.getTitle(), "Title should not be null for " + code);
+            assertTrue(
+                    code.getHttpStatus().is4xxClientError() || code.getHttpStatus().is5xxServerError(),
+                    "HttpStatus should be 4xx or 5xx error for " + code + " but was " + code.getHttpStatus()
+            );
         }
+    }
+
+    @Test
+    @DisplayName("BACKOFFICE_EXPORT_FAILED resolves to 500 INTERNAL_SERVER_ERROR")
+    void exportFailed_hasInternalServerErrorStatus() {
+        // GIVEN / WHEN
+        HttpStatus status = BackofficeErrorCode.BACKOFFICE_EXPORT_FAILED.getHttpStatus();
+
+        // THEN
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, status);
     }
 }

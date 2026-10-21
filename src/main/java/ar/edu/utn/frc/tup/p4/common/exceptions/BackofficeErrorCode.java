@@ -122,7 +122,7 @@ public enum BackofficeErrorCode {
     /** Export not ready error code. */
     BACKOFFICE_EXPORT_NOT_READY(HttpStatus.BAD_REQUEST, "Export job not ready"),
     /** Export failed error code. */
-    BACKOFFICE_EXPORT_FAILED(HttpStatus.OK, "Export job failed"),
+    BACKOFFICE_EXPORT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Export job failed"),
 
     // --- Domain: Upstream Integrations ---
     /** LLM client not configured error code. */
