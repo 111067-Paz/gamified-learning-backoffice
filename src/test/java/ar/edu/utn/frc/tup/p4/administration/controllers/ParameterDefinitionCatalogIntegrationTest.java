@@ -51,7 +51,6 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -85,7 +84,7 @@ class ParameterDefinitionCatalogIntegrationTest {
     private static final String DEFINITIONS_URL = BASE_URL + "/definitions";
     private static final String LEGACY_DEFINITIONS_URL = "/api/administration/parameters/definitions";
     private static final String ADMIN_ID = "usr-admin-s3-03";
-    /** The gateway grants ROLE_MS only when the MS token comes first in X-Service-Scopes. */
+    /** The gateway grants ROLE_MS only when the MS token is present in X-Service-Scopes, in any position. */
     private static final String READ_SCOPE = "MS,backoffice.parameters.read";
     /** V35 backfills PAR-01..PAR-26 (24 definitions) and V43 adds PAR-27. */
     private static final int SEEDED_DEFINITIONS = 25;
@@ -224,11 +223,12 @@ class ParameterDefinitionCatalogIntegrationTest {
         for (GlobalParameter parameter : globalParameterRepository.findAll()) {
             ParameterDefinition definition = definitions.get(parameter.getParamKey());
             if (definition == null) {
-                continue;
-            }
-            ValidationResult result = parameterValidationService.validate(definition, parameter.getValue());
-            if (!result.isValid()) {
-                rejected.add(parameter.getParamKey() + " " + result.getErrors());
+                rejected.add(parameter.getParamKey() + " has no definition");
+            } else {
+                ValidationResult result = parameterValidationService.validate(definition, parameter.getValue());
+                if (!result.isValid()) {
+                    rejected.add(parameter.getParamKey() + " " + result.getErrors());
+                }
             }
         }
 
@@ -345,6 +345,10 @@ class ParameterDefinitionCatalogIntegrationTest {
 
         // GIVEN / WHEN / THEN a service with the MS role but another scope does not
         mockMvc.perform(asService(get(DEFINITIONS_URL), "MS,courses.read")).andExpect(status().isForbidden());
+
+        // GIVEN / WHEN / THEN the read scope without the MS role does not read it either
+        mockMvc.perform(asService(get(DEFINITIONS_URL), "backoffice.parameters.read"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -424,24 +428,24 @@ class ParameterDefinitionCatalogIntegrationTest {
 
         // THEN the response gives back the default and the rules as they were sent
         JsonNode response = body(created);
-        assertEquals(expectedDefault, response.get("default_value"));
-        assertEquals(expectedRules, response.path("validation_rules").isMissingNode()
+        assertSameJson(expectedDefault, response.get("default_value"));
+        assertSameJson(expectedRules, response.path("validation_rules").isMissingNode()
                 ? objectMapper.nullNode() : response.get("validation_rules"));
 
         // THEN PostgreSQL stores the same JSON in the definition and in the global value
-        assertEquals(expectedDefault, storedJson("SELECT default_value::text FROM administration.parameter_definition"
+        assertSameJson(expectedDefault, storedJson("SELECT default_value::text FROM administration.parameter_definition"
                 + " WHERE param_key = ?", key));
-        assertEquals(expectedDefault, storedJson("SELECT value::text FROM administration.global_parameter"
+        assertSameJson(expectedDefault, storedJson("SELECT value::text FROM administration.global_parameter"
                 + " WHERE param_key = ?", key));
         assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
 
         // THEN both read endpoints serve the same value
         MvcResult definition = mockMvc.perform(asUser(get(DEFINITIONS_URL + "/" + key), "ADMIN", ADMIN_ID))
                 .andExpect(status().isOk()).andReturn();
-        assertEquals(expectedDefault, body(definition).get("default_value"));
+        assertSameJson(expectedDefault, body(definition).get("default_value"));
         MvcResult current = mockMvc.perform(asService(get(BASE_URL + "/" + key), READ_SCOPE))
                 .andExpect(status().isOk()).andReturn();
-        assertEquals(expectedDefault, body(current).get("value"));
+        assertSameJson(expectedDefault, body(current).get("value"));
         assertThat(body(current).get("version").asInt()).isEqualTo(1);
     }
 
@@ -546,7 +550,7 @@ class ParameterDefinitionCatalogIntegrationTest {
                         .content("{\"value\": 11, \"reason\": \"Cross-testing S3-03\"}"))
                 // THEN it is refused and the parameter keeps version 1 and value 5
                 .andExpect(status().isBadRequest());
-        assertEquals(objectMapper.getNodeFactory().numberNode(5), storedJson(
+        assertSameJson(objectMapper.getNodeFactory().numberNode(5), storedJson(
                 "SELECT value::text FROM administration.global_parameter WHERE param_key = ?", key));
         assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
 
@@ -557,7 +561,7 @@ class ParameterDefinitionCatalogIntegrationTest {
                 // THEN it moves to version 2 and the history grows
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(2));
-        assertEquals(objectMapper.getNodeFactory().numberNode(8), storedJson(
+        assertSameJson(objectMapper.getNodeFactory().numberNode(8), storedJson(
                 "SELECT value::text FROM administration.global_parameter WHERE param_key = ?", key));
         assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(2);
     }
@@ -589,6 +593,11 @@ class ParameterDefinitionCatalogIntegrationTest {
     private JsonNode storedJson(String sql, String key) throws IOException {
         String stored = jdbcTemplate.queryForObject(sql, String.class, key);
         return objectMapper.readTree(stored);
+    }
+
+    /** Compares two JSON values ignoring the order of the object fields but not the number types. */
+    private static void assertSameJson(JsonNode expected, JsonNode actual) {
+        assertThat(actual.equals(expected)).as("JSON expected %s but was %s", expected, actual).isTrue();
     }
 
     private static JsonNode findByKey(JsonNode array, String keyField, String key) {
