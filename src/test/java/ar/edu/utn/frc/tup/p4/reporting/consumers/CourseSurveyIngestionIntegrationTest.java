@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
@@ -65,7 +66,7 @@ class CourseSurveyIngestionIntegrationTest {
 
     private static final String SOURCE_TEAM = "T02";
 
-    private static final String PRODUCER = "tema-02-courses-service";
+    private static final String PRODUCER = "tema-02-cursos";
 
     @MockitoBean
     private DeadLetterPublisher deadLetterPublisher;
@@ -247,7 +248,7 @@ class CourseSurveyIngestionIntegrationTest {
         // GIVEN: the survey of the course already ended with two 5-star answers
         String course = newCourse();
         surveySummaryRepository.saveAndFlush(
-                new SurveySummary(course, SurveyDimension.COURSE, 0, 0, 0, 0, 2, 0, true));
+                new SurveySummary(course, SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID, 0, 0, 0, 0, 2, 0, true));
         String eventId = UUID.randomUUID().toString();
 
         // WHEN

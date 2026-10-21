@@ -52,7 +52,7 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     /**
      * Author of the rows a migration seeded: a seed is no one's action. Every
      * migration that seeds a definition must keep writing created_by =
-     * 'SYSTEM_SEED' (docs/Contracts/CONTRATOS.md Â§4), or its version 1 would
+     * 'SYSTEM_SEED' (docs/Contracts/CONTRATOS.md §4), or its version 1 would
      * show as a creation.
      */
     static final String SEED_AUTHOR = "SYSTEM_SEED";
