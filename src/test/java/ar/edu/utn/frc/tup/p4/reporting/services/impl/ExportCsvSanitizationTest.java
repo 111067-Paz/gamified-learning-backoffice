@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -60,13 +62,18 @@ class ExportCsvSanitizationTest {
     @Mock
     private ExportNameResolver nameResolver;
 
+    @Mock
+    private GlobalParameterHistoryRepository parameterHistoryRepository;
+
     private ReportDatasetFormatter formatter;
 
     private final CsvStreamGeneratorImpl generator = new CsvStreamGeneratorImpl();
 
     @BeforeEach
     void setUp() {
-        formatter = new ReportDatasetFormatter(cohortSummaryQuery, new ReportEngineProperties(), nameResolver);
+        ReportEngineProperties engineProperties = new ReportEngineProperties();
+        formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver,
+                new ParameterAuditRows(parameterHistoryRepository, nameResolver, engineProperties, new ObjectMapper()));
     }
 
     @Test

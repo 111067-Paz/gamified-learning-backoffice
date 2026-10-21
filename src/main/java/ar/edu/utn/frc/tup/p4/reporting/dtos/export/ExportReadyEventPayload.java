@@ -38,7 +38,7 @@ public final class ExportReadyEventPayload {
     @JsonProperty("course_id")
     private String courseId;
 
-    /** Format of the generated export (e.g. CSV). */
+    /** Format of the generated export: CSV, PDF or XLSX. */
     @JsonProperty("export_type")
     @JsonAlias("format")
     private String exportType;

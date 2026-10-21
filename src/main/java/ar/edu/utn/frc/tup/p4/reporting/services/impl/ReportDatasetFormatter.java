@@ -11,14 +11,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /**
  * Helper component that formats datasets into tabular rows.
@@ -32,16 +30,22 @@ public class ReportDatasetFormatter {
             "Intentos desaprobados", "Desafíos aprobados", "Desafíos desaprobados", "Vidas agotadas",
             "Nivel de riesgo", "Última actividad");
 
+    /** Readable columns of the students at risk export. */
+    private static final List<String> RISK_HEADERS = List.of("Alumno", "Curso", "Nivel de riesgo", "Intentos",
+            "Intentos aprobados", "Intentos desaprobados", "Desafíos aprobados", "Desafíos desaprobados",
+            "Vidas agotadas", "Última actividad");
+
     /** Readable columns of the dynamic metrics export. */
     private static final List<String> METRIC_HEADERS = List.of("Métrica", "Curso", "Valor", "Generado el");
 
-    /** Date and time shape of the exported cells, e.g. 08/10/2026 09:00. */
-    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
-
-    /** Name of the only metric row of the dynamic metrics export. */
+    /** Name of the dynamic metrics summary row. */
     private static final String METRIC_SUMMARY = "Resumen de métricas dinámicas";
 
-    /** Scope shown when the dynamic metrics cover every course. */
+    /** Why the AI consumption export cannot be built yet. */
+    static final String AI_NOT_AVAILABLE =
+            "AI_CONSUMPTION_METRICS export is not available yet: AI consumption data from T07 is not integrated";
+
+    /** Scope shown when the export covers every course or platform. */
     private static final String ALL_COURSES = "Todos los cursos";
 
     /** Result shown for a metric that was computed. */
@@ -53,10 +57,6 @@ public class ReportDatasetFormatter {
     /** Label of a course whose name is unknown. */
     private static final String COURSE_FALLBACK = "Curso sin nombre";
 
-    /** An identifier written as a UUID, which must never reach a cell. */
-    private static final Pattern UUID_LIKE =
-            Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
-
     /** Query service for cohort and student summaries. */
     private final CohortSummaryQuery cohortSummaryQuery;
 
@@ -66,19 +66,26 @@ public class ReportDatasetFormatter {
     /** Tells how the students and the courses are called. */
     private final ExportNameResolver nameResolver;
 
+    /** Builds the rows of the parameters audit export. */
+    private final ParameterAuditRows parameterAuditRows;
+
     /**
-     * Resolves CSV headers for the requested export type.
+     * Resolves headers for the requested export type.
      *
      * @param type export type
      * @return list of column headers
      */
     public List<String> getHeaders(final ExportType type) {
-        // passed and failed count attempts; the risk level and the panel rates
-        // count settled challenges, so both pairs go out to match the screen.
-        if (type == ExportType.COHORT_SUMMARY || type == ExportType.TEACHER_PANEL) {
-            return STUDENT_HEADERS;
+        if (type == null) {
+            return METRIC_HEADERS;
         }
-        return METRIC_HEADERS;
+        return switch (type) {
+            case COHORT_SUMMARY, TEACHER_PANEL -> STUDENT_HEADERS;
+            case STUDENTS_AT_RISK -> RISK_HEADERS;
+            case PARAMETERS_AUDIT -> ParameterAuditRows.HEADERS;
+            case AI_CONSUMPTION_METRICS -> List.of();
+            case DYNAMIC_METRICS -> METRIC_HEADERS;
+        };
     }
 
     /**
@@ -92,28 +99,36 @@ public class ReportDatasetFormatter {
             return "";
         }
         return nameResolver.courseName(courseId)
-                .filter(ReportDatasetFormatter::isUsableName)
+                .filter(ExportCells::isUsableName)
                 .map(ExportFileNames::slug)
                 .orElse("");
     }
 
     /**
      * Builds data rows for the export type and scope.
-     *
      * @param type export type
      * @param courseId optional course identifier
      * @param generatedAt generation instant
      * @return tabular data rows
+     * @throws UnsupportedOperationException for AI_CONSUMPTION_METRICS (no T07 data)
      */
     public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt) {
-        if (type == ExportType.COHORT_SUMMARY || type == ExportType.TEACHER_PANEL) {
-            return buildCohortRows(courseId);
+        if (type == null) {
+            return List.of();
         }
-        final String targetCourse = courseId != null ? courseLabel(courseId) : ALL_COURSES;
-        return List.of(List.of(METRIC_SUMMARY, targetCourse, METRIC_OK, formatDateTime(generatedAt)));
+        return switch (type) {
+            case COHORT_SUMMARY, TEACHER_PANEL -> buildCohortRows(courseId, false);
+            case STUDENTS_AT_RISK -> buildCohortRows(courseId, true);
+            case PARAMETERS_AUDIT -> parameterAuditRows.build();
+            case AI_CONSUMPTION_METRICS -> throw new UnsupportedOperationException(AI_NOT_AVAILABLE);
+            case DYNAMIC_METRICS -> {
+                final String targetCourse = courseId != null ? courseLabel(courseId) : ALL_COURSES;
+                yield List.of(List.of(METRIC_SUMMARY, targetCourse, METRIC_OK, formatDateTime(generatedAt)));
+            }
+        };
     }
 
-    private List<List<String>> buildCohortRows(final String courseId) {
+    private List<List<String>> buildCohortRows(final String courseId, final boolean onlyAtRisk) {
         final List<List<String>> rows = new ArrayList<>();
         if (courseId == null) {
             return rows;
@@ -126,10 +141,16 @@ public class ReportDatasetFormatter {
         final Map<String, String> courseLabels = new HashMap<>();
         int position = 1;
         for (StudentActivitySummaryDto s : summaries) {
+            if (onlyAtRisk && s.getRiskLevel() != RiskLevel.RED && s.getRiskLevel() != RiskLevel.YELLOW) {
+                position++;
+                continue;
+            }
             final String summaryCourse = s.getCourseId() != null ? s.getCourseId() : courseId;
-            rows.add(buildStudentRow(s,
-                    studentLabel(s.getStudentId(), studentNames, position),
-                    courseLabels.computeIfAbsent(summaryCourse, this::courseLabel)));
+            final String student = studentLabel(s.getStudentId(), studentNames, position);
+            final String course = courseLabels.computeIfAbsent(summaryCourse, this::courseLabel);
+            rows.add(onlyAtRisk
+                    ? StudentRows.riskRow(s, student, course, engineProperties.getZoneId())
+                    : StudentRows.activityRow(s, student, course, engineProperties.getZoneId()));
             position++;
         }
         return rows;
@@ -152,44 +173,16 @@ public class ReportDatasetFormatter {
     private static String studentLabel(final String studentId, final Map<String, String> names,
                                        final int position) {
         final String name = studentId != null ? names.get(studentId) : null;
-        return isUsableName(name) ? name : STUDENT_FALLBACK + position;
+        return ExportCells.isUsableName(name) ? name : STUDENT_FALLBACK + position;
     }
 
     private String courseLabel(final String courseId) {
         return nameResolver.courseName(courseId)
-                .filter(ReportDatasetFormatter::isUsableName)
+                .filter(ExportCells::isUsableName)
                 .orElse(COURSE_FALLBACK);
     }
 
-    private static boolean isUsableName(final String name) {
-        return name != null && !name.isBlank() && !UUID_LIKE.matcher(name).find();
-    }
-
-    private List<String> buildStudentRow(final StudentActivitySummaryDto s, final String student,
-                                         final String course) {
-        return List.of(
-                student,
-                course,
-                s.getAttempts() != null ? String.valueOf(s.getAttempts()) : "0",
-                s.getPassed() != null ? String.valueOf(s.getPassed()) : "0",
-                s.getFailed() != null ? String.valueOf(s.getFailed()) : "0",
-                s.getChallengesPassed() != null ? String.valueOf(s.getChallengesPassed()) : "0",
-                s.getChallengesFailed() != null ? String.valueOf(s.getChallengesFailed()) : "0",
-                s.getLivesExhausted() != null ? String.valueOf(s.getLivesExhausted()) : "0",
-                s.getRiskLevel() != null ? riskLabel(s.getRiskLevel()) : "",
-                s.getLastActivityAt() != null ? formatDateTime(s.getLastActivityAt()) : ""
-        );
-    }
-
-    private static String riskLabel(final RiskLevel level) {
-        return switch (level) {
-            case RED -> "Riesgo alto";
-            case YELLOW -> "Riesgo medio";
-            case GREEN -> "Riesgo bajo";
-        };
-    }
-
     private String formatDateTime(final OffsetDateTime value) {
-        return value.atZoneSameInstant(engineProperties.getZoneId()).format(DATE_TIME);
+        return ExportCells.formatDateTime(value, engineProperties.getZoneId());
     }
 }

@@ -306,4 +306,59 @@ class ReportExportRlsIntegrationTest {
         // THEN
         assertThat(csv).contains("student-a1");
     }
+
+    @Test
+    @DisplayName("Scenario 4: requesting a PDF export with STUDENTS_AT_RISK persists and completes with V45 migration")
+    void requestExport_pdfStudentsAtRisk_persistsAndCompletes() throws Exception {
+        // GIVEN
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A)).thenReturn(true);
+        String body = "{\"export_type\":\"STUDENTS_AT_RISK\",\"format\":\"PDF\",\"course_id\":\"" + COURSE_A + "\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+
+        String format = jdbcTemplate.queryForObject(
+                "SELECT format FROM reporting.export_job WHERE id = ?", String.class, jobId);
+        String exportType = jdbcTemplate.queryForObject(
+                "SELECT export_type FROM reporting.export_job WHERE id = ?", String.class, jobId);
+        assertThat(format).isEqualTo("PDF");
+        assertThat(exportType).isEqualTo("STUDENTS_AT_RISK");
+    }
+
+    @Test
+    @DisplayName("Scenario 5: ADMIN exports PARAMETERS_AUDIT and the RLS role reads the history (V45 GRANT)")
+    void requestExport_adminParametersAudit_readsHistoryThroughRlsRoleAndCompletes() throws Exception {
+        // GIVEN: the seeded parameter history; the worker reads it under backoffice_rls
+        String body = "{\"export_type\":\"PARAMETERS_AUDIT\",\"format\":\"XLSX\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
+
+        // THEN: without the GRANT of V45 the read fails and the job ends FAILED
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        Integer size = jdbcTemplate.queryForObject(
+                "SELECT octet_length(file_content) FROM reporting.export_job WHERE id = ?", Integer.class, jobId);
+        assertThat(size).isPositive();
+    }
+
+    @Test
+    @DisplayName("Scenario 6: AI_CONSUMPTION_METRICS answers 501 and saves no job until T07 data is wired")
+    void requestExport_aiConsumptionMetrics_returns501AndSavesNothing() throws Exception {
+        // GIVEN
+        String body = "{\"export_type\":\"AI_CONSUMPTION_METRICS\",\"format\":\"PDF\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
+
+        // THEN
+        response.andExpect(status().isNotImplemented()).andExpect(jsonPath("$.status").value(501));
+        assertThat(exportJobs()).isZero();
+    }
 }
