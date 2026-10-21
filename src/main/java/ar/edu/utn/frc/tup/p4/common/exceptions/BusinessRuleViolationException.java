@@ -2,17 +2,38 @@ package ar.edu.utn.frc.tup.p4.common.exceptions;
 
 import org.springframework.http.HttpStatus;
 
-/** Thrown when a well-formed request breaks a business rule (HTTP 422). */
+import java.io.Serial;
+import java.util.Collections;
+import java.util.Map;
+
+/**
+ * Thrown when a well-formed request breaks a business rule (HTTP 422).
+ */
 public class BusinessRuleViolationException extends BackofficeException {
 
     /** Serialization version of the exception. */
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**
-     * Creates the exception with a clear message for the client.
+     * Creates the exception with a message.
+     *
      * @param message description of the problem
      */
     public BusinessRuleViolationException(String message) {
-        super(HttpStatus.UNPROCESSABLE_CONTENT, message);
+        super(HttpStatus.UNPROCESSABLE_ENTITY, BackofficeErrorCode.VALIDATION_ERROR,
+                Collections.emptyMap(), message);
+    }
+
+    /**
+     * Creates the exception with code, params and message.
+     *
+     * @param errorCode specific domain error code
+     * @param params contextual parameters
+     * @param message description of the problem
+     */
+    public BusinessRuleViolationException(BackofficeErrorCode errorCode,
+                                         Map<String, Object> params, String message) {
+        super(HttpStatus.UNPROCESSABLE_ENTITY, errorCode, params, message);
     }
 }
