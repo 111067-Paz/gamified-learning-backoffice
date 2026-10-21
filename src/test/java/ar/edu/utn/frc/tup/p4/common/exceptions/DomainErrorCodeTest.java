@@ -79,8 +79,8 @@ class DomainErrorCodeTest {
     }
 
     @Test
-    @DisplayName("Difficulty XP business rule maps to BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID")
-    void validateOrThrow_difficultiesViolation_mapsToDifficultiesInvalidCode() {
+    @DisplayName("Structured domainCode on BUSINESS_RULE_VIOLATION is preserved regardless of message wording")
+    void validateOrThrow_domainCodePresent_preservesDomainCodeRegardlessOfMessageWording() {
         // GIVEN
         ParameterValidationServiceImpl service = new ParameterValidationServiceImpl(
                 List.of(validationStrategy), definitionRepository);
@@ -88,27 +88,44 @@ class DomainErrorCodeTest {
                 .paramKey("PAR-01")
                 .valueType("OBJECT")
                 .build();
-        ValidationError error = new ValidationError("value", ValidationErrorCode.BUSINESS_RULE_VIOLATION,
-                "Value structure for PAR-01 allows at most 10 difficulties");
+        ValidationError firstWording = ValidationError.builder()
+                .field("value")
+                .code(ValidationErrorCode.BUSINESS_RULE_VIOLATION)
+                .domainCode(BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING)
+                .message("First wording mentioning difficulty")
+                .build();
+        ValidationError secondWording = ValidationError.builder()
+                .field("value")
+                .code(ValidationErrorCode.BUSINESS_RULE_VIOLATION)
+                .domainCode(BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING)
+                .message("Completely reworded message mentioning level")
+                .build();
         when(validationStrategy.supports("OBJECT")).thenReturn(true);
-        when(validationStrategy.validate(eq("PAR-01"), any(), any()))
-                .thenReturn(ValidationResult.invalid(error));
+        when(validationStrategy.validate(eq("PAR-01"), eq(Map.of("step", 1)), any()))
+                .thenReturn(ValidationResult.invalid(firstWording));
+        when(validationStrategy.validate(eq("PAR-01"), eq(Map.of("step", 2)), any()))
+                .thenReturn(ValidationResult.invalid(secondWording));
 
         // WHEN
-        BusinessRuleViolationException ex = assertThrows(
+        BusinessRuleViolationException firstEx = assertThrows(
                 BusinessRuleViolationException.class,
-                () -> service.validateOrThrow(definition, Map.of())
+                () -> service.validateOrThrow(definition, Map.of("step", 1))
+        );
+        BusinessRuleViolationException secondEx = assertThrows(
+                BusinessRuleViolationException.class,
+                () -> service.validateOrThrow(definition, Map.of("step", 2))
         );
 
         // THEN
-        assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID, ex.getCode());
-        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, ex.getStatusCode());
-        assertEquals("PAR-01", ex.getParams().get("key"));
+        assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING, firstEx.getCode());
+        assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING, secondEx.getCode());
+        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, firstEx.getStatusCode());
+        assertEquals("PAR-01", firstEx.getParams().get("key"));
     }
 
     @Test
-    @DisplayName("Increasing XP business rule maps to BACKOFFICE_PARAMETER_XP_NOT_INCREASING")
-    void validateOrThrow_increasingXpViolation_mapsToXpNotIncreasingCode() {
+    @DisplayName("BUSINESS_RULE_VIOLATION without domainCode falls back to VALIDATION_ERROR even when message has keywords")
+    void validateOrThrow_businessRuleWithoutDomainCode_fallsBackToGenericValidationError() {
         // GIVEN
         ParameterValidationServiceImpl service = new ParameterValidationServiceImpl(
                 List.of(validationStrategy), definitionRepository);
@@ -117,7 +134,7 @@ class DomainErrorCodeTest {
                 .valueType("OBJECT")
                 .build();
         ValidationError error = new ValidationError("value", ValidationErrorCode.BUSINESS_RULE_VIOLATION,
-                "XP values for PAR-01 must increase from easy to medium to hard");
+                "XP values must increase for each difficulty level");
         when(validationStrategy.supports("OBJECT")).thenReturn(true);
         when(validationStrategy.validate(eq("PAR-01"), any(), any()))
                 .thenReturn(ValidationResult.invalid(error));
@@ -129,8 +146,9 @@ class DomainErrorCodeTest {
         );
 
         // THEN
-        assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING, ex.getCode());
+        assertEquals(BackofficeErrorCode.VALIDATION_ERROR, ex.getCode());
         assertEquals("PAR-01", ex.getParams().get("key"));
+        assertEquals("VALIDATION_ERROR", ex.getErrors().get(0).get("code"));
     }
 
     @Test

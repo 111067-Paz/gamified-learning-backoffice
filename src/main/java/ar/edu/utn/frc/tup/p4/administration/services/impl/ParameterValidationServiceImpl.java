@@ -17,7 +17,6 @@ import org.springframework.stereotype.Service;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -136,17 +135,6 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
             return first.getDomainCode();
         }
         if (ValidationErrorCode.BUSINESS_RULE_VIOLATION.equals(first.getCode())) {
-            String msg = first.getMessage() != null ? first.getMessage().toLowerCase(Locale.ROOT) : "";
-            if (msg.contains("must be different for each difficulty")
-                    || msg.contains("increase") || msg.contains("growing")) {
-                return BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING;
-            }
-            if (msg.contains("difficulties") || msg.contains("difficulty")) {
-                return BackofficeErrorCode.BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID;
-            }
-            if (msg.contains("level")) {
-                return BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID;
-            }
             return BackofficeErrorCode.VALIDATION_ERROR;
         }
         return mapFieldCode(first.getCode());
@@ -169,4 +157,3 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
         };
     }
 }
-
