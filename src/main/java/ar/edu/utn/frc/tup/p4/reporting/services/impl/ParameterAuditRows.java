@@ -83,6 +83,7 @@ public class ParameterAuditRows {
         );
     }
 
+    // Pending: authors are staff, not students; they need their own name port.
     // updated_by holds the X-User-Id UUID of the author, or a system marker
     // such as SYSTEM_ALIGN; only the UUIDs are looked up, all in one call.
     private Map<String, String> lookUpAuthorNames(final List<GlobalParameterHistory> histories) {

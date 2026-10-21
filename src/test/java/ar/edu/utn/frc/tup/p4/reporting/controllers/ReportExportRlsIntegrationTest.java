@@ -308,7 +308,7 @@ class ReportExportRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Scenario 4: requesting a PDF export with STUDENTS_AT_RISK persists and completes with V43 migration")
+    @DisplayName("Scenario 4: requesting a PDF export with STUDENTS_AT_RISK persists and completes with V44 migration")
     void requestExport_pdfStudentsAtRisk_persistsAndCompletes() throws Exception {
         // GIVEN
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A)).thenReturn(true);
@@ -331,7 +331,7 @@ class ReportExportRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Scenario 5: ADMIN exports PARAMETERS_AUDIT and the RLS role reads the history (V43 GRANT)")
+    @DisplayName("Scenario 5: ADMIN exports PARAMETERS_AUDIT and the RLS role reads the history (V44 GRANT)")
     void requestExport_adminParametersAudit_readsHistoryThroughRlsRoleAndCompletes() throws Exception {
         // GIVEN: the seeded parameter history; the worker reads it under backoffice_rls
         String body = "{\"export_type\":\"PARAMETERS_AUDIT\",\"format\":\"XLSX\"}";
@@ -339,7 +339,7 @@ class ReportExportRlsIntegrationTest {
         // WHEN
         ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
 
-        // THEN: without the GRANT of V43 the read fails and the job ends FAILED
+        // THEN: without the GRANT of V44 the read fails and the job ends FAILED
         response.andExpect(status().isAccepted());
         UUID jobId = jobIdOf(response.andReturn());
         awaitCompleted(jobId);

@@ -28,13 +28,6 @@ public interface GlobalParameterHistoryRepository extends JpaRepository<GlobalPa
     List<GlobalParameterHistory> findByParamKeyOrderByVersionAsc(String paramKey);
 
     /**
-     * Retrieves the entire change history ordered by updated date descending.
-     *
-     * @return complete list of changes ordered descending
-     */
-    List<GlobalParameterHistory> findAllByOrderByUpdatedAtDesc();
-
-    /**
      * Retrieves the entire change history, newest first, with a stable order
      * for rows that share the same updated date.
      *
