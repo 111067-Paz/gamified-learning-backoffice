@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepo
 import ar.edu.utn.frc.tup.p4.administration.services.impl.ParameterValidationServiceImpl;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import ar.edu.utn.frc.tup.p4.administration.services.strategies.impl.JsonStructureValidationStrategy;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
@@ -130,6 +131,73 @@ class DomainErrorCodeTest {
         // THEN
         assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING, ex.getCode());
         assertEquals("PAR-01", ex.getParams().get("key"));
+    }
+
+    @Test
+    @DisplayName("Difficulty XP with duplicate XP values maps to BACKOFFICE_PARAMETER_XP_NOT_INCREASING with params")
+    void validateOrThrow_duplicateXpRealRules_mapsToXpNotIncreasingWithParams() {
+        // GIVEN
+        JsonStructureValidationStrategy strategy = new JsonStructureValidationStrategy();
+        ParameterValidationServiceImpl service = new ParameterValidationServiceImpl(
+                List.of(strategy), definitionRepository);
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-01")
+                .valueType("OBJECT")
+                .validationRules(Map.of("rule", "difficulty_xp"))
+                .build();
+        Map<String, Object> invalidValue = Map.of(
+                "easy", 100,
+                "medium", 100,
+                "hard", 300
+        );
+
+        // WHEN
+        BusinessRuleViolationException ex = assertThrows(
+                BusinessRuleViolationException.class,
+                () -> service.validateOrThrow(definition, invalidValue)
+        );
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING, ex.getCode());
+        assertEquals("PAR-01", ex.getParams().get("key"));
+        assertEquals(1, ex.getErrors().size());
+        Map<String, Object> item = ex.getErrors().get(0);
+        assertEquals("value", item.get("field"));
+        assertEquals("BACKOFFICE_PARAMETER_XP_NOT_INCREASING", item.get("code"));
+        assertNotNull(item.get("params"));
+        assertTrue(item.get("params") instanceof Map);
+        assertNotNull(item.get("message"));
+    }
+
+    @Test
+    @DisplayName("Difficulty XP with missing base difficulties maps to BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID")
+    void validateOrThrow_missingBaseDifficultiesRealRules_mapsToDifficultiesInvalid() {
+        // GIVEN
+        JsonStructureValidationStrategy strategy = new JsonStructureValidationStrategy();
+        ParameterValidationServiceImpl service = new ParameterValidationServiceImpl(
+                List.of(strategy), definitionRepository);
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-01")
+                .valueType("OBJECT")
+                .validationRules(Map.of("rule", "difficulty_xp"))
+                .build();
+        Map<String, Object> invalidValue = Map.of(
+                "easy", 100
+        );
+
+        // WHEN
+        BusinessRuleViolationException ex = assertThrows(
+                BusinessRuleViolationException.class,
+                () -> service.validateOrThrow(definition, invalidValue)
+        );
+
+        // THEN
+        assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID, ex.getCode());
+        assertEquals("PAR-01", ex.getParams().get("key"));
+        assertEquals(1, ex.getErrors().size());
+        Map<String, Object> item = ex.getErrors().get(0);
+        assertEquals("BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID", item.get("code"));
+        assertNotNull(item.get("params"));
     }
 
     @Test

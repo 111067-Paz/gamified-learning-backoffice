@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -76,16 +77,25 @@ public final class JsonStructureValidationStrategy implements ParameterValidatio
         try {
             StructureRules.validateByRule(ruleName, paramKey, value);
         } catch (BusinessRuleViolationException ex) {
-            // getReason() is the plain text; getMessage() adds the status
-            errors.add(new ValidationError(
-                    FIELD_NAME,
-                    ValidationErrorCode.BUSINESS_RULE_VIOLATION,
-                    ex.getReason()));
+            Map<String, Object> errorParams = ex.getParams() != null
+                    ? ex.getParams() : Collections.emptyMap();
+            errors.add(ValidationError.builder()
+                    .field(FIELD_NAME)
+                    .code(ValidationErrorCode.BUSINESS_RULE_VIOLATION)
+                    .domainCode(ex.getErrorCode())
+                    .params(errorParams)
+                    .message(ex.getReason())
+                    .build());
         } catch (InvalidParameterValueException ex) {
-            errors.add(new ValidationError(
-                    FIELD_NAME,
-                    ValidationErrorCode.RULE_VIOLATION,
-                    ex.getMessage()));
+            Map<String, Object> errorParams = ex.getParams() != null
+                    ? ex.getParams() : Collections.emptyMap();
+            errors.add(ValidationError.builder()
+                    .field(FIELD_NAME)
+                    .code(ValidationErrorCode.RULE_VIOLATION)
+                    .domainCode(ex.getErrorCode())
+                    .params(errorParams)
+                    .message(ex.getMessage())
+                    .build());
         } catch (IllegalArgumentException ex) {
             // Not a predefined canonical rule: only the declarative checks apply
             log.debug("Rule '{}' is not canonical; declarative checks only", ruleName);

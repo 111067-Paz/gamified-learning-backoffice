@@ -14,7 +14,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -100,35 +100,49 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
         BackofficeErrorCode primaryCode = mapPrimaryCode(first);
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("key", definition.getParamKey());
+        if (first.getParams() != null && !first.getParams().isEmpty()) {
+            params.putAll(first.getParams());
+        }
         if (first.getField() != null && !first.getField().isBlank()) {
             params.put("field", first.getField());
         }
         List<Map<String, Object>> errorList = result.getErrors().stream()
-                .map(err -> toErrorMap(err))
+                .map(ParameterValidationServiceImpl::toErrorMap)
                 .toList();
 
-        if (ValidationErrorCode.BUSINESS_RULE_VIOLATION.equals(first.getCode())) {
+        if (ValidationErrorCode.BUSINESS_RULE_VIOLATION.equals(first.getCode())
+                || primaryCode == BackofficeErrorCode.BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID
+                || primaryCode == BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING
+                || primaryCode == BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID) {
             return new BusinessRuleViolationException(primaryCode, params, errorList, first.getMessage());
         }
         return new InvalidParameterValueException(primaryCode, params, errorList, first.getMessage());
     }
 
     private static Map<String, Object> toErrorMap(ValidationError err) {
-        Map<String, Object> item = new HashMap<>();
+        Map<String, Object> item = new LinkedHashMap<>();
         item.put("field", err.getField() != null ? err.getField() : "value");
-        item.put("code", mapFieldCode(err.getCode()).name());
+        BackofficeErrorCode fieldCode = err.getDomainCode() != null
+                ? err.getDomainCode()
+                : mapFieldCode(err.getCode());
+        item.put("code", fieldCode.name());
+        item.put("params", err.getParams() != null ? err.getParams() : Collections.emptyMap());
         item.put("message", err.getMessage());
         return item;
     }
 
     private static BackofficeErrorCode mapPrimaryCode(ValidationError first) {
+        if (first.getDomainCode() != null && first.getDomainCode() != BackofficeErrorCode.VALIDATION_ERROR) {
+            return first.getDomainCode();
+        }
         if (ValidationErrorCode.BUSINESS_RULE_VIOLATION.equals(first.getCode())) {
             String msg = first.getMessage() != null ? first.getMessage().toLowerCase(Locale.ROOT) : "";
+            if (msg.contains("must be different for each difficulty")
+                    || msg.contains("increase") || msg.contains("growing")) {
+                return BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING;
+            }
             if (msg.contains("difficulties") || msg.contains("difficulty")) {
                 return BackofficeErrorCode.BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID;
-            }
-            if (msg.contains("increase") || msg.contains("growing")) {
-                return BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING;
             }
             if (msg.contains("level")) {
                 return BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID;

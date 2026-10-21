@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 
 import java.util.AbstractMap;
@@ -28,6 +29,9 @@ final class LevelCurveRules {
     /** Highest XP a level may require. */
     static final long MAX_LEVEL_XP = 1_000_000L;
 
+    /** Parameter map key for parameter key. */
+    private static final String KEY_PARAM = "key";
+
     /** Constants and static rules only: it must not be instantiated. */
     private LevelCurveRules() {
     }
@@ -53,11 +57,15 @@ final class LevelCurveRules {
         }
         if (xpInOrder.size() > MAX_LEVELS) {
             throw new BusinessRuleViolationException(
+                    BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID,
+                    Map.of(KEY_PARAM, key, "max", MAX_LEVELS),
                     ValueRulesSupport.LEVEL_CURVE + key + ") allows at most " + MAX_LEVELS + " levels");
         }
         requireStrictlyIncreasing(key, xpInOrder);
         if (xpInOrder.size() < MIN_LEVELS) {
             throw new BusinessRuleViolationException(
+                    BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID,
+                    Map.of(KEY_PARAM, key, "min", MIN_LEVELS),
                     ValueRulesSupport.LEVEL_CURVE + key + ") requires at least " + MIN_LEVELS + " levels");
         }
     }
@@ -98,6 +106,8 @@ final class LevelCurveRules {
             int number = levelNumber(key, entry.getKey());
             if (!seenNumbers.add(number)) {
                 throw new BusinessRuleViolationException(
+                        BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID,
+                        Map.of(KEY_PARAM, key),
                         ValueRulesSupport.LEVEL_CURVE + key + ") has two levels with the same number");
             }
             levels.add(new AbstractMap.SimpleEntry<>(number, entry.getValue()));
@@ -135,7 +145,10 @@ final class LevelCurveRules {
     private static void requireStrictlyIncreasing(String key, List<Long> xpInOrder) {
         for (int i = 1; i < xpInOrder.size(); i++) {
             if (xpInOrder.get(i) <= xpInOrder.get(i - 1)) {
-                throw new BusinessRuleViolationException(ValueRulesSupport.LEVEL_CURVE + key
+                throw new BusinessRuleViolationException(
+                        BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID,
+                        Map.of(KEY_PARAM, key),
+                        ValueRulesSupport.LEVEL_CURVE + key
                         + ") XP must increase strictly from one level to the next");
             }
         }

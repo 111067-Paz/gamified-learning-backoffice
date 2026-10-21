@@ -3,8 +3,10 @@ package ar.edu.utn.frc.tup.p4.administration.controllers;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -20,6 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -337,5 +340,43 @@ public class ParameterControllerTest {
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.error").value("Not Found"))
                 .andExpect(jsonPath("$.message").value("Parameter not found with key: PAR-99"));
+    }
+
+    /**
+     * PUT /{key} with validation error returns 400 with structured errors array.
+     */
+    @Test
+    @DisplayName("update with invalid parameter value returns 400 with structured errors array")
+    public void update_invalidValue_returns400WithStructuredErrors() throws Exception {
+        // GIVEN
+        Map<String, Object> errorItem = Map.of(
+                "field", "value",
+                "code", "BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE",
+                "params", Map.of("min", 1, "max", 100),
+                "message", "Value must be between 1 and 100"
+        );
+        InvalidParameterValueException ex = new InvalidParameterValueException(
+                BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE,
+                Map.of("key", "PAR-03"),
+                List.of(errorItem),
+                "Value must be between 1 and 100"
+        );
+        when(parameterService.update(eq("PAR-03"), any(UpdateParameterRequestDto.class), anyString(), any()))
+                .thenThrow(ex);
+
+        // WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/PAR-03")
+                        .header(IDEMPOTENCY_HEADER, "idem-123")
+                        .header(USER_ID_HEADER, "admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("150", VALID_REASON)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE"))
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("value"))
+                .andExpect(jsonPath("$.errors[0].code").value("BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE"))
+                .andExpect(jsonPath("$.errors[0].params.min").value(1))
+                .andExpect(jsonPath("$.errors[0].params.max").value(100))
+                .andExpect(jsonPath("$.errors[0].message").value("Value must be between 1 and 100"));
     }
 }
