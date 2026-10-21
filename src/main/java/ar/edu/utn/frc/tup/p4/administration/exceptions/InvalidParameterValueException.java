@@ -29,6 +29,17 @@ public class InvalidParameterValueException extends BackofficeException {
     }
 
     /**
+     * Creates the exception from the error that revealed it.
+     *
+     * @param message rule the value breaks
+     * @param cause error that revealed it
+     */
+    public InvalidParameterValueException(String message, Throwable cause) {
+        super(HttpStatus.BAD_REQUEST, BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_INVALID_FORMAT,
+                Collections.emptyMap(), message, cause);
+    }
+
+    /**
      * Creates the exception with code, params and message.
      *
      * @param errorCode specific parameter validation code

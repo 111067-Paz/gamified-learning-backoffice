@@ -10,6 +10,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -20,21 +23,140 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Checks the rules of the system settings SYS-01..05 (HU19 CA2).
+ * Checks the rules of the system settings SYS-01..07 (HU19 CA2).
  */
 @Tag("unit")
 @DisplayName("SystemSettingRules")
 class SystemSettingRulesTest {
 
+    /** First bytes of every PNG file. */
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+
     @Test
-    @DisplayName("SYS-01..06 are known and any other key is not")
-    void isKnown_systemAndOtherKeys_onlyAcceptsSys01To06() {
+    @DisplayName("SYS-01..07 are known and any other key is not")
+    void isKnown_systemAndOtherKeys_onlyAcceptsSys01To07() {
         // WHEN / THEN
         assertTrue(SystemSettingRules.isKnown("SYS-01"));
         assertTrue(SystemSettingRules.isKnown("SYS-05"));
         assertTrue(SystemSettingRules.isKnown("SYS-06"));
-        assertFalse(SystemSettingRules.isKnown("SYS-07"));
+        assertTrue(SystemSettingRules.isKnown("SYS-07"));
+        assertFalse(SystemSettingRules.isKnown("SYS-08"));
         assertFalse(SystemSettingRules.isKnown("PAR-01"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SYS-01", "SYS-02", "SYS-03", "SYS-04", "SYS-05", "SYS-06"})
+    @DisplayName("a null value is mandatory for every key but SYS-07")
+    void toStoredValue_nullForNonNullableKey_throwsValueIsMandatory(String key) {
+        // WHEN
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> SystemSettingRules.toStoredValue(key, null));
+
+        // THEN
+        assertEquals("Value is mandatory", exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("a null logo removes it and is stored as JSON null")
+    void toStoredValue_nullLogo_returnsJsonNull() {
+        // WHEN
+        String stored = SystemSettingRules.toStoredValue("SYS-07", null);
+
+        // THEN
+        assertEquals("null", stored);
+    }
+
+    static Stream<Arguments> validLogos() {
+        return Stream.of(
+                Arguments.of("png", dataUrl("image/png", png(16))),
+                Arguments.of("webp", dataUrl("image/webp", webp(16))),
+                Arguments.of("svg", dataUrl("image/svg+xml", svg("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"))),
+                Arguments.of("self-closing svg", dataUrl("image/svg+xml", svg("<SVG/>"))),
+                Arguments.of("png of exactly 512 KiB", dataUrl("image/png", png(SystemSettingRules.MAX_LOGO_BYTES))),
+                Arguments.of("png of 1 byte over the signature", dataUrl("image/png", png(PNG_SIGNATURE.length + 1))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("validLogos")
+    @DisplayName("a valid logo is stored as a JSON string of its data URL")
+    void toStoredValue_validLogo_returnsJsonString(String scenario, String logo) {
+        // WHEN
+        String stored = SystemSettingRules.toStoredValue("SYS-07", logo);
+
+        // THEN
+        assertEquals("\"" + logo + "\"", stored);
+    }
+
+    static Stream<Arguments> invalidLogos() {
+        String shape = "Value for SYS-07 must be a base64 data URL of an SVG, PNG or WebP image, "
+                + "e.g. data:image/png;base64,...";
+        String content = "Value for SYS-07 must hold a safe image of the type its data URL declares";
+        String size = "Value for SYS-07 must be an image of 1 to 524288 bytes";
+        String type = "Value for SYS-07 must be null or a base64 data URL of an SVG, PNG or WebP image up to 512 KB";
+        return Stream.of(
+                Arguments.of("a number", 5, type),
+                Arguments.of("a list", List.of("data:image/png;base64,AA=="), type),
+                Arguments.of("a blank text", "  ", shape),
+                Arguments.of("an http URL", "https://cdn.example.com/logo.png", shape),
+                Arguments.of("a javascript URL", "javascript:alert(1)", shape),
+                Arguments.of("a gif", dataUrl("image/gif", png(16)), shape),
+                Arguments.of("an uppercase type", "data:IMAGE/PNG;base64," + base64(png(16)), shape),
+                Arguments.of("no base64 marker", "data:image/png," + base64(png(16)), shape),
+                Arguments.of("an empty payload", "data:image/png;base64,", shape),
+                Arguments.of("surrounding blanks", " " + dataUrl("image/png", png(16)) + " ", shape),
+                Arguments.of("broken padding", "data:image/png;base64,AAA==", "Value for SYS-07 must be valid base64"),
+                Arguments.of("png of 512 KiB + 1 byte",
+                        dataUrl("image/png", png(SystemSettingRules.MAX_LOGO_BYTES + 1)), size),
+                Arguments.of("a text that is longer than any logo",
+                        "data:image/png;base64," + "A".repeat(SystemSettingRules.MAX_LOGO_BYTES * 2), type),
+                Arguments.of("a png that is not a png", dataUrl("image/png", "not a png".getBytes(StandardCharsets.UTF_8)),
+                        content),
+                Arguments.of("a png declared as webp", dataUrl("image/webp", png(16)), content),
+                Arguments.of("a truncated webp", dataUrl("image/webp", "RIFF".getBytes(StandardCharsets.US_ASCII)),
+                        content),
+                Arguments.of("an svg without svg root", dataUrl("image/svg+xml", svg("<html></html>")), content),
+                Arguments.of("an svg with a script",
+                        dataUrl("image/svg+xml", svg("<svg><script>alert(1)</script></svg>")), content),
+                Arguments.of("an svg with an event handler",
+                        dataUrl("image/svg+xml", svg("<svg onload=\"alert(1)\"></svg>")), content),
+                Arguments.of("an svg with a javascript link",
+                        dataUrl("image/svg+xml", svg("<svg><a href=\"JavaScript:alert(1)\"/></svg>")), content),
+                Arguments.of("an svg with embedded html",
+                        dataUrl("image/svg+xml", svg("<svg><foreignObject><p/></foreignObject></svg>")), content));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidLogos")
+    @DisplayName("a logo that breaks the rule is rejected with the reason")
+    void toStoredValue_invalidLogo_throwsWithMessage(String scenario, Object logo, String message) {
+        // WHEN
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> SystemSettingRules.toStoredValue("SYS-07", logo));
+
+        // THEN
+        assertEquals(message, exception.getMessage());
+    }
+
+    private static byte[] png(int size) {
+        byte[] image = new byte[size];
+        System.arraycopy(PNG_SIGNATURE, 0, image, 0, Math.min(size, PNG_SIGNATURE.length));
+        return image;
+    }
+
+    private static byte[] webp(int size) {
+        return Arrays.copyOf("RIFF\0\0\0\0WEBP".getBytes(StandardCharsets.US_ASCII), size);
+    }
+
+    private static byte[] svg(String markup) {
+        return markup.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String base64(byte[] image) {
+        return Base64.getEncoder().encodeToString(image);
+    }
+
+    private static String dataUrl(String type, byte[] image) {
+        return "data:" + type + ";base64," + base64(image);
     }
 
     @Test

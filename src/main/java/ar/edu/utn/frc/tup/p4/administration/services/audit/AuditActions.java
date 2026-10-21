@@ -9,7 +9,7 @@ public final class AuditActions {
     /** A global parameter got a new version. */
     public static final String PARAMETER_CHANGED = "PARAMETER_CHANGED";
 
-    /** A system setting (SYS-01..05) got a new value. */
+    /** A system setting (SYS-01..07) got a new value. */
     public static final String SYSTEM_SETTING_CHANGED = "SYSTEM_SETTING_CHANGED";
 
     private AuditActions() {

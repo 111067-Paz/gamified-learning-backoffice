@@ -2,13 +2,17 @@ package ar.edu.utn.frc.tup.p4.controllers;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
-import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import jakarta.validation.Constraint;
+import jakarta.validation.ConstraintValidator;
+import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Payload;
+import jakarta.validation.Valid;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -24,20 +28,31 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.ObjectError;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 import java.util.Collections;
@@ -45,6 +60,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -52,6 +68,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Unit tests for GlobalExceptionHandler.
@@ -87,7 +106,7 @@ public class GlobalExceptionHandlerTest {
         BindingResult bindingResult = mock(BindingResult.class);
         FieldError fieldError = new FieldError("objectName", "key", "key is required");
         when(ex.getBindingResult()).thenReturn(bindingResult);
-        when(bindingResult.getFieldErrors()).thenReturn(List.of(fieldError));
+        when(bindingResult.getAllErrors()).thenReturn(List.of(fieldError));
 
         // WHEN
         ResponseEntity<ProblemDetail> response = exceptionHandler.handleValidationExceptions(ex);
@@ -103,7 +122,7 @@ public class GlobalExceptionHandlerTest {
         MethodArgumentNotValidException ex = mock(MethodArgumentNotValidException.class);
         BindingResult bindingResult = mock(BindingResult.class);
         when(ex.getBindingResult()).thenReturn(bindingResult);
-        when(bindingResult.getFieldErrors()).thenReturn(Collections.emptyList());
+        when(bindingResult.getAllErrors()).thenReturn(Collections.emptyList());
 
         // WHEN
         ResponseEntity<ProblemDetail> response = exceptionHandler.handleValidationExceptions(ex);
@@ -121,13 +140,55 @@ public class GlobalExceptionHandlerTest {
         FieldError bindingFailure = new FieldError("auditQueryDto", "from", "not-a-date", true,
                 new String[] {"typeMismatch"}, null, "Failed to convert property value of type String");
         when(ex.getBindingResult()).thenReturn(bindingResult);
-        when(bindingResult.getFieldErrors()).thenReturn(List.of(bindingFailure));
+        when(bindingResult.getAllErrors()).thenReturn(List.of(bindingFailure));
 
         // WHEN
         ResponseEntity<ProblemDetail> response = exceptionHandler.handleValidationExceptions(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Parameter from has an invalid format");
+    }
+
+    @Test
+    @DisplayName("handleValidationExceptions maps a class-level constraint over HTTP to an item with null field")
+    public void handleValidationExceptions_classLevelConstraintOverHttp_returnsNullFieldError() throws Exception {
+        // GIVEN
+        MockMvc mockMvc = MockMvcBuilders
+                .standaloneSetup(new ClassValidationTestController())
+                .setControllerAdvice(exceptionHandler)
+                .build();
+
+        // WHEN
+        ResultActions result = mockMvc.perform(post("/test/ranges")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"min\": 10, \"max\": 5}"));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.detail").value("min must be less than or equal to max"))
+                .andExpect(jsonPath("$.message").value("min must be less than or equal to max"))
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value(nullValue()))
+                .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_INVALID_VALUE"))
+                .andExpect(jsonPath("$.errors[0].params").isMap());
+    }
+
+    @Test
+    @DisplayName("handleValidationExceptions falls back to the default message when an ObjectError has no message")
+    public void handleValidationExceptions_globalErrorWithoutMessage_fallsBackToDefaultMessage() {
+        // GIVEN
+        MethodArgumentNotValidException ex = mock(MethodArgumentNotValidException.class);
+        BindingResult bindingResult = mock(BindingResult.class);
+        ObjectError globalError = new ObjectError("rangeRequest", (String) null);
+        when(ex.getBindingResult()).thenReturn(bindingResult);
+        when(bindingResult.getAllErrors()).thenReturn(List.of(globalError));
+
+        // WHEN
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleValidationExceptions(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.BAD_REQUEST, "Request validation failed");
     }
 
     @Test
@@ -528,7 +589,7 @@ public class GlobalExceptionHandlerTest {
         MethodArgumentNotValidException ex = mock(MethodArgumentNotValidException.class);
         BindingResult bindingResult = mock(BindingResult.class);
         when(ex.getBindingResult()).thenReturn(bindingResult);
-        when(bindingResult.getFieldErrors()).thenReturn(List.of(
+        when(bindingResult.getAllErrors()).thenReturn(List.of(
                 new FieldError("objectName", "key", "key is required"),
                 new FieldError("objectName", "value", "value is required")));
 
@@ -639,6 +700,43 @@ public class GlobalExceptionHandlerTest {
         @Override
         public HttpStatusCode getStatusCode() {
             return HttpStatusCode.valueOf(599);
+        }
+    }
+
+    /** Class-level constraint used to exercise ObjectError handling over HTTP. */
+    @Target(ElementType.TYPE)
+    @Retention(RetentionPolicy.RUNTIME)
+    @Constraint(validatedBy = ValidRangeValidator.class)
+    private @interface ValidRange {
+
+        String message() default "min must be less than or equal to max";
+
+        Class<?>[] groups() default {};
+
+        Class<? extends Payload>[] payload() default {};
+    }
+
+    /** Validator for {@link ValidRange}. */
+    public static final class ValidRangeValidator implements ConstraintValidator<ValidRange, RangeRequestDto> {
+
+        @Override
+        public boolean isValid(RangeRequestDto value, ConstraintValidatorContext context) {
+            return value == null || value.min() <= value.max();
+        }
+    }
+
+    /** DTO validated at the class level. */
+    @ValidRange
+    private record RangeRequestDto(int min, int max) {
+    }
+
+    /** Minimal controller used to trigger a real class-level Bean Validation failure over HTTP. */
+    @RestController
+    private static final class ClassValidationTestController {
+
+        @PostMapping("/test/ranges")
+        public ResponseEntity<Void> createRange(@Valid @RequestBody RangeRequestDto body) {
+            return ResponseEntity.ok().build();
         }
     }
 }

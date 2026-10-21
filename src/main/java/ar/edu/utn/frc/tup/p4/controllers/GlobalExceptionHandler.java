@@ -81,15 +81,21 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ProblemDetail> handleValidationExceptions(MethodArgumentNotValidException ex) {
-        String details = ex.getBindingResult().getFieldErrors().stream()
-                .map(this::describeFieldError)
+        String details = ex.getBindingResult().getAllErrors().stream()
+                .map(error -> error instanceof FieldError fieldError
+                        ? describeFieldError(fieldError)
+                        : (error.getDefaultMessage() != null
+                                ? error.getDefaultMessage() : "Request validation failed"))
                 .collect(Collectors.joining("; "));
         String message = details.isBlank() ? "Request validation failed" : details;
         LOG.warn("Validation error: {}", message);
         Object target = ex.getBindingResult().getTarget();
         Class<?> targetType = target != null ? target.getClass() : null;
-        List<Map<String, Object>> errors = ex.getBindingResult().getFieldErrors().stream()
-                .map(fieldError -> ValidationErrors.fromFieldError(fieldError, targetType))
+        List<Map<String, Object>> errors = ex.getBindingResult().getAllErrors().stream()
+                .map(error -> error instanceof FieldError fieldError
+                        ? ValidationErrors.fromFieldError(fieldError, targetType)
+                        : ValidationErrors.item(null, BackofficeErrorCode.VALIDATION_INVALID_VALUE,
+                                Collections.emptyMap()))
                 .toList();
         return buildProblemResponse(HttpStatus.BAD_REQUEST, BackofficeErrorCode.VALIDATION_ERROR,
                 Collections.emptyMap(), errors, message, null);
