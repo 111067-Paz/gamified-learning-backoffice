@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
@@ -63,19 +65,25 @@ class SystemSettingEndpointsIntegrationTest {
 
     private final WebApplicationContext webApplicationContext;
     private final SystemSettingRepository systemSettingRepository;
+    private final GlobalParameterRepository globalParameterRepository;
     private final OutboxMessageRepository outboxMessageRepository;
     private final SystemSettingService systemSettingService;
     private final ObjectMapper objectMapper;
 
     private MockMvc mockMvc;
 
+    /** PAR-26 as the migrations left it, put back after each test. */
+    private Object originalInstitutionalDomains;
+
     SystemSettingEndpointsIntegrationTest(WebApplicationContext webApplicationContext,
                                          SystemSettingRepository systemSettingRepository,
+                                         GlobalParameterRepository globalParameterRepository,
                                          OutboxMessageRepository outboxMessageRepository,
                                          SystemSettingService systemSettingService,
                                          ObjectMapper objectMapper) {
         this.webApplicationContext = webApplicationContext;
         this.systemSettingRepository = systemSettingRepository;
+        this.globalParameterRepository = globalParameterRepository;
         this.outboxMessageRepository = outboxMessageRepository;
         this.systemSettingService = systemSettingService;
         this.objectMapper = objectMapper;
@@ -86,12 +94,16 @@ class SystemSettingEndpointsIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
                 .apply(springSecurity())
                 .build();
+        originalInstitutionalDomains = institutionalDomainsParameter().getValue();
         resetSystemSettings();
         clearSettingsOutbox();
     }
 
     @AfterEach
     void tearDown() {
+        GlobalParameter domains = institutionalDomainsParameter();
+        domains.setValue(originalInstitutionalDomains);
+        globalParameterRepository.saveAndFlush(domains);
         clearSettingsOutbox();
         systemSettingRepository.deleteAll();
         systemSettingRepository.flush();
@@ -122,7 +134,9 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[4].value.max_days").value(180))
                 .andExpect(jsonPath("$[5].key").value("SYS-06"))
                 .andExpect(jsonPath("$[5].value").isArray())
-                .andExpect(jsonPath("$[5].value[0]").value("institucion.edu"))
+                // SYS-06 is PAR-26, not the stale row that holds institucion.edu
+                .andExpect(jsonPath("$[5].value").value(originalInstitutionalDomains))
+                .andExpect(jsonPath("$[5].version").value(institutionalDomainsParameter().getVersion()))
                 .andExpect(jsonPath("$[6].key").value("SYS-07"))
                 .andExpect(jsonPath("$[6].value").value(nullValue()));
     }
@@ -236,25 +250,48 @@ class SystemSettingEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("PUT /system-settings/SYS-06 as ADMIN updates institutional domains array")
-    void update_validDomainsSys06_asAdmin_updatesDomainsArray() throws Exception {
-        // GIVEN SYS-06 default domain
-        int initialVersion = systemSettingRepository.findById("SYS-06").orElseThrow().getVersion();
+    @DisplayName("PUT /system-settings/SYS-06 as ADMIN saves the domains in PAR-26, which registration reads")
+    void update_validDomainsSys06_asAdmin_savesDomainsInPar26() throws Exception {
+        // GIVEN PAR-26 as users-service reads it, and the stale SYS-06 row
+        int initialVersion = institutionalDomainsParameter().getVersion();
+        int staleRowVersion = systemSettingRepository.findById("SYS-06").orElseThrow().getVersion();
         String body = """
-                {"value": ["institucion.edu", "frc.utn.edu.ar", "gmail.com"]}
+                {"value": ["frc.utn.edu.ar", "Gmail.com", "nueva.edu.ar"]}
                 """;
 
         // WHEN
         ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "admin-it").content(body));
 
-        // THEN
+        // THEN the answer is SYS-06 with the new PAR-26 version, and domains lowercased
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.key").value("SYS-06"))
                 .andExpect(jsonPath("$.version").value(initialVersion + 1))
                 .andExpect(jsonPath("$.value").isArray())
-                .andExpect(jsonPath("$.value[0]").value("institucion.edu"))
-                .andExpect(jsonPath("$.value[1]").value("frc.utn.edu.ar"))
-                .andExpect(jsonPath("$.value[2]").value("gmail.com"));
+                .andExpect(jsonPath("$.value[0]").value("frc.utn.edu.ar"))
+                .andExpect(jsonPath("$.value[1]").value("gmail.com"))
+                .andExpect(jsonPath("$.value[2]").value("nueva.edu.ar"));
+        // AND PAR-26 holds them, so the next GET and the registration check agree
+        GlobalParameter par26 = institutionalDomainsParameter();
+        assertEquals(List.of("frc.utn.edu.ar", "gmail.com", "nueva.edu.ar"), par26.getValue());
+        assertEquals(initialVersion + 1, par26.getVersion());
+        assertEquals(staleRowVersion, systemSettingRepository.findById("SYS-06").orElseThrow().getVersion());
+        mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "admin-it"))
+                .andExpect(jsonPath("$[5].value[2]").value("nueva.edu.ar"));
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-06 with an invalid domain answers 400 and leaves PAR-26 alone")
+    void update_invalidDomainSys06_asAdmin_returns400AndKeepsPar26() throws Exception {
+        // GIVEN
+        int initialVersion = institutionalDomainsParameter().getVersion();
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "admin-it")
+                .content("{\"value\": [\"not a domain\"]}"));
+
+        // THEN
+        result.andExpect(status().isBadRequest());
+        assertEquals(initialVersion, institutionalDomainsParameter().getVersion());
     }
 
     @Test
@@ -602,6 +639,10 @@ class SystemSettingEndpointsIntegrationTest {
                 .header("X-Principal-Type", "service")
                 .header("X-Service-Id", "challenge-service")
                 .header("X-Service-Scopes", "MS");
+    }
+
+    private GlobalParameter institutionalDomainsParameter() {
+        return globalParameterRepository.findByParamKey("PAR-26").orElseThrow();
     }
 
     private void resetSystemSettings() {
