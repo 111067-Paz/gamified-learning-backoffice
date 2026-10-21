@@ -28,6 +28,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -199,6 +200,48 @@ class SystemSettingServiceImplTest {
         assertEquals(List.of("institucion.edu", "gmail.com"), result.getValue());
         assertEquals(2, result.getVersion());
         assertEquals("[\"institucion.edu\", \"gmail.com\"]", current.getValue());
+    }
+
+    @Test
+    @DisplayName("update stores a SYS-07 logo as a JSON string and answers its data URL")
+    void update_validLogoSys07_savesJsonStringAndAnswersDataUrl() {
+        // GIVEN
+        String logo = "data:image/png;base64,iVBORw0KGgoAAAAA";
+        SystemSetting current = setting("SYS-07", "null", SystemSetting.TYPE_JSON);
+        when(repository.findById("SYS-07")).thenReturn(Optional.of(current));
+        when(repository.saveAndFlush(current)).thenAnswer(invocation -> {
+            current.setVersion(2);
+            return current;
+        });
+
+        // WHEN
+        SystemSettingResponseDto result = service.update("SYS-07", logo, ADMIN_ID);
+
+        // THEN
+        assertEquals(logo, result.getValue());
+        assertEquals(2, result.getVersion());
+        assertEquals("\"" + logo + "\"", current.getValue());
+        verify(auditPublisher).publish(any());
+    }
+
+    @Test
+    @DisplayName("update with a null SYS-07 removes the logo and answers null")
+    void update_nullLogoSys07_storesJsonNullAndAnswersNull() {
+        // GIVEN
+        SystemSetting current = setting("SYS-07", "\"data:image/png;base64,iVBORw0KGgoAAAAA\"",
+                SystemSetting.TYPE_JSON);
+        when(repository.findById("SYS-07")).thenReturn(Optional.of(current));
+        when(repository.saveAndFlush(current)).thenAnswer(invocation -> {
+            current.setVersion(2);
+            return current;
+        });
+
+        // WHEN
+        SystemSettingResponseDto result = service.update("SYS-07", null, ADMIN_ID);
+
+        // THEN
+        assertNull(result.getValue());
+        assertEquals("null", current.getValue());
     }
 
     @Test
