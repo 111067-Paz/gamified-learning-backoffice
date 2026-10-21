@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.common.exceptions;
 
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -106,6 +107,38 @@ class BackofficeExceptionTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE.value(), exception.getStatusCode().value());
         assertSame(cause, exception.getCause());
         assertEquals(BackofficeErrorCode.SERVICE_UNAVAILABLE, exception.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("InvalidParameterValueException with cause carries 400 and preserves the cause")
+    void invalidParameterValueException_withCause_hasBadRequestStatusAndCause() {
+        // GIVEN
+        IllegalArgumentException cause = new IllegalArgumentException("Illegal base64 character");
+
+        // WHEN
+        InvalidParameterValueException exception =
+                new InvalidParameterValueException("Invalid logo payload", cause);
+
+        // THEN
+        assertEquals(HttpStatus.BAD_REQUEST.value(), exception.getStatusCode().value());
+        assertSame(cause, exception.getCause());
+        assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_INVALID_FORMAT, exception.getErrorCode());
+    }
+
+    @Test
+    @DisplayName("InvalidParameterValueException with code and params carries both")
+    void invalidParameterValueException_withCodeAndParams_hasCustomCodeAndParams() {
+        // GIVEN
+        Map<String, Object> params = Map.of("key", "PAR-01");
+
+        // WHEN
+        InvalidParameterValueException exception = new InvalidParameterValueException(
+                BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE, params, "Value out of range");
+
+        // THEN
+        assertEquals(HttpStatus.BAD_REQUEST.value(), exception.getStatusCode().value());
+        assertEquals(BackofficeErrorCode.BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE, exception.getErrorCode());
+        assertEquals(params, exception.getParams());
     }
 
     @Test
