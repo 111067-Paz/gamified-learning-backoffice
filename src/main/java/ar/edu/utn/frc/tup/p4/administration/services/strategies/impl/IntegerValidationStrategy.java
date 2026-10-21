@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorC
 import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
@@ -23,6 +24,16 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
      * Default field name for validation error reports.
      */
     private static final String FIELD_NAME = "value";
+
+    /**
+     * Rule key for minimum bound.
+     */
+    private static final String MIN = "min";
+
+    /**
+     * Rule key for maximum bound.
+     */
+    private static final String MAX = "max";
 
     @Override
     public boolean supports(String valueType) {
@@ -47,14 +58,18 @@ public final class IntegerValidationStrategy implements ParameterValidationStrat
             return ValidationResult.invalid(new ValidationError(FIELD_NAME, e.getErrorCode(), e.getMessage()));
         }
 
-        Optional<Long> minOpt = StrategyValidationHelper.extractLong(rules, "min");
-        Optional<Long> maxOpt = StrategyValidationHelper.extractLong(rules, "max");
+        Optional<Long> minOpt = StrategyValidationHelper.extractLong(rules, MIN);
+        Optional<Long> maxOpt = StrategyValidationHelper.extractLong(rules, MAX);
         boolean belowMin = minOpt.isPresent() && actualNumber < minOpt.get();
         boolean aboveMax = maxOpt.isPresent() && actualNumber > maxOpt.get();
         if (belowMin || aboveMax) {
+            Map<String, Object> params = new LinkedHashMap<>();
+            minOpt.ifPresent(m -> params.put(MIN, m));
+            maxOpt.ifPresent(m -> params.put(MAX, m));
             return ValidationResult.invalid(new ValidationError(
                     FIELD_NAME,
                     ValidationErrorCode.OUT_OF_RANGE,
+                    params,
                     rangeMessage(paramKey, rules)));
         }
         return ValidationResult.valid();

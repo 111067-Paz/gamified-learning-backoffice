@@ -45,4 +45,17 @@ public class BusinessConflictException extends BackofficeException {
     public BusinessConflictException(BackofficeErrorCode errorCode, Map<String, Object> params, String message) {
         super(HttpStatus.CONFLICT, errorCode, params, message);
     }
+
+    /**
+     * Creates the exception with code, params, message and root cause.
+     *
+     * @param errorCode specific conflict error code
+     * @param params contextual parameters
+     * @param message description of the problem
+     * @param cause original failure
+     */
+    public BusinessConflictException(BackofficeErrorCode errorCode, Map<String, Object> params,
+                                     String message, Throwable cause) {
+        super(HttpStatus.CONFLICT, errorCode, params, Collections.emptyList(), message, cause);
+    }
 }

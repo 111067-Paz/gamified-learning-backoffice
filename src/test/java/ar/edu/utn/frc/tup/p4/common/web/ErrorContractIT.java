@@ -153,4 +153,75 @@ class ErrorContractIT {
                 .andExpect(jsonPath("$.error").value("Unsupported Media Type"))
                 .andExpect(jsonPath("$.message").value("Content type is not supported"));
     }
+
+    @Test
+    @DisplayName("Request for nonexistent parameter answers 404 with BACKOFFICE_PARAMETER_NOT_FOUND and key param")
+    void parameterNotFound_nonexistentKey_returns404ProblemDetailWithKeyParam() throws Exception {
+        // GIVEN
+        String key = "NONEXISTENT_KEY_123";
+        MockHttpServletRequestBuilder request = asUser(
+                get("/api/backoffice/parameters/" + key),
+                "ADMIN");
+
+        // WHEN / THEN
+        mockMvc.perform(request)
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("about:blank"))
+                .andExpect(jsonPath("$.title").value("Not Found"))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.code").value("BACKOFFICE_PARAMETER_NOT_FOUND"))
+                .andExpect(jsonPath("$.params.key").value(key))
+                .andExpect(jsonPath("$.error").value("Not Found"))
+                .andExpect(jsonPath("$.message").value("Parameter not found with key: " + key));
+    }
+
+    @Test
+    @DisplayName("Request for nonexistent export job answers 404 with BACKOFFICE_EXPORT_NOT_FOUND and jobId param")
+    void exportJobNotFound_nonexistentJobId_returns404ProblemDetailWithJobIdParam() throws Exception {
+        // GIVEN
+        String jobId = "00000000-0000-0000-0000-000000000001";
+        MockHttpServletRequestBuilder request = asUser(
+                get("/api/backoffice/reports/exports/" + jobId),
+                "ADMIN");
+
+        // WHEN / THEN
+        mockMvc.perform(request)
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.code").value("BACKOFFICE_EXPORT_NOT_FOUND"))
+                .andExpect(jsonPath("$.params.jobId").value(jobId))
+                .andExpect(jsonPath("$.error").value("Not Found"));
+    }
+
+    @Test
+    @DisplayName("Dynamic report run with illegal grouping answers 400 with BACKOFFICE_REPORT_GROUPING_NOT_ALLOWED")
+    void reportRun_illegalGrouping_returns400WithGroupingNotAllowedCode() throws Exception {
+        // GIVEN
+        String body = """
+                {
+                    "config": {
+                        "metrics": ["SURVEY_RESPONSES"],
+                        "group_by": ["CHALLENGE"]
+                    }
+                }
+                """;
+        MockHttpServletRequestBuilder request = asUser(
+                post("/api/backoffice/reports/run")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body),
+                "ADMIN");
+
+        // WHEN / THEN
+        mockMvc.perform(request)
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.code").value("BACKOFFICE_REPORT_GROUPING_NOT_ALLOWED"))
+                .andExpect(jsonPath("$.params.metric").value("SURVEY_RESPONSES"))
+                .andExpect(jsonPath("$.params.dimension").value("CHALLENGE"))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").value("Metric SURVEY_RESPONSES cannot be grouped by CHALLENGE"));
+    }
 }

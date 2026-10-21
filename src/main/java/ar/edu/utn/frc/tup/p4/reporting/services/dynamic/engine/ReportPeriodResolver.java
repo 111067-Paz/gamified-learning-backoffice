@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -9,6 +10,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 
 /**
  * Resolves the period of a dynamic report (US-15): fills the missing dates,
@@ -49,17 +51,20 @@ public class ReportPeriodResolver {
         LocalDate lastDay = to != null ? to : LocalDate.now(clock.withZone(zone));
         LocalDate firstDay = from != null ? from : lastDay.minusDays(properties.getDefaultPeriodDays() - 1L);
         if (lastDay.isBefore(firstDay)) {
-            throw new InvalidReportDefinitionException(
+            throw new InvalidReportDefinitionException(BackofficeErrorCode.BACKOFFICE_REPORT_PERIOD_INVALID,
+                    Map.of("from", String.valueOf(firstDay), "to", String.valueOf(lastDay)),
                     to == null ? "The period must not start after today" : "The period must not end before it starts");
         }
         long days = ChronoUnit.DAYS.between(firstDay, lastDay) + 1;
         if (days < properties.getMinPeriodDays()) {
-            throw new BusinessRuleViolationException(
+            throw new BusinessRuleViolationException(BackofficeErrorCode.BACKOFFICE_REPORT_PERIOD_INVALID,
+                    Map.of("days", days, "min", properties.getMinPeriodDays()),
                     "PERIOD_TOO_SHORT: The period covers %d days and the minimum is %d"
                             .formatted(days, properties.getMinPeriodDays()));
         }
         if (days > properties.getMaxPeriodDays()) {
-            throw new BusinessRuleViolationException(
+            throw new BusinessRuleViolationException(BackofficeErrorCode.BACKOFFICE_REPORT_PERIOD_TOO_LONG,
+                    Map.of("days", days, "max", properties.getMaxPeriodDays()),
                     "The period covers %d days and the maximum is %d".formatted(days, properties.getMaxPeriodDays()));
         }
         Instant start = firstDay.atStartOfDay(zone).toInstant();

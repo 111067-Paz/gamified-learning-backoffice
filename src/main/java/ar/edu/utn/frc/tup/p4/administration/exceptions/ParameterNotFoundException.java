@@ -23,6 +23,6 @@ public class ParameterNotFoundException extends BackofficeException {
      */
     public ParameterNotFoundException(String key) {
         super(HttpStatus.NOT_FOUND, BackofficeErrorCode.BACKOFFICE_PARAMETER_NOT_FOUND,
-                Map.of("key", key), "Parameter not found with key: " + key);
+                Map.of("key", key != null ? key : ""), "Parameter not found with key: " + key);
     }
 }

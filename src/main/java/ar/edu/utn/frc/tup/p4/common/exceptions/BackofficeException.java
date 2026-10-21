@@ -119,6 +119,15 @@ public class BackofficeException extends ResponseStatusException {
     }
 
     /**
+     * Returns the machine-readable error code alias for ProblemDetail.
+     *
+     * @return BackofficeErrorCode instance
+     */
+    public BackofficeErrorCode getCode() {
+        return errorCode;
+    }
+
+    /**
      * Returns contextual parameters for message interpolation.
      *
      * @return unmodifiable map of parameter names and values

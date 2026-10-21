@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobSummaryProjection;
@@ -27,6 +30,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collections;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -40,6 +45,9 @@ public class ReportExportServiceImpl implements ReportExportService {
 
     /** CSV Content-Type with UTF-8 character encoding. */
     private static final String CSV_CONTENT_TYPE = "text/csv; charset=UTF-8";
+
+    /** Parameter name for export job identifier. */
+    private static final String JOB_ID_PARAM = "jobId";
 
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
@@ -104,7 +112,8 @@ public class ReportExportServiceImpl implements ReportExportService {
     @Transactional
     public ExportJobResponseDto getExportJob(final UUID jobId) {
         final ExportJobSummaryProjection summary = exportJobRepository.findSummaryById(jobId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
+                .orElseThrow(() -> new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND,
+                        Map.of(JOB_ID_PARAM, String.valueOf(jobId)), "Export job not found: " + jobId));
         accessGuard.checkJobAccess(summary.getRequesterId(), accessGuard.currentCaller());
         checkAndApplyProjectionExpiration(summary);
 
@@ -118,16 +127,20 @@ public class ReportExportServiceImpl implements ReportExportService {
     @Transactional
     public ExportDownloadDto downloadExport(final UUID jobId) {
         final ExportJob job = exportJobRepository.findById(jobId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
+                .orElseThrow(() -> new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND,
+                        Map.of(JOB_ID_PARAM, String.valueOf(jobId)), "Export job not found: " + jobId));
         accessGuard.checkJobAccess(job.getRequesterId(), accessGuard.currentCaller());
 
         if (job.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))) {
             exportJobRepository.purgeExpiredJobContent(job.getId());
-            throw new ResponseStatusException(HttpStatus.GONE, "Export download link has expired");
+            throw new BackofficeException(HttpStatus.GONE, BackofficeErrorCode.BACKOFFICE_EXPORT_EXPIRED,
+                    Map.of(JOB_ID_PARAM, String.valueOf(jobId)), "Export download link has expired");
         }
 
         if (job.getStatus() != ExportStatus.COMPLETED || job.getFileContent() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Export is not ready for download");
+            throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_READY,
+                    Map.of(JOB_ID_PARAM, String.valueOf(jobId), "status", job.getStatus().name()),
+                    "Export is not ready for download");
         }
 
         return ExportDownloadDto.builder()
@@ -180,6 +193,13 @@ public class ReportExportServiceImpl implements ReportExportService {
         final ExportStatus currentStatus = summary.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))
                 ? ExportStatus.EXPIRED : summary.getStatus();
 
+        String errorCode = null;
+        Map<String, Object> errorParams = null;
+        if (currentStatus == ExportStatus.FAILED) {
+            errorCode = BackofficeErrorCode.BACKOFFICE_EXPORT_FAILED.name();
+            errorParams = Collections.emptyMap();
+        }
+
         return ExportJobResponseDto.builder()
                 .jobId(summary.getId())
                 .status(currentStatus)
@@ -191,6 +211,8 @@ public class ReportExportServiceImpl implements ReportExportService {
                 .createdAt(summary.getCreatedAt())
                 .completedAt(summary.getCompletedAt())
                 .errorMessage(summary.getErrorMessage())
+                .errorCode(errorCode)
+                .errorParams(errorParams)
                 .build();
     }
 }

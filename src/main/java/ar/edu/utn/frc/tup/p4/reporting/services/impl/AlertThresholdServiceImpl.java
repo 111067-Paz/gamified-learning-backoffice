@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -31,6 +33,9 @@ import java.util.stream.Collectors;
 @Slf4j
 @RequiredArgsConstructor
 public class AlertThresholdServiceImpl implements AlertThresholdService {
+
+    /** Parameter name for threshold identifier. */
+    private static final String THRESHOLD_ID_PARAM = "thresholdId";
 
     /** Repository managing alert thresholds. */
     private final AlertThresholdRepository alertThresholdRepository;
@@ -60,6 +65,9 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         if (alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
                 request.getIndicator(), sanitizedCourseId).isPresent()) {
             throw new BusinessConflictException(
+                    BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_DUPLICATE,
+                    Map.of("indicator", String.valueOf(request.getIndicator()),
+                            "courseId", sanitizedCourseId != null ? sanitizedCourseId : ""),
                     "A threshold already exists for indicator " + request.getIndicator()
                             + " and course " + sanitizedCourseId);
         }
@@ -77,6 +85,9 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
             saved = alertThresholdRepository.saveAndFlush(threshold);
         } catch (DataIntegrityViolationException ex) {
             throw new BusinessConflictException(
+                    BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_DUPLICATE,
+                    Map.of("indicator", String.valueOf(request.getIndicator()),
+                            "courseId", sanitizedCourseId != null ? sanitizedCourseId : ""),
                     "A threshold already exists for indicator " + request.getIndicator()
                             + " and course " + sanitizedCourseId, ex);
         }
@@ -98,7 +109,10 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
         alertThresholdValidator.validateRequest(request);
 
         final AlertThreshold threshold = alertThresholdRepository.findByIdAndDeletedAtIsNull(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Alert threshold not found with ID: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_NOT_FOUND,
+                        Map.of(THRESHOLD_ID_PARAM, String.valueOf(id)),
+                        "Alert threshold not found with ID: " + id));
 
         final String sanitizedCourseId = alertThresholdValidator.sanitizeCourseId(request.getCourseId());
         alertThresholdValidator.validateUpdate(threshold, request, sanitizedCourseId);
@@ -134,7 +148,10 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
             throw new IllegalArgumentException("Threshold ID must not be null");
         }
         final AlertThreshold threshold = alertThresholdRepository.findByIdAndDeletedAtIsNull(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Alert threshold not found with ID: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_NOT_FOUND,
+                        Map.of(THRESHOLD_ID_PARAM, String.valueOf(id)),
+                        "Alert threshold not found with ID: " + id));
 
         threshold.setEnabled(false);
         threshold.setDeletedAt(OffsetDateTime.now(ZoneOffset.UTC));
@@ -154,7 +171,10 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
             throw new IllegalArgumentException("Threshold ID must not be null");
         }
         final AlertThreshold threshold = alertThresholdRepository.findByIdAndDeletedAtIsNull(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Alert threshold not found with ID: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        BackofficeErrorCode.BACKOFFICE_ALERT_THRESHOLD_NOT_FOUND,
+                        Map.of(THRESHOLD_ID_PARAM, String.valueOf(id)),
+                        "Alert threshold not found with ID: " + id));
 
         return modelMapper.map(threshold, AlertThresholdResponseDto.class);
     }

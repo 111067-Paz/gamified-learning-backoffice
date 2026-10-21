@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 
 import java.io.Serial;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -46,7 +47,22 @@ public class InvalidParameterValueException extends BackofficeException {
      * @param message rule the value breaks
      */
     public InvalidParameterValueException(BackofficeErrorCode errorCode,
-                                         Map<String, Object> params, String message) {
+                                          Map<String, Object> params, String message) {
         super(HttpStatus.BAD_REQUEST, errorCode, params, message);
+    }
+
+    /**
+     * Creates the exception with code, params, errors and message.
+     *
+     * @param errorCode specific parameter validation code
+     * @param params key-value validation parameters
+     * @param errors per-field validation error list
+     * @param message rule the value breaks
+     */
+    public InvalidParameterValueException(BackofficeErrorCode errorCode,
+                                          Map<String, Object> params,
+                                          List<Map<String, Object>> errors,
+                                          String message) {
+        super(HttpStatus.BAD_REQUEST, errorCode, params, errors, message, null);
     }
 }
