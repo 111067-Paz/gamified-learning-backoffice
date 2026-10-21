@@ -3,22 +3,25 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.text.NumberFormat;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Rules of the system settings SYS-01..05 (HU19 CA2), one per key. Each rule
+ * Rules of the system settings SYS-01..07 (HU19 CA2), one per key. Each rule
  * checks the value as it arrives on the wire and answers the text stored in
  * {@code system_setting.value}.
  */
@@ -41,6 +44,15 @@ final class SystemSettingRules {
 
     /** Institutional email domain for self-registration. */
     static final String INSTITUTIONAL_DOMAIN = "SYS-06";
+
+    /** Organization logo shown in the shell of the front; null if none. */
+    static final String ORGANIZATION_LOGO = "SYS-07";
+
+    /** Largest organization logo accepted, in decoded bytes (512 KiB). */
+    static final int MAX_LOGO_BYTES = 512 * 1024;
+
+    /** Message of a missing value, as the request validation answered. */
+    static final String VALUE_MANDATORY = "Value is mandatory";
 
     /** Wire name of the shortest report period. */
     static final String MIN_DAYS = "min_days";
@@ -84,6 +96,45 @@ final class SystemSettingRules {
     private static final Pattern DOMAIN_PATTERN = Pattern.compile(
             "^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$");
 
+    /**
+     * Organization logo: a base64 data URL of an SVG, PNG or WebP image. The
+     * base64 alphabet carries nothing JSON has to escape.
+     */
+    private static final Pattern LOGO_DATA_URL =
+            Pattern.compile("^data:image/(svg\\+xml|png|webp);base64,([A-Za-z0-9+/]+={0,2})$");
+
+    /** Longest logo data URL worth decoding: the largest logo plus prefix. */
+    private static final int MAX_LOGO_DATA_URL_LENGTH = 4 * ((MAX_LOGO_BYTES + 2) / 3) + 64;
+
+    /** First bytes of every PNG file. */
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+
+    /** First bytes of a WebP file: the RIFF container. */
+    private static final byte[] RIFF_TAG = "RIFF".getBytes(StandardCharsets.US_ASCII);
+
+    /** WebP tag of the RIFF container, after four bytes of size. */
+    private static final byte[] WEBP_TAG = "WEBP".getBytes(StandardCharsets.US_ASCII);
+
+    /** Offset of the WEBP tag inside the RIFF header. */
+    private static final int WEBP_TAG_OFFSET = 8;
+
+    /** Root element an SVG logo must have. */
+    private static final Pattern SVG_ROOT = Pattern.compile("<svg[\\s/>]", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * Active content an SVG logo must not carry: scripts, event handlers,
+     * javascript: URLs and embedded HTML. The front draws it in an img, where
+     * none of it runs, but the value is shared and another consumer might not.
+     */
+    private static final Pattern SVG_ACTIVE_CONTENT = Pattern.compile(
+            "<script|\\son[a-z]+\\s*=|javascript:|<foreignObject", Pattern.CASE_INSENSITIVE);
+
+    /** Stored value of a setting without value: JSON null, so it travels back as null. */
+    private static final String JSON_NULL = "null";
+
+    /** Keys whose value may be null; every other key needs one. */
+    private static final Set<String> NULLABLE_KEYS = Set.of(ORGANIZATION_LOGO);
+
     /** The rule of each key. */
     private static final Map<String, BiFunction<String, Object, String>> RULES = Map.of(
             LANGUAGE, SystemSettingRules::checkLanguage,
@@ -91,7 +142,8 @@ final class SystemSettingRules {
             DATE_TIME_FORMAT, SystemSettingRules::checkDateTimeFormat,
             NUMBER_LOCALE, SystemSettingRules::checkNumberLocale,
             REPORT_LIMITS, SystemSettingRules::checkReportLimits,
-            INSTITUTIONAL_DOMAIN, SystemSettingRules::checkInstitutionalDomain);
+            INSTITUTIONAL_DOMAIN, SystemSettingRules::checkInstitutionalDomain,
+            ORGANIZATION_LOGO, SystemSettingRules::checkOrganizationLogo);
 
     /** Constants and static rules only: it must not be instantiated. */
     private SystemSettingRules() {
@@ -101,7 +153,7 @@ final class SystemSettingRules {
      * Whether the key is one of the system settings.
      *
      * @param key setting key
-     * @return true for SYS-01..05
+     * @return true for SYS-01..07
      */
     static boolean isKnown(String key) {
         return RULES.containsKey(key);
@@ -120,7 +172,75 @@ final class SystemSettingRules {
         if (rule == null) {
             throw new InvalidParameterValueException("Unknown system setting " + key);
         }
+        if (value == null && !NULLABLE_KEYS.contains(key)) {
+            throw new InvalidParameterValueException(VALUE_MANDATORY);
+        }
         return rule.apply(key, value);
+    }
+
+    /**
+     * SYS-07: null, or an SVG, PNG or WebP data URL of 1 B to 512 KiB.
+     *
+     * @param key setting key, SYS-07
+     * @param value null, or the logo data URL as it arrived on the wire
+     * @return JSON null, or the data URL as a JSON string
+     */
+    private static String checkOrganizationLogo(String key, Object value) {
+        // Stored as JSON, so a removed logo travels back as null.
+        if (value == null) {
+            return JSON_NULL;
+        }
+        if (!(value instanceof String text) || text.length() > MAX_LOGO_DATA_URL_LENGTH) {
+            throw new InvalidParameterValueException(VALUE_FOR + key
+                    + " must be null or a base64 data URL of an SVG, PNG or WebP image up to 512 KB");
+        }
+        Matcher matcher = LOGO_DATA_URL.matcher(text);
+        if (!matcher.matches()) {
+            throw new InvalidParameterValueException(VALUE_FOR + key
+                    + " must be a base64 data URL of an SVG, PNG or WebP image, e.g. data:image/png;base64,...");
+        }
+        byte[] image = decodeBase64(key, matcher.group(2));
+        if (image.length == 0 || image.length > MAX_LOGO_BYTES) {
+            throw new InvalidParameterValueException(VALUE_FOR + key
+                    + " must be an image of 1 to " + MAX_LOGO_BYTES + " bytes");
+        }
+        if (!hasDeclaredContent(matcher.group(1), image)) {
+            throw new InvalidParameterValueException(VALUE_FOR + key
+                    + " must hold a safe image of the type its data URL declares");
+        }
+        return "\"" + text + "\"";
+    }
+
+    private static byte[] decodeBase64(String key, String base64) {
+        try {
+            return Base64.getDecoder().decode(base64);
+        } catch (IllegalArgumentException ex) {
+            throw new InvalidParameterValueException(VALUE_FOR + key + " must be valid base64", ex);
+        }
+    }
+
+    private static boolean hasDeclaredContent(String subtype, byte[] image) {
+        return switch (subtype) {
+            case "png" -> startsWith(image, PNG_SIGNATURE, 0);
+            case "webp" -> startsWith(image, RIFF_TAG, 0) && startsWith(image, WEBP_TAG, WEBP_TAG_OFFSET);
+            default -> isSafeSvg(new String(image, StandardCharsets.UTF_8));
+        };
+    }
+
+    private static boolean isSafeSvg(String svg) {
+        return SVG_ROOT.matcher(svg).find() && !SVG_ACTIVE_CONTENT.matcher(svg).find();
+    }
+
+    private static boolean startsWith(byte[] image, byte[] prefix, int offset) {
+        if (image.length < offset + prefix.length) {
+            return false;
+        }
+        for (int index = 0; index < prefix.length; index++) {
+            if (image[offset + index] != prefix[index]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String checkLanguage(String key, Object value) {

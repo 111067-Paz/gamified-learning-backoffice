@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -17,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Unit tests for ErrorApiSecurityHandler (US-03 T1).
+ * Unit tests for ErrorApiSecurityHandler (US-03 T1 and RFC 9457 contract).
  */
 @Tag("unit")
 public class ErrorApiSecurityHandlerTest {
@@ -36,10 +37,10 @@ public class ErrorApiSecurityHandlerTest {
     }
 
     /**
-     * A request without a valid identity answers 401 with ErrorApi.
+     * A request without a valid identity answers 401 with ProblemDetail.
      */
     @Test
-    @DisplayName("commence answers 401 with the ErrorApi DTO")
+    @DisplayName("commence answers 401 with ProblemDetail and ErrorApi compatibility")
     public void commence_withoutValidIdentity_returnsErrorApiWith401() throws Exception {
         // GIVEN
         InsufficientAuthenticationException cause =
@@ -50,19 +51,24 @@ public class ErrorApiSecurityHandlerTest {
 
         // THEN
         assertEquals(401, response.getStatus());
-        assertTrue(response.getContentType().startsWith(MediaType.APPLICATION_JSON_VALUE));
+        assertTrue(response.getContentType().startsWith(MediaType.APPLICATION_PROBLEM_JSON_VALUE));
         ErrorApi body = objectMapper.readValue(response.getContentAsString(), ErrorApi.class);
         assertEquals(401, body.getStatus());
         assertEquals("Unauthorized", body.getError());
         assertEquals("Missing or invalid credentials", body.getMessage());
         assertNotNull(body.getTimestamp());
+
+        JsonNode root = objectMapper.readTree(response.getContentAsString());
+        assertEquals("UNAUTHENTICATED", root.get("code").asText());
+        assertTrue(root.get("params").isObject());
+        assertTrue(root.get("errors").isArray());
     }
 
     /**
-     * An identity without enough permissions answers 403 with ErrorApi.
+     * An identity without enough permissions answers 403 with ProblemDetail.
      */
     @Test
-    @DisplayName("handle answers 403 with the ErrorApi DTO")
+    @DisplayName("handle answers 403 with ProblemDetail and ErrorApi compatibility")
     public void handle_withoutEnoughPermissions_returnsErrorApiWith403() throws Exception {
         // GIVEN
         AccessDeniedException cause = new AccessDeniedException("insufficient role");
@@ -72,11 +78,16 @@ public class ErrorApiSecurityHandlerTest {
 
         // THEN
         assertEquals(403, response.getStatus());
-        assertTrue(response.getContentType().startsWith(MediaType.APPLICATION_JSON_VALUE));
+        assertTrue(response.getContentType().startsWith(MediaType.APPLICATION_PROBLEM_JSON_VALUE));
         ErrorApi body = objectMapper.readValue(response.getContentAsString(), ErrorApi.class);
         assertEquals(403, body.getStatus());
         assertEquals("Forbidden", body.getError());
         assertEquals("Access denied: insufficient permissions", body.getMessage());
         assertNotNull(body.getTimestamp());
+
+        JsonNode root = objectMapper.readTree(response.getContentAsString());
+        assertEquals("FORBIDDEN", root.get("code").asText());
+        assertTrue(root.get("params").isObject());
+        assertTrue(root.get("errors").isArray());
     }
 }

@@ -1,4 +1,4 @@
--- V44: Extend export_job formats (PDF, XLSX) and types (PARAMETERS_AUDIT, AI_CONSUMPTION_METRICS, STUDENTS_AT_RISK)
+-- V45: Extend export_job formats (PDF, XLSX) and types (PARAMETERS_AUDIT, AI_CONSUMPTION_METRICS, STUDENTS_AT_RISK)
 
 ALTER TABLE reporting.export_job
     DROP CONSTRAINT IF EXISTS ck_export_job_format;

@@ -1,7 +1,11 @@
 package ar.edu.utn.frc.tup.p4.administration.exceptions.llm.calibration;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import org.springframework.http.HttpStatus;
+
+import java.io.Serial;
+import java.util.Map;
 
 /**
  * Exception of LLM calibration operations or upstream communication.
@@ -9,6 +13,7 @@ import org.springframework.http.HttpStatus;
 public class LlmCalibrationException extends BackofficeException {
 
     /** Serialization version UID. */
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**
@@ -30,5 +35,18 @@ public class LlmCalibrationException extends BackofficeException {
      */
     public LlmCalibrationException(HttpStatus status, String message, Throwable cause) {
         super(status, message, cause);
+    }
+
+    /**
+     * Creates an exception with status, code, params and message.
+     *
+     * @param status the HTTP status code.
+     * @param errorCode specific LLM error code.
+     * @param params contextual parameters.
+     * @param message the actionable error message.
+     */
+    public LlmCalibrationException(HttpStatus status, BackofficeErrorCode errorCode,
+                                  Map<String, Object> params, String message) {
+        super(status, errorCode, params, message);
     }
 }

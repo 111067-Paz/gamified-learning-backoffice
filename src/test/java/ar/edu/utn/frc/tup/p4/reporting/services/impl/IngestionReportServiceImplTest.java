@@ -5,12 +5,15 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionHealthStatus;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionScope;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventCount;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EventCourseResolver;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -59,7 +62,8 @@ class IngestionReportServiceImplTest {
     @BeforeEach
     void setUp() {
         service = new IngestionReportServiceImpl(
-                ingestionCounterRepository, ingestedEventRepository, globalParameterService, new ModelMapper());
+                ingestionCounterRepository, ingestedEventRepository, globalParameterService, new ModelMapper(),
+                new EventCourseResolver(new ObjectMapper()));
     }
 
     private static IngestionCounter counter(String team, OffsetDateTime lastEventAt) {
@@ -495,5 +499,43 @@ class IngestionReportServiceImplTest {
         assertEquals("tema-03-desafios", dto.getProducer());
         assertEquals(NOW.minusSeconds(5), dto.getOccurredAt());
         assertEquals(NOW, dto.getReceivedAt());
+        assertEquals("cur-1", dto.getCourseId());
+        assertEquals(IngestionScope.COURSE, dto.getScope());
+    }
+
+    @Test
+    @DisplayName("An event without course is listed as a platform event")
+    void findLatestEvents_eventWithoutCourse_isListedAsPlatform() {
+        // GIVEN
+        IngestedEvent noCourse = new IngestedEvent();
+        noCourse.setEventId("evt-2");
+        noCourse.setPayload("{\"model\":\"gpt\"}");
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50)))
+                .thenReturn(List.of(noCourse));
+
+        // WHEN
+        IngestedEventDto dto = service.findLatestEvents(null, 50).get(0);
+
+        // THEN
+        assertNull(dto.getCourseId());
+        assertEquals(IngestionScope.PLATFORM, dto.getScope());
+    }
+
+    @Test
+    @DisplayName("An event whose payload cannot be read is listed as a platform event, without failing")
+    void findLatestEvents_unreadablePayload_isListedAsPlatform() {
+        // GIVEN
+        IngestedEvent unreadable = new IngestedEvent();
+        unreadable.setEventId("evt-3");
+        unreadable.setPayload("{not json");
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 50)))
+                .thenReturn(List.of(unreadable));
+
+        // WHEN
+        IngestedEventDto dto = service.findLatestEvents(null, 50).get(0);
+
+        // THEN
+        assertNull(dto.getCourseId());
+        assertEquals(IngestionScope.PLATFORM, dto.getScope());
     }
 }

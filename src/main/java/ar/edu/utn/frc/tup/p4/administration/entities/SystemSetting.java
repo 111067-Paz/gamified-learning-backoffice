@@ -14,7 +14,7 @@ import lombok.Setter;
 import java.time.LocalDateTime;
 
 /**
- * Platform-wide system setting (HU19, SYS-01..05): language, time zone, date
+ * Platform-wide system setting (HU19, SYS-01..07): language, time zone, date
  * and number formats and the report limits. Unlike the global parameters, no
  * other theme consumes them and they publish no event.
  * Stored in the administration logical schema (V36).

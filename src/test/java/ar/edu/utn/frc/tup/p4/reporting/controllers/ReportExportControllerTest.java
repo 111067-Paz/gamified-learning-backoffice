@@ -113,7 +113,30 @@ class ReportExportControllerTest {
                 .content(objectMapper.writeValueAsString(invalidRequest)));
 
         // THEN
-        result.andExpect(status().isBadRequest());
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("export_type"))
+                .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_REQUIRED"))
+                .andExpect(jsonPath("$.errors[0].params").isMap());
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/exports/{id} with a non-UUID id returns a structured field error")
+    void getExportJob_invalidUuid_returns400WithFieldError() throws Exception {
+        // GIVEN
+        String invalidId = "not-a-uuid";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/" + invalidId));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_INVALID_FORMAT"))
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("id"))
+                .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_INVALID_FORMAT"))
+                .andExpect(jsonPath("$.errors[0].params").isMap());
     }
 
     @Test

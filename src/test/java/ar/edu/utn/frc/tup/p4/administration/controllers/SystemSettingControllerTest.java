@@ -26,7 +26,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -106,15 +105,20 @@ class SystemSettingControllerTest {
     }
 
     @Test
-    @DisplayName("PUT without a value answers 400 and does not reach the service")
+    @DisplayName("PUT without a value passes null to the service, whose rule answers 400")
     void update_missingValue_returns400() throws Exception {
+        // GIVEN only SYS-07 takes null; the rule of any other key rejects it
+        when(systemSettingService.update("SYS-03", null, "admin-1"))
+                .thenThrow(new InvalidParameterValueException("Value is mandatory"));
+
         // WHEN / THEN
         mockMvc.perform(put(BASE_URL + "/SYS-03")
                         .header(USER_ID_HEADER, "admin-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
-                .andExpect(status().isBadRequest());
-        verifyNoInteractions(systemSettingService);
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Value is mandatory"));
+        verify(systemSettingService).update("SYS-03", null, "admin-1");
     }
 
     @Test
@@ -168,6 +172,10 @@ class SystemSettingControllerTest {
     @Test
     @DisplayName("PUT with an explicit null value answers 400 like a missing one")
     void update_nullValue_returns400() throws Exception {
+        // GIVEN
+        when(systemSettingService.update("SYS-03", null, "admin-1"))
+                .thenThrow(new InvalidParameterValueException("Value is mandatory"));
+
         // WHEN / THEN
         mockMvc.perform(put(BASE_URL + "/SYS-03")
                         .header(USER_ID_HEADER, "admin-1")
@@ -175,7 +183,25 @@ class SystemSettingControllerTest {
                         .content("{\"value\": null}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Value is mandatory"));
-        verifyNoInteractions(systemSettingService);
+    }
+
+    @Test
+    @DisplayName("PUT SYS-07 with a null value reaches the service to remove the logo")
+    void update_nullLogo_returns200() throws Exception {
+        // GIVEN
+        when(systemSettingService.update("SYS-07", null, "admin-1"))
+                .thenReturn(SystemSettingResponseDto.builder().key("SYS-07").value(null).version(3).build());
+
+        // WHEN / THEN
+        mockMvc.perform(put(BASE_URL + "/SYS-07")
+                        .header(USER_ID_HEADER, "admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"value\": null}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("SYS-07"))
+                .andExpect(jsonPath("$.value").doesNotExist())
+                .andExpect(jsonPath("$.version").value(3));
+        verify(systemSettingService).update("SYS-07", null, "admin-1");
     }
 
     @Test
