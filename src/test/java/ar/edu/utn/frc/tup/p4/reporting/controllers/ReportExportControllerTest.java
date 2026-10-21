@@ -256,6 +256,26 @@ class ReportExportControllerTest {
     }
 
     @Test
+    @DisplayName("POST /api/backoffice/reports/exports for PARAMETERS_AUDIT as a professor returns 403")
+    void requestExport_parametersAuditAsProfessor_returns403() throws Exception {
+        // GIVEN
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.PARAMETERS_AUDIT)
+                .format(ExportFormat.CSV)
+                .build();
+        when(reportExportService.requestExport(any(ExportRequestDto.class)))
+                .thenThrow(new AccessDeniedException("PARAMETERS_AUDIT is ADMIN-only"));
+
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+        // THEN
+        result.andExpect(status().isForbidden());
+    }
+
+    @Test
     @DisplayName("GET /api/backoffice/reports/exports/{id}/download sanitizes the file name in the header")
     void downloadExport_unsafeFileName_isSanitizedInTheHeader() throws Exception {
         // GIVEN: a stored name with a quote, a line break and a space

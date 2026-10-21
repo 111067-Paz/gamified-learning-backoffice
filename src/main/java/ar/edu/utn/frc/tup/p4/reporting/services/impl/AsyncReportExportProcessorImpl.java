@@ -41,6 +41,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     /** DateTime formatter for file naming timestamps. */
     private static final DateTimeFormatter FILE_TS_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
+    /** Message stored on a failed job; the exception detail stays in the log. */
+    private static final String GENERIC_FAILURE = "Export failed";
+
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
 
@@ -123,7 +126,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 tx.executeWithoutResult(status -> {
                     final ExportJob failedJob = exportJobRepository.findById(jobId).orElse(job);
                     failedJob.setStatus(ExportStatus.FAILED);
-                    failedJob.setErrorMessage(ex.getMessage());
+                    failedJob.setErrorMessage(GENERIC_FAILURE);
                     failedJob.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
                     exportJobRepository.save(failedJob);
                 });

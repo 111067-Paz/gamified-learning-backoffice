@@ -67,7 +67,29 @@ class PdfStreamGeneratorImplTest {
         String text = extractText(generator.generatePdfBytes(List.of(), List.of()));
 
         // THEN
-        assertTrue(text.contains("No records found to display."), "notice missing in: " + text);
+        assertTrue(text.contains("No hay registros para mostrar."), "notice missing in: " + text);
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes with headers and no rows writes the notice, not a header-only table")
+    void generatePdfBytes_withHeadersAndNoRows_writesNotice() throws IOException {
+        // GIVEN / WHEN
+        byte[] pdf = generator.generatePdfBytes(List.of("Clave", "Valor"), List.of());
+
+        // THEN
+        assertTrue(new String(pdf, 0, 4, StandardCharsets.ISO_8859_1).startsWith("%PDF"));
+        assertTrue(extractText(pdf).contains("No hay registros para mostrar."));
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes with headers and null rows writes the notice")
+    void generatePdfBytes_withHeadersAndNullRows_writesNotice() throws IOException {
+        // GIVEN / WHEN
+        byte[] pdf = generator.generatePdfBytes(List.of("Clave", "Valor"), null);
+
+        // THEN
+        assertTrue(new String(pdf, 0, 4, StandardCharsets.ISO_8859_1).startsWith("%PDF"));
+        assertTrue(extractText(pdf).contains("No hay registros para mostrar."));
     }
 
     private static String extractText(final byte[] pdf) throws IOException {

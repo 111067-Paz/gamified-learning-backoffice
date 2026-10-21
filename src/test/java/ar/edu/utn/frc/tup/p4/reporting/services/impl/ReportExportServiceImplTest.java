@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
@@ -38,6 +39,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -194,6 +196,29 @@ class ReportExportServiceImplTest {
 
         // THEN
         assertThrows(AccessDeniedException.class, action);
+        verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verify(asyncProcessor, never()).processExportAsync(any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("requestExport for PARAMETERS_AUDIT as ADMIN ignores the course and saves a platform-wide job")
+    void requestExport_parametersAuditWithCourse_savesJobWithoutCourse() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.PARAMETERS_AUDIT)
+                .courseId(COURSE_ID)
+                .build();
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        reportExportService.requestExport(request);
+
+        // THEN
+        ArgumentCaptor<ExportJob> saved = ArgumentCaptor.forClass(ExportJob.class);
+        verify(exportJobRepository).save(saved.capture());
+        assertNull(saved.getValue().getCourseId());
+        assertEquals(ExportType.PARAMETERS_AUDIT, saved.getValue().getExportType());
     }
 
     @Test

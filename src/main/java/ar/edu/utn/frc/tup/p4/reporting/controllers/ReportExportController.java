@@ -51,7 +51,9 @@ public class ReportExportController {
     @Operation(
             summary = "Request report export",
             description = "Roles: `ADMIN`, `PROFESSOR`. Initiates async export and emits EXPORT_READY. "
-                    + "`AI_CONSUMPTION_METRICS` is rejected with 501 until T07 consumption data is integrated.")
+                    + "`AI_CONSUMPTION_METRICS` is rejected with 501 until T07 consumption data is integrated. "
+                    + "`PARAMETERS_AUDIT` ignores course_id (platform-wide); its author column shows a neutral "
+                    + "label until a user-name adapter is available.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "202",
@@ -59,11 +61,13 @@ public class ReportExportController {
                     content = @Content(schema = @Schema(implementation = ExportJobResponseDto.class))),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Bad Request - invalid request payload",
+                    description = "Bad Request - invalid request payload; course_id is mandatory for "
+                            + "COHORT_SUMMARY, TEACHER_PANEL and STUDENTS_AT_RISK",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Forbidden - caller lacks access to the requested scope",
+                    description = "Forbidden - caller lacks access to the requested scope; "
+                            + "PARAMETERS_AUDIT is ADMIN-only",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",

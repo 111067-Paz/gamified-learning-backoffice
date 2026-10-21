@@ -35,6 +35,14 @@ public interface GlobalParameterHistoryRepository extends JpaRepository<GlobalPa
     List<GlobalParameterHistory> findAllByOrderByUpdatedAtDesc();
 
     /**
+     * Retrieves the entire change history, newest first, with a stable order
+     * for rows that share the same updated date.
+     *
+     * @return complete list ordered by date desc, then key asc, then version desc
+     */
+    List<GlobalParameterHistory> findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc();
+
+    /**
      * Reads the version right before each given row: the highest one below
      * it, of the same parameter. One query for a whole audit page, and it
      * grows with the page, not with the history of each parameter.

@@ -21,6 +21,10 @@ import java.util.regex.Pattern;
 /**
  * Builds the rows of the PARAMETERS_AUDIT export from the parameter history.
  * Authors are resolved by name in one call; dates go from UTC to the engine zone.
+ * Authors are looked up through the student-name port. Until an
+ * {@code ExportNameResolver} adapter for staff/admin users exists (only
+ * {@code NoOpExportNameResolver} is wired), every human author shows as
+ * "Usuario sin nombre". UUIDs in reason and value are replaced by "[id]".
  */
 @Component
 @RequiredArgsConstructor
@@ -54,7 +58,8 @@ public class ParameterAuditRows {
      * @return the audit rows; empty when there is no history
      */
     public List<List<String>> build() {
-        final List<GlobalParameterHistory> histories = parameterHistoryRepository.findAllByOrderByUpdatedAtDesc();
+        final List<GlobalParameterHistory> histories = parameterHistoryRepository
+                .findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc();
         final Map<String, String> authorNames = lookUpAuthorNames(histories);
         final List<List<String>> rows = new ArrayList<>(histories.size());
         for (GlobalParameterHistory h : histories) {
@@ -71,8 +76,8 @@ public class ParameterAuditRows {
         return List.of(
                 Objects.toString(h.getParamKey(), ""),
                 Objects.toString(h.getVersion(), ""),
-                serializeValue(h.getValue()),
-                Objects.toString(h.getReason(), ""),
+                ExportCells.redactIdentifiers(serializeValue(h.getValue())),
+                ExportCells.redactIdentifiers(h.getReason()),
                 authorLabel(h.getUpdatedBy(), authorNames),
                 date
         );

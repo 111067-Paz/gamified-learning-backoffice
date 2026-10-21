@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -65,6 +66,9 @@ class ReportDatasetFormatterTest {
     /** Identifier of an administrator, as the X-User-Id header gives it. */
     private static final String ADMIN_UUID = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
 
+    /** Position of the "Motivo" column of the audit export. */
+    private static final int AUDIT_REASON_COLUMN = 3;
+
     /** Position of the "Modificado por" column of the audit export. */
     private static final int AUDIT_AUTHOR_COLUMN = 4;
 
@@ -72,8 +76,8 @@ class ReportDatasetFormatterTest {
     private static final int AUDIT_DATE_COLUMN = 5;
 
     /** What a cell holding an identifier looks like. */
-    private static final String UUID_PATTERN =
-            "(?i).*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}.*";
+    private static final Pattern UUID_PATTERN = Pattern.compile(
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", Pattern.CASE_INSENSITIVE);
 
     @Mock
     private CohortSummaryQuery cohortSummaryQuery;
@@ -169,7 +173,7 @@ class ReportDatasetFormatterTest {
                 .updatedBy("admin@utn.edu.ar")
                 .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
                 .build();
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(h1));
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(h1));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
@@ -194,7 +198,7 @@ class ReportDatasetFormatterTest {
                 .updatedBy("admin@utn.edu.ar")
                 .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
                 .build();
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(h1));
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(h1));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
@@ -217,14 +221,36 @@ class ReportDatasetFormatterTest {
                 .updatedBy("admin@utn.edu.ar")
                 .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
                 .build();
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(h1));
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(h1));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
 
         // THEN
         assertEquals(1, rows.size());
-        assertEquals(jsonWithUuid, rows.get(0).get(2));
+        assertEquals("{\"model_id\":\"[id]\"}", rows.get(0).get(2));
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT replaces a UUID in the reason")
+    void getRows_parametersAuditWithUuidInReason_redactsIt() {
+        // GIVEN
+        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
+                .paramKey("PAR-15")
+                .version(1)
+                .value("{}")
+                .reason("Changed for " + STUDENT_UUID + " by hand")
+                .updatedBy("SYSTEM_ALIGN")
+                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
+                .build();
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc())
+                .thenReturn(List.of(h1));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        assertEquals("Changed for [id] by hand", rows.get(0).get(AUDIT_REASON_COLUMN));
     }
 
     @Test
@@ -243,7 +269,7 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT shows the author name the resolver knows")
     void getRows_parametersAuditWithKnownAuthor_showsTheName() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(auditRow(ADMIN_UUID)));
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(auditRow(ADMIN_UUID)));
         when(nameResolver.studentNames(Set.of(ADMIN_UUID))).thenReturn(Map.of(ADMIN_UUID, "Laura Gómez"));
 
         // WHEN
@@ -257,7 +283,7 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT with an unknown author uses a neutral label, not a role")
     void getRows_parametersAuditWithUnknownAuthor_usesNeutralLabel() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(auditRow(ADMIN_UUID)));
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(auditRow(ADMIN_UUID)));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
@@ -270,7 +296,7 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT hides an author that is neither an id nor a system marker")
     void getRows_parametersAuditWithFreeTextAuthor_usesNeutralLabel() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc())
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc())
                 .thenReturn(List.of(auditRow("admin@utn.edu.ar"), auditRow("system_align")));
 
         // WHEN
@@ -285,7 +311,7 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT keeps a system author that is not an identifier")
     void getRows_parametersAuditWithSystemAuthor_keepsIt() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(auditRow("SYSTEM_ALIGN")));
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(auditRow("SYSTEM_ALIGN")));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
@@ -299,7 +325,7 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT without author uses the neutral label")
     void getRows_parametersAuditWithoutAuthor_usesNeutralLabel() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(auditRow(null)));
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(auditRow(null)));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
@@ -313,7 +339,7 @@ class ReportDatasetFormatterTest {
     void getRows_parametersAuditManyRows_looksAuthorsUpInOneCall() {
         // GIVEN
         String otherAdmin = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc())
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc())
                 .thenReturn(List.of(auditRow(ADMIN_UUID), auditRow(otherAdmin), auditRow(ADMIN_UUID)));
 
         // WHEN
@@ -331,7 +357,7 @@ class ReportDatasetFormatterTest {
                 .paramKey("PAR-12").version(2).value("{}").reason("Change")
                 .updatedBy("SYSTEM_ALIGN").updatedAt(LocalDateTime.of(2026, 10, 9, 2, 30))
                 .build();
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(row));
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(row));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
@@ -344,7 +370,7 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT without history returns no rows")
     void getRows_parametersAuditWithoutHistory_returnsEmpty() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of());
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of());
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
@@ -352,6 +378,17 @@ class ReportDatasetFormatterTest {
         // THEN
         assertEquals(List.of(), rows);
         verifyNoInteractions(nameResolver);
+    }
+
+    private static GlobalParameterHistory auditRowWithUuids() {
+        return GlobalParameterHistory.builder()
+                .paramKey("PAR-12")
+                .version(1)
+                .value("{\"owner\":\"" + STUDENT_UUID + "\"}")
+                .reason("Requested by " + COURSE_UUID)
+                .updatedBy(ADMIN_UUID)
+                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
+                .build();
     }
 
     private static GlobalParameterHistory auditRow(final String updatedBy) {
@@ -581,15 +618,16 @@ class ReportDatasetFormatterTest {
                 .riskLevel(RiskLevel.RED)
                 .build();
         lenient().when(cohortSummaryQuery.getCohortSummary(COURSE_UUID)).thenReturn(List.of(summary));
-        lenient().when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc())
-                .thenReturn(List.of(auditRow(ADMIN_UUID)));
+        lenient().when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc())
+                .thenReturn(List.of(auditRowWithUuids()));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(type, COURSE_UUID, GENERATED_AT);
 
         // THEN
         assertFalse(rows.isEmpty());
-        rows.forEach(row -> row.forEach(cell -> assertFalse(cell.matches(UUID_PATTERN), "UUID in cell: " + cell)));
+        rows.forEach(row -> row.forEach(
+                cell -> assertFalse(UUID_PATTERN.matcher(cell).find(), "UUID in cell: " + cell)));
     }
 
     @Test

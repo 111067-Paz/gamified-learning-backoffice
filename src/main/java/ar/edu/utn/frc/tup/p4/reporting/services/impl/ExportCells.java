@@ -43,6 +43,16 @@ final class ExportCells {
     }
 
     /**
+     * Replaces every UUID found in a text with a neutral marker.
+     *
+     * @param text any text, possibly null
+     * @return the text without UUIDs; empty when null
+     */
+    static String redactIdentifiers(final String text) {
+        return text == null ? "" : UUID_LIKE.matcher(text).replaceAll("[id]");
+    }
+
+    /**
      * Tells whether a name can be shown: not blank and not an identifier.
      *
      * @param name name given by a resolver, possibly null

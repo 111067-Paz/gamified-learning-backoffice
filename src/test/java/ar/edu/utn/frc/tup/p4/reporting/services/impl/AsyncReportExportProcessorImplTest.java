@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -186,7 +187,94 @@ class AsyncReportExportProcessorImplTest {
 
         // THEN
         assertEquals(ExportStatus.FAILED, job.getStatus());
-        assertEquals("CSV error", job.getErrorMessage());
+        assertEquals("Export failed", job.getErrorMessage());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("processExportAsync stores at most 500 chars of a long failure message, so FAILED can be saved")
+    void processExportAsync_longFailureMessage_isNeverStored() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setStatus(ExportStatus.PENDING);
+        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setFormat(ExportFormat.CSV);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(csvStreamGenerator.generateCsvBytes(any(), any()))
+                .thenThrow(new RuntimeException("x".repeat(2000)));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals("Export failed", job.getErrorMessage());
+    }
+
+    @Test
+    @DisplayName("processExportAsync stores a generic message when the failure has none")
+    void processExportAsync_failureWithoutMessage_usesGenericMessage() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setFormat(ExportFormat.CSV);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(csvStreamGenerator.generateCsvBytes(any(), any())).thenThrow(new RuntimeException());
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals("Export failed", job.getErrorMessage());
+    }
+
+    @Test
+    @DisplayName("processExportAsync ends FAILED when the PDF generator throws")
+    void processExportAsync_pdfGeneratorFails_marksFailed() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
+        job.setFormat(ExportFormat.PDF);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(pdfStreamGenerator.generatePdfBytes(any(), any())).thenThrow(new IllegalStateException("pdf boom"));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals("Export failed", job.getErrorMessage());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("processExportAsync ends FAILED when the XLSX generator throws")
+    void processExportAsync_xlsxGeneratorFails_marksFailed() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setFormat(ExportFormat.XLSX);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(excelStreamGenerator.generateExcelBytes(any(), any())).thenThrow(new IllegalStateException("xlsx boom"));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals("Export failed", job.getErrorMessage());
         verify(domainEventOutbox, never()).append(any());
     }
 
@@ -375,7 +463,7 @@ class AsyncReportExportProcessorImplTest {
 
         // THEN
         assertEquals(ExportStatus.COMPLETED, job.getStatus());
-        assertEquals(fakePdf, job.getFileContent());
+        assertArrayEquals(fakePdf, job.getFileContent());
         assertTrue(job.getFileName().endsWith(".pdf"));
         verify(pdfStreamGenerator).generatePdfBytes(anyList(), anyList());
         verify(csvStreamGenerator, never()).generateCsvBytes(anyList(), anyList());
@@ -408,7 +496,7 @@ class AsyncReportExportProcessorImplTest {
 
         // THEN
         assertEquals(ExportStatus.COMPLETED, job.getStatus());
-        assertEquals(fakeXlsx, job.getFileContent());
+        assertArrayEquals(fakeXlsx, job.getFileContent());
         assertTrue(job.getFileName().endsWith(".xlsx"));
         verify(excelStreamGenerator).generateExcelBytes(anyList(), anyList());
         verify(csvStreamGenerator, never()).generateCsvBytes(anyList(), anyList());

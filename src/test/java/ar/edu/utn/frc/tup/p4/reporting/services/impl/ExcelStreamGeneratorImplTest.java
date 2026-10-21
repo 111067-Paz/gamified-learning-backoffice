@@ -82,6 +82,23 @@ class ExcelStreamGeneratorImplTest {
     }
 
     @Test
+    @DisplayName("generateExcelBytes cuts a cell longer than the Excel limit instead of failing")
+    void generateExcelBytes_withOversizedCell_truncatesIt() throws IOException {
+        // GIVEN
+        String huge = "x".repeat(40_000);
+
+        // WHEN
+        byte[] bytes = generator.generateExcelBytes(List.of("Col"), List.of(List.of(huge)));
+
+        // THEN
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            String cell = workbook.getSheetAt(0).getRow(1).getCell(0).getStringCellValue();
+            assertEquals(32_767, cell.length());
+            assertTrue(cell.endsWith("..."));
+        }
+    }
+
+    @Test
     @DisplayName("writeExcel throws IllegalArgumentException when outputStream is null")
     void writeExcel_withNullStream_throwsIllegalArgumentException() {
         // GIVEN

@@ -34,6 +34,12 @@ public class ExcelStreamGeneratorImpl implements ExcelStreamGenerator {
     /** Default column width in 1/256th of a character width (20 characters). */
     private static final int DEFAULT_COLUMN_WIDTH = 20 * 256;
 
+    /** Longest text an Excel cell accepts. */
+    private static final int MAX_CELL_LENGTH = 32767;
+
+    /** Tail of a text that was cut to fit a cell. */
+    private static final String TRUNCATION_MARKER = "...";
+
     /** Font size of the header row, in points. */
     private static final short HEADER_FONT_POINTS = 10;
 
@@ -110,8 +116,15 @@ public class ExcelStreamGeneratorImpl implements ExcelStreamGenerator {
         }
     }
 
+    // Excel rejects cells over 32767 chars; a longer text is cut and marked.
     private static String textOf(final String value) {
-        return value != null ? value : "";
+        if (value == null) {
+            return "";
+        }
+        if (value.length() <= MAX_CELL_LENGTH) {
+            return value;
+        }
+        return value.substring(0, MAX_CELL_LENGTH - TRUNCATION_MARKER.length()) + TRUNCATION_MARKER;
     }
 
     private static CellStyle createHeaderStyle(final SXSSFWorkbook workbook) {

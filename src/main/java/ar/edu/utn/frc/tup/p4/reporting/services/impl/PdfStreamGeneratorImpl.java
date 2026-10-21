@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * {@link PdfStreamGenerator} using OpenPDF with the built-in Helvetica font.
@@ -75,8 +76,9 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
             PdfWriter.getInstance(document, outputStream);
             document.open();
             final int columnCount = resolveColumnCount(headers, rows);
-            if (columnCount == 0) {
-                document.add(new Paragraph("No records found to display."));
+            if (columnCount == 0 || rows == null || rows.stream().noneMatch(Objects::nonNull)) {
+                // A header-only table would make OpenPDF close a document with no pages.
+                document.add(new Paragraph("No hay registros para mostrar."));
             } else {
                 document.add(buildTable(headers, rows, columnCount));
             }
