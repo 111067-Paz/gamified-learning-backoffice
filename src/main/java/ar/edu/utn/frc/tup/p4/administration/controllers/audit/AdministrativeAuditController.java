@@ -44,11 +44,13 @@ public class AdministrativeAuditController {
     @Operation(
             summary = "Administrative audit history",
             description = "Returns one page of the administrative actions of the Backoffice, newest first: "
-                    + "today every global parameter change (PARAMETER_CHANGED), seeds included. Optional "
-                    + "filters by resource (parameter key), actor, event type and time range (ISO-8601 "
-                    + "instants, both ends included). limit goes from 1 to 100 (50 by default). Each entry "
-                    + "names its entity (entity_type, entity_key, summary_label) and carries the value before "
-                    + "and after the change (old_value, new_value; old_value is null for the first version). "
+                    + "today every global parameter change (PARAMETER_CHANGED), seeds included, and the "
+                    + "creation of a parameter definition from the catalogue (PARAMETER_DEFINITION_CREATED). "
+                    + "Optional filters by resource (parameter key), actor, event type (one or several, "
+                    + "comma separated) and time range (ISO-8601 instants, both ends included). limit goes "
+                    + "from 1 to 100 (50 by default). Each entry names its entity (entity_type, entity_key, "
+                    + "summary_label) and carries the value before and after the change (old_value, "
+                    + "new_value; old_value is null for a creation and for the first version of a seed). "
                     + "Role: ADMIN only.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Page of the history {items, total, next_offset}"),

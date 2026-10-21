@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepo
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -33,7 +34,7 @@ import java.util.List;
 public class ParameterDefinitionServiceImpl implements ParameterDefinitionService {
 
     /** Event type announced when a definition is created (S3-04). */
-    public static final String DEFINITION_CREATED_EVENT_TYPE = "PARAMETER_DEFINITION_CREATED";
+    public static final String DEFINITION_CREATED_EVENT_TYPE = AuditActions.PARAMETER_DEFINITION_CREATED;
 
     /** Aggregate type stored in the outbox row of the definition events. */
     public static final String AGGREGATE_TYPE = "ParameterDefinition";
