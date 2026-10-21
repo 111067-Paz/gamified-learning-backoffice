@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +20,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,6 +32,7 @@ import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.TestConstructor.AutowireMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -39,6 +43,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -51,6 +56,7 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -65,8 +71,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * validation strategies and the CHECK constraints of the database, the definition endpoints through
  * the real Spring Security chain, the JSONB round trip of every value type, and the contract between
  * the payloads that the front-end drawer builds and the endpoint that receives them.
- * The event, the rollback and the concurrent creation of POST /parameters are covered by the
- * cross-testing of S3-04 and are not repeated here.
+ * The event, the rollback, the concurrent creation and the 403 of the other roles on
+ * POST /parameters are covered by the cross-testing of S3-04 and are not repeated here.
+ * Every test removes the rows it created (keys that start with "it."), so each one sees the seed only.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -84,10 +91,18 @@ class ParameterDefinitionCatalogIntegrationTest {
     private static final String DEFINITIONS_URL = BASE_URL + "/definitions";
     private static final String LEGACY_DEFINITIONS_URL = "/api/administration/parameters/definitions";
     private static final String ADMIN_ID = "usr-admin-s3-03";
+    private static final String CREATED_KEY_PREFIX = "it.";
+    private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
+    private static final String UNAUTHORIZED_MESSAGE = "Missing or invalid credentials";
     /** The gateway grants ROLE_MS only when the MS token is present in X-Service-Scopes, in any position. */
     private static final String READ_SCOPE = "MS,backoffice.parameters.read";
-    /** V35 backfills PAR-01..PAR-26 (24 definitions) and V43 adds PAR-27. */
+    /** V35 backfills 24 definitions and V43 adds PAR-27. */
     private static final int SEEDED_DEFINITIONS = 25;
+
+    /** PostgreSQL SQLSTATE codes of the integrity violations under test. */
+    private static final String CHECK_VIOLATION = "23514";
+    private static final String NOT_NULL_VIOLATION = "23502";
+    private static final String UNIQUE_VIOLATION = "23505";
 
     /** Owners that the drawer offers, with the consumer code that the global parameter must carry. */
     private static final Map<String, String> DRAWER_OWNERS = Map.of(
@@ -105,6 +120,12 @@ class ParameterDefinitionCatalogIntegrationTest {
             "SELECT count(*) FROM administration.parameter_definition WHERE param_key = ?";
     private static final String COUNT_HISTORY_SQL =
             "SELECT count(*) FROM administration.global_parameter_history WHERE param_key = ?";
+    private static final String STORED_DEFAULT_SQL =
+            "SELECT default_value::text FROM administration.parameter_definition WHERE param_key = ?";
+    private static final String STORED_RULES_SQL =
+            "SELECT validation_rules::text FROM administration.parameter_definition WHERE param_key = ?";
+    private static final String STORED_VALUE_SQL =
+            "SELECT value::text FROM administration.global_parameter WHERE param_key = ?";
     private static final String INSERT_DEFINITION_SQL = "INSERT INTO administration.parameter_definition"
             + " (param_key, name, owner_microservice, parameter_type, value_type, default_value, status, created_by)"
             + " VALUES (?, 'Check probe', 'T12_BACKOFFICE', ?, ?, CAST('1' AS jsonb), ?, 'cross-test')";
@@ -148,6 +169,16 @@ class ParameterDefinitionCatalogIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
                 .apply(springSecurity())
                 .build();
+    }
+
+    /** Removes what the test created, so the next one starts from the Flyway seed alone. */
+    @AfterEach
+    void removeCreatedRows() {
+        String pattern = CREATED_KEY_PREFIX + "%";
+        jdbcTemplate.update("DELETE FROM administration.outbox_message WHERE aggregate_id LIKE ?", pattern);
+        jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE param_key LIKE ?", pattern);
+        jdbcTemplate.update("DELETE FROM administration.global_parameter WHERE param_key LIKE ?", pattern);
+        jdbcTemplate.update("DELETE FROM administration.parameter_definition WHERE param_key LIKE ?", pattern);
     }
 
     // ------------------------------------------------------------------
@@ -219,7 +250,7 @@ class ParameterDefinitionCatalogIntegrationTest {
         }
         List<String> rejected = new ArrayList<>();
 
-        // WHEN each value is validated against its definition
+        // WHEN each value is validated against its definition; a missing definition counts as a rejection
         for (GlobalParameter parameter : globalParameterRepository.findAll()) {
             ParameterDefinition definition = definitions.get(parameter.getParamKey());
             if (definition == null) {
@@ -251,45 +282,61 @@ class ParameterDefinitionCatalogIntegrationTest {
                 .isSubsetOf(DRAWER_OWNERS.keySet());
     }
 
-    @ParameterizedTest(name = "parameter_type={0}, value_type={1}, status={2} is rejected")
-    @CsvSource({"OTHER,INTEGER,ACTIVE", "COURSE,LIST,ACTIVE", "COURSE,INTEGER,DRAFT"})
-    @DisplayName("parameter_definition rejects values outside the CHECK domains")
-    void insertDefinition_outsideTheCheckDomain_isRejected(String parameterType, String valueType, String status) {
-        // GIVEN a key that does not exist
+    @ParameterizedTest(name = "{0} / {1} / {2} breaks {3}")
+    @CsvSource({"OTHER,INTEGER,ACTIVE,parameter_type_check", "COURSE,LIST,ACTIVE,value_type_check",
+            "COURSE,INTEGER,DRAFT,status_check"})
+    @DisplayName("parameter_definition rejects values outside the CHECK domains and names the constraint")
+    void insertDefinition_outsideTheCheckDomain_breaksTheMatchingCheck(String parameterType, String valueType,
+                                                                       String status, String constraint) {
+        // GIVEN a key that does not exist and one invalid column
         String key = uniqueKey("it.check.");
 
-        // WHEN / THEN the database refuses the row
+        // WHEN / THEN the database refuses the row because of that column only
         assertThatThrownBy(() -> jdbcTemplate.update(INSERT_DEFINITION_SQL, key, parameterType, valueType, status))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining(constraint)
+                .satisfies(thrown -> assertThat(sqlStateOf(thrown)).isEqualTo(CHECK_VIOLATION));
         assertThat(count(COUNT_DEFINITION_SQL, key)).isZero();
     }
 
     @Test
-    @DisplayName("parameter_definition refuses a missing default value and a repeated key")
-    void insertDefinition_withoutDefaultOrWithRepeatedKey_isRejected() {
-        // GIVEN
+    @DisplayName("parameter_definition refuses a missing default value through its NOT NULL")
+    void insertDefinition_withoutDefaultValue_breaksNotNull() {
+        // GIVEN a row whose default_value is NULL
         String key = uniqueKey("it.notnull.");
 
-        // WHEN / THEN a NULL default_value breaks NOT NULL
+        // WHEN / THEN
         assertThatThrownBy(() -> jdbcTemplate.update("INSERT INTO administration.parameter_definition"
                 + " (param_key, name, owner_microservice, parameter_type, value_type, default_value, created_by)"
                 + " VALUES (?, 'Null probe', 'T12_BACKOFFICE', 'COURSE', 'INTEGER', NULL, 'cross-test')", key))
-                .isInstanceOf(DataIntegrityViolationException.class);
-
-        // WHEN / THEN a seeded key breaks the primary key
-        assertThatThrownBy(() -> jdbcTemplate.update(INSERT_DEFINITION_SQL, "PAR-13", "COURSE", "INTEGER", "ACTIVE"))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("default_value")
+                .satisfies(thrown -> assertThat(sqlStateOf(thrown)).isEqualTo(NOT_NULL_VIOLATION));
         assertThat(count(COUNT_DEFINITION_SQL, key)).isZero();
+    }
+
+    @Test
+    @DisplayName("parameter_definition refuses a repeated key through its primary key")
+    void insertDefinition_withSeededKey_breaksPrimaryKey() {
+        // GIVEN PAR-13, which V35 already seeded
+        // WHEN / THEN
+        assertThatThrownBy(() -> jdbcTemplate.update(INSERT_DEFINITION_SQL, "PAR-13", "COURSE", "INTEGER", "ACTIVE"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("parameter_definition_pkey")
+                .satisfies(thrown -> assertThat(sqlStateOf(thrown)).isEqualTo(UNIQUE_VIOLATION));
+        assertThat(count(COUNT_DEFINITION_SQL, "PAR-13")).isEqualTo(1);
     }
 
     @Test
     @DisplayName("global_parameter refuses a parameter_type outside COURSE and SYSTEM and keeps its row")
-    void updateGlobalParameter_withUnknownParameterType_isRejected() {
+    void updateGlobalParameter_withUnknownParameterType_breaksTheCheck() {
         // GIVEN PAR-13 classified by V35
         // WHEN / THEN
         assertThatThrownBy(() -> jdbcTemplate.update(
                 "UPDATE administration.global_parameter SET parameter_type = 'OTHER' WHERE param_key = 'PAR-13'"))
-                .isInstanceOf(DataIntegrityViolationException.class);
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("parameter_type_check")
+                .satisfies(thrown -> assertThat(sqlStateOf(thrown)).isEqualTo(CHECK_VIOLATION));
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-13'",
                 String.class)).isEqualTo("COURSE");
@@ -300,18 +347,18 @@ class ParameterDefinitionCatalogIntegrationTest {
     // ------------------------------------------------------------------
 
     @Test
-    @DisplayName("GET /parameters/definitions as ADMIN lists every seeded definition with the documented fields")
+    @DisplayName("GET /parameters/definitions as ADMIN lists exactly the seeded definitions with the documented fields")
     void getDefinitions_asAdmin_listsSeededDefinitionsWithDocumentedFields() throws Exception {
-        // GIVEN the seed of V35 and V43
+        // GIVEN the seed of V35 and V43, and nothing else
         // WHEN
         MvcResult result = mockMvc.perform(asUser(get(DEFINITIONS_URL), "ADMIN", ADMIN_ID))
                 .andExpect(status().isOk())
                 .andReturn();
 
-        // THEN the list carries every seeded definition
+        // THEN the list carries the seeded definitions
         JsonNode body = body(result);
         assertThat(body.isArray()).isTrue();
-        assertThat(body.size()).isGreaterThanOrEqualTo(SEEDED_DEFINITIONS);
+        assertThat(body.size()).isEqualTo(SEEDED_DEFINITIONS);
 
         // THEN PAR-12 shows all the fields in snake_case with the values of V35
         JsonNode par12 = findByKey(body, "param_key", "PAR-12");
@@ -324,48 +371,82 @@ class ParameterDefinitionCatalogIntegrationTest {
         assertThat(par12.get("created_by").asText()).isEqualTo("SYSTEM_SEED");
         assertThat(par12.get("validation_rules").get("rule").asText()).isEqualTo("lives");
         assertThat(par12.get("default_value").get("initial_lives").asInt()).isEqualTo(3);
-        assertThat(par12.get("created_at").asText()).matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*");
+        assertThat(par12.get("created_at").asText()).matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?");
     }
 
-    @ParameterizedTest(name = "{0} answers {1}")
-    @CsvSource({"ADMIN,200", "PROFESSOR,200", "STUDENT,403"})
-    @DisplayName("GET /parameters/definitions follows the policy of the parameter readers")
-    void getDefinitions_byRole_followsParameterReadersPolicy(String role, int expectedStatus) throws Exception {
-        // GIVEN a user with the role
-        // WHEN / THEN
-        mockMvc.perform(asUser(get(DEFINITIONS_URL), role, "usr-" + role.toLowerCase()))
-                .andExpect(status().is(expectedStatus));
+    @ParameterizedTest(name = "{0} reads the catalog")
+    @CsvSource({"ADMIN", "PROFESSOR"})
+    @DisplayName("GET /parameters/definitions answers 200 to the roles that read parameters")
+    void getDefinitions_asRoleWithReadAccess_answers200(String role) throws Exception {
+        // GIVEN a user with a role that reads parameters
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL), role, "usr-" + role.toLowerCase()));
+
+        // THEN
+        result.andExpect(status().isOk());
+    }
+
+    @ParameterizedTest(name = "{0} is refused")
+    @CsvSource({"STUDENT", "GESTOR"})
+    @DisplayName("GET /parameters/definitions answers 403 with the ErrorApi contract to the other roles")
+    void getDefinitions_asRoleWithoutReadAccess_answers403(String role) throws Exception {
+        // GIVEN a user whose role does not read parameters
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL), role, "usr-" + role.toLowerCase()));
+
+        // THEN
+        result.andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.message").value(FORBIDDEN_MESSAGE));
     }
 
     @Test
-    @DisplayName("GET /parameters/definitions answers 200 to a service with the read scope and 403 without it")
-    void getDefinitions_asService_requiresTheReadScope() throws Exception {
-        // GIVEN / WHEN / THEN a service that holds backoffice.parameters.read reads the catalog
-        mockMvc.perform(asService(get(DEFINITIONS_URL), READ_SCOPE)).andExpect(status().isOk());
+    @DisplayName("GET /parameters/definitions answers 200 to a service with the MS role and the read scope")
+    void getDefinitions_asServiceWithReadScope_answers200() throws Exception {
+        // GIVEN a service that holds MS and backoffice.parameters.read
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(get(DEFINITIONS_URL), READ_SCOPE));
 
-        // GIVEN / WHEN / THEN a service with the MS role but another scope does not
-        mockMvc.perform(asService(get(DEFINITIONS_URL), "MS,courses.read")).andExpect(status().isForbidden());
+        // THEN
+        result.andExpect(status().isOk());
+    }
 
-        // GIVEN / WHEN / THEN the read scope without the MS role does not read it either
-        mockMvc.perform(asService(get(DEFINITIONS_URL), "backoffice.parameters.read"))
-                .andExpect(status().isForbidden());
+    @ParameterizedTest(name = "scopes \"{0}\" are refused")
+    @ValueSource(strings = {"MS,courses.read", "backoffice.parameters.read"})
+    @DisplayName("GET /parameters/definitions answers 403 to a service missing the MS role or the read scope")
+    void getDefinitions_asServiceWithoutBothRoleAndScope_answers403(String scopes) throws Exception {
+        // GIVEN a service with the MS role but another scope, or with the read scope but no MS role
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(get(DEFINITIONS_URL), scopes));
+
+        // THEN
+        result.andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.message").value(FORBIDDEN_MESSAGE));
     }
 
     @Test
-    @DisplayName("GET /parameters/definitions without the Gateway headers answers 401")
+    @DisplayName("GET /parameters/definitions without the Gateway headers answers 401 with the ErrorApi contract")
     void getDefinitions_withoutGatewayHeaders_answers401() throws Exception {
         // GIVEN a request that did not go through the Gateway
-        // WHEN / THEN
-        mockMvc.perform(get(DEFINITIONS_URL)).andExpect(status().isUnauthorized());
+        // WHEN
+        ResultActions result = mockMvc.perform(get(DEFINITIONS_URL));
+
+        // THEN
+        result.andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value(UNAUTHORIZED_MESSAGE));
     }
 
     @Test
     @DisplayName("GET /parameters/definitions/{key} returns PAR-26 as a SYSTEM array with its rule")
     void getDefinitionByKey_seededSystemArray_returnsItsMetadata() throws Exception {
         // GIVEN PAR-26 seeded as a SYSTEM array
-        // WHEN / THEN
-        mockMvc.perform(asUser(get(DEFINITIONS_URL + "/PAR-26"), "PROFESSOR", "usr-prof-s3-03"))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL + "/PAR-26"), "PROFESSOR", "usr-prof-s3-03"));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.param_key").value("PAR-26"))
                 .andExpect(jsonPath("$.parameter_type").value("SYSTEM"))
                 .andExpect(jsonPath("$.value_type").value("ARRAY"))
@@ -377,12 +458,14 @@ class ParameterDefinitionCatalogIntegrationTest {
     @DisplayName("GET /parameters/definitions/{key} answers 404 with the ErrorApi contract for an unknown key")
     void getDefinitionByKey_unknownKey_answers404WithErrorApi() throws Exception {
         // GIVEN a key that is not in the catalog
-        // WHEN / THEN
-        mockMvc.perform(asUser(get(DEFINITIONS_URL + "/it.unknown.key"), "ADMIN", ADMIN_ID))
-                .andExpect(status().isNotFound())
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL + "/it.unknown.key"), "ADMIN", ADMIN_ID));
+
+        // THEN
+        result.andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.error").isNotEmpty())
-                .andExpect(jsonPath("$.message").isNotEmpty())
+                .andExpect(jsonPath("$.message", containsString("it.unknown.key")))
                 .andExpect(jsonPath("$.timestamp").isNotEmpty());
     }
 
@@ -390,9 +473,11 @@ class ParameterDefinitionCatalogIntegrationTest {
     @DisplayName("GET /api/administration/parameters/definitions serves the same catalog as the private path")
     void getDefinitions_throughLegacyAdministrationPath_servesTheCatalog() throws Exception {
         // GIVEN the second mapping of the controller
-        // WHEN / THEN
-        mockMvc.perform(asUser(get(LEGACY_DEFINITIONS_URL + "/PAR-13"), "ADMIN", ADMIN_ID))
-                .andExpect(status().isOk())
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(get(LEGACY_DEFINITIONS_URL + "/PAR-13"), "ADMIN", ADMIN_ID));
+
+        // THEN
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.param_key").value("PAR-13"));
     }
 
@@ -404,6 +489,7 @@ class ParameterDefinitionCatalogIntegrationTest {
         return Stream.of(
                 Arguments.of("INTEGER", "7", "{\"min\":1,\"max\":10}"),
                 Arguments.of("DECIMAL", "2.5", "{\"min\":0,\"max\":10}"),
+                Arguments.of("DECIMAL", "0.1", "{\"min\":0,\"max\":1}"),
                 Arguments.of("BOOLEAN", "true", null),
                 Arguments.of("STRING", "\"hello\"", null),
                 Arguments.of("OBJECT", "{\"easy\":1,\"hard\":3}", null),
@@ -426,72 +512,126 @@ class ParameterDefinitionCatalogIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn();
 
-        // THEN the response gives back the default and the rules as they were sent
+        // THEN the response gives back the default and the rules as they were sent, rules null included
         JsonNode response = body(created);
         assertSameJson(expectedDefault, response.get("default_value"));
-        assertSameJson(expectedRules, response.path("validation_rules").isMissingNode()
-                ? objectMapper.nullNode() : response.get("validation_rules"));
+        assertThat(response.has("validation_rules")).as("validation_rules in the POST response").isTrue();
+        assertSameJson(expectedRules, response.get("validation_rules"));
 
-        // THEN PostgreSQL stores the same JSON in the definition and in the global value
-        assertSameJson(expectedDefault, storedJson("SELECT default_value::text FROM administration.parameter_definition"
-                + " WHERE param_key = ?", key));
-        assertSameJson(expectedDefault, storedJson("SELECT value::text FROM administration.global_parameter"
-                + " WHERE param_key = ?", key));
+        // THEN PostgreSQL stores the same JSON in the definition (default and rules) and in the global value
+        assertSameJson(expectedDefault, storedJson(STORED_DEFAULT_SQL, key));
+        assertSameJson(expectedRules, storedJson(STORED_RULES_SQL, key));
+        assertSameJson(expectedDefault, storedJson(STORED_VALUE_SQL, key));
         assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
 
-        // THEN both read endpoints serve the same value
-        MvcResult definition = mockMvc.perform(asUser(get(DEFINITIONS_URL + "/" + key), "ADMIN", ADMIN_ID))
-                .andExpect(status().isOk()).andReturn();
-        assertSameJson(expectedDefault, body(definition).get("default_value"));
-        MvcResult current = mockMvc.perform(asService(get(BASE_URL + "/" + key), READ_SCOPE))
-                .andExpect(status().isOk()).andReturn();
-        assertSameJson(expectedDefault, body(current).get("value"));
-        assertThat(body(current).get("version").asInt()).isEqualTo(1);
+        // THEN both read endpoints serve the same values
+        JsonNode definition = body(mockMvc.perform(asUser(get(DEFINITIONS_URL + "/" + key), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk()).andReturn());
+        assertSameJson(expectedDefault, definition.get("default_value"));
+        assertThat(definition.has("validation_rules")).as("validation_rules in GET /definitions/{key}").isTrue();
+        assertSameJson(expectedRules, definition.get("validation_rules"));
+        JsonNode current = body(mockMvc.perform(asService(get(BASE_URL + "/" + key), READ_SCOPE))
+                .andExpect(status().isOk()).andReturn());
+        assertSameJson(expectedDefault, current.get("value"));
+        assertThat(current.get("version").asInt()).isEqualTo(1);
     }
 
-    @ParameterizedTest(name = "{0} of {1} characters answers {2}")
-    @CsvSource({"param_key,50,201", "param_key,51,400", "name,100,201", "name,101,400",
-            "owner_microservice,50,201", "owner_microservice,51,400", "description,5000,201"})
-    @DisplayName("POST /parameters follows the column widths of V35 at the limits of each field")
-    void createDefinition_atFieldLengthLimits_followsTheColumnWidths(String field, int length,
-                                                                     int expectedStatus) throws Exception {
-        // GIVEN a valid request whose field has the length under test
-        boolean keyUnderTest = "param_key".equals(field);
-        String key = keyUnderTest ? fitted(uniqueKey("it.len."), length) : uniqueKey("it.len.");
+    @ParameterizedTest(name = "{0} of {1} characters is accepted")
+    @CsvSource({"param_key,50", "name,100", "owner_microservice,50", "description,5000"})
+    @DisplayName("POST /parameters accepts each field at the column width of V35")
+    void createDefinition_atFieldLengthLimit_answers201(String field, int length) throws Exception {
+        // GIVEN a valid request whose field has exactly the length of its column
+        String key = lengthKey(field, length);
+        ObjectNode request = requestWithFieldOfLength(key, field, length);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString()));
+
+        // THEN
+        result.andExpect(status().isCreated());
+        assertThat(count(COUNT_DEFINITION_SQL, key)).isEqualTo(1);
+    }
+
+    @ParameterizedTest(name = "{0} of {1} characters is rejected")
+    @CsvSource({"param_key,51", "name,101", "owner_microservice,51"})
+    @DisplayName("POST /parameters rejects with 400 naming the field when it is one character over its width")
+    void createDefinition_overFieldLengthLimit_answers400NamingTheField(String field, int length) throws Exception {
+        // GIVEN a valid request whose field is one character longer than its column
+        String key = lengthKey(field, length);
+        ObjectNode request = requestWithFieldOfLength(key, field, length);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString()));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message", containsString(field)));
+        assertThat(count(COUNT_DEFINITION_SQL, key)).isZero();
+    }
+
+    static Stream<Arguments> invalidFields() {
+        return Stream.of(
+                Arguments.of("param_key", "has space"),
+                Arguments.of("name", "   "),
+                Arguments.of("value_type", "LIST"),
+                Arguments.of("default_value", null));
+    }
+
+    @ParameterizedTest(name = "{0}={1} is rejected")
+    @MethodSource("invalidFields")
+    @DisplayName("POST /parameters rejects with 400 naming the field when the drawer sends it invalid")
+    void createDefinition_withInvalidField_answers400NamingTheField(String field, String value) throws Exception {
+        // GIVEN a valid request with one field replaced by an invalid value
+        String key = uniqueKey("it.invalid.");
         ObjectNode request = drawerPayload(key, "INTEGER", objectMapper.getNodeFactory().numberNode(5),
                 objectMapper.nullNode());
-        if (!keyUnderTest) {
-            request.put(field, "x".repeat(length));
+        if (value == null) {
+            request.putNull(field);
+        } else {
+            request.put(field, value);
         }
 
         // WHEN
-        mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString()))
-                // THEN
-                .andExpect(status().is(expectedStatus));
-        assertThat(count(COUNT_DEFINITION_SQL, key)).isEqualTo(expectedStatus == 201 ? 1 : 0);
+        ResultActions result = mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString()));
+
+        // THEN nothing is stored under either key
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message", containsString(field)));
+        assertThat(count(COUNT_DEFINITION_SQL, key)).isZero();
+        assertThat(count(COUNT_DEFINITION_SQL, "param_key".equals(field) ? value : key)).isZero();
     }
 
     @Test
-    @DisplayName("POST /parameters as ADMIN without X-User-Id answers 401 and stores nothing")
-    void createDefinition_withoutUserId_answers401AndStoresNothing() throws Exception {
-        // GIVEN an ADMIN role header but no X-User-Id, so created_by (NOT NULL) has no author
+    @DisplayName("POST /parameters with the ADMIN role but no X-User-Id answers 401 because the filter authenticates nobody")
+    void createDefinition_adminRoleWithoutUserId_isNotAuthenticated() throws Exception {
+        // GIVEN a role header without identity: the Gateway filter registers no principal, so the request
+        // never reaches the service (which would otherwise fall back to SYSTEM as the author)
         String key = uniqueKey("it.noactor.");
         ObjectNode request = drawerPayload(key, "INTEGER", objectMapper.getNodeFactory().numberNode(5),
                 objectMapper.nullNode());
 
-        // WHEN / THEN
-        mockMvc.perform(post(BASE_URL)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .header("X-Principal-Type", "user")
-                        .header("X-User-Roles", "ADMIN")
-                        .content(request.toString()))
-                .andExpect(status().isUnauthorized());
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Roles", "ADMIN")
+                .content(request.toString()));
+
+        // THEN
+        result.andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value(UNAUTHORIZED_MESSAGE));
         assertThat(count(COUNT_DEFINITION_SQL, key)).isZero();
     }
 
+    static Stream<Arguments> drawerOwners() {
+        return DRAWER_OWNERS.entrySet().stream().map(entry -> Arguments.of(entry.getKey(), entry.getValue()));
+    }
+
     @ParameterizedTest(name = "{0} is served to the consumers with the short code {1}")
-    @CsvSource({"T01_USERS,T01", "T02_COURSES,T02", "T03_CHALLENGES,T03", "T05_PRACTICALS,T05", "T07_LLM,T07",
-            "T08_BANK,T08", "T09_MARKETPLACE,T09", "T10_ROADMAP,T10", "T12_BACKOFFICE,T12"})
+    @MethodSource("drawerOwners")
     @DisplayName("POST /parameters accepts every owner of the drawer and GET /parameters/{key} lists its short code")
     void createDefinition_withEachDrawerOwner_exposesItsShortCodeAsConsumer(String owner,
                                                                            String shortCode) throws Exception {
@@ -504,10 +644,10 @@ class ParameterDefinitionCatalogIntegrationTest {
         // WHEN
         mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString()))
                 .andExpect(status().isCreated());
+        ResultActions result = mockMvc.perform(asService(get(BASE_URL + "/" + key), READ_SCOPE));
 
         // THEN the consumer endpoint shows the confirmed parameter at version 1 with the short code
-        mockMvc.perform(asService(get(BASE_URL + "/" + key), READ_SCOPE))
-                .andExpect(status().isOk())
+        result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.key").value(key))
                 .andExpect(jsonPath("$.status").value("CONFIRMED"))
                 .andExpect(jsonPath("$.version").value(1))
@@ -545,24 +685,26 @@ class ParameterDefinitionCatalogIntegrationTest {
         mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString())).andExpect(status().isCreated());
 
         // WHEN an ADMIN tries a value above the declared maximum
-        mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
-                        .header("Idempotency-Key", "idem-" + UUID.randomUUID())
-                        .content("{\"value\": 11, \"reason\": \"Cross-testing S3-03\"}"))
-                // THEN it is refused and the parameter keeps version 1 and value 5
-                .andExpect(status().isBadRequest());
-        assertSameJson(objectMapper.getNodeFactory().numberNode(5), storedJson(
-                "SELECT value::text FROM administration.global_parameter WHERE param_key = ?", key));
+        ResultActions refused = mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+                .header("Idempotency-Key", "idem-" + UUID.randomUUID())
+                .content("{\"value\": 11, \"reason\": \"Cross-testing S3-03\"}"));
+
+        // THEN it is refused for the range and the parameter keeps version 1 and value 5
+        refused.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message", containsString("10")));
+        assertSameJson(objectMapper.getNodeFactory().numberNode(5), storedJson(STORED_VALUE_SQL, key));
         assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
 
         // WHEN the same ADMIN sends a value inside the range
-        mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
-                        .header("Idempotency-Key", "idem-" + UUID.randomUUID())
-                        .content("{\"value\": 8, \"reason\": \"Cross-testing S3-03\"}"))
-                // THEN it moves to version 2 and the history grows
-                .andExpect(status().isOk())
+        ResultActions accepted = mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+                .header("Idempotency-Key", "idem-" + UUID.randomUUID())
+                .content("{\"value\": 8, \"reason\": \"Cross-testing S3-03\"}"));
+
+        // THEN it moves to version 2 and the history grows
+        accepted.andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(2));
-        assertSameJson(objectMapper.getNodeFactory().numberNode(8), storedJson(
-                "SELECT value::text FROM administration.global_parameter WHERE param_key = ?", key));
+        assertSameJson(objectMapper.getNodeFactory().numberNode(8), storedJson(STORED_VALUE_SQL, key));
         assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(2);
     }
 
@@ -573,6 +715,12 @@ class ParameterDefinitionCatalogIntegrationTest {
     /**
      * Builds the request the creation drawer emits: it never sends a description when the field is
      * empty and it sends an explicit null when the type has no rules.
+     *
+     * @param key parameter key
+     * @param valueType one of the six value types
+     * @param defaultValue factory default
+     * @param rules validation rules, or a JSON null when there are none
+     * @return the request body, owned by T12_BACKOFFICE and classified COURSE
      */
     private ObjectNode drawerPayload(String key, String valueType, JsonNode defaultValue, JsonNode rules) {
         ObjectNode request = objectMapper.createObjectNode();
@@ -586,18 +734,40 @@ class ParameterDefinitionCatalogIntegrationTest {
         return request;
     }
 
+    /** Key for a length case: padded to the requested length when the key is the field under test. */
+    private static String lengthKey(String field, int length) {
+        return "param_key".equals(field) ? fitted(uniqueKey("it.len."), length) : uniqueKey("it.len.");
+    }
+
+    /** A valid INTEGER request in which the given text field has exactly the requested length. */
+    private ObjectNode requestWithFieldOfLength(String key, String field, int length) {
+        ObjectNode request = drawerPayload(key, "INTEGER", objectMapper.getNodeFactory().numberNode(5),
+                objectMapper.nullNode());
+        if (!"param_key".equals(field)) {
+            request.put(field, "x".repeat(length));
+        }
+        return request;
+    }
+
     private JsonNode body(MvcResult result) throws IOException {
         return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
+    /** Reads a JSONB column as JSON; a SQL NULL reads as a JSON null. */
     private JsonNode storedJson(String sql, String key) throws IOException {
         String stored = jdbcTemplate.queryForObject(sql, String.class, key);
-        return objectMapper.readTree(stored);
+        return stored == null ? objectMapper.nullNode() : objectMapper.readTree(stored);
     }
 
     /** Compares two JSON values ignoring the order of the object fields but not the number types. */
     private static void assertSameJson(JsonNode expected, JsonNode actual) {
         assertThat(actual.equals(expected)).as("JSON expected %s but was %s", expected, actual).isTrue();
+    }
+
+    /** The SQLSTATE of the PostgreSQL error behind a Spring data access exception, or null. */
+    private static String sqlStateOf(Throwable thrown) {
+        Throwable cause = NestedExceptionUtils.getMostSpecificCause(thrown);
+        return cause instanceof SQLException sqlException ? sqlException.getSQLState() : null;
     }
 
     private static JsonNode findByKey(JsonNode array, String keyField, String key) {
