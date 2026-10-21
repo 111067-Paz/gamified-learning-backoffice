@@ -59,11 +59,8 @@ mvn checkstyle:checkstyle
 ---
 
 ## Resumen rápido del flujo
-1. (Solo releases) Generar documentación → `mvn javadoc:javadoc`
-2. Revisar PMD → `mvn pmd:pmd`
-3. Revisar duplicaciones → `mvn pmd:cpd`
-4. Ejecutar tests → `mvn test`
-5. Validaciones completas → `mvn verify`
-6. Reporte de estilo → `mvn checkstyle:checkstyle`
 
-Corre todos estos comandos antes de hacer push.
+- **Quality gate antes del PR:** ejecutar `./mvnw clean verify`. Este es el control requerido; el `verify` del proyecto incluye las validaciones de Checkstyle y PMD configuradas en el ciclo Maven.
+- **Diagnóstico opcional:** usar los goals de generación de reportes (`mvn pmd:pmd`, `mvn pmd:cpd`, `mvn checkstyle:checkstyle`) cuando se necesiten sus informes HTML. No reemplazan ni duplican el quality gate.
+- **Consulta rápida de tests:** `mvn test` cuando solo se necesita ejecutar la suite de tests.
+- **Javadoc:** generar solo en ramas de release con `mvn javadoc:javadoc`.
