@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionScope;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionHealthStatus;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
@@ -97,7 +98,8 @@ class IngestionReportControllerTest {
         // GIVEN
         when(ingestedEventQuery.findLatestEvents(null, 50)).thenReturn(List.of(IngestedEventDto.builder()
                 .eventId("evt-1").sourceTeam("T03").topic("challenges.events")
-                .eventType("CHALLENGE_COMPLETED").producer("tema-03-desafios").build()));
+                .eventType("CHALLENGE_COMPLETED").producer("tema-03-desafios")
+                .courseId("cur-1").scope(IngestionScope.COURSE).build()));
 
         // WHEN / THEN
         mockMvc.perform(get("/api/reports/ingestion/events"))
@@ -106,7 +108,9 @@ class IngestionReportControllerTest {
                 .andExpect(jsonPath("$[0].source_team").value("T03"))
                 .andExpect(jsonPath("$[0].topic").value("challenges.events"))
                 .andExpect(jsonPath("$[0].event_type").value("CHALLENGE_COMPLETED"))
-                .andExpect(jsonPath("$[0].producer").value("tema-03-desafios"));
+                .andExpect(jsonPath("$[0].producer").value("tema-03-desafios"))
+                .andExpect(jsonPath("$[0].course_id").value("cur-1"))
+                .andExpect(jsonPath("$[0].scope").value("COURSE"));
         verify(ingestedEventQuery).findLatestEvents(isNull(), eq(50));
     }
 

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EventCourseResolver;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -49,7 +50,8 @@ import static org.mockito.Mockito.when;
 @DataJpaTest
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Tag("integration")
-@Import({IngestionRecorderImpl.class, IngestionReportServiceImpl.class, MappersConfig.class})
+@Import({IngestionRecorderImpl.class, IngestionReportServiceImpl.class, EventCourseResolver.class,
+        MappersConfig.class})
 @DisplayName("HU10: stale data detection and normalization")
 class IngestionFreshnessScenariosTest {
 
