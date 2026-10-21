@@ -52,7 +52,7 @@ class ExportFileNamesTest {
     @DisplayName("fileName puts the type, the course fragment and the moment between underscores")
     void fileName_withCourseSlug_includesIt() {
         // GIVEN / WHEN
-        String name = ExportFileNames.fileName(ExportType.COHORT_SUMMARY, "programacion-iv", TIMESTAMP);
+        String name = ExportFileNames.fileName(ExportType.COHORT_SUMMARY, ExportFormat.CSV, "programacion-iv", TIMESTAMP);
 
         // THEN
         assertEquals("export_cohort_summary_programacion-iv_20261008_120000.csv", name);
@@ -85,7 +85,7 @@ class ExportFileNamesTest {
     @DisplayName("fileName leaves the course out when there is no fragment")
     void fileName_withoutCourseSlug_leavesItOut(String courseSlug) {
         // GIVEN / WHEN
-        String name = ExportFileNames.fileName(ExportType.DYNAMIC_METRICS, courseSlug, TIMESTAMP);
+        String name = ExportFileNames.fileName(ExportType.DYNAMIC_METRICS, ExportFormat.CSV, courseSlug, TIMESTAMP);
 
         // THEN
         assertEquals("export_dynamic_metrics_20261008_120000.csv", name);

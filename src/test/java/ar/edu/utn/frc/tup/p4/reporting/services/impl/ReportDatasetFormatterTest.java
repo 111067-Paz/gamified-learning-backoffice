@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -31,6 +32,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
@@ -60,6 +62,15 @@ class ReportDatasetFormatterTest {
     /** Identifier of a course, as T02 gives it. */
     private static final String COURSE_UUID = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
 
+    /** Identifier of an administrator, as the X-User-Id header gives it. */
+    private static final String ADMIN_UUID = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
+
+    /** Position of the "Modificado por" column of the audit export. */
+    private static final int AUDIT_AUTHOR_COLUMN = 4;
+
+    /** Position of the "Fecha" column of the audit export. */
+    private static final int AUDIT_DATE_COLUMN = 5;
+
     /** What a cell holding an identifier looks like. */
     private static final String UUID_PATTERN =
             "(?i).*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}.*";
@@ -80,7 +91,8 @@ class ReportDatasetFormatterTest {
     @BeforeEach
     void setUp() {
         engineProperties = new ReportEngineProperties();
-        formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver, parameterHistoryRepository, new ObjectMapper());
+        formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver,
+                new ParameterAuditRows(parameterHistoryRepository, nameResolver, engineProperties, new ObjectMapper()));
     }
 
     @Test
@@ -124,13 +136,13 @@ class ReportDatasetFormatterTest {
     }
 
     @Test
-    @DisplayName("getHeaders for AI_CONSUMPTION_METRICS returns AI metric columns")
-    void getHeaders_aiConsumptionMetrics_returnsAiMetricColumns() {
+    @DisplayName("getHeaders for AI_CONSUMPTION_METRICS is empty while the export is not available")
+    void getHeaders_aiConsumptionMetrics_returnsNoColumns() {
         // GIVEN / WHEN
         List<String> headers = formatter.getHeaders(ExportType.AI_CONSUMPTION_METRICS);
 
         // THEN
-        assertEquals(List.of("Métrica", "Ámbito", "Valor", "Generado el"), headers);
+        assertEquals(List.of(), headers);
     }
 
     @Test
@@ -216,15 +228,141 @@ class ReportDatasetFormatterTest {
     }
 
     @Test
-    @DisplayName("getRows for AI_CONSUMPTION_METRICS returns AI consumption row")
-    void getRows_aiConsumptionMetrics_returnsSummaryRow() {
+    @DisplayName("getRows for AI_CONSUMPTION_METRICS fails, so a stale job ends FAILED instead of a fake file")
+    void getRows_aiConsumptionMetrics_throwsUnsupportedOperation() {
         // GIVEN / WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.AI_CONSUMPTION_METRICS, null, GENERATED_AT);
+        Executable action = () -> formatter.getRows(ExportType.AI_CONSUMPTION_METRICS, null, GENERATED_AT);
 
         // THEN
-        assertEquals(1, rows.size());
-        assertEquals("Consumo estimado LLM (Sin registros de eventos)", rows.get(0).get(0));
-        assertEquals("Todos los cursos", rows.get(0).get(1));
+        UnsupportedOperationException ex = assertThrows(UnsupportedOperationException.class, action);
+        assertEquals("AI_CONSUMPTION_METRICS export is not available yet: AI consumption data from T07 is not integrated",
+                ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT shows the author name the resolver knows")
+    void getRows_parametersAuditWithKnownAuthor_showsTheName() {
+        // GIVEN
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(auditRow(ADMIN_UUID)));
+        when(nameResolver.studentNames(Set.of(ADMIN_UUID))).thenReturn(Map.of(ADMIN_UUID, "Laura Gómez"));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        assertEquals("Laura Gómez", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT with an unknown author uses a neutral label, not a role")
+    void getRows_parametersAuditWithUnknownAuthor_usesNeutralLabel() {
+        // GIVEN
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(auditRow(ADMIN_UUID)));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        assertEquals("Usuario sin nombre", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT hides an author that is neither an id nor a system marker")
+    void getRows_parametersAuditWithFreeTextAuthor_usesNeutralLabel() {
+        // GIVEN
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc())
+                .thenReturn(List.of(auditRow("admin@utn.edu.ar"), auditRow("system_align")));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        assertEquals("Usuario sin nombre", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
+        assertEquals("Usuario sin nombre", rows.get(1).get(AUDIT_AUTHOR_COLUMN));
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT keeps a system author that is not an identifier")
+    void getRows_parametersAuditWithSystemAuthor_keepsIt() {
+        // GIVEN
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(auditRow("SYSTEM_ALIGN")));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        assertEquals("SYSTEM_ALIGN", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
+        verifyNoInteractions(nameResolver);
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT without author uses the neutral label")
+    void getRows_parametersAuditWithoutAuthor_usesNeutralLabel() {
+        // GIVEN
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(auditRow(null)));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        assertEquals("Usuario sin nombre", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT looks the authors up in one call, not one by one")
+    void getRows_parametersAuditManyRows_looksAuthorsUpInOneCall() {
+        // GIVEN
+        String otherAdmin = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc())
+                .thenReturn(List.of(auditRow(ADMIN_UUID), auditRow(otherAdmin), auditRow(ADMIN_UUID)));
+
+        // WHEN
+        formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        verify(nameResolver, times(1)).studentNames(Set.of(ADMIN_UUID, otherAdmin));
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT reads the stored date as UTC and writes it in the engine zone")
+    void getRows_parametersAuditDate_isShiftedFromUtcToEngineZone() {
+        // GIVEN: 02:30 UTC of the 9th is 23:30 of the 8th in Cordoba (UTC-3)
+        GlobalParameterHistory row = GlobalParameterHistory.builder()
+                .paramKey("PAR-12").version(2).value("{}").reason("Change")
+                .updatedBy("SYSTEM_ALIGN").updatedAt(LocalDateTime.of(2026, 10, 9, 2, 30))
+                .build();
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(row));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        assertEquals("08/10/2026 23:30", rows.get(0).get(AUDIT_DATE_COLUMN));
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT without history returns no rows")
+    void getRows_parametersAuditWithoutHistory_returnsEmpty() {
+        // GIVEN
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of());
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+
+        // THEN
+        assertEquals(List.of(), rows);
+        verifyNoInteractions(nameResolver);
+    }
+
+    private static GlobalParameterHistory auditRow(final String updatedBy) {
+        return GlobalParameterHistory.builder()
+                .paramKey("PAR-12")
+                .version(1)
+                .value("{\"initial_lives\":3}")
+                .reason("Initial seed")
+                .updatedBy(updatedBy)
+                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
+                .build();
     }
 
     @Test
@@ -433,7 +571,7 @@ class ReportDatasetFormatterTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @EnumSource(ExportType.class)
+    @EnumSource(value = ExportType.class, mode = EnumSource.Mode.EXCLUDE, names = "AI_CONSUMPTION_METRICS")
     @DisplayName("getRows never writes an identifier in any cell")
     void getRows_everyExportType_neverContainsAnUuid(ExportType type) {
         // GIVEN: the identifiers are UUIDs and no name is known
@@ -443,15 +581,8 @@ class ReportDatasetFormatterTest {
                 .riskLevel(RiskLevel.RED)
                 .build();
         lenient().when(cohortSummaryQuery.getCohortSummary(COURSE_UUID)).thenReturn(List.of(summary));
-        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
-                .paramKey("PAR-12")
-                .version(1)
-                .value("{\"initial_lives\":3}")
-                .reason("Initial seed")
-                .updatedBy("admin@utn.edu.ar")
-                .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
-                .build();
-        lenient().when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc()).thenReturn(List.of(h1));
+        lenient().when(parameterHistoryRepository.findAllByOrderByUpdatedAtDesc())
+                .thenReturn(List.of(auditRow(ADMIN_UUID)));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(type, COURSE_UUID, GENERATED_AT);

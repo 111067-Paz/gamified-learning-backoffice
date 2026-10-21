@@ -50,7 +50,8 @@ public class ReportExportController {
      */
     @Operation(
             summary = "Request report export",
-            description = "Roles: `ADMIN`, `PROFESSOR`. Initiates async export and emits EXPORT_READY.")
+            description = "Roles: `ADMIN`, `PROFESSOR`. Initiates async export and emits EXPORT_READY. "
+                    + "`AI_CONSUMPTION_METRICS` is rejected with 501 until T07 consumption data is integrated.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "202",
@@ -67,6 +68,10 @@ public class ReportExportController {
             @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "501",
+                    description = "Not Implemented - AI_CONSUMPTION_METRICS export is not available yet; no job is created",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping

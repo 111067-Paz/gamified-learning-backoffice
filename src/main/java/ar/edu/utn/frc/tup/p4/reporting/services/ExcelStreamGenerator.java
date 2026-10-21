@@ -5,12 +5,12 @@ import java.io.OutputStream;
 import java.util.List;
 
 /**
- * Generates Microsoft Excel (XLSX) spreadsheets from tabular datasets using streaming.
+ * Generates Excel (XLSX) spreadsheets from tabular datasets by streaming.
  */
 public interface ExcelStreamGenerator {
 
     /**
-     * Writes headers and tabular rows into the given output stream as an Excel XLSX workbook.
+     * Writes headers and rows into the stream as an XLSX workbook.
      *
      * @param headers column headers
      * @param rows row cells

@@ -19,7 +19,7 @@ import java.io.UncheckedIOException;
 import java.util.List;
 
 /**
- * Implementation of {@link ExcelStreamGenerator} using Apache POI SXSSF streaming workbook.
+ * {@link ExcelStreamGenerator} backed by the Apache POI SXSSF streaming API.
  */
 @Service
 @NoArgsConstructor
@@ -34,6 +34,9 @@ public class ExcelStreamGeneratorImpl implements ExcelStreamGenerator {
     /** Default column width in 1/256th of a character width (20 characters). */
     private static final int DEFAULT_COLUMN_WIDTH = 20 * 256;
 
+    /** Font size of the header row, in points. */
+    private static final short HEADER_FONT_POINTS = 10;
+
     /**
      * {@inheritDoc}
      */
@@ -44,47 +47,19 @@ public class ExcelStreamGeneratorImpl implements ExcelStreamGenerator {
         if (outputStream == null) {
             throw new IllegalArgumentException("OutputStream must not be null");
         }
-
-        final SXSSFWorkbook workbook = new SXSSFWorkbook(ROW_ACCESS_WINDOW_SIZE);
-        try {
-            final SXSSFSheet sheet = workbook.createSheet(DEFAULT_SHEET_NAME);
-            final CellStyle headerStyle = createHeaderStyle(workbook);
-            final int columnCount = resolveColumnCount(headers, rows);
-
-            for (int c = 0; c < columnCount; c++) {
-                sheet.setColumnWidth(c, DEFAULT_COLUMN_WIDTH);
-            }
-
-            int rowIdx = 0;
-            if (headers != null && !headers.isEmpty()) {
-                final SXSSFRow headerRow = sheet.createRow(rowIdx++);
-                for (int i = 0; i < headers.size(); i++) {
-                    final SXSSFCell cell = headerRow.createCell(i);
-                    cell.setCellValue(headers.get(i) != null ? headers.get(i) : "");
-                    cell.setCellStyle(headerStyle);
-                }
-            }
-
-            if (rows != null) {
-                for (List<String> row : rows) {
-                    if (row == null) {
-                        continue;
-                    }
-                    final SXSSFRow dataRow = sheet.createRow(rowIdx++);
-                    for (int i = 0; i < columnCount; i++) {
-                        final String value = i < row.size() ? row.get(i) : "";
-                        final SXSSFCell cell = dataRow.createCell(i);
-                        cell.setCellValue(value != null ? value : "");
-                    }
-                }
-            }
-
-            workbook.write(outputStream);
-        } finally {
+        try (SXSSFWorkbook workbook = new SXSSFWorkbook(ROW_ACCESS_WINDOW_SIZE)) {
             try {
-                workbook.dispose();
+                final SXSSFSheet sheet = workbook.createSheet(DEFAULT_SHEET_NAME);
+                final int columnCount = resolveColumnCount(headers, rows);
+                for (int c = 0; c < columnCount; c++) {
+                    sheet.setColumnWidth(c, DEFAULT_COLUMN_WIDTH);
+                }
+                final int firstDataRow = addHeaderRow(sheet, headers, createHeaderStyle(workbook));
+                addDataRows(sheet, rows, columnCount, firstDataRow);
+                workbook.write(outputStream);
             } finally {
-                workbook.close();
+                // Deletes the temporary files SXSSF spills its rows to.
+                workbook.dispose();
             }
         }
     }
@@ -103,18 +78,54 @@ public class ExcelStreamGeneratorImpl implements ExcelStreamGenerator {
         return baos.toByteArray();
     }
 
-    private CellStyle createHeaderStyle(final SXSSFWorkbook workbook) {
+    private static int addHeaderRow(final SXSSFSheet sheet, final List<String> headers, final CellStyle style) {
+        if (headers == null || headers.isEmpty()) {
+            return 0;
+        }
+        final SXSSFRow headerRow = sheet.createRow(0);
+        for (int i = 0; i < headers.size(); i++) {
+            final SXSSFCell cell = headerRow.createCell(i);
+            cell.setCellValue(textOf(headers.get(i)));
+            cell.setCellStyle(style);
+        }
+        return 1;
+    }
+
+    private static void addDataRows(final SXSSFSheet sheet, final List<List<String>> rows,
+                                    final int columnCount, final int firstRow) {
+        if (rows == null) {
+            return;
+        }
+        int rowIdx = firstRow;
+        for (List<String> row : rows) {
+            if (row != null) {
+                addDataRow(sheet.createRow(rowIdx++), row, columnCount);
+            }
+        }
+    }
+
+    private static void addDataRow(final SXSSFRow dataRow, final List<String> row, final int columnCount) {
+        for (int i = 0; i < columnCount; i++) {
+            dataRow.createCell(i).setCellValue(i < row.size() ? textOf(row.get(i)) : "");
+        }
+    }
+
+    private static String textOf(final String value) {
+        return value != null ? value : "";
+    }
+
+    private static CellStyle createHeaderStyle(final SXSSFWorkbook workbook) {
         final CellStyle style = workbook.createCellStyle();
         final Font font = workbook.createFont();
         font.setBold(true);
-        font.setFontHeightInPoints((short) 10);
+        font.setFontHeightInPoints(HEADER_FONT_POINTS);
         style.setFont(font);
         style.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
         style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
         return style;
     }
 
-    private int resolveColumnCount(final List<String> headers, final List<List<String>> rows) {
+    private static int resolveColumnCount(final List<String> headers, final List<List<String>> rows) {
         if (headers != null && !headers.isEmpty()) {
             return headers.size();
         }

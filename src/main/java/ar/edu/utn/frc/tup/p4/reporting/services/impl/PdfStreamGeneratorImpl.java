@@ -22,7 +22,9 @@ import java.io.UncheckedIOException;
 import java.util.List;
 
 /**
- * Implementation of {@link PdfStreamGenerator} using OpenPDF.
+ * {@link PdfStreamGenerator} using OpenPDF with the built-in Helvetica font.
+ * Known limit: Helvetica is not embedded and uses WinAnsi (Latin-1), so
+ * characters outside it (emoji, CJK, some symbols) are dropped from cells.
  */
 @Service
 @NoArgsConstructor
@@ -33,6 +35,21 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
 
     /** Font size for report table data cells. */
     private static final float DATA_FONT_SIZE = 8f;
+
+    /** Padding of a header cell, in points. */
+    private static final float HEADER_PADDING = 6f;
+
+    /** Padding of a data cell, in points. */
+    private static final float DATA_PADDING = 5f;
+
+    /** Margin of every page side, in points. */
+    private static final float PAGE_MARGIN = 20f;
+
+    /** Space above the table, in points. */
+    private static final float TABLE_SPACING = 10f;
+
+    /** Width of the table, as a percentage of the page. */
+    private static final float FULL_WIDTH = 100f;
 
     /** Background color for table headers. */
     private static final Color HEADER_BACKGROUND = new Color(240, 244, 248);
@@ -53,58 +70,18 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
         if (outputStream == null) {
             throw new IllegalArgumentException("OutputStream must not be null");
         }
-
-        final Document document = new Document(PageSize.A4.rotate(), 20, 20, 20, 20);
-        try {
+        try (Document document = new Document(PageSize.A4.rotate(),
+                PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN)) {
             PdfWriter.getInstance(document, outputStream);
             document.open();
-
             final int columnCount = resolveColumnCount(headers, rows);
             if (columnCount == 0) {
                 document.add(new Paragraph("No records found to display."));
-                return;
+            } else {
+                document.add(buildTable(headers, rows, columnCount));
             }
-
-            final PdfPTable table = new PdfPTable(columnCount);
-            table.setWidthPercentage(100f);
-            table.setSpacingBefore(10f);
-
-            final Font headerFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, HEADER_FONT_SIZE, HEADER_TEXT_COLOR);
-            final Font dataFont = FontFactory.getFont(FontFactory.HELVETICA, DATA_FONT_SIZE, Color.BLACK);
-
-            if (headers != null && !headers.isEmpty()) {
-                for (String header : headers) {
-                    final PdfPCell cell = new PdfPCell(new Phrase(header != null ? header : "", headerFont));
-                    cell.setBackgroundColor(HEADER_BACKGROUND);
-                    cell.setBorderColor(BORDER_COLOR);
-                    cell.setPadding(6f);
-                    table.addCell(cell);
-                }
-                table.setHeaderRows(1);
-            }
-
-            if (rows != null) {
-                for (List<String> row : rows) {
-                    if (row == null) {
-                        continue;
-                    }
-                    for (int i = 0; i < columnCount; i++) {
-                        final String value = i < row.size() ? row.get(i) : "";
-                        final PdfPCell cell = new PdfPCell(new Phrase(value != null ? value : "", dataFont));
-                        cell.setBorderColor(BORDER_COLOR);
-                        cell.setPadding(5f);
-                        table.addCell(cell);
-                    }
-                }
-            }
-
-            document.add(table);
         } catch (DocumentException e) {
             throw new IOException("Failed to generate PDF document", e);
-        } finally {
-            if (document.isOpen()) {
-                document.close();
-            }
         }
     }
 
@@ -122,7 +99,66 @@ public class PdfStreamGeneratorImpl implements PdfStreamGenerator {
         return baos.toByteArray();
     }
 
-    private int resolveColumnCount(final List<String> headers, final List<List<String>> rows) {
+    private static PdfPTable buildTable(final List<String> headers, final List<List<String>> rows,
+                                        final int columnCount) {
+        final PdfPTable table = new PdfPTable(columnCount);
+        table.setWidthPercentage(FULL_WIDTH);
+        table.setSpacingBefore(TABLE_SPACING);
+        addHeaderRow(table, headers);
+        addDataRows(table, rows, columnCount);
+        return table;
+    }
+
+    private static void addHeaderRow(final PdfPTable table, final List<String> headers) {
+        if (headers == null || headers.isEmpty()) {
+            return;
+        }
+        final Font headerFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, HEADER_FONT_SIZE, HEADER_TEXT_COLOR);
+        for (String header : headers) {
+            table.addCell(headerCell(header, headerFont));
+        }
+        table.setHeaderRows(1);
+    }
+
+    private static void addDataRows(final PdfPTable table, final List<List<String>> rows, final int columnCount) {
+        if (rows == null) {
+            return;
+        }
+        final Font dataFont = FontFactory.getFont(FontFactory.HELVETICA, DATA_FONT_SIZE, Color.BLACK);
+        for (List<String> row : rows) {
+            if (row != null) {
+                addDataRow(table, row, columnCount, dataFont);
+            }
+        }
+    }
+
+    private static void addDataRow(final PdfPTable table, final List<String> row, final int columnCount,
+                                   final Font dataFont) {
+        for (int i = 0; i < columnCount; i++) {
+            table.addCell(dataCell(i < row.size() ? row.get(i) : "", dataFont));
+        }
+    }
+
+    private static PdfPCell headerCell(final String text, final Font font) {
+        final PdfPCell cell = new PdfPCell(new Phrase(textOf(text), font));
+        cell.setBackgroundColor(HEADER_BACKGROUND);
+        cell.setBorderColor(BORDER_COLOR);
+        cell.setPadding(HEADER_PADDING);
+        return cell;
+    }
+
+    private static PdfPCell dataCell(final String text, final Font font) {
+        final PdfPCell cell = new PdfPCell(new Phrase(textOf(text), font));
+        cell.setBorderColor(BORDER_COLOR);
+        cell.setPadding(DATA_PADDING);
+        return cell;
+    }
+
+    private static String textOf(final String value) {
+        return value != null ? value : "";
+    }
+
+    private static int resolveColumnCount(final List<String> headers, final List<List<String>> rows) {
         if (headers != null && !headers.isEmpty()) {
             return headers.size();
         }

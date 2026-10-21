@@ -19,7 +19,11 @@ ALTER TABLE reporting.export_job
         'STUDENTS_AT_RISK'
     ));
 
--- Allow backoffice_rls role (used during async report generation) to read parameter audit history
+-- Scope change of backoffice_rls: V20 created this role for the reporting schema only
+-- (the async export worker switches to it so the RLS policies apply). The PARAMETERS_AUDIT
+-- export reads administration.global_parameter_history from that same worker, so the role
+-- now also gets USAGE on administration and SELECT (read-only) on that single table.
+-- No other administration table is exposed. V20 is intentionally left unchanged.
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'backoffice_rls') THEN

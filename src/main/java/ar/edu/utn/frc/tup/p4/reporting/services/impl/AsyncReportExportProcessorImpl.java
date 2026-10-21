@@ -94,7 +94,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         }
 
         try {
-            // 2. Read the rows under the job's scope; build the file bytes outside transactions
+            // 2. Read rows under the job's scope; build the bytes outside transactions
             final OffsetDateTime generatedAt = OffsetDateTime.now(ZoneOffset.UTC);
             final String timestamp = generatedAt.format(FILE_TS_FORMATTER);
             final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
@@ -136,8 +136,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     private byte[] generateFileBytes(final ExportFormat format,
                                      final List<String> headers,
                                      final List<List<String>> rows) {
-        final ExportFormat targetFormat = format != null ? format : ExportFormat.CSV;
-        return switch (targetFormat) {
+        return switch (format) {
             case CSV -> csvStreamGenerator.generateCsvBytes(headers, rows);
             case PDF -> pdfStreamGenerator.generatePdfBytes(headers, rows);
             case XLSX -> excelStreamGenerator.generateExcelBytes(headers, rows);
@@ -165,7 +164,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .exportId(job.getId())
                 .requesterId(job.getRequesterId())
                 .courseId(job.getCourseId())
-                .exportType((job.getFormat() != null ? job.getFormat() : ExportFormat.CSV).name())
+                .exportType(job.getFormat().name())
                 .fileUrl(job.getDownloadUrl())
                 .expiresAt(job.getExpiresAt())
                 .build();

@@ -50,8 +50,7 @@ public final class ExportFileNames {
     }
 
     /**
-     * Builds the name of an exported file with format-specific extension.
-     *
+     * Builds the name of an exported file, ending in the format extension.
      * @param type export type
      * @param format export format (CSV, PDF, XLSX)
      * @param courseSlug fragment naming the course, or empty
@@ -60,25 +59,12 @@ public final class ExportFileNames {
      */
     public static String fileName(final ExportType type, final ExportFormat format,
                                   final String courseSlug, final String timestamp) {
-        final String typePrefix = type != null ? type.name().toLowerCase(Locale.ROOT) : "report";
-        final StringBuilder name = new StringBuilder("export_").append(typePrefix);
+        final StringBuilder name = new StringBuilder("export_").append(type.name().toLowerCase(Locale.ROOT));
         if (courseSlug != null && !courseSlug.isEmpty()) {
             name.append('_').append(courseSlug);
         }
-        final String extension = format != null ? format.name().toLowerCase(Locale.ROOT) : "csv";
-        return name.append('_').append(timestamp).append('.').append(extension).toString();
-    }
-
-    /**
-     * Builds the name of an exported file defaulting to CSV format.
-     *
-     * @param type export type
-     * @param courseSlug fragment naming the course, or empty
-     * @param timestamp generation moment, already formatted
-     * @return the file name, ending in .csv
-     */
-    public static String fileName(final ExportType type, final String courseSlug, final String timestamp) {
-        return fileName(type, ExportFormat.CSV, courseSlug, timestamp);
+        return name.append('_').append(timestamp)
+                .append('.').append(format.name().toLowerCase(Locale.ROOT)).toString();
     }
 
     /**

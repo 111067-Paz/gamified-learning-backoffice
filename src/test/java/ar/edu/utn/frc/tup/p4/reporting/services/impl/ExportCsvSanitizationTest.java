@@ -71,7 +71,9 @@ class ExportCsvSanitizationTest {
 
     @BeforeEach
     void setUp() {
-        formatter = new ReportDatasetFormatter(cohortSummaryQuery, new ReportEngineProperties(), nameResolver, parameterHistoryRepository, new ObjectMapper());
+        ReportEngineProperties engineProperties = new ReportEngineProperties();
+        formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver,
+                new ParameterAuditRows(parameterHistoryRepository, nameResolver, engineProperties, new ObjectMapper()));
     }
 
     @Test

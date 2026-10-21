@@ -51,6 +51,8 @@ class ReportExportServiceImplTest {
     private static final String COURSE_ID = "CS-101";
     private static final String USER_ADMIN = "admin-1";
     private static final String USER_PROF = "prof-1";
+    private static final String AI_NOT_AVAILABLE =
+            "AI_CONSUMPTION_METRICS export is not available yet: AI consumption data from T07 is not integrated";
 
     @Mock
     private ExportJobRepository exportJobRepository;
@@ -195,19 +197,45 @@ class ReportExportServiceImplTest {
     }
 
     @Test
-    @DisplayName("requestExport for platform-wide AI_CONSUMPTION_METRICS as non-admin throws AccessDeniedException")
-    void requestExport_platformWideAiConsumptionAsProfessor_throwsAccessDenied() {
+    @DisplayName("requestExport for platform-wide AI_CONSUMPTION_METRICS as ADMIN is rejected with 501 and creates no job")
+    void requestExport_aiConsumptionAsAdmin_throwsNotImplemented() {
         // GIVEN
-        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
         ExportRequestDto request = ExportRequestDto.builder()
                 .exportType(ExportType.AI_CONSUMPTION_METRICS)
+                .format(ExportFormat.PDF)
                 .build();
 
         // WHEN
         Executable action = () -> reportExportService.requestExport(request);
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.NOT_IMPLEMENTED, ex.getStatusCode());
+        assertEquals(AI_NOT_AVAILABLE, ex.getReason());
+        verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verify(asyncProcessor, never()).processExportAsync(any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("requestExport for AI_CONSUMPTION_METRICS as PROFESSOR of the course is rejected with 501")
+    void requestExport_aiConsumptionAsProfessorOwnCourse_throwsNotImplemented() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.AI_CONSUMPTION_METRICS)
+                .courseId(COURSE_ID)
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.NOT_IMPLEMENTED, ex.getStatusCode());
+        assertEquals(AI_NOT_AVAILABLE, ex.getReason());
+        verify(reportScopeResolver, never()).resolve(any());
+        verify(exportJobRepository, never()).save(any(ExportJob.class));
     }
 
     @Test

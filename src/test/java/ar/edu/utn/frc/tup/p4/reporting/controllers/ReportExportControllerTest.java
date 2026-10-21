@@ -45,6 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportExportControllerTest {
 
     private static final String BASE_URL = "/api/backoffice/reports/exports";
+    private static final String XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     @Mock
     private ReportExportService reportExportService;
@@ -205,6 +206,53 @@ class ReportExportControllerTest {
                 .andExpect(content().bytes(pdfBytes));
 
         verify(reportExportService).downloadExport(jobId);
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/exports/{id}/download returns XLSX attachment with 200 OK")
+    void downloadExport_validXlsx_returnsXlsx() throws Exception {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        byte[] xlsxBytes = "PK-fake-xlsx".getBytes(StandardCharsets.UTF_8);
+        ExportDownloadDto downloadDto = ExportDownloadDto.builder()
+                .fileName("export_students_at_risk_20261008_120000.xlsx")
+                .contentType(XLSX_CONTENT_TYPE)
+                .content(xlsxBytes)
+                .build();
+        when(reportExportService.downloadExport(jobId)).thenReturn(downloadDto);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/{id}/download", jobId));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"export_students_at_risk_20261008_120000.xlsx\""))
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, XLSX_CONTENT_TYPE))
+                .andExpect(content().bytes(xlsxBytes));
+    }
+
+    @Test
+    @DisplayName("POST /api/backoffice/reports/exports for AI_CONSUMPTION_METRICS returns 501 with ErrorApi")
+    void requestExport_aiConsumptionMetrics_returns501() throws Exception {
+        // GIVEN
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.AI_CONSUMPTION_METRICS)
+                .courseId("CS-101")
+                .build();
+        String reason = "AI_CONSUMPTION_METRICS export is not available yet: AI consumption data from T07 is not integrated";
+        when(reportExportService.requestExport(any(ExportRequestDto.class)))
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, reason));
+
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+        // THEN
+        result.andExpect(status().isNotImplemented())
+                .andExpect(jsonPath("$.status").value(501))
+                .andExpect(jsonPath("$.message").value(reason));
     }
 
     @Test
