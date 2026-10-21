@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.mappers;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -133,5 +134,77 @@ class AuditEntryMapperTest {
 
         // THEN
         assertThat(entry).isNull();
+    }
+
+    private static ParameterDefinition definition() {
+        return ParameterDefinition.builder()
+                .paramKey("PAR-30")
+                .name("Characters per unit")
+                .description("Most characters of a unit statement")
+                .ownerMicroservice("T10_ROADMAP")
+                .parameterType("COURSE")
+                .valueType("INTEGER")
+                .validationRules(Map.of("min", 1, "max", 500))
+                .defaultValue(250)
+                .status("ACTIVE")
+                .createdBy("usr-admin-1")
+                .build();
+    }
+
+    @Test
+    @DisplayName("toDefinitionCreatedEntry maps the creation with no before and the definition as after")
+    void toDefinitionCreatedEntry_createdDefinition_mapsEveryField() {
+        // GIVEN
+        GlobalParameterHistory firstVersion = row();
+        firstVersion.setParamKey("PAR-30");
+        firstVersion.setVersion(1);
+        firstVersion.setValue(250);
+
+        // WHEN
+        AuditEntryDto entry = mapper.toDefinitionCreatedEntry(firstVersion, definition());
+
+        // THEN
+        assertThat(entry.getEventId()).isEqualTo(ROW_ID.toString());
+        assertThat(entry.getEventType()).isEqualTo("PARAMETER_DEFINITION_CREATED");
+        assertThat(entry.getOccurredAt()).isEqualTo("2026-10-06T15:30:00Z");
+        assertThat(entry.getActorId()).isEqualTo("usr-admin-1");
+        assertThat(entry.getSource()).isEqualTo("backoffice-service");
+        assertThat(entry.getEntityType()).isEqualTo("PARAMETER_DEFINITION");
+        assertThat(entry.getEntityKey()).isEqualTo("PAR-30");
+        assertThat(entry.getSummaryLabel()).isEqualTo("Characters per unit");
+        assertThat(entry.getOldValue()).isNull();
+        assertThat(entry.getNewValue()).isEqualTo(Map.of(
+                "param_key", "PAR-30",
+                "name", "Characters per unit",
+                "description", "Most characters of a unit statement",
+                "owner_microservice", "T10_ROADMAP",
+                "parameter_type", "COURSE",
+                "value_type", "INTEGER",
+                "validation_rules", Map.of("min", 1, "max", 500),
+                "default_value", 250,
+                "status", "ACTIVE"));
+        assertThat(entry.getPayload()).containsEntry("resource", "PAR-30").containsEntry("version", 1);
+    }
+
+    @Test
+    @DisplayName("toDefinitionCreatedEntry labels with the key a definition without name")
+    void toDefinitionCreatedEntry_definitionWithoutName_labelsWithTheKey() {
+        // GIVEN
+        ParameterDefinition unnamed = definition();
+        unnamed.setName(" ");
+
+        // WHEN
+        AuditEntryDto entry = mapper.toDefinitionCreatedEntry(row(), unnamed);
+
+        // THEN
+        assertThat(entry.getSummaryLabel()).isEqualTo("PAR-13");
+    }
+
+    @Test
+    @DisplayName("toDefinitionCreatedEntry returns null without a row or a definition")
+    void toDefinitionCreatedEntry_missingRowOrDefinition_returnsNull() {
+        // GIVEN / WHEN / THEN
+        assertThat(mapper.toDefinitionCreatedEntry(null, definition())).isNull();
+        assertThat(mapper.toDefinitionCreatedEntry(row(), null)).isNull();
     }
 }
