@@ -23,8 +23,10 @@ public class SystemSettingResponseDto {
     @Schema(description = "Setting key", example = "SYS-03")
     private String key;
 
-    /** Current value: text for SYS-01..04, an object for SYS-05. */
-    @Schema(description = "Text for SYS-01..04; object with min_days, default_days and max_days for SYS-05",
+    /** Current value as it travels; its shape depends on the key. */
+    @Schema(description = "Text for SYS-01..04; object with min_days, default_days and max_days for SYS-05; "
+            + "list of domains for SYS-06; base64 data URL of the logo, or null when there is none, for SYS-07",
+            nullable = true,
             example = "dd/MM/yyyy HH:mm")
     private Object value;
 

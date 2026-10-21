@@ -5,7 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseD
 import java.util.List;
 
 /**
- * Use case port of the system settings SYS-01..05 (HU19).
+ * Use case port of the system settings SYS-01..07 (HU19).
  */
 public interface SystemSettingService {
 

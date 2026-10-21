@@ -17,4 +17,14 @@ public class InvalidParameterValueException extends RuntimeException {
     public InvalidParameterValueException(String message) {
         super(message);
     }
+
+    /**
+     * Creates the exception from the error that revealed it.
+     *
+     * @param message rule the value breaks
+     * @param cause error that revealed it
+     */
+    public InvalidParameterValueException(String message, Throwable cause) {
+        super(message, cause);
+    }
 }
