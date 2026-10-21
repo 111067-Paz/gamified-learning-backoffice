@@ -86,8 +86,10 @@ public class GlobalExceptionHandler {
                 .collect(Collectors.joining("; "));
         String message = details.isBlank() ? "Request validation failed" : details;
         LOG.warn("Validation error: {}", message);
+        Object target = ex.getBindingResult().getTarget();
+        Class<?> targetType = target != null ? target.getClass() : null;
         List<Map<String, Object>> errors = ex.getBindingResult().getFieldErrors().stream()
-                .map(ValidationErrors::fromFieldError)
+                .map(fieldError -> ValidationErrors.fromFieldError(fieldError, targetType))
                 .toList();
         return buildProblemResponse(HttpStatus.BAD_REQUEST, BackofficeErrorCode.VALIDATION_ERROR,
                 Collections.emptyMap(), errors, message, null);
@@ -127,7 +129,26 @@ public class GlobalExceptionHandler {
             default -> BackofficeErrorCode.BAD_REQUEST;
         };
 
-        return buildProblemResponse(HttpStatus.BAD_REQUEST, code, params, Collections.emptyList(), message, null);
+        return buildProblemResponse(HttpStatus.BAD_REQUEST, code, params, bindingErrors(ex), message, null);
+    }
+
+    /**
+     * Builds the per-field entry of a header, parameter or type binding failure.
+     *
+     * @param ex binding failure raised before the controller method runs
+     * @return one {@code {field, code, params}} item, or empty for a bad body
+     */
+    private static List<Map<String, Object>> bindingErrors(Exception ex) {
+        Map<String, Object> item = switch (ex) {
+            case MissingRequestHeaderException header -> ValidationErrors.item(header.getHeaderName(),
+                    BackofficeErrorCode.VALIDATION_REQUIRED, Collections.emptyMap());
+            case MissingServletRequestParameterException parameter -> ValidationErrors.item(
+                    parameter.getParameterName(), BackofficeErrorCode.VALIDATION_REQUIRED, Collections.emptyMap());
+            case MethodArgumentTypeMismatchException mismatch -> ValidationErrors.item(mismatch.getName(),
+                    BackofficeErrorCode.VALIDATION_INVALID_FORMAT, Collections.emptyMap());
+            default -> null;
+        };
+        return item != null ? List.of(item) : Collections.emptyList();
     }
 
     /**

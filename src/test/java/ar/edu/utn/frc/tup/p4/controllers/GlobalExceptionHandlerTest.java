@@ -42,6 +42,7 @@ import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -468,6 +469,8 @@ public class GlobalExceptionHandlerTest {
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Missing required header Idempotency-Key");
+        assertEquals(List.of(Map.of("field", "Idempotency-Key", "code", "VALIDATION_REQUIRED",
+                "params", Map.of())), response.getBody().getProperties().get("errors"));
     }
 
     @Test
@@ -481,6 +484,8 @@ public class GlobalExceptionHandlerTest {
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Missing required parameter limit");
+        assertEquals(List.of(Map.of("field", "limit", "code", "VALIDATION_REQUIRED",
+                "params", Map.of())), response.getBody().getProperties().get("errors"));
     }
 
     @Test
@@ -497,6 +502,8 @@ public class GlobalExceptionHandlerTest {
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Parameter from has an invalid format");
         assertFalse(response.getBody().getDetail().contains("not-a-date"));
+        assertEquals(List.of(Map.of("field", "from", "code", "VALIDATION_INVALID_FORMAT",
+                "params", Map.of())), response.getBody().getProperties().get("errors"));
     }
 
     @Test
@@ -511,6 +518,7 @@ public class GlobalExceptionHandlerTest {
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "The request body is missing or malformed");
+        assertEquals(List.of(), response.getBody().getProperties().get("errors"));
     }
 
     @Test

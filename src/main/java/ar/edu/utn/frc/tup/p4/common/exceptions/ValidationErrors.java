@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.common.exceptions;
 
 import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ElementKind;
 import jakarta.validation.Path;
 import org.springframework.validation.FieldError;
 
@@ -105,17 +106,28 @@ public final class ValidationErrors {
      * @return standardized item map
      */
     public static Map<String, Object> fromFieldError(FieldError fieldError) {
+        return fromFieldError(fieldError, null);
+    }
+
+    /**
+     * Maps a Spring FieldError using the wire name declared on the DTO.
+     *
+     * @param fieldError validation error on a field
+     * @param targetType validated DTO class that declares {@code @JsonProperty}
+     * @return standardized item map
+     */
+    public static Map<String, Object> fromFieldError(FieldError fieldError, Class<?> targetType) {
         if (fieldError == null) {
             return item(null, BackofficeErrorCode.VALIDATION_INVALID_VALUE, Collections.emptyMap());
         }
-        String field = fieldError.getField();
+        String field = WireFieldNames.resolvePath(targetType, fieldError.getField());
         if (fieldError.isBindingFailure()) {
             return item(field, BackofficeErrorCode.VALIDATION_INVALID_FORMAT, Collections.emptyMap());
         }
         try {
             ConstraintViolation<?> cv = fieldError.unwrap(ConstraintViolation.class);
             if (cv != null) {
-                return fromConstraintViolation(cv);
+                return fromViolation(field, cv);
             }
         } catch (IllegalArgumentException | IllegalStateException ignored) {
             // Cannot unwrap, fallback to code name
@@ -134,7 +146,10 @@ public final class ValidationErrors {
         if (violation == null) {
             return item(null, BackofficeErrorCode.VALIDATION_INVALID_VALUE, Collections.emptyMap());
         }
-        String field = resolveField(violation.getPropertyPath());
+        return fromViolation(resolveField(violation), violation);
+    }
+
+    private static Map<String, Object> fromViolation(String field, ConstraintViolation<?> violation) {
         String constraint = (violation.getConstraintDescriptor() != null
                 && violation.getConstraintDescriptor().getAnnotation() != null
                 && violation.getConstraintDescriptor().getAnnotation().annotationType() != null)
@@ -269,14 +284,20 @@ public final class ValidationErrors {
         return bounds;
     }
 
-    private static String resolveField(Path path) {
+    private static String resolveField(ConstraintViolation<?> violation) {
+        Path path = violation.getPropertyPath();
         if (path == null) {
             return null;
         }
-        String field = null;
+        Path.Node leaf = null;
         for (Path.Node node : path) {
-            field = node.getName();
+            leaf = node;
         }
-        return field;
+        if (leaf == null) {
+            return null;
+        }
+        Object leafBean = violation.getLeafBean();
+        boolean property = leaf.getKind() == ElementKind.PROPERTY && leafBean != null;
+        return property ? WireFieldNames.resolveName(leafBean.getClass(), leaf.getName()) : leaf.getName();
     }
 }
