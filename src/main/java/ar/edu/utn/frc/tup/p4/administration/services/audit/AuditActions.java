@@ -12,7 +12,7 @@ public final class AuditActions {
     /** An ADMIN created a parameter definition from the catalogue (HU18). */
     public static final String PARAMETER_DEFINITION_CREATED = "PARAMETER_DEFINITION_CREATED";
 
-    /** A system setting (SYS-01..05) got a new value. */
+    /** A system setting (SYS-01..07) got a new value. */
     public static final String SYSTEM_SETTING_CHANGED = "SYSTEM_SETTING_CHANGED";
 
     private AuditActions() {

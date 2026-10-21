@@ -28,7 +28,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * System settings SYS-01..05 (HU19, S3-10): lists them, saves a new value
+ * System settings SYS-01..07 (HU19, S3-10): lists them, saves a new value
  * checked by {@link SystemSettingRules} and audits the change on
  * identity.audit.events through the transactional outbox.
  */

@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -60,4 +61,12 @@ public class ExportJobResponseDto {
     /** Error message if the job failed. */
     @JsonProperty("error_message")
     private String errorMessage;
+
+    /** Stable machine-readable error code if the job failed. */
+    @JsonProperty("error_code")
+    private String errorCode;
+
+    /** Error parameters for i18n interpolation if the job failed. */
+    @JsonProperty("error_params")
+    private Map<String, Object> errorParams;
 }

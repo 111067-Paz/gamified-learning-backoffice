@@ -60,15 +60,55 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V42")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV42() {
+    @DisplayName("Every migration applies on an empty database, up to V45")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV45() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("42", migrateResult.targetSchemaVersion);
+        assertEquals("45", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V43 seeds PAR-27 as a CONFIRMED SYSTEM integer 0..10 for T01, version 1, with its v1 history row")
+    void migrate_v43_seedsPar27TrustedDevicesMax() throws SQLException {
+        // GIVEN
+        String parameterSql = "SELECT p.value::text AS value, p.version, p.status, p.value_type, p.consumers, "
+                + "p.parameter_type, "
+                + "(SELECT count(*) FROM administration.global_parameter_history h "
+                + "WHERE h.param_key = p.param_key AND h.version = 1) AS history_rows "
+                + "FROM administration.global_parameter p WHERE p.param_key = 'PAR-27'";
+        String definitionSql = "SELECT owner_microservice, parameter_type, value_type, status, "
+                + "validation_rules ->> 'min' AS min_val, validation_rules ->> 'max' AS max_val, "
+                + "default_value::text AS default_value "
+                + "FROM administration.parameter_definition WHERE param_key = 'PAR-27'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(parameterSql)) {
+                assertTrue(resultSet.next(), "V43 must seed PAR-27");
+                assertEquals("5", resultSet.getString("value"));
+                assertEquals(1, resultSet.getInt("version"));
+                assertEquals("CONFIRMED", resultSet.getString("status"));
+                assertEquals("INTEGER", resultSet.getString("value_type"));
+                assertEquals("T01", resultSet.getString("consumers"));
+                assertEquals("SYSTEM", resultSet.getString("parameter_type"));
+                assertEquals(1, resultSet.getInt("history_rows"), "PAR-27 needs exactly one v1 history row");
+            }
+            try (ResultSet resultSet = statement.executeQuery(definitionSql)) {
+                assertTrue(resultSet.next(), "V43 must define PAR-27");
+                assertEquals("T01_USERS", resultSet.getString("owner_microservice"));
+                assertEquals("SYSTEM", resultSet.getString("parameter_type"));
+                assertEquals("INTEGER", resultSet.getString("value_type"));
+                assertEquals("ACTIVE", resultSet.getString("status"));
+                assertEquals("0", resultSet.getString("min_val"));
+                assertEquals("10", resultSet.getString("max_val"));
+                assertEquals("5", resultSet.getString("default_value"));
+            }
+        }
     }
 
     @Test
@@ -308,7 +348,7 @@ class FlywayMigrationsIntegrationTest {
              Statement statement = connection.createStatement()) {
             try (ResultSet rs = statement.executeQuery(countSql)) {
                 assertTrue(rs.next());
-                assertEquals(24, rs.getInt(1), "V35 must backfill exactly 24 parameter definitions");
+                assertEquals(25, rs.getInt(1), "V35 backfills 24 parameter definitions and V43 adds PAR-27");
             }
             try (ResultSet rs = statement.executeQuery(courseClassificationSql)) {
                 assertTrue(rs.next());

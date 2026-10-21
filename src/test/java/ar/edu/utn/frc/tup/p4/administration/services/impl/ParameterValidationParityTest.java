@@ -169,7 +169,17 @@ class ParameterValidationParityTest {
                 forKeys(List.of("PAR-22"), 20, "upper boundary"),
                 forKeys(List.of("PAR-22"), 21, "above the range"),
                 forKeys(List.of("PAR-23"), 120, "upper boundary"),
-                forKeys(List.of("PAR-23"), 121, "above the range"));
+                forKeys(List.of("PAR-23"), 121, "above the range"),
+                forKeys(List.of("PAR-27"), 0, "lower boundary, feature off"),
+                forKeys(List.of("PAR-27"), 10, "upper boundary"),
+                forKeys(List.of("PAR-27"), 5, "usual value"),
+                forKeys(List.of("PAR-27"), 5.0, "whole decimal"),
+                forKeys(List.of("PAR-27"), -1, "below the range"),
+                forKeys(List.of("PAR-27"), 11, "above the range"),
+                forKeys(List.of("PAR-27"), 5.5, "fraction"),
+                forKeys(List.of("PAR-27"), "5", "numeric text"),
+                forKeys(List.of("PAR-27"), true, "boolean"),
+                forKeys(List.of("PAR-27"), null, "null"));
     }
 
     private static Stream<Arguments> text() {
@@ -296,6 +306,7 @@ class ParameterValidationParityTest {
         definitions.put("PAR-20", definition("PAR-20", "INTEGER", mapOf("min", 1, "max", 168)));
         definitions.put("PAR-22", definition("PAR-22", "INTEGER", mapOf("min", 1, "max", 20)));
         definitions.put("PAR-23", definition("PAR-23", "INTEGER", mapOf("min", 1, "max", 120)));
+        definitions.put("PAR-27", definition("PAR-27", "INTEGER", mapOf("min", 0, "max", 10)));
         definitions.put("PAR-15", definition("PAR-15", "STRING", mapOf("type", "string", "min_length", 1)));
         definitions.put("PAR-01", definition("PAR-01", "OBJECT", mapOf("type", "object", "rule", "difficulty_xp")));
         definitions.put("PAR-02", definition("PAR-02", "OBJECT", mapOf("type", "object", "rule", "difficulty_xp")));

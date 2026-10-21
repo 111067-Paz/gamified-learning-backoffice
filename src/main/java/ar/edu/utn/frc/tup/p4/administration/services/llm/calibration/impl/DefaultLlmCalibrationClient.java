@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.calibration.LlmCalibrationException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationClient;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -22,6 +23,9 @@ import java.util.UUID;
 @NoArgsConstructor
 public class DefaultLlmCalibrationClient implements LlmCalibrationClient {
 
+    /** Dependency parameter map for T07 upstream service. */
+    private static final Map<String, Object> DEPENDENCY_PARAMS = Map.of("dependency", "T07_LLM");
+
     /** Actionable message returned when the fallback client is asked for the profile. */
     static final String NOT_CONFIGURED_MESSAGE =
             "The LLM service (T07) client is not configured; the calibration profile cannot be read";
@@ -40,7 +44,8 @@ public class DefaultLlmCalibrationClient implements LlmCalibrationClient {
     @Override
     public Optional<Map<String, Object>> findActiveEvaluatorModel() {
         log.warn("findActiveEvaluatorModel rejected: no LLM service client configured");
-        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE, MODEL_NOT_CONFIGURED_MESSAGE);
+        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE,
+                BackofficeErrorCode.BACKOFFICE_LLM_NOT_CONFIGURED, DEPENDENCY_PARAMS, MODEL_NOT_CONFIGURED_MESSAGE);
     }
 
     /**
@@ -49,7 +54,8 @@ public class DefaultLlmCalibrationClient implements LlmCalibrationClient {
     @Override
     public Optional<Map<String, Object>> findInstitutionalProfile() {
         log.warn("findInstitutionalProfile rejected: no LLM service client configured");
-        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE, NOT_CONFIGURED_MESSAGE);
+        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE,
+                BackofficeErrorCode.BACKOFFICE_LLM_NOT_CONFIGURED, DEPENDENCY_PARAMS, NOT_CONFIGURED_MESSAGE);
     }
 
     /**
@@ -58,7 +64,8 @@ public class DefaultLlmCalibrationClient implements LlmCalibrationClient {
     @Override
     public List<Map<String, Object>> findRuns() {
         log.warn("findRuns rejected: no LLM service client configured");
-        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE, RUNS_NOT_CONFIGURED_MESSAGE);
+        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE,
+                BackofficeErrorCode.BACKOFFICE_LLM_NOT_CONFIGURED, DEPENDENCY_PARAMS, RUNS_NOT_CONFIGURED_MESSAGE);
     }
 
     /**
@@ -67,7 +74,8 @@ public class DefaultLlmCalibrationClient implements LlmCalibrationClient {
     @Override
     public Map<String, Object> startRun(String idempotencyKey) {
         log.warn("startRun rejected: no LLM service client configured");
-        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE, RUNS_NOT_CONFIGURED_MESSAGE);
+        throw new LlmCalibrationException(HttpStatus.SERVICE_UNAVAILABLE,
+                BackofficeErrorCode.BACKOFFICE_LLM_NOT_CONFIGURED, DEPENDENCY_PARAMS, RUNS_NOT_CONFIGURED_MESSAGE);
     }
 
     /**

@@ -177,7 +177,7 @@ class TeacherPanelRlsIntegrationTest {
         // WHEN
         ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A));
 
-        // THEN: the backoffice_rls role cannot read administration; GLOBAL proves it was not used
+        // THEN: backoffice_rls only reads global_parameter_history; GLOBAL proves it was not used
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.lives_config.initial_lives").value(initialLives))
                 .andExpect(jsonPath("$.lives_config.max_lives").value(maxLives))

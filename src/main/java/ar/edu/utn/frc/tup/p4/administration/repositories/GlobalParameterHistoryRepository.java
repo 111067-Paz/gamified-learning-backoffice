@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Repositorio Spring Data JPA para la entidad {@link GlobalParameterHistory}.
+ * Spring Data JPA repository for the {@link GlobalParameterHistory} entity.
  * The specifications back the filters of the administrative audit (GET /audit).
  */
 @Repository
@@ -20,12 +20,20 @@ public interface GlobalParameterHistoryRepository extends JpaRepository<GlobalPa
         JpaSpecificationExecutor<GlobalParameterHistory> {
 
     /**
-     * Recupera el historial cronológico de cambios de un parámetro.
+     * Retrieves the chronological change history of a parameter.
      *
-     * @param paramKey clave del parámetro
-     * @return lista de registros históricos ordenados por versión ascendente
+     * @param paramKey parameter key
+     * @return list of history records ordered by ascending version
      */
     List<GlobalParameterHistory> findByParamKeyOrderByVersionAsc(String paramKey);
+
+    /**
+     * Retrieves the entire change history, newest first, with a stable order
+     * for rows that share the same updated date.
+     *
+     * @return complete list ordered by date desc, then key asc, then version desc
+     */
+    List<GlobalParameterHistory> findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc();
 
     /**
      * Reads the version right before each given row: the highest one below
