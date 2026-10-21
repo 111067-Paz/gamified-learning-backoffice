@@ -39,13 +39,13 @@ public class AuthzConfig {
      * Gives the starter the Backoffice's own client_credentials token, never the
      * credential of a person.
      *
-     * @param tokenProvider cached client_credentials tokens of the Backoffice
+     * @param tokenSupplier adapter for cached client_credentials tokens of the Backoffice
      * @return the provider the starter calls before each request to Users
      */
     @Bean
     public ServiceTokenProvider authzServiceTokenProvider(
-            ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider tokenProvider) {
-        return () -> tokenProvider.tokenFor(USERS_AUDIENCE, AUTHZ_READ_SCOPE);
+            UsersAuthorizationTokenSupplier tokenSupplier) {
+        return tokenSupplier::token;
     }
 
     /**

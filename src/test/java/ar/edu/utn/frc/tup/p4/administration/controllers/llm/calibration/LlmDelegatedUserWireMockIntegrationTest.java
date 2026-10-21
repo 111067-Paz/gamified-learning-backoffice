@@ -8,7 +8,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.absent;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
@@ -73,24 +72,17 @@ class LlmDelegatedUserWireMockIntegrationTest extends T07WireMockIntegrationTest
     }
 
     @Test
-    @DisplayName("An id that is not a UUID is not delegated: T07 refuses the call and the ADMIN gets 502")
-    void getProfile_adminWithNonUuidId_sendsNoDelegatedUserAndReturns502() throws Exception {
+    @DisplayName("A non-UUID identity is rejected before any T07 call")
+    void getProfile_adminWithNonUuidId_returns403WithoutCallingT07() throws Exception {
         // GIVEN
-        // T07 answers 403 to a call without a delegated user, as its contract says
-        GATEWAY.stubFor(get(urlEqualTo(T07_PROFILE_URL))
-                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, absent())
-                .willReturn(aResponse().withStatus(403).withHeader("Content-Type", "application/problem+json")
-                        .withBody("{\"type\":\"about:blank\",\"status\":403,\"error\":\"forbidden\","
-                                + "\"detail\":\"Identidad delegada ausente\"}")));
-        expectUndelegatedCalls();
+        String invalidUserId = "usr-admin-1";
 
         // WHEN
         ResultActions result = mockMvc.perform(
-                asAdminWithId(MockMvcRequestBuilders.get(PROFILE_PATH), "usr-admin-1"));
+                asAdminWithId(MockMvcRequestBuilders.get(PROFILE_PATH), invalidUserId));
 
         // THEN
-        result.andExpect(status().isBadGateway());
-        GATEWAY.verify(1, getRequestedFor(urlEqualTo(T07_PROFILE_URL))
-                .withoutHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER));
+        result.andExpect(status().isForbidden());
+        GATEWAY.verify(0, getRequestedFor(urlEqualTo(T07_PROFILE_URL)));
     }
 }

@@ -5,5 +5,9 @@ package ar.edu.utn.frc.tup.p4.reporting.entities;
  */
 public enum ExportFormat {
     /** Comma-separated values format. */
-    CSV
+    CSV,
+    /** Portable Document Format. */
+    PDF,
+    /** Microsoft Excel OpenXML Spreadsheet format. */
+    XLSX
 }

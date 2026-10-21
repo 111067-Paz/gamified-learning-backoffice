@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
@@ -11,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
+import java.util.Map;
 import java.util.Optional;
 
 // Privacy rests on both organization and owner filters: a template outside
@@ -45,6 +47,8 @@ public class StoredReportTemplateLookup implements ReportTemplateLookup {
             return reportTemplateMapper.toDto(template).getConfig();
         } catch (IllegalStateException unreadable) {
             throw new BackofficeException(HttpStatus.UNPROCESSABLE_CONTENT,
+                    BackofficeErrorCode.BACKOFFICE_REPORT_TEMPLATE_STALE,
+                    Map.of("templateId", template.getId()),
                     "The saved template is no longer a valid report: its stored definition cannot be read",
                     unreadable);
         }

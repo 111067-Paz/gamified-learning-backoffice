@@ -73,8 +73,8 @@ class TeacherPanelRlsIntegrationTest {
     private static final String COURSE_A = "CURS-A";
     private static final String COURSE_B = "CURS-B";
     private static final String UNKNOWN_COURSE = "CURS-Z";
-    private static final String PROFESSOR = "usr-professor-a";
-    private static final String ADMIN = "usr-admin-1";
+    private static final String PROFESSOR = "b64b8c0b-0ada-53ca-a8cf-066b388eb403";
+    private static final String ADMIN = "c0c5941e-b886-5f54-944d-cad965f6909f";
     private static final String DENIED_MESSAGE = "The report is not available for this course";
 
     /** Real PostgreSQL instance, same image as the project compose. */
@@ -184,7 +184,7 @@ class TeacherPanelRlsIntegrationTest {
         // WHEN
         ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_A));
 
-        // THEN: the backoffice_rls role cannot read administration; GLOBAL proves it was not used
+        // THEN: backoffice_rls only reads global_parameter_history; GLOBAL proves it was not used
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.lives_config.initial_lives").value(initialLives))
                 .andExpect(jsonPath("$.lives_config.max_lives").value(maxLives))

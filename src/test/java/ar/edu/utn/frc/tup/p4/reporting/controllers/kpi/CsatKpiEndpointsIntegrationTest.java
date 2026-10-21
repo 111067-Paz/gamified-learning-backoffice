@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
@@ -53,7 +55,8 @@ class CsatKpiEndpointsIntegrationTest {
 
     private static final String PLATFORM_URL = "/api/backoffice/reports/platform";
 
-    private static final String PROFESSOR_ID = "usr-professor";
+    private static final String PROFESSOR_ID = UUID.nameUUIDFromBytes(
+            "usr-professor".getBytes(StandardCharsets.UTF_8)).toString();
 
     @Autowired
     private WebApplicationContext webApplicationContext;
@@ -86,7 +89,8 @@ class CsatKpiEndpointsIntegrationTest {
     private static MockHttpServletRequestBuilder asRole(MockHttpServletRequestBuilder request, String role) {
         return request
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role)
                 .header(OrganizationContext.ORGANIZATION_HEADER,
                         OrganizationContext.TUP_ORGANIZATION_ID.toString())
@@ -95,7 +99,8 @@ class CsatKpiEndpointsIntegrationTest {
 
     private static MockHttpServletRequestBuilder asPlatformRole(MockHttpServletRequestBuilder request, String role) {
         return request.header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role)
                 .accept(MediaType.APPLICATION_JSON);
     }

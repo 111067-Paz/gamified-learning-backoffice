@@ -54,8 +54,8 @@ class ReportRunInputHardeningIntegrationTest {
     private static final String COURSE_A = "CURS-A";
     private static final String COURSE_B = "CURS-B";
     private static final String COURSE_CAP = "CURS-CAP";
-    private static final String PROFESSOR = "usr-professor-a";
-    private static final String ADMIN = "usr-admin-1";
+    private static final String PROFESSOR = "b64b8c0b-0ada-53ca-a8cf-066b388eb403";
+    private static final String ADMIN = "c0c5941e-b886-5f54-944d-cad965f6909f";
     private static final String MALFORMED = "The request body is missing or malformed";
     private static final String DENIED = "Access denied: insufficient permissions";
     private static final int MAX_FACTS = 3;

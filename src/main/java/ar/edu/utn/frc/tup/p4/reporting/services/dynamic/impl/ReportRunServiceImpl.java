@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
@@ -25,6 +26,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 // Not transactional on purpose: the definition is judged before a
@@ -107,7 +109,9 @@ public class ReportRunServiceImpl implements ReportRunService {
         Long templateId = request.getTemplateId();
         ReportConfigDto inline = request.getConfig();
         if ((templateId == null) == (inline == null)) {
-            throw new InvalidReportDefinitionException("Exactly one of templateId or config is required");
+            throw new InvalidReportDefinitionException(BackofficeErrorCode.BACKOFFICE_REPORT_SOURCE_AMBIGUOUS,
+                    Map.of("fields", List.of("templateId", "config")),
+                    "Exactly one of templateId or config is required");
         }
         if (inline != null) {
             return validated(inline);
@@ -118,6 +122,8 @@ public class ReportRunServiceImpl implements ReportRunService {
         } catch (InvalidReportDefinitionException invalid) {
             // The caller sent a valid request; what broke is the stored state.
             throw new BackofficeException(HttpStatus.UNPROCESSABLE_CONTENT,
+                    BackofficeErrorCode.BACKOFFICE_REPORT_TEMPLATE_STALE,
+                    Map.of("templateId", templateId),
                     "The saved template is no longer a valid report: " + invalid.getReason(), invalid);
         }
     }
@@ -131,6 +137,8 @@ public class ReportRunServiceImpl implements ReportRunService {
     private ReportConfigDto savedConfigOf(long templateId) {
         return templateLookup.findOwnedConfig(templateId, scopeGuard.callerId())
                 .orElseThrow(() -> new ResourceNotFoundException(
+                        BackofficeErrorCode.BACKOFFICE_REPORT_TEMPLATE_NOT_FOUND,
+                        Map.of("templateId", templateId),
                         "Report template %d was not found".formatted(templateId)));
     }
 

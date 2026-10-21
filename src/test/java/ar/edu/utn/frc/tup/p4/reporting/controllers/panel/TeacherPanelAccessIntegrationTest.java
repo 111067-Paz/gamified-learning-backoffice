@@ -49,7 +49,7 @@ class TeacherPanelAccessIntegrationTest {
 
     private static final String PANEL_PATH = "/api/backoffice/reports/courses/{courseId}/teacher";
     private static final String COURSE = "CURS-2W2";
-    private static final String PROFESSOR = "usr-professor-1";
+    private static final String PROFESSOR = "ea1f484e-7d18-5547-a4f6-91f4c53d0bb2";
 
     @Autowired
     private WebApplicationContext webApplicationContext;
@@ -101,7 +101,7 @@ class TeacherPanelAccessIntegrationTest {
     @DisplayName("ADMIN reads the panel and its course scope is applied to the transaction")
     void getTeacherPanel_admin_returns200AndAppliesCourseScope() throws Exception {
         // WHEN / THEN
-        mockMvc.perform(panelAs("usr-admin-1", "ADMIN", COURSE))
+        mockMvc.perform(panelAs("c0c5941e-b886-5f54-944d-cad965f6909f", "ADMIN", COURSE))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.course_id").value(COURSE));
         verify(tenantContext).apply(ReportScope.forCourse(COURSE, OrganizationContext.TUP_ORGANIZATION_ID));
@@ -145,7 +145,7 @@ class TeacherPanelAccessIntegrationTest {
     @DisplayName("A student never reaches the panel")
     void getTeacherPanel_student_returns403() throws Exception {
         // WHEN / THEN
-        mockMvc.perform(panelAs("usr-student-1", "STUDENT", COURSE))
+        mockMvc.perform(panelAs("acbd9131-0977-5d4b-8ad6-6dff310c7c03", "STUDENT", COURSE))
                 .andExpect(status().isForbidden());
         verify(cohortSummaryQuery, never()).getCohortRoster(anyString());
     }

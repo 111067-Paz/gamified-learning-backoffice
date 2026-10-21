@@ -61,9 +61,9 @@ class ReportTemplateEndpointsIntegrationTest {
 
     private static final String TEMPLATES_URL = "/api/backoffice/reports/templates";
 
-    private static final String PROFESSOR_ONE = "usr-prof-1";
+    private static final String PROFESSOR_ONE = "f96f4ed8-b8e5-5dad-a1f5-c2009b0a86d4";
 
-    private static final String PROFESSOR_TWO = "usr-prof-2";
+    private static final String PROFESSOR_TWO = "4e635978-2beb-50da-afd7-f78735ed68b7";
 
     private static final UUID ORGANIZATION_ID = OrganizationContext.TUP_ORGANIZATION_ID;
 
@@ -207,7 +207,7 @@ class ReportTemplateEndpointsIntegrationTest {
         // GIVEN: a template without a course that remains owned by the organization
 
         // WHEN
-        ResultActions result = mockMvc.perform(as(post(TEMPLATES_URL), "usr-admin", "ADMIN")
+        ResultActions result = mockMvc.perform(as(post(TEMPLATES_URL), "442da631-f6df-59f7-b992-1caa785d632e", "ADMIN")
                 .contentType(MediaType.APPLICATION_JSON).content(body("Platform", null)));
 
         // THEN
@@ -252,7 +252,7 @@ class ReportTemplateEndpointsIntegrationTest {
         // GIVEN: any body
 
         // WHEN
-        ResultActions result = mockMvc.perform(as(post(TEMPLATES_URL), "usr-student", "STUDENT")
+        ResultActions result = mockMvc.perform(as(post(TEMPLATES_URL), "6f002de8-2f68-5c7e-9027-b9aee9a547ac", "STUDENT")
                 .contentType(MediaType.APPLICATION_JSON).content(body("Nope", "C-1")));
 
         // THEN
@@ -303,7 +303,7 @@ class ReportTemplateEndpointsIntegrationTest {
         createAs(PROFESSOR_ONE, "PROFESSOR", "Private", "C-1");
 
         // WHEN
-        ResultActions result = mockMvc.perform(as(get(TEMPLATES_URL), "usr-admin", "ADMIN"));
+        ResultActions result = mockMvc.perform(as(get(TEMPLATES_URL), "442da631-f6df-59f7-b992-1caa785d632e", "ADMIN"));
 
         // THEN
         result.andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
@@ -362,7 +362,7 @@ class ReportTemplateEndpointsIntegrationTest {
         long id = createAs(PROFESSOR_ONE, "PROFESSOR", "Mine", "C-1");
 
         // WHEN
-        ResultActions deletion = mockMvc.perform(as(delete(TEMPLATES_URL + "/" + id), "usr-admin", "ADMIN"));
+        ResultActions deletion = mockMvc.perform(as(delete(TEMPLATES_URL + "/" + id), "442da631-f6df-59f7-b992-1caa785d632e", "ADMIN"));
 
         // THEN
         deletion.andExpect(status().isNotFound());

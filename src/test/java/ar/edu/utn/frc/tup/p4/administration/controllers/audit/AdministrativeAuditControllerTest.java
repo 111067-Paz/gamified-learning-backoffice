@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.audit;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
@@ -56,7 +58,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.api.public-path=/api/backoffice/public"})
 class AdministrativeAuditControllerTest {
 
-    private static final String ADMIN_ID = "usr-admin-1";
+    private static final String ADMIN_ID = "c0c5941e-b886-5f54-944d-cad965f6909f";
 
     @Autowired
     private WebApplicationContext webApplicationContext;
@@ -86,7 +88,8 @@ class AdministrativeAuditControllerTest {
     private MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request, String role) {
         return request
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role);
     }
 

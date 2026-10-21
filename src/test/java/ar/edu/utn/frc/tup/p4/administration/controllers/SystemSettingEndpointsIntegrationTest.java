@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
@@ -31,6 +33,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -97,16 +100,16 @@ class SystemSettingEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /system-settings as ADMIN returns 200 with all six settings in order")
+    @DisplayName("GET /system-settings as ADMIN returns 200 with all seven settings in order")
     void findAll_asAdmin_returns200WithAllFiveSettingsInOrder() throws Exception {
         // GIVEN default seeded settings
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "admin-it"));
+        ResultActions result = mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246"));
 
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(6))
+                .andExpect(jsonPath("$.length()").value(7))
                 .andExpect(jsonPath("$[0].key").value("SYS-01"))
                 .andExpect(jsonPath("$[0].value").value("es"))
                 .andExpect(jsonPath("$[1].key").value("SYS-02"))
@@ -121,7 +124,9 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[4].value.max_days").value(180))
                 .andExpect(jsonPath("$[5].key").value("SYS-06"))
                 .andExpect(jsonPath("$[5].value").isArray())
-                .andExpect(jsonPath("$[5].value[0]").value("institucion.edu"));
+                .andExpect(jsonPath("$[5].value[0]").value("institucion.edu"))
+                .andExpect(jsonPath("$[6].key").value("SYS-07"))
+                .andExpect(jsonPath("$[6].value").value(nullValue()));
     }
 
     @ParameterizedTest(name = "GET as {0} returns 200")
@@ -130,11 +135,12 @@ class SystemSettingEndpointsIntegrationTest {
     void findAll_asAuthenticatedRoles_returns200(String role) throws Exception {
         // GIVEN default seeded settings
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(get(BASE_URL), role, "usr-" + role.toLowerCase()));
+        ResultActions result = mockMvc.perform(asUser(get(BASE_URL), role, UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString()));
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(6));
+                .andExpect(jsonPath("$.length()").value(7));
     }
 
     @Test
@@ -147,7 +153,7 @@ class SystemSettingEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(6));
+                .andExpect(jsonPath("$.length()").value(7));
     }
 
     @Test
@@ -171,7 +177,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"en\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isOk())
@@ -182,14 +188,14 @@ class SystemSettingEndpointsIntegrationTest {
         SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
         assertEquals("en", stored.getValue());
         assertEquals(initialVersion + 1, stored.getVersion());
-        assertEquals("admin-it", stored.getUpdatedBy());
+        assertEquals("306f8820-5530-546e-8682-d16f97b7d246", stored.getUpdatedBy());
 
         List<OutboxMessage> outboxList = outboxMessageRepository.findAll().stream()
                 .filter(m -> "SYS-01".equals(m.getAggregateId()) && "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
                 .toList();
         assertThat(outboxList).hasSize(1);
         OutboxMessage outbox = outboxList.get(0);
-        assertEquals("admin-it", outbox.getParamKey());
+        assertEquals("306f8820-5530-546e-8682-d16f97b7d246", outbox.getParamKey());
 
         JsonNode payload = objectMapper.readTree(outbox.getPayload()).get("payload");
         assertNotNull(payload);
@@ -197,7 +203,7 @@ class SystemSettingEndpointsIntegrationTest {
         assertEquals("SYS-01", payload.get("target_key").asText());
         assertEquals("es", payload.get("old_value").get("value").asText());
         assertEquals("en", payload.get("new_value").get("value").asText());
-        assertEquals("admin-it", payload.get("actor_id").asText());
+        assertEquals("306f8820-5530-546e-8682-d16f97b7d246", payload.get("actor_id").asText());
         assertEquals("ADMIN", payload.get("actor_role").asText());
     }
 
@@ -211,7 +217,7 @@ class SystemSettingEndpointsIntegrationTest {
                 """;
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isOk())
@@ -242,7 +248,7 @@ class SystemSettingEndpointsIntegrationTest {
                 """;
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isOk())
@@ -255,6 +261,49 @@ class SystemSettingEndpointsIntegrationTest {
     }
 
     @Test
+    @DisplayName("PUT /system-settings/SYS-07 as ADMIN saves the logo and a null removes it")
+    void update_logoSys07_asAdmin_savesAndRemovesLogo() throws Exception {
+        // GIVEN no logo, and a PNG logo (its first bytes are the PNG signature)
+        int initialVersion = systemSettingRepository.findById("SYS-07").orElseThrow().getVersion();
+        String logo = "data:image/png;base64,iVBORw0KGgoAAAAA";
+
+        // WHEN the admin saves it
+        ResultActions saved = mockMvc.perform(asUser(put(BASE_URL + "/SYS-07"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246")
+                .content("{\"value\": \"" + logo + "\"}"));
+
+        // THEN it travels back as its data URL, in a new version
+        saved.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("SYS-07"))
+                .andExpect(jsonPath("$.value").value(logo))
+                .andExpect(jsonPath("$.version").value(initialVersion + 1));
+
+        // WHEN the admin removes it
+        ResultActions removed = mockMvc.perform(asUser(put(BASE_URL + "/SYS-07"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246")
+                .content("{\"value\": null}"));
+
+        // THEN it travels back as null, stored as JSON null
+        removed.andExpect(status().isOk())
+                .andExpect(jsonPath("$.value").value(nullValue()))
+                .andExpect(jsonPath("$.version").value(initialVersion + 2));
+        assertEquals("null", systemSettingRepository.findById("SYS-07").orElseThrow().getValue());
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-07 with a GIF logo returns 400 and keeps no logo")
+    void update_gifLogoSys07_returns400() throws Exception {
+        // GIVEN
+        String body = "{\"value\": \"data:image/gif;base64,R0lGODlhAQABAAAAACw=\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-07"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("data URL of an SVG, PNG or WebP image")));
+        assertEquals("null", systemSettingRepository.findById("SYS-07").orElseThrow().getValue());
+    }
+
+    @Test
     @DisplayName("PUT with identical value returns 200 without bumping version or generating audit outbox")
     void update_sameValue_returns200WithoutBumpingVersionOrOutbox() throws Exception {
         // GIVEN SYS-01 initial version
@@ -262,7 +311,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"es\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isOk())
@@ -288,7 +337,8 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"en\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), role, "usr-" + role.toLowerCase())
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), role, UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                 .content(body));
 
         // THEN
@@ -363,49 +413,30 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.message").value(UNAUTHORIZED_MESSAGE));
     }
 
-    @Test
-    @DisplayName("PUT /system-settings/{key} as ADMIN with actor ID exceeding max length returns 400")
-    void update_tooLongXUserIdHeader_returns400() throws Exception {
-        // GIVEN ADMIN credentials with actor ID of 101 characters
-        String body = "{\"value\": \"en\"}";
+    @ParameterizedTest
+    @ValueSource(ints = {100, 101})
+    @DisplayName("PUT rejects non-UUID actor ids before changing settings")
+    void update_nonUuidActor_returns403WithoutMutation(int actorLength) throws Exception {
+        // GIVEN
+        SystemSetting before = systemSettingRepository.findById("SYS-01").orElseThrow();
+        String originalValue = before.getValue();
+        int originalVersion = before.getVersion();
+        long outboxCount = outboxMessageRepository.count();
 
         // WHEN
         ResultActions result = mockMvc.perform(put(BASE_URL + "/SYS-01")
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "u".repeat(101))
+                .header("X-User-Id", "u".repeat(actorLength))
                 .header("X-User-Roles", "ADMIN")
-                .content(body));
+                .content("{\"value\": \"en\"}"));
 
         // THEN
-        result.andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("Header X-User-Id must be at most 100 characters"));
-    }
-
-    @Test
-    @DisplayName("PUT /system-settings/{key} as ADMIN with actor ID of exactly 100 characters returns 200")
-    void update_exactMax100CharXUserId_returns200() throws Exception {
-        // GIVEN ADMIN credentials with actor ID of exactly 100 characters
-        String maxActorId = "u".repeat(100);
-        String body = "{\"value\": \"en\"}";
-
-        // WHEN
-        ResultActions result = mockMvc.perform(put(BASE_URL + "/SYS-01")
-                .contentType(MediaType.APPLICATION_JSON)
-                .header("X-Principal-Type", "user")
-                .header("X-User-Id", maxActorId)
-                .header("X-User-Roles", "ADMIN")
-                .content(body));
-
-        // THEN
-        result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.key").value("SYS-01"))
-                .andExpect(jsonPath("$.value").value("en"));
-
+        result.andExpect(status().isForbidden());
         SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
-        assertEquals("en", stored.getValue());
-        assertEquals(maxActorId, stored.getUpdatedBy());
+        assertEquals(originalValue, stored.getValue());
+        assertEquals(originalVersion, stored.getVersion());
+        assertEquals(outboxCount, outboxMessageRepository.count());
     }
 
     @Test
@@ -415,7 +446,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"es\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-99"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-99"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isNotFound())
@@ -430,7 +461,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"fr\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -453,7 +484,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"Atlantis/City\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-02"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-02"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -468,7 +499,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"HH:mm:ss\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-03"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-03"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -483,7 +514,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"invalid-tag\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-04"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-04"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -500,7 +531,7 @@ class SystemSettingEndpointsIntegrationTest {
                 """;
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -517,7 +548,7 @@ class SystemSettingEndpointsIntegrationTest {
                 """;
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-05"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -532,7 +563,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": null}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-01"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isBadRequest())
@@ -567,7 +598,8 @@ class SystemSettingEndpointsIntegrationTest {
                 setting("SYS-03", "Formato de fecha y hora", "dd/MM/yyyy HH:mm", SystemSetting.TYPE_TEXT),
                 setting("SYS-04", "Configuración regional numérica", "es-AR", SystemSetting.TYPE_TEXT),
                 setting("SYS-05", "Límites de rango de reportes", DEFAULT_LIMITS_JSON, SystemSetting.TYPE_JSON),
-                setting("SYS-06", "Dominio institucional", "[\"institucion.edu\"]", SystemSetting.TYPE_JSON)
+                setting("SYS-06", "Dominio institucional", "[\"institucion.edu\"]", SystemSetting.TYPE_JSON),
+                setting("SYS-07", "Logotipo de la organizacion", "null", SystemSetting.TYPE_JSON)
         ));
     }
 

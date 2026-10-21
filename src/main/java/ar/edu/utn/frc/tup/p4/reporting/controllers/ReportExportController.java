@@ -50,7 +50,10 @@ public class ReportExportController {
      */
     @Operation(
             summary = "Request report export",
-            description = "Roles: `ADMIN`, `PROFESSOR`. Initiates async export and emits EXPORT_READY.")
+            description = "Roles: `ADMIN`, `PROFESSOR`. Initiates async export and emits EXPORT_READY. "
+                    + "`AI_CONSUMPTION_METRICS` is rejected with 501 until T07 consumption data is integrated. "
+                    + "`PARAMETERS_AUDIT` ignores course_id (platform-wide); its author column shows a neutral "
+                    + "label until a user-name adapter is available.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "202",
@@ -58,15 +61,21 @@ public class ReportExportController {
                     content = @Content(schema = @Schema(implementation = ExportJobResponseDto.class))),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Bad Request - invalid request payload",
+                    description = "Bad Request - invalid request payload; course_id is mandatory for "
+                            + "COHORT_SUMMARY, TEACHER_PANEL and STUDENTS_AT_RISK",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Forbidden - caller lacks access to the requested scope",
+                    description = "Forbidden - caller lacks access to the requested scope; "
+                            + "PARAMETERS_AUDIT is ADMIN-only",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "501",
+                    description = "Not Implemented - AI_CONSUMPTION_METRICS export is not available yet; no job is created",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping
@@ -113,19 +122,23 @@ public class ReportExportController {
     }
 
     /**
-     * Securely downloads the generated CSV file.
+     * Securely downloads the generated report file.
      *
      * @param id export job identifier
-     * @return binary CSV stream
+     * @return binary report file stream
      */
     @Operation(
             summary = "Download exported report",
-            description = "Roles: `ADMIN`, `PROFESSOR` (requester only). Downloads generated CSV file.")
+            description = "Roles: `ADMIN`, `PROFESSOR` (requester only). Downloads generated report file (CSV, PDF, or XLSX).")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
-                    description = "Exported CSV file content",
-                    content = @Content(mediaType = "text/csv")),
+                    description = "Exported report file content (CSV, PDF, or XLSX)",
+                    content = {
+                            @Content(mediaType = "text/csv"),
+                            @Content(mediaType = "application/pdf"),
+                            @Content(mediaType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                    }),
             @ApiResponse(
                     responseCode = "400",
                     description = "Bad Request - export is not ready or failed",
@@ -143,7 +156,7 @@ public class ReportExportController {
                     description = "Gone - export download link has expired (24h limit)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @GetMapping(value = "/{id}/download", produces = "text/csv")
+    @GetMapping("/{id}/download")
     @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"},
             sensitive = true)
     public ResponseEntity<byte[]> downloadExport(

@@ -74,7 +74,9 @@ class ReportRunControllerSecurityTest {
     }
 
     private static MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request, String role) {
-        return request.header("X-Principal-Type", "user").header("X-User-Id", "usr-1").header("X-User-Roles", role);
+        return request.header("X-Principal-Type", "user")
+                .header("X-User-Id", "839ebd60-e192-525e-bbe0-246d3034e8c2")
+                .header("X-User-Roles", role);
     }
 
     private static MockHttpServletRequestBuilder runRequest() {

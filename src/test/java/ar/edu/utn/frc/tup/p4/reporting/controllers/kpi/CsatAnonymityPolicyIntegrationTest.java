@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
@@ -67,7 +69,8 @@ class CsatAnonymityPolicyIntegrationTest {
     private static MockHttpServletRequestBuilder asRole(final MockHttpServletRequestBuilder request, final String role) {
         return request
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role)
                 .header(OrganizationContext.ORGANIZATION_HEADER,
                         OrganizationContext.TUP_ORGANIZATION_ID.toString())

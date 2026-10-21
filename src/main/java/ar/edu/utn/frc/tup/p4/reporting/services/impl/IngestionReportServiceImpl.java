@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionHealthStatus;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionScope;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
@@ -14,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventCount;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EventCourseResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
@@ -69,6 +71,9 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     /** Entity to DTO mapping. */
     private final ModelMapper modelMapper;
 
+    /** Course of each event: it tells course events from platform ones. */
+    private final EventCourseResolver eventCourseResolver;
+
     // Deliberately not @Transactional: a missing PAR-23 makes findByKey throw
     // inside its own transaction, which marks any enclosing one rollback-only;
     // the fallback to 15 would then end in UnexpectedRollbackException (500).
@@ -122,8 +127,22 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
                 ? ingestedEventRepository.findAllByOrderByReceivedAtDesc(page)
                 : ingestedEventRepository.findBySourceTeamOrderByReceivedAtDesc(sourceTeam.trim(), page);
         return events.stream()
-                .map(event -> modelMapper.map(event, IngestedEventDto.class))
+                .map(this::toDto)
                 .toList();
+    }
+
+    /**
+     * Maps an event and tells if it is of a course or the platform (S3-19).
+     *
+     * @param event accepted event
+     * @return the event without its payload, with its course and scope
+     */
+    private IngestedEventDto toDto(IngestedEvent event) {
+        IngestedEventDto dto = modelMapper.map(event, IngestedEventDto.class);
+        String courseId = eventCourseResolver.courseIdOf(event.getPayload());
+        dto.setCourseId(courseId);
+        dto.setScope(courseId == null ? IngestionScope.PLATFORM : IngestionScope.COURSE);
+        return dto;
     }
 
     /**

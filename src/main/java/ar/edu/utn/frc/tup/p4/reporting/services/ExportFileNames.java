@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 
 import java.text.Normalizer;
@@ -49,19 +50,21 @@ public final class ExportFileNames {
     }
 
     /**
-     * Builds the name of an exported file.
-     *
+     * Builds the name of an exported file, ending in the format extension.
      * @param type export type
+     * @param format export format (CSV, PDF, XLSX)
      * @param courseSlug fragment naming the course, or empty
      * @param timestamp generation moment, already formatted
-     * @return the file name, ending in .csv
+     * @return the file name, ending with the format extension
      */
-    public static String fileName(final ExportType type, final String courseSlug, final String timestamp) {
+    public static String fileName(final ExportType type, final ExportFormat format,
+                                  final String courseSlug, final String timestamp) {
         final StringBuilder name = new StringBuilder("export_").append(type.name().toLowerCase(Locale.ROOT));
         if (courseSlug != null && !courseSlug.isEmpty()) {
             name.append('_').append(courseSlug);
         }
-        return name.append('_').append(timestamp).append(".csv").toString();
+        return name.append('_').append(timestamp)
+                .append('.').append(format.name().toLowerCase(Locale.ROOT)).toString();
     }
 
     /**

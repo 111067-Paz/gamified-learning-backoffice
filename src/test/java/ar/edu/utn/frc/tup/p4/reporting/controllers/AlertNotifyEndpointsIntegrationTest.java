@@ -76,8 +76,8 @@ class AlertNotifyEndpointsIntegrationTest {
 
     private static final String COURSE = "CURS-NOTIFY-1";
     private static final String OTHER_COURSE = "CURS-NOTIFY-2";
-    private static final String ADMIN_ID = "usr-admin-notify";
-    private static final String PROFESSOR_ID = "usr-prof-notify";
+    private static final String ADMIN_ID = "67457ebe-3edf-5e1e-8f49-2ad7d546374b";
+    private static final String PROFESSOR_ID = "54f945ea-466b-5105-976f-6a2bdface92e";
     private static final String NOTIFY_URL = "/api/backoffice/reports/alerts/{id}/notify";
     private static final String THRESHOLDS_URL = "/api/backoffice/reports/alert-thresholds";
     private static final String NOTICE_EVENT = "MANUAL_STUDENT_NOTICE_REQUESTED";
@@ -131,13 +131,17 @@ class AlertNotifyEndpointsIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.alert_threshold");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
+        jdbcTemplate.update("DELETE FROM reporting.course_organization");
 
+        registerCourse(COURSE);
+        registerCourse(OTHER_COURSE);
         enroll(COURSE, STUDENT_FAILED, 3);
         enroll(COURSE, STUDENT_PASSING, 0);
         enroll(OTHER_COURSE, STUDENT_OUTSIDE, 2);
 
-        when(teacherMembershipPort.isMember(anyString(), anyString())).thenReturn(false);
-        when(teacherMembershipPort.isMember(eq(COURSE), eq(PROFESSOR_ID))).thenReturn(true);
+        when(teacherMembershipPort.isMember(anyString(), anyString(), anyString())).thenReturn(false);
+        when(teacherMembershipPort.isMember(eq(COURSE), eq(PROFESSOR_ID),
+                eq(OrganizationContext.TUP_ORGANIZATION_ID.toString()))).thenReturn(true);
     }
 
     @AfterEach
@@ -312,7 +316,7 @@ class AlertNotifyEndpointsIntegrationTest {
         final OffsetDateTime firstNotifiedAt = notifiedAt(alertId);
 
         // WHEN
-        final ResultActions result = mockMvc.perform(asUser(post(NOTIFY_URL, alertId), "ADMIN", "usr-admin-other"));
+        final ResultActions result = mockMvc.perform(asUser(post(NOTIFY_URL, alertId), "ADMIN", "b96519b1-804b-5a4b-a96d-4af42943f9ce"));
 
         // THEN
         result.andExpect(status().isConflict())
@@ -515,6 +519,11 @@ class AlertNotifyEndpointsIntegrationTest {
         return "{\"indicator\": \"FAILURE_RATE\", \"course_id\": \"" + COURSE + "\", "
                 + "\"min_value\": 0.00, \"max_value\": 10.00, \"enabled\": true, "
                 + "\"duration_minutes\": " + durationMinutes + "}";
+    }
+
+    private void registerCourse(final String courseId) {
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
+                courseId, OrganizationContext.TUP_ORGANIZATION_ID);
     }
 
     private void enroll(final String courseId, final UUID studentId, final int challengesFailed) {

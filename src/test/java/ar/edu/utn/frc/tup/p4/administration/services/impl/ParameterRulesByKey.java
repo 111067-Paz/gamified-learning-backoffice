@@ -18,6 +18,9 @@ final class ParameterRulesByKey {
     /** Upper bound of PAR-23, freshness threshold in minutes. */
     private static final int MAX_FRESHNESS_MINUTES = 120;
 
+    /** Upper bound of PAR-27, trusted devices per user (0 turns the feature off). */
+    private static final int MAX_TRUSTED_DEVICES = 10;
+
     /** The only scalar that is text. */
     private static final String TEXT_SCALAR_KEY = "PAR-15";
 
@@ -53,6 +56,7 @@ final class ParameterRulesByKey {
             case "PAR-20" -> validateIntegerRange(key, value, 1, MAX_GRACE_HOURS);
             case "PAR-22" -> validateIntegerRange(key, value, 1, MAX_AI_CHALLENGES);
             case "PAR-23" -> validateIntegerRange(key, value, 1, MAX_FRESHNESS_MINUTES);
+            case "PAR-27" -> validateIntegerRange(key, value, 0, MAX_TRUSTED_DEVICES);
             case "PAR-15" -> validateNonBlankString(key, value);
             default -> throw new IllegalStateException("Unsupported scalar parameter: " + key);
         }

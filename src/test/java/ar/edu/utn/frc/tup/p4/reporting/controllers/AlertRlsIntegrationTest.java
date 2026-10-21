@@ -334,7 +334,7 @@ class AlertRlsIntegrationTest {
     private static MockHttpServletRequestBuilder asAdmin(final MockHttpServletRequestBuilder builder) {
         return builder
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-admin-1")
+                .header("X-User-Id", "c0c5941e-b886-5f54-944d-cad965f6909f")
                 .header("X-User-Roles", "ADMIN")
                 .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
     }
