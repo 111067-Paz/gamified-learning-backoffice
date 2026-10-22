@@ -59,7 +59,7 @@ class ReportPeriodSys05IntegrationTest {
      */
     private static final String SYS_05_NOT_APPLIED = "S3-22 does not read SYS-05: ReportPeriodResolver uses "
             + "ReportEngineProperties and nothing in reporting calls SystemSettingService.findReportLimits(). "
-            + "Enable it when the resolver takes its limits from SYS-05.";
+            + "Tracked in #252. Enable it when the resolver takes its limits from SYS-05.";
 
     private static final String SYS_05 = "SYS-05";
     private static final String SYS_05_SEED = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
