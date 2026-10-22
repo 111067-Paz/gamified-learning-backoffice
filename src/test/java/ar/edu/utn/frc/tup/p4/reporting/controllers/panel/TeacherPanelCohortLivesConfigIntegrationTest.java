@@ -28,10 +28,10 @@ import org.testcontainers.utility.DockerImageName;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
-import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
@@ -55,7 +55,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "reporting.access.t02-course-config-enabled=true",
         "app.integration.service-client.client-id=backoffice-service",
         "app.integration.service-client.client-secret=it-secret",
-        "app.integration.t02.read-timeout-ms=500",
         "app.integration.t02.retry-backoff-ms=0"
 })
 @Testcontainers(disabledWithoutDocker = true)
@@ -134,8 +133,10 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
 
     @AfterEach
     void restorePar12() {
-        jdbcTemplate.update("UPDATE administration.global_parameter SET value = ?::jsonb WHERE param_key = ?",
-                originalPar12, PAR_12);
+        if (originalPar12 != null) {
+            jdbcTemplate.update("UPDATE administration.global_parameter SET value = ?::jsonb WHERE param_key = ?",
+                    originalPar12, PAR_12);
+        }
     }
 
     @Test
@@ -143,7 +144,7 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
     void getTeacherPanel_t02AnswersPar12_returnsCohortLives() throws Exception {
         // GIVEN T02 with a cohort PAR-12 of 5 initial and 7 maximum lives
         stubCohortConfiguration("{\"course_cohort_id\":\"" + COHORT + "\",\"parameters\":{\"PAR-12\":"
-                + "{\"mode\":\"CUSTOM\",\"value\":{\"initial_lives\":5,\"max_lives\":7}}}}");
+                + "{\"mode\":\"OVERRIDDEN\",\"value\":{\"initial_lives\":5,\"max_lives\":7}}}}");
 
         // WHEN
         mockMvc.perform(panelAs(ADMIN, "ADMIN", COHORT))
@@ -155,13 +156,15 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
                 .andExpect(jsonPath("$.students.length()").value(1));
 
         // AND the service token was asked with the cohort scope and sent as Bearer to the cohort URL
-        GATEWAY.verify(postRequestedFor(urlEqualTo(TOKEN_URL)).withRequestBody(containing(COHORT_SCOPE)));
+        GATEWAY.verify(postRequestedFor(urlEqualTo(TOKEN_URL))
+                .withRequestBody(matchingJsonPath("$.scope", equalTo(COHORT_SCOPE)))
+                .withRequestBody(matchingJsonPath("$.audience", equalTo(T02_AUDIENCE))));
         GATEWAY.verify(getRequestedFor(urlEqualTo(CONFIG_URL))
                 .withHeader("Authorization", equalTo("Bearer " + SERVICE_TOKEN)));
     }
 
     @Test
-    @DisplayName("A cohort that inherits the default (mode DEFAULT) still reports COHORT, as the PR documents")
+    @DisplayName("A cohort that inherits the default (mode DEFAULT) is already resolved by T02 and is reported as COHORT")
     void getTeacherPanel_t02AnswersDefaultMode_returnsCohortSource() throws Exception {
         // GIVEN T02 with the cohort in DEFAULT mode and a valid value
         stubCohortConfiguration("{\"course_cohort_id\":\"" + COHORT + "\",\"parameters\":{\"PAR-12\":"
@@ -174,11 +177,11 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
     }
 
     @Test
-    @DisplayName("A PROFESSOR who belongs to the cohort gets the cohort lives through the RLS transaction")
+    @DisplayName("A PROFESSOR who belongs to the cohort gets the cohort lives through the RLS transaction, like any other role")
     void getTeacherPanel_professorOfTheCohort_returnsCohortLivesUnderRls() throws Exception {
         // GIVEN the professor is a member and T02 answers a valid PAR-12
         when(teacherMembershipPort.isMember(COHORT, PROFESSOR)).thenReturn(true);
-        stubCohortConfiguration("{\"parameters\":{\"PAR-12\":{\"mode\":\"CUSTOM\","
+        stubCohortConfiguration("{\"parameters\":{\"PAR-12\":{\"mode\":\"OVERRIDDEN\","
                 + "\"value\":{\"initial_lives\":4,\"max_lives\":6}}}}");
 
         // WHEN / THEN
@@ -202,6 +205,9 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
                 .andExpect(jsonPath("$.lives_config.initial_lives").value(2))
                 .andExpect(jsonPath("$.lives_config.max_lives").value(4))
                 .andExpect(jsonPath("$.lives_config.source").value("GLOBAL"));
+
+        // AND T02 was actually asked before falling back
+        GATEWAY.verify(getRequestedFor(urlEqualTo(CONFIG_URL)));
     }
 
     @Test
@@ -220,25 +226,31 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
         mockMvc.perform(panelAs(ADMIN, "ADMIN", COHORT))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lives_config.source").value("GLOBAL"));
+
+        // AND T02 was asked (a rejected read may be retried, so the exact count is not fixed)
+        GATEWAY.verify(getRequestedFor(urlEqualTo(CONFIG_URL)));
     }
 
     @Test
     @DisplayName("T02 answering a cohort without PAR-12, or with initial above maximum, falls back to the global")
     void getTeacherPanel_t02AnswersUnusablePar12_fallsBackToTheGlobal() throws Exception {
         // GIVEN a cohort without PAR-12
-        stubCohortConfiguration("{\"parameters\":{\"PAR-13\":{\"mode\":\"CUSTOM\",\"value\":{}}}}");
+        stubCohortConfiguration("{\"parameters\":{\"PAR-13\":{\"mode\":\"OVERRIDDEN\",\"value\":{}}}}");
         mockMvc.perform(panelAs(ADMIN, "ADMIN", COHORT))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lives_config.source").value("GLOBAL"));
 
         // AND one whose initial lives exceed the maximum
-        stubCohortConfiguration("{\"parameters\":{\"PAR-12\":{\"mode\":\"CUSTOM\","
+        stubCohortConfiguration("{\"parameters\":{\"PAR-12\":{\"mode\":\"OVERRIDDEN\","
                 + "\"value\":{\"initial_lives\":9,\"max_lives\":3}}}}");
 
         // WHEN / THEN
         mockMvc.perform(panelAs(ADMIN, "ADMIN", COHORT))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lives_config.source").value("GLOBAL"));
+
+        // AND T02 was asked in both cases
+        GATEWAY.verify(2, getRequestedFor(urlEqualTo(CONFIG_URL)));
     }
 
     @Test
@@ -251,6 +263,10 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
         mockMvc.perform(panelAs(ADMIN, "ADMIN", COHORT))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lives_config.source").value("GLOBAL"));
+
+        // AND the token was asked for and T02 was never called without it
+        GATEWAY.verify(postRequestedFor(urlEqualTo(TOKEN_URL)));
+        GATEWAY.verify(0, getRequestedFor(urlEqualTo(CONFIG_URL)));
     }
 
     @Test
@@ -266,6 +282,9 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
                 .andExpect(jsonPath("$.lives_config.initial_lives").value(3))
                 .andExpect(jsonPath("$.lives_config.max_lives").value(3))
                 .andExpect(jsonPath("$.lives_config.source").value("FACTORY_DEFAULT"));
+
+        // AND T02 was asked before the global was used
+        GATEWAY.verify(getRequestedFor(urlEqualTo(CONFIG_URL)));
     }
 
     @Test

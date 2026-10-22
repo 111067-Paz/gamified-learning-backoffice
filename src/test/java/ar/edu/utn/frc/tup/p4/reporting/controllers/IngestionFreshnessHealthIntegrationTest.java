@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -84,8 +87,10 @@ class IngestionFreshnessHealthIntegrationTest {
 
     @AfterEach
     void restorePar23() {
-        jdbcTemplate.update("UPDATE administration.global_parameter SET value = ?::jsonb WHERE param_key = ?",
-                originalPar23, PAR_23);
+        if (originalPar23 != null) {
+            jdbcTemplate.update("UPDATE administration.global_parameter SET value = ?::jsonb WHERE param_key = ?",
+                    originalPar23, PAR_23);
+        }
     }
 
     @Test
@@ -152,9 +157,10 @@ class IngestionFreshnessHealthIntegrationTest {
             "95, 5, 0.05, HEALTHY",
             "9499, 501, 0.0501, DEGRADED",
             "0, 0, 0, HEALTHY",
-            "0, 3, 1, DEGRADED"
+            "0, 3, 1, DEGRADED",
+            "94999, 5001, 0.05, HEALTHY"
     })
-    @DisplayName("The semaphore flips above 5% and compares the rounded ratio, as the front shows it")
+    @DisplayName("The semaphore flips above 5% and compares the rounded ratio (5001 of 100000 shows 0.0500 and stays HEALTHY)")
     void getFreshness_ratioAroundTheThreshold_setsTheHealthStatus(long processed, long deadLettered,
             double expectedRatio, String expectedStatus) throws Exception {
         // GIVEN a fresh source with those counters
@@ -215,6 +221,24 @@ class IngestionFreshnessHealthIntegrationTest {
     }
 
     @Test
+    @DisplayName("The threshold itself is still fresh: 15 minutes is HEALTHY and 16 is STALE")
+    void getFreshness_lastEventAtTheThreshold_isStillFresh() throws Exception {
+        // GIVEN T03 whose last event is exactly the seeded PAR-23 of 15 minutes old, and T04 one minute older
+        insertCounter("T03", 10, 0, 0, 15);
+        insertCounter("T04", 10, 0, 0, 16);
+
+        // WHEN / THEN
+        mockMvc.perform(asUser(get(FRESHNESS_URL), "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].source_team").value("T03"))
+                .andExpect(jsonPath("$[0].stale").value(false))
+                .andExpect(jsonPath("$[0].health_status").value("HEALTHY"))
+                .andExpect(jsonPath("$[1].source_team").value("T04"))
+                .andExpect(jsonPath("$[1].stale").value(true))
+                .andExpect(jsonPath("$[1].health_status").value("STALE"));
+    }
+
+    @Test
     @DisplayName("The staleness threshold is the PAR-23 stored in the database, not a constant")
     void getFreshness_par23Changed_usesTheThresholdOfTheDatabase() throws Exception {
         // GIVEN last event 30 minutes ago and the seeded PAR-23 of 15
@@ -236,7 +260,7 @@ class IngestionFreshnessHealthIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"PROFESSOR", "STUDENT"})
+    @ValueSource(strings = {"PROFESSOR", "STUDENT", "GESTOR"})
     @DisplayName("Only an ADMIN reads the monitor: other roles get 403 without any data")
     void getFreshness_roleOtherThanAdmin_returns403(String role) throws Exception {
         // GIVEN data that must not leak
@@ -245,7 +269,7 @@ class IngestionFreshnessHealthIntegrationTest {
         // WHEN / THEN
         mockMvc.perform(asUser(get(FRESHNESS_URL), role))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.source_team").doesNotExist());
+                .andExpect(jsonPath("$[0].source_team").doesNotExist());
     }
 
     private static MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request, String role) {
@@ -262,11 +286,15 @@ class IngestionFreshnessHealthIntegrationTest {
      */
     private void insertCounter(String sourceTeam, long processed, long duplicates, long deadLettered,
             Integer minutesSinceLastEvent) {
+        Timestamp lastEventAt = minutesSinceLastEvent == null ? null : minutesAgo(minutesSinceLastEvent);
         jdbcTemplate.update("INSERT INTO reporting.ingestion_counter (source_team, events_processed,"
-                        + " duplicates_discarded, dead_lettered, last_event_at)"
-                        + " VALUES (?, ?, ?, ?, CASE WHEN ?::int IS NULL THEN NULL"
-                        + " ELSE now() - (?::int * interval '1 minute') END)",
-                sourceTeam, processed, duplicates, deadLettered, minutesSinceLastEvent, minutesSinceLastEvent);
+                        + " duplicates_discarded, dead_lettered, last_event_at) VALUES (?, ?, ?, ?, ?)",
+                sourceTeam, processed, duplicates, deadLettered, lastEventAt);
+    }
+
+    /** Instant computed on the JVM clock, the one production uses, not on the database one. */
+    private static Timestamp minutesAgo(int minutes) {
+        return Timestamp.from(Instant.now().minus(Duration.ofMinutes(minutes)));
     }
 
     /** Inserts accepted events received the given minutes ago. */
@@ -274,9 +302,9 @@ class IngestionFreshnessHealthIntegrationTest {
         for (int index = 0; index < count; index++) {
             jdbcTemplate.update("INSERT INTO reporting.ingested_event (event_id, source_team, topic, event_type,"
                             + " producer, occurred_at, received_at, payload)"
-                            + " VALUES (?, ?, ?, 'TEST_EVENT', 'it', now(), now() - (?::int * interval '1 minute'),"
-                            + " '{}'::jsonb)",
-                    sourceTeam + "-" + minutesAgo + "-" + index, sourceTeam, "tests." + sourceTeam, minutesAgo);
+                            + " VALUES (?, ?, ?, 'TEST_EVENT', 'it', now(), ?, '{}'::jsonb)",
+                    sourceTeam + "-" + minutesAgo + "-" + index, sourceTeam, "tests." + sourceTeam,
+                    minutesAgo(minutesAgo));
         }
     }
 }
