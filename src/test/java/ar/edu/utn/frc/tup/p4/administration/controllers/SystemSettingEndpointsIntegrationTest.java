@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
@@ -59,6 +61,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SystemSettingEndpointsIntegrationTest {
 
     private static final String BASE_URL = "/api/backoffice/system-settings";
+    private static final String INSTITUTIONAL_DOMAINS_KEY = "PAR-26";
     private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
     private static final String UNAUTHORIZED_MESSAGE = "Missing or invalid credentials";
     private static final String DEFAULT_LIMITS_JSON = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
@@ -66,24 +69,33 @@ class SystemSettingEndpointsIntegrationTest {
     private final WebApplicationContext webApplicationContext;
     private final SystemSettingRepository systemSettingRepository;
     private final GlobalParameterRepository globalParameterRepository;
+    private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
     private final OutboxMessageRepository outboxMessageRepository;
     private final SystemSettingService systemSettingService;
     private final ObjectMapper objectMapper;
 
     private MockMvc mockMvc;
 
-    /** PAR-26 as the migrations left it, put back after each test. */
+    /** PAR-26 value before the test, put back after each test. */
     private Object originalInstitutionalDomains;
+
+    /** PAR-26 version before the test; history rows above it belong to the test. */
+    private int originalInstitutionalDomainsVersion;
+
+    /** True when the test had to create PAR-26, because H2 has no Flyway seed. */
+    private boolean institutionalDomainsSeededByTest;
 
     SystemSettingEndpointsIntegrationTest(WebApplicationContext webApplicationContext,
                                          SystemSettingRepository systemSettingRepository,
                                          GlobalParameterRepository globalParameterRepository,
+                                         GlobalParameterHistoryRepository globalParameterHistoryRepository,
                                          OutboxMessageRepository outboxMessageRepository,
                                          SystemSettingService systemSettingService,
                                          ObjectMapper objectMapper) {
         this.webApplicationContext = webApplicationContext;
         this.systemSettingRepository = systemSettingRepository;
         this.globalParameterRepository = globalParameterRepository;
+        this.globalParameterHistoryRepository = globalParameterHistoryRepository;
         this.outboxMessageRepository = outboxMessageRepository;
         this.systemSettingService = systemSettingService;
         this.objectMapper = objectMapper;
@@ -94,16 +106,37 @@ class SystemSettingEndpointsIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
                 .apply(springSecurity())
                 .build();
-        originalInstitutionalDomains = institutionalDomainsParameter().getValue();
+        GlobalParameter domains = globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY)
+                .orElse(null);
+        institutionalDomainsSeededByTest = domains == null;
+        if (institutionalDomainsSeededByTest) {
+            domains = seedInstitutionalDomains();
+        }
+        originalInstitutionalDomains = domains.getValue();
+        originalInstitutionalDomainsVersion = domains.getVersion();
         resetSystemSettings();
         clearSettingsOutbox();
     }
 
     @AfterEach
     void tearDown() {
-        GlobalParameter domains = institutionalDomainsParameter();
-        domains.setValue(originalInstitutionalDomains);
-        globalParameterRepository.saveAndFlush(domains);
+        // The PUT goes through GlobalParameterServiceImpl: besides the value it bumps the version,
+        // writes a history row and queues a PARAMETER_CHANGED outbox row. Undo all of it.
+        List<GlobalParameterHistory> testHistory = globalParameterHistoryRepository
+                .findByParamKeyOrderByVersionAsc(INSTITUTIONAL_DOMAINS_KEY).stream()
+                .filter(row -> row.getVersion() > originalInstitutionalDomainsVersion)
+                .toList();
+        globalParameterHistoryRepository.deleteAll(testHistory);
+        globalParameterHistoryRepository.flush();
+        if (institutionalDomainsSeededByTest) {
+            globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY)
+                    .ifPresent(globalParameterRepository::delete);
+        } else {
+            GlobalParameter domains = institutionalDomainsParameter();
+            domains.setValue(originalInstitutionalDomains);
+            globalParameterRepository.saveAndFlush(domains);
+        }
+        globalParameterRepository.flush();
         clearSettingsOutbox();
         systemSettingRepository.deleteAll();
         systemSettingRepository.flush();
@@ -642,7 +675,22 @@ class SystemSettingEndpointsIntegrationTest {
     }
 
     private GlobalParameter institutionalDomainsParameter() {
-        return globalParameterRepository.findByParamKey("PAR-26").orElseThrow();
+        return globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY).orElseThrow();
+    }
+
+    /** Creates PAR-26 as V34 seeds it; this H2 context runs without Flyway. */
+    private GlobalParameter seedInstitutionalDomains() {
+        return globalParameterRepository.saveAndFlush(GlobalParameter.builder()
+                .paramKey(INSTITUTIONAL_DOMAINS_KEY)
+                .name("Dominios de mail institucional")
+                .description("Dominios de mail aceptados en el auto-registro de usuarios")
+                .value(List.of("frc.utn.edu.ar"))
+                .status("CONFIRMED")
+                .valueType("ARRAY")
+                .consumers("T01")
+                .updatedBy("SYSTEM_SEED")
+                .updatedAt(LocalDateTime.now(ZoneOffset.UTC))
+                .build());
     }
 
     private void resetSystemSettings() {
@@ -673,7 +721,8 @@ class SystemSettingEndpointsIntegrationTest {
 
     private void clearSettingsOutbox() {
         List<OutboxMessage> stale = outboxMessageRepository.findAll().stream()
-                .filter(m -> "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
+                .filter(m -> "SYSTEM_SETTING_CHANGED".equals(m.getEventType())
+                        || "PARAMETER_CHANGED".equals(m.getEventType()))
                 .toList();
         outboxMessageRepository.deleteAll(stale);
     }
