@@ -31,7 +31,6 @@ public interface ExcelStreamGenerator {
 
     /**
      * Writes the workbook, storing the given columns as numbers.
-     *
      * @param headers column headers
      * @param rows row cells
      * @param numericColumns zero-based columns stored as numbers

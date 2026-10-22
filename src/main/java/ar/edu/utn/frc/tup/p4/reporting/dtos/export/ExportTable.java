@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.export;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -15,9 +16,9 @@ public record ExportTable(List<String> headers, List<List<String>> rows, Set<Int
 
     /** Missing parts become empty, so a writer never sees a null. */
     public ExportTable {
-        headers = headers == null ? List.of() : headers;
-        rows = rows == null ? List.of() : rows;
-        numericColumns = numericColumns == null ? Set.of() : Set.copyOf(numericColumns);
+        headers = Objects.requireNonNullElse(headers, List.of());
+        rows = Objects.requireNonNullElse(rows, List.of());
+        numericColumns = Set.copyOf(Objects.requireNonNullElse(numericColumns, Set.of()));
     }
 
     /**
