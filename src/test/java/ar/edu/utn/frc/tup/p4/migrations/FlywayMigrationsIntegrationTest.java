@@ -60,20 +60,20 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V47")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV47() {
+    @DisplayName("Every migration applies on an empty database, up to V46")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV46() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("47", migrateResult.targetSchemaVersion);
+        assertEquals("46", migrateResult.targetSchemaVersion);
     }
 
     @Test
-    @DisplayName("V47 adds Accounting (T08) as consumer of PAR-16 and PAR-17 without a new version")
-    void migrate_v47_addsAccountingAsConsumerOfPar16AndPar17() throws SQLException {
+    @DisplayName("V46 adds Accounting (T08) as consumer of PAR-16 and PAR-17 without a new version")
+    void migrate_v46_addsAccountingAsConsumerOfPar16AndPar17() throws SQLException {
         // GIVEN
         String sql = "SELECT p.param_key, p.consumers, p.version, p.value::text AS value, "
                 + "(SELECT count(*) FROM administration.global_parameter_history h "
@@ -86,16 +86,16 @@ class FlywayMigrationsIntegrationTest {
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
             assertTrue(resultSet.next(), "PAR-16 must exist");
-            assertEquals("T01,T08", resultSet.getString("consumers"));
+            assertEquals("T01, T08", resultSet.getString("consumers"));
             assertEquals("5", resultSet.getString("value"));
-            assertEquals(1, resultSet.getInt("version"), "V47 must not bump the version of PAR-16");
-            assertEquals(1, resultSet.getInt("history_rows"), "V47 must not add a history row to PAR-16");
+            assertEquals(1, resultSet.getInt("version"), "V46 must not bump the version of PAR-16");
+            assertEquals(1, resultSet.getInt("history_rows"), "V46 must not add a history row to PAR-16");
 
             assertTrue(resultSet.next(), "PAR-17 must exist");
-            assertEquals("T01,T08", resultSet.getString("consumers"));
+            assertEquals("T01, T08", resultSet.getString("consumers"));
             assertEquals("90", resultSet.getString("value"));
-            assertEquals(1, resultSet.getInt("version"), "V47 must not bump the version of PAR-17");
-            assertEquals(1, resultSet.getInt("history_rows"), "V47 must not add a history row to PAR-17");
+            assertEquals(1, resultSet.getInt("version"), "V46 must not bump the version of PAR-17");
+            assertEquals(1, resultSet.getInt("history_rows"), "V46 must not add a history row to PAR-17");
         }
     }
 
