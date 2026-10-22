@@ -109,7 +109,9 @@ class SystemSettingEndpointsIntegrationTest {
                 .build();
         // H2 runs without Flyway, so PAR-26 does not exist: this test owns the row from start to end
         removeInstitutionalDomains();
-        originalInstitutionalDomains = seedInstitutionalDomains().getValue();
+        seedInstitutionalDomains();
+        // read back from the database: jsonPath compares the class too, and List.of is not what Jackson parses
+        originalInstitutionalDomains = institutionalDomainsParameter().getValue();
         resetSystemSettings();
         clearSettingsOutbox();
     }
