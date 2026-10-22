@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Mapper component that turns the CSAT calculation into the DTO frozen in
- * S2-00 (HU13). The DTO carries no status, so it travels as two flags. It is
+ * Mapper component that turns the CSAT calculation into the DTO of S2-00
+ * (HU13). The status travels by name and as the two flags of S2-00. It is
  * written by hand because the source is an immutable record and the
  * distribution changes from a list to a map keyed by star.
  */
@@ -33,6 +33,7 @@ public class CsatKpiMapper {
     public CsatKpiDto toDto(String courseId, CsatKpiResult result, DataFreshnessDto freshness) {
         return CsatKpiDto.builder()
                 .courseId(courseId)
+                .status(result.status().name())
                 .distribution(distributionByStar(result.distribution()))
                 .responses(result.responses())
                 .abstentions(result.abstentions() == null ? null : Long.valueOf(result.abstentions()))

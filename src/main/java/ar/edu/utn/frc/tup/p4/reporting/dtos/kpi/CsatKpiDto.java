@@ -26,6 +26,13 @@ public class CsatKpiDto {
     @JsonProperty("course_id")
     private String courseId;
 
+    /**
+     * Why the values are shown or hidden: AVAILABLE, INSUFFICIENT_SAMPLE,
+     * AVAILABLE_AFTER_COURSE_CLOSE or NO_DATA. It adds NO_DATA, which the two
+     * flags below cannot tell apart from a shown sample.
+     */
+    private String status;
+
     /** Answers per star, from 1 to 5. */
     @Builder.Default
     private Map<Integer, Long> distribution = Map.of();

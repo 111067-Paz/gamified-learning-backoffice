@@ -511,6 +511,10 @@ components:
       type: object
       properties:
         course_id: { type: string }
+        status:
+          type: string
+          enum: [AVAILABLE, INSUFFICIENT_SAMPLE, AVAILABLE_AFTER_COURSE_CLOSE, NO_DATA]
+          description: Why the values are shown or hidden. NO_DATA means no survey summary reached the Backoffice yet.
         distribution:
           type: object
           additionalProperties: { type: integer, format: int64 }

@@ -120,6 +120,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(4))
                 .andExpect(jsonPath("$.insufficient_sample").value(true))
                 .andExpect(jsonPath("$.available_after_course_close").value(false))
+                .andExpect(jsonPath("$.status").value("INSUFFICIENT_SAMPLE"))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
                 .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
                 .andExpect(jsonPath("$.detractor_pct").value(nullValue()))
@@ -145,6 +146,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(5))
                 .andExpect(jsonPath("$.insufficient_sample").value(false))
                 .andExpect(jsonPath("$.available_after_course_close").value(false))
+                .andExpect(jsonPath("$.status").value("AVAILABLE"))
                 .andExpect(jsonPath("$.abstentions").value(3))
                 .andExpect(jsonPath("$.satisfied_pct").value(100.0))
                 .andExpect(jsonPath("$.detractor_pct").value(0.0))
@@ -172,6 +174,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(6))
                 .andExpect(jsonPath("$.insufficient_sample").value(false))
                 .andExpect(jsonPath("$.available_after_course_close").value(false))
+                .andExpect(jsonPath("$.status").value("AVAILABLE"))
                 .andExpect(jsonPath("$.abstentions").value(1))
                 .andExpect(jsonPath("$.distribution['1']").value(1))
                 .andExpect(jsonPath("$.distribution['4']").value(2))
@@ -197,6 +200,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(5))
                 .andExpect(jsonPath("$.insufficient_sample").value(false))
                 .andExpect(jsonPath("$.available_after_course_close").value(true))
+                .andExpect(jsonPath("$.status").value("AVAILABLE_AFTER_COURSE_CLOSE"))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
                 .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
                 .andExpect(jsonPath("$.detractor_pct").value(nullValue()))
@@ -221,6 +225,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(4))
                 .andExpect(jsonPath("$.insufficient_sample").value(true))
                 .andExpect(jsonPath("$.available_after_course_close").value(false))
+                .andExpect(jsonPath("$.status").value("INSUFFICIENT_SAMPLE"))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
                 .andExpect(jsonPath("$.satisfied_pct").value(nullValue()))
                 .andExpect(jsonPath("$.distribution").isEmpty());
@@ -244,6 +249,7 @@ class CsatAnonymityPolicyIntegrationTest {
                 .andExpect(jsonPath("$.responses").value(6))
                 .andExpect(jsonPath("$.insufficient_sample").value(false))
                 .andExpect(jsonPath("$.available_after_course_close").value(true))
+                .andExpect(jsonPath("$.status").value("AVAILABLE_AFTER_COURSE_CLOSE"))
                 .andExpect(jsonPath("$.abstentions").value(nullValue()))
                 .andExpect(jsonPath("$.satisfied_pct").value(nullValue()));
     }
