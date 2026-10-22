@@ -67,6 +67,23 @@ public final class ExportFileNames {
     }
 
     /**
+     * Builds the name of a CSAT KPI export: never the course id, only the
+     * slug of its name, which is left out when there is none.
+     *
+     * @param extension format extension, from its writer (csv, pdf, xlsx)
+     * @param courseSlug fragment naming the course, or empty
+     * @param timestamp generation moment, already formatted
+     * @return e.g. export_csat_kpis_programacion-iv_20261022_101500.xlsx
+     */
+    public static String kpiFileName(final String extension, final String courseSlug, final String timestamp) {
+        final StringBuilder name = new StringBuilder("export_csat_kpis");
+        if (courseSlug != null && !courseSlug.isEmpty()) {
+            name.append('_').append(courseSlug);
+        }
+        return name.append('_').append(timestamp).append('.').append(extension).toString();
+    }
+
+    /**
      * Makes a stored file name safe to put in a Content-Disposition header.
      *
      * @param fileName stored file name

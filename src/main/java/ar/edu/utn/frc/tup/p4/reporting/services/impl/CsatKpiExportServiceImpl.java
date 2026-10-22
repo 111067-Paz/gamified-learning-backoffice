@@ -1,0 +1,121 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.impl;
+
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
+import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiExportService;
+import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriter;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+/**
+ * Builds the CSAT KPI files from {@link CsatKpiService}, so the visibility
+ * rules (PAR-18, survey closed) and the caller's scope are the screen's.
+ * Every export leaves one log line without personal data (who, scope, format).
+ */
+@Service
+@Slf4j
+@RequiredArgsConstructor
+public class CsatKpiExportServiceImpl implements CsatKpiExportService {
+
+    /** Same timestamp shape as the asynchronous exports. */
+    private static final DateTimeFormatter FILE_TS_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
+
+    /** Scope written in the log for a course export; never its id. */
+    private static final String COURSE_SCOPE = "course";
+
+    /** Scope written in the log for the platform export. */
+    private static final String PLATFORM_SCOPE = "platform";
+
+    /** KPIs with the visibility and scope rules applied. */
+    private final CsatKpiService csatKpiService;
+
+    /** Names of the courses, so no identifier reaches a cell. */
+    private final ExportNameResolver nameResolver;
+
+    /** Writer of each export format. */
+    private final ExportFileWriters fileWriters;
+
+    /** Clock of the generation timestamp in the file name. */
+    private final Clock clock;
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public ExportDownloadDto exportCourse(final String courseId, final ExportFormat format) {
+        if (courseId == null || courseId.isBlank()) {
+            throw new IllegalArgumentException("Course ID must not be null or blank");
+        }
+        final ExportFileWriter writer = fileWriters.writerFor(format);
+        final CsatKpiDto kpi = loggingDenial(COURSE_SCOPE, format, () -> csatKpiService.getCourseKpis(courseId));
+        final String name = nameResolver.courseName(courseId).filter(ExportCells::isUsableName).orElse(null);
+        final List<List<String>> rows = CsatKpiRows.forCourse(kpi, name);
+        final String slug = name == null ? "" : ExportFileNames.slug(name);
+        return build(writer, rows, slug, COURSE_SCOPE);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public ExportDownloadDto exportPlatform(final ExportFormat format) {
+        final ExportFileWriter writer = fileWriters.writerFor(format);
+        final List<CsatKpiDto> kpis = loggingDenial(PLATFORM_SCOPE, format, csatKpiService::getPlatformKpis);
+        final Map<String, String> names = new HashMap<>();
+        for (CsatKpiDto kpi : kpis) {
+            final String courseId = kpi.getCourseId();
+            if (courseId != null && !TenantContext.ALL_COURSES.equals(courseId)) {
+                nameResolver.courseName(courseId).ifPresent(name -> names.put(courseId, name));
+            }
+        }
+        return build(writer, CsatKpiRows.forPlatform(kpis, names), "", PLATFORM_SCOPE);
+    }
+
+    private ExportDownloadDto build(final ExportFileWriter writer, final List<List<String>> rows,
+                                    final String slug, final String scope) {
+        final byte[] content = writer.write(new ExportTable(CsatKpiRows.HEADERS, rows, CsatKpiRows.NUMERIC_COLUMNS));
+        final String timestamp = OffsetDateTime.now(clock).format(FILE_TS_FORMATTER);
+        log.info("csat_kpi_export actor={} scope={} format={} rows={} outcome=ok",
+                actor(), scope, writer.format(), rows.size());
+        return ExportDownloadDto.builder()
+                .fileName(ExportFileNames.kpiFileName(writer.extension(), slug, timestamp))
+                .contentType(writer.contentType())
+                .content(content)
+                .build();
+    }
+
+    // The KPI service decides the scope; a denial is logged, then rethrown so
+    // the caller gets the same 403 as the JSON endpoint.
+    private <T> T loggingDenial(final String scope, final ExportFormat format, final Supplier<T> read) {
+        try {
+            return read.get();
+        } catch (AccessDeniedException ex) {
+            log.info("csat_kpi_export actor={} scope={} format={} rows=0 outcome=denied", actor(), scope, format);
+            throw ex;
+        }
+    }
+
+    private static String actor() {
+        final Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication == null ? "anonymous" : authentication.getName();
+    }
+}

@@ -1,0 +1,298 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.impl;
+
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
+import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
+import com.lowagie.text.pdf.PdfReader;
+import com.lowagie.text.pdf.parser.PdfTextExtractor;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.xssf.usermodel.XSSFSheet;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@Tag("unit")
+@ExtendWith(MockitoExtension.class)
+@DisplayName("Unit tests for CsatKpiExportServiceImpl")
+class CsatKpiExportServiceImplTest {
+
+    private static final String COURSE_ID = "3f2b6c1e-9a7d-4e21-8b5f-0c6d2a1e9f44";
+    private static final String OTHER_COURSE = "C-2";
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-10-22T10:15:00Z"), ZoneOffset.UTC);
+    private static final ExportFileWriters WRITERS = new ExportFileWriters(List.of(
+            new CsvFileWriter(new CsvStreamGeneratorImpl()),
+            new PdfFileWriter(new PdfStreamGeneratorImpl()),
+            new ExcelFileWriter(new ExcelStreamGeneratorImpl())));
+
+    @Mock
+    private CsatKpiService csatKpiService;
+
+    @Mock
+    private ExportNameResolver nameResolver;
+
+    private CsatKpiExportServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        service = new CsatKpiExportServiceImpl(csatKpiService, nameResolver, WRITERS, CLOCK);
+    }
+
+    static Stream<ExportFormat> supportedFormats() {
+        return WRITERS.supported().stream();
+    }
+
+    private static CsatKpiDto available(String courseId) {
+        return CsatKpiDto.builder()
+                .courseId(courseId)
+                .distribution(Map.of(1, 1L, 2, 2L, 3, 3L, 4, 4L, 5, 5L))
+                .responses(15L)
+                .abstentions(2L)
+                .satisfiedPct(new BigDecimal("60.0"))
+                .detractorPct(new BigDecimal("20.0"))
+                .build();
+    }
+
+    // Hidden DTOs that still carry sentinel values: no file may show any of them.
+    private static CsatKpiDto hidden(String courseId, boolean insufficient) {
+        return CsatKpiDto.builder()
+                .courseId(courseId)
+                .distribution(Map.of(1, 101L, 2, 102L, 3, 103L, 4, 104L, 5, 105L))
+                .responses(4L)
+                .abstentions(777L)
+                .satisfiedPct(new BigDecimal("91.3"))
+                .detractorPct(new BigDecimal("8.7"))
+                .insufficientSample(insufficient)
+                .availableAfterCourseClose(!insufficient)
+                .build();
+    }
+
+    private static String textOf(ExportFormat format, byte[] content) throws IOException {
+        return switch (format) {
+            case CSV -> new String(content, StandardCharsets.UTF_8);
+            case PDF -> pdfText(content);
+            case XLSX -> xlsxText(content);
+        };
+    }
+
+    private static String pdfText(byte[] content) throws IOException {
+        PdfReader reader = new PdfReader(content);
+        try {
+            PdfTextExtractor extractor = new PdfTextExtractor(reader);
+            StringBuilder text = new StringBuilder();
+            for (int page = 1; page <= reader.getNumberOfPages(); page++) {
+                text.append(extractor.getTextFromPage(page)).append('\n');
+            }
+            return text.toString();
+        } finally {
+            reader.close();
+        }
+    }
+
+    private static String xlsxText(byte[] content) throws IOException {
+        DataFormatter formatter = new DataFormatter();
+        StringBuilder text = new StringBuilder();
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(content))) {
+            for (Row row : workbook.getSheetAt(0)) {
+                for (Cell cell : row) {
+                    text.append(formatter.formatCellValue(cell)).append('\t');
+                }
+                text.append('\n');
+            }
+        }
+        return text.toString();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(ExportFormat.class)
+    @DisplayName("exportCourse returns the Content-Type, the extension and a non-empty file for each format")
+    void exportCourse_eachFormat_returnsTheFileOfThatFormat(ExportFormat format) {
+        // GIVEN
+        when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(available(COURSE_ID));
+        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.of("Programación IV"));
+
+        // WHEN
+        ExportDownloadDto download = service.exportCourse(COURSE_ID, format);
+
+        // THEN
+        assertEquals(WRITERS.writerFor(format).contentType(), download.getContentType());
+        assertEquals("export_csat_kpis_programacion-iv_20261022_101500." + WRITERS.writerFor(format).extension(),
+                download.getFileName());
+        assertTrue(download.getContent().length > 0);
+    }
+
+    @Test
+    @DisplayName("exportCourse never puts the course id in the file name, even without a name")
+    void exportCourse_courseWithoutName_leavesTheIdOutOfTheFileName() throws IOException {
+        // GIVEN
+        when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(available(COURSE_ID));
+        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.of(COURSE_ID));
+
+        // WHEN
+        ExportDownloadDto download = service.exportCourse(COURSE_ID, ExportFormat.CSV);
+
+        // THEN
+        assertEquals("export_csat_kpis_20261022_101500.csv", download.getFileName());
+        String csv = textOf(ExportFormat.CSV, download.getContent());
+        assertFalse(csv.contains(COURSE_ID));
+        assertTrue(csv.contains("Curso sin nombre"));
+    }
+
+    @Test
+    @DisplayName("The CSV carries the headers and the row of the course")
+    void exportCourse_csv_carriesHeadersAndRow() throws IOException {
+        // GIVEN
+        when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(available(COURSE_ID));
+        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.of("Programación IV"));
+
+        // WHEN
+        String csv = textOf(ExportFormat.CSV, service.exportCourse(COURSE_ID, ExportFormat.CSV).getContent());
+
+        // THEN
+        assertTrue(csv.contains("Curso,Estado,Satisfacción (%),Detractores (%),Respuestas,Abstenciones"));
+        assertTrue(csv.contains("Programación IV,Disponible,60.0,20.0,15,2,1,2,3,4,5"));
+    }
+
+    @Test
+    @DisplayName("The PDF carries the headers and the state of the course")
+    void exportCourse_pdf_carriesHeadersAndState() throws IOException {
+        // GIVEN
+        when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(available(COURSE_ID));
+        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.empty());
+
+        // WHEN
+        String pdf = textOf(ExportFormat.PDF, service.exportCourse(COURSE_ID, ExportFormat.PDF).getContent());
+
+        // THEN
+        assertTrue(pdf.contains("Respuestas"));
+        assertTrue(pdf.contains("Abstenciones"));
+        assertTrue(pdf.contains("Disponible"));
+    }
+
+    @Test
+    @DisplayName("The workbook has eleven columns and stores the answers and percentages as numbers")
+    void exportCourse_xlsx_hasElevenColumnsAndNumericValues() throws IOException {
+        // GIVEN
+        when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(available(COURSE_ID));
+        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.empty());
+
+        // WHEN
+        byte[] xlsx = service.exportCourse(COURSE_ID, ExportFormat.XLSX).getContent();
+
+        // THEN
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+            XSSFSheet sheet = workbook.getSheetAt(0);
+            assertEquals(11, sheet.getRow(0).getLastCellNum());
+            assertEquals(CellType.STRING, sheet.getRow(1).getCell(0).getCellType());
+            assertEquals(CellType.NUMERIC, sheet.getRow(1).getCell(2).getCellType());
+            assertEquals(60.0, sheet.getRow(1).getCell(2).getNumericCellValue());
+            assertEquals(15.0, sheet.getRow(1).getCell(4).getNumericCellValue());
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("supportedFormats")
+    @DisplayName("No registered format shows the values of a course with a small sample or an open survey")
+    void exportPlatform_hiddenCourses_neverShowTheirValues(ExportFormat format) throws IOException {
+        // GIVEN
+        when(csatKpiService.getPlatformKpis()).thenReturn(List.of(
+                hidden("ALL", true), hidden(COURSE_ID, true), hidden(OTHER_COURSE, false)));
+        lenient().when(nameResolver.courseName(anyString())).thenReturn(Optional.empty());
+
+        // WHEN
+        String text = textOf(format, service.exportPlatform(format).getContent());
+
+        // THEN
+        for (String value : List.of("91.3", "8.7", "777", "101", "102", "103", "104", "105")) {
+            assertFalse(text.contains(value), format + " leaks " + value);
+        }
+        // The PDF may wrap the state across lines, so only its first word is checked.
+        assertTrue(text.contains("Muestra"), format + " lost the state of the course");
+    }
+
+    @Test
+    @DisplayName("exportPlatform writes the consolidated first and the courses in the service order")
+    void exportPlatform_rows_followTheServiceOrder() throws IOException {
+        // GIVEN
+        when(csatKpiService.getPlatformKpis()).thenReturn(List.of(
+                available("ALL"), available(OTHER_COURSE), available(COURSE_ID)));
+        when(nameResolver.courseName(OTHER_COURSE)).thenReturn(Optional.of("Base de Datos"));
+        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.empty());
+
+        // WHEN
+        ExportDownloadDto download = service.exportPlatform(ExportFormat.CSV);
+
+        // THEN
+        String csv = textOf(ExportFormat.CSV, download.getContent());
+        int consolidated = csv.indexOf("Toda la plataforma");
+        int named = csv.indexOf("Base de Datos");
+        int numbered = csv.indexOf("Curso 2");
+        assertTrue(consolidated >= 0 && consolidated < named && named < numbered, csv);
+        assertEquals("export_csat_kpis_20261022_101500.csv", download.getFileName());
+    }
+
+    @Test
+    @DisplayName("A denial of the KPI service reaches the caller unchanged and no file is built")
+    void exportCourse_serviceDenies_rethrowsAccessDenied() {
+        // GIVEN
+        when(csatKpiService.getCourseKpis(COURSE_ID)).thenThrow(new AccessDeniedException("denied"));
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> service.exportCourse(COURSE_ID, ExportFormat.PDF));
+        verifyNoInteractions(nameResolver);
+    }
+
+    @Test
+    @DisplayName("A denial of the platform view reaches the caller unchanged")
+    void exportPlatform_serviceDenies_rethrowsAccessDenied() {
+        // GIVEN
+        when(csatKpiService.getPlatformKpis()).thenThrow(new AccessDeniedException("denied"));
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> service.exportPlatform(ExportFormat.CSV));
+    }
+
+    @Test
+    @DisplayName("exportCourse refuses a blank course id before reading anything")
+    void exportCourse_blankCourseId_throwsIllegalArgument() {
+        // GIVEN / WHEN / THEN
+        assertThrows(IllegalArgumentException.class, () -> service.exportCourse("  ", ExportFormat.CSV));
+        assertThrows(IllegalArgumentException.class, () -> service.exportCourse(null, ExportFormat.CSV));
+        verifyNoInteractions(csatKpiService);
+    }
+}
