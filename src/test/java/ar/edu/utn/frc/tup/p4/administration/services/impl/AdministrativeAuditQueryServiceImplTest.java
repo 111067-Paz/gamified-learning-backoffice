@@ -5,9 +5,11 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -57,6 +59,9 @@ class AdministrativeAuditQueryServiceImplTest {
     @Mock
     private GlobalParameterRepository parameterRepository;
 
+    @Mock
+    private ParameterDefinitionRepository definitionRepository;
+
     @Spy
     private AuditEntryMapper auditEntryMapper = new AuditEntryMapper();
 
@@ -89,6 +94,91 @@ class AdministrativeAuditQueryServiceImplTest {
 
     private static GlobalParameter parameter(String key, String name) {
         return GlobalParameter.builder().paramKey(key).name(name).build();
+    }
+
+    private static ParameterDefinition definition(String key, String createdBy) {
+        return ParameterDefinition.builder()
+                .paramKey(key)
+                .name("Characters per unit")
+                .ownerMicroservice("T10_ROADMAP")
+                .parameterType("COURSE")
+                .valueType("INTEGER")
+                .defaultValue(250)
+                .status("ACTIVE")
+                .createdBy(createdBy)
+                .build();
+    }
+
+    @Test
+    @DisplayName("findAuditEvents tells the creation of a definition from a change of a seeded parameter")
+    void findAuditEvents_firstVersions_tellCreationsFromSeeds() {
+        // GIVEN: PAR-30 was created from the catalogue, PAR-01 was seeded by a migration
+        GlobalParameterHistory createdV1 = version("PAR-30", 1, 250);
+        GlobalParameterHistory createdV2 = version("PAR-30", 2, 300);
+        GlobalParameterHistory seededV1 = version("PAR-01", 1, 10);
+        givenHistory(List.of(createdV2, createdV1, seededV1), 3);
+        when(historyRepository.findPreviousVersionsOf(any())).thenReturn(List.of(createdV1));
+        when(definitionRepository.findAllById(any())).thenReturn(List.of(
+                definition("PAR-30", "usr-admin-1"), definition("PAR-01", "SYSTEM_SEED")));
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(AuditQueryDto.builder().build());
+
+        // THEN
+        assertThat(page.getItems()).extracting(AuditEntryDto::getEventType, AuditEntryDto::getEntityType)
+                .containsExactly(
+                        tuple("PARAMETER_CHANGED", "GLOBAL_PARAMETER"),
+                        tuple("PARAMETER_DEFINITION_CREATED", "PARAMETER_DEFINITION"),
+                        tuple("PARAMETER_CHANGED", "GLOBAL_PARAMETER"));
+        assertThat(page.getItems().get(0).getOldValue()).isEqualTo(250);
+        assertThat(page.getItems().get(1).getOldValue()).isNull();
+    }
+
+    @Test
+    @DisplayName("findAuditEvents with only the creation event type still reads the history")
+    void findAuditEvents_definitionCreatedEventType_readsHistory() {
+        // GIVEN
+        givenHistory(List.of(), 0);
+        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_DEFINITION_CREATED")).build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(page.getItems()).isEmpty();
+        capturedPageable();
+    }
+
+    @Test
+    @DisplayName("findAuditEvents with only PARAMETER_CHANGED does not read the definitions")
+    void findAuditEvents_onlyChanges_skipsTheDefinitionLookup() {
+        // GIVEN
+        givenHistory(List.of(row()), 1);
+        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_CHANGED")).build();
+
+        // WHEN
+        service.findAuditEvents(query);
+
+        // THEN
+        verify(definitionRepository, never()).findAllById(any());
+        verify(historyRepository).findPreviousVersionsOf(any());
+        verify(parameterRepository).findByParamKeyIn(any());
+    }
+
+    @Test
+    @DisplayName("findAuditEvents with only PARAMETER_DEFINITION_CREATED does not read previous versions or names")
+    void findAuditEvents_onlyCreations_skipsThePreviousVersionAndNameLookups() {
+        // GIVEN
+        givenHistory(List.of(row()), 1);
+        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_DEFINITION_CREATED")).build();
+
+        // WHEN
+        service.findAuditEvents(query);
+
+        // THEN
+        verify(definitionRepository).findAllById(any());
+        verify(historyRepository, never()).findPreviousVersionsOf(any());
+        verify(parameterRepository, never()).findByParamKeyIn(any());
     }
 
     @SuppressWarnings("unchecked")

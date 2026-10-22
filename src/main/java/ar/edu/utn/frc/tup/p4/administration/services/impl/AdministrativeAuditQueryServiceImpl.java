@@ -5,12 +5,16 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OffsetLimitRequest;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
@@ -32,8 +36,9 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Serves GET /audit from the global parameter history (FX-03). Every row of
- * the history is one PARAMETER_CHANGED action, seeds included. Instants are
+ * Serves GET /audit from the global parameter history (FX-03). Each row is a
+ * PARAMETER_CHANGED, seeds included, except the version 1 of a definition
+ * created from the catalogue: a PARAMETER_DEFINITION_CREATED. Instants are
  * read as UTC, the zone the history is written in.
  */
 @Service
@@ -42,6 +47,17 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
 
     /** Page size when the query does not set one. */
     static final int DEFAULT_LIMIT = 50;
+
+    /**
+     * Author of the rows a migration seeded: a seed is no one's action. Every
+     * migration that seeds a definition must keep writing created_by =
+     * 'SYSTEM_SEED' (docs/Contracts/CONTRATOS.md §4), or its version 1 would
+     * show as a creation.
+     */
+    static final String SEED_AUTHOR = "SYSTEM_SEED";
+
+    /** Version a parameter gets when it is created. */
+    private static final int INITIAL_VERSION = 1;
 
     /** Newest change first; version and id keep the order stable. */
     private static final Sort NEWEST_FIRST = Sort.by(
@@ -52,6 +68,9 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
 
     /** Current parameters, read for their names. */
     private final GlobalParameterRepository parameterRepository;
+
+    /** Catalogue of definitions, read to tell a creation from a change. */
+    private final ParameterDefinitionRepository definitionRepository;
 
     /** Maps each history row to its audit entry. */
     private final AuditEntryMapper auditEntryMapper;
@@ -67,15 +86,18 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     public AuditPageDto findAuditEvents(AuditQueryDto query) {
         AuditQueryDto effectiveQuery = query == null ? AuditQueryDto.builder().build() : query;
         Set<String> eventTypes = requestedEventTypes(effectiveQuery.getEventType());
-        if (!eventTypes.isEmpty() && !eventTypes.contains(AuditActions.PARAMETER_CHANGED)) {
-            // The history only holds parameter changes: other actions have no rows.
+        boolean changes = eventTypes.isEmpty() || eventTypes.contains(AuditActions.PARAMETER_CHANGED);
+        boolean creations = eventTypes.isEmpty()
+                || eventTypes.contains(AuditActions.PARAMETER_DEFINITION_CREATED);
+        if (!changes && !creations) {
+            // The history holds only changes and creations.
             return AuditPageDto.builder().items(List.of()).total(0L).nextOffset(null).build();
         }
         int limit = normalizeLimit(effectiveQuery.getLimit());
         int offset = normalizeOffset(effectiveQuery.getOffset());
         Page<GlobalParameterHistory> page = historyRepository.findAll(
-                filtersOf(effectiveQuery), new OffsetLimitRequest(offset, limit, NEWEST_FIRST));
-        List<AuditEntryDto> items = toEntries(page.getContent());
+                filtersOf(effectiveQuery, changes, creations), new OffsetLimitRequest(offset, limit, NEWEST_FIRST));
+        List<AuditEntryDto> items = toEntries(page.getContent(), changes, creations);
         long nextOffset = (long) offset + items.size();
         return AuditPageDto.builder()
                 .items(items)
@@ -101,32 +123,75 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     }
 
     /**
-     * Maps the rows of one page with the value before each change and the
-     * name of its parameter. Two queries per page, whatever its size.
+     * Maps a page with the previous values, names and definitions it needs.
      *
      * @param rows history rows of the page
+     * @param changes whether the page may hold changes
+     * @param creations whether the page may hold creations
      * @return one entry per row, in the same order
      */
-    private List<AuditEntryDto> toEntries(List<GlobalParameterHistory> rows) {
+    private List<AuditEntryDto> toEntries(List<GlobalParameterHistory> rows, boolean changes, boolean creations) {
         if (rows.isEmpty()) {
             return List.of();
         }
         Set<String> keys = rows.stream().map(GlobalParameterHistory::getParamKey).collect(Collectors.toSet());
-        List<UUID> rowIds = rows.stream().map(GlobalParameterHistory::getId).toList();
-        Map<String, List<GlobalParameterHistory>> priorByKey = historyRepository.findPreviousVersionsOf(rowIds)
-                .stream()
-                .collect(Collectors.groupingBy(GlobalParameterHistory::getParamKey));
+        Map<String, List<GlobalParameterHistory>> priorByKey = new HashMap<>();
         // Not Collectors.toMap: a parameter without name must not fail the page.
         Map<String, String> names = new HashMap<>();
-        for (GlobalParameter parameter : parameterRepository.findByParamKeyIn(keys)) {
-            names.put(parameter.getParamKey(), parameter.getName());
+        if (changes) {
+            List<UUID> rowIds = rows.stream().map(GlobalParameterHistory::getId).toList();
+            priorByKey.putAll(historyRepository.findPreviousVersionsOf(rowIds).stream()
+                    .collect(Collectors.groupingBy(GlobalParameterHistory::getParamKey)));
+            for (GlobalParameter parameter : parameterRepository.findByParamKeyIn(keys)) {
+                names.put(parameter.getParamKey(), parameter.getName());
+            }
+        }
+        Map<String, ParameterDefinition> created = new HashMap<>();
+        if (creations) {
+            for (ParameterDefinition definition : definitionRepository.findAllById(keys)) {
+                if (!SEED_AUTHOR.equals(definition.getCreatedBy())) {
+                    created.put(definition.getParamKey(), definition);
+                }
+            }
         }
         return rows.stream()
-                .map(row -> auditEntryMapper.toEntry(
-                        row,
-                        previousOf(row, priorByKey.getOrDefault(row.getParamKey(), List.of())),
-                        names.get(row.getParamKey())))
+                .map(row -> isCreation(row, created)
+                        ? auditEntryMapper.toDefinitionCreatedEntry(row, created.get(row.getParamKey()))
+                        : auditEntryMapper.toEntry(
+                                row,
+                                previousOf(row, priorByKey.getOrDefault(row.getParamKey(), List.of())),
+                                names.get(row.getParamKey())))
                 .toList();
+    }
+
+    /**
+     * Whether a row is the first version a definition created from the
+     * catalogue wrote; a migration seed is never a creation.
+     *
+     * @param row history row of the page
+     * @param created definitions of the page that no migration seeded
+     * @return true for the version 1 of a created definition
+     */
+    private static boolean isCreation(GlobalParameterHistory row, Map<String, ParameterDefinition> created) {
+        return INITIAL_VERSION == row.getVersion() && created.containsKey(row.getParamKey());
+    }
+
+    /**
+     * Rows that are the creation of a definition, as {@link #isCreation} tells it,
+     * so the event type filter can keep them or leave them out.
+     *
+     * @return version 1 of the definitions no migration seeded
+     */
+    private static Specification<GlobalParameterHistory> definitionCreations() {
+        return (root, criteria, builder) -> {
+            Subquery<String> createdKeys = criteria.subquery(String.class);
+            Root<ParameterDefinition> definition = createdKeys.from(ParameterDefinition.class);
+            createdKeys.select(definition.get("paramKey"))
+                    .where(builder.notEqual(definition.get("createdBy"), SEED_AUTHOR));
+            return builder.and(
+                    builder.equal(root.get("version"), INITIAL_VERSION),
+                    root.get("paramKey").in(createdKeys));
+        };
     }
 
     /**
@@ -153,10 +218,17 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
      * Builds the AND of the filters the query sets.
      *
      * @param query filters of the query
+     * @param changes whether parameter changes are asked for
+     * @param creations whether definition creations are asked for
      * @return the combined specification, unrestricted without filters
      */
-    private Specification<GlobalParameterHistory> filtersOf(AuditQueryDto query) {
+    private Specification<GlobalParameterHistory> filtersOf(AuditQueryDto query, boolean changes,
+                                                            boolean creations) {
         List<Specification<GlobalParameterHistory>> filters = new ArrayList<>();
+        if (changes != creations) {
+            Specification<GlobalParameterHistory> definitionCreations = definitionCreations();
+            filters.add(creations ? definitionCreations : Specification.not(definitionCreations));
+        }
         if (StringUtils.hasText(query.getResource())) {
             String resource = query.getResource().trim();
             filters.add((root, criteria, builder) -> builder.equal(root.get("paramKey"), resource));
