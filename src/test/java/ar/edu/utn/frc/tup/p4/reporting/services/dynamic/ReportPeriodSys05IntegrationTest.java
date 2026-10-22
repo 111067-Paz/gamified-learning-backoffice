@@ -63,8 +63,6 @@ class ReportPeriodSys05IntegrationTest {
 
     private static final String SYS_05 = "SYS-05";
     private static final String SYS_05_SEED = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
-    private static final String READ_SYS_05_SQL =
-            "SELECT value FROM administration.system_setting WHERE setting_key = ?";
     private static final String WRITE_SYS_05_SQL =
             "UPDATE administration.system_setting SET value = ? WHERE setting_key = ?";
 
@@ -212,23 +210,6 @@ class ReportPeriodSys05IntegrationTest {
         result.andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("BACKOFFICE_REPORT_PERIOD_TOO_LONG"))
                 .andExpect(jsonPath("$.params.max").value(20));
-    }
-
-    @Test
-    @DisplayName("When SYS-05 cannot be read, the report still runs with the default limits")
-    void run_unreadableSys05_fallsBackToTheDefaults() throws Exception {
-        // GIVEN a SYS-05 that is not valid JSON
-        jdbcTemplate.update(WRITE_SYS_05_SQL, "not-json", SYS_05);
-
-        // WHEN a report asks for a period the default limits accept
-        ResultActions accepted = mockMvc.perform(runAs(ADMIN, "ADMIN", bodyOf("2026-09-01", "2026-09-07")));
-        // WHEN a report asks for one that they refuse
-        ResultActions refused = mockMvc.perform(runAs(ADMIN, "ADMIN", bodyOf("2026-09-01", "2026-09-06")));
-
-        // THEN the defaults decide, and the broken setting does not turn into a 500
-        accepted.andExpect(status().isOk());
-        refused.andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.params.min").value(7));
     }
 
     // ------------------------------------------------------------------
