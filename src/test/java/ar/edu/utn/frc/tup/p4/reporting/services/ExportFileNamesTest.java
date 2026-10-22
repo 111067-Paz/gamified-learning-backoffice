@@ -129,4 +129,26 @@ class ExportFileNamesTest {
         // THEN
         assertTrue(safe.matches("[A-Za-z0-9._-]+"), safe + " has an unsafe character");
     }
+
+    @Test
+    @DisplayName("kpiFileName names the CSAT KPI file with the course slug and the writer extension")
+    void kpiFileName_withCourseSlug_includesItBeforeTheTimestamp() {
+        // GIVEN / WHEN
+        String name = ExportFileNames.kpiFileName("xlsx", "programacion-iv", TIMESTAMP);
+
+        // THEN
+        assertEquals("export_csat_kpis_programacion-iv_" + TIMESTAMP + ".xlsx", name);
+    }
+
+    @Test
+    @DisplayName("kpiFileName leaves the course out when there is no slug")
+    void kpiFileName_withoutCourseSlug_leavesItOut() {
+        // GIVEN / WHEN
+        String empty = ExportFileNames.kpiFileName("csv", "", TIMESTAMP);
+        String missing = ExportFileNames.kpiFileName("pdf", null, TIMESTAMP);
+
+        // THEN
+        assertEquals("export_csat_kpis_" + TIMESTAMP + ".csv", empty);
+        assertEquals("export_csat_kpis_" + TIMESTAMP + ".pdf", missing);
+    }
 }

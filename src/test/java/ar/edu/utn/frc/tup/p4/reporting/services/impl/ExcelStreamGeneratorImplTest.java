@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -184,6 +185,27 @@ class ExcelStreamGeneratorImplTest {
                 assertEquals(CellType.STRING, cell.getCellType(), "row " + i);
                 assertEquals(values.get(i), cell.getStringCellValue());
             }
+        }
+    }
+
+    @Test
+    @DisplayName("generateExcelBytes writes an empty value of a numeric column as a blank cell")
+    void generateExcelBytes_emptyValueInNumericColumn_writesBlankCell() throws IOException {
+        // GIVEN
+        List<String> withNull = new ArrayList<>(List.of("B"));
+        withNull.add(null);
+        List<List<String>> rows = List.of(List.of("A", ""), withNull, List.of("C"));
+
+        // WHEN
+        byte[] bytes = generator.generateExcelBytes(List.of("Text", "Number"), rows, Set.of(1));
+
+        // THEN
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            XSSFSheet sheet = workbook.getSheetAt(0);
+            for (int i = 1; i <= rows.size(); i++) {
+                assertEquals(CellType.BLANK, sheet.getRow(i).getCell(1).getCellType(), "row " + i);
+            }
+            assertEquals(CellType.STRING, sheet.getRow(1).getCell(0).getCellType());
         }
     }
 
