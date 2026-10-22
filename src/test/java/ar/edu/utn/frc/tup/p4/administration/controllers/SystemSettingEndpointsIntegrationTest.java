@@ -3,13 +3,16 @@ package ar.edu.utn.frc.tup.p4.administration.controllers;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
+import ar.edu.utn.frc.tup.p4.administration.services.impl.ParameterChangeRecorderImpl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -32,6 +35,7 @@ import org.springframework.web.context.WebApplicationContext;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -70,6 +74,7 @@ class SystemSettingEndpointsIntegrationTest {
     private final SystemSettingRepository systemSettingRepository;
     private final GlobalParameterRepository globalParameterRepository;
     private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
+    private final ParameterDefinitionRepository parameterDefinitionRepository;
     private final OutboxMessageRepository outboxMessageRepository;
     private final SystemSettingService systemSettingService;
     private final ObjectMapper objectMapper;
@@ -83,6 +88,7 @@ class SystemSettingEndpointsIntegrationTest {
                                          SystemSettingRepository systemSettingRepository,
                                          GlobalParameterRepository globalParameterRepository,
                                          GlobalParameterHistoryRepository globalParameterHistoryRepository,
+                                         ParameterDefinitionRepository parameterDefinitionRepository,
                                          OutboxMessageRepository outboxMessageRepository,
                                          SystemSettingService systemSettingService,
                                          ObjectMapper objectMapper) {
@@ -90,6 +96,7 @@ class SystemSettingEndpointsIntegrationTest {
         this.systemSettingRepository = systemSettingRepository;
         this.globalParameterRepository = globalParameterRepository;
         this.globalParameterHistoryRepository = globalParameterHistoryRepository;
+        this.parameterDefinitionRepository = parameterDefinitionRepository;
         this.outboxMessageRepository = outboxMessageRepository;
         this.systemSettingService = systemSettingService;
         this.objectMapper = objectMapper;
@@ -662,10 +669,29 @@ class SystemSettingEndpointsIntegrationTest {
         globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY)
                 .ifPresent(globalParameterRepository::delete);
         globalParameterRepository.flush();
+        parameterDefinitionRepository.findById(INSTITUTIONAL_DOMAINS_KEY)
+                .ifPresent(parameterDefinitionRepository::delete);
+        parameterDefinitionRepository.flush();
     }
 
-    /** Creates PAR-26 as V34 seeds it; this H2 context runs without Flyway. */
+    /**
+     * Creates PAR-26 and its definition as V34 and V35 seed them; this H2 context runs without
+     * Flyway. The PUT validates against the definition, so without it the answer would be a 404.
+     */
     private GlobalParameter seedInstitutionalDomains() {
+        parameterDefinitionRepository.saveAndFlush(ParameterDefinition.builder()
+                .paramKey(INSTITUTIONAL_DOMAINS_KEY)
+                .name("Dominios de mail institucional")
+                .description("Dominios de mail institucional aceptados en el auto-registro de usuarios")
+                .ownerMicroservice("T01_USERS")
+                .parameterType("SYSTEM")
+                .valueType("ARRAY")
+                .validationRules(Map.of("type", "array", "min_items", 1, "rule", "email_domains"))
+                .defaultValue(List.of("frc.utn.edu.ar"))
+                .status("ACTIVE")
+                .createdBy("SYSTEM_SEED")
+                .createdAt(LocalDateTime.now(ZoneOffset.UTC))
+                .build());
         return globalParameterRepository.saveAndFlush(GlobalParameter.builder()
                 .paramKey(INSTITUTIONAL_DOMAINS_KEY)
                 .name("Dominios de mail institucional")
@@ -708,7 +734,8 @@ class SystemSettingEndpointsIntegrationTest {
     private void clearSettingsOutbox() {
         List<OutboxMessage> stale = outboxMessageRepository.findAll().stream()
                 .filter(m -> "SYSTEM_SETTING_CHANGED".equals(m.getEventType())
-                        || "PARAMETER_CHANGED".equals(m.getEventType()))
+                        || (ParameterChangeRecorderImpl.EVENT_TYPE.equals(m.getEventType())
+                        && INSTITUTIONAL_DOMAINS_KEY.equals(m.getParamKey())))
                 .toList();
         outboxMessageRepository.deleteAll(stale);
     }
