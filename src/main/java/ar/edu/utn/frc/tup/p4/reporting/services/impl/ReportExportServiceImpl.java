@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.AuditExportFiltersDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobSummaryProjection;
@@ -65,6 +66,9 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** Writer of each export format, which knows its Content-Type. */
     private final ExportFileWriters fileWriters;
 
+    /** Keeps the filters of an audit export in the job. */
+    private final AuditExportFilterCodec filterCodec;
+
     /**
      * {@inheritDoc}
      */
@@ -86,6 +90,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         final String courseId = resolveCourseId(type, request.getCourseId());
 
         validateTypeAccess(type, isAdmin, courseId);
+        validateFilters(type, request.getFilters());
         validateScope(isAdmin, courseId);
 
         final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId);
@@ -160,6 +165,21 @@ public class ReportExportServiceImpl implements ReportExportService {
         }
     }
 
+    // The filters are the ones of GET /audit, so they only make sense on the
+    // export of that history; on any other report they would be ignored.
+    private static void validateFilters(final ExportType type, final AuditExportFiltersDto filters) {
+        if (filters == null) {
+            return;
+        }
+        if (type != ExportType.PARAMETERS_AUDIT) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "filters is accepted only for PARAMETERS_AUDIT exports");
+        }
+        if (filters.getFrom() != null && filters.getTo() != null && filters.getFrom().isAfter(filters.getTo())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "filters.from must not be after filters.to");
+        }
+    }
+
     private void dispatchAfterCommit(final UUID jobId) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             asyncProcessor.processExportAsync(jobId);
@@ -202,6 +222,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         job.setDownloadUrl(downloadUrl);
         job.setExpiresAt(expiresAt);
         job.setCreatedAt(now);
+        job.setFilters(filterCodec.toColumn(request.getFilters()));
         return job;
     }
 

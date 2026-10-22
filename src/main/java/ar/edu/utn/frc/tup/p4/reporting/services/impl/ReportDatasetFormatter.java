@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
@@ -113,13 +114,27 @@ public class ReportDatasetFormatter {
      * @throws UnsupportedOperationException for AI_CONSUMPTION_METRICS (no T07 data)
      */
     public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt) {
+        return getRows(type, courseId, generatedAt, AuditHistoryFilter.NONE);
+    }
+
+    /**
+     * Builds data rows for the export type and scope; the audit export applies its filters.
+     * @param type export type
+     * @param courseId optional course identifier
+     * @param generatedAt generation instant
+     * @param auditFilter filters of a PARAMETERS_AUDIT export; ignored by any other type
+     * @return tabular data rows
+     * @throws UnsupportedOperationException for AI_CONSUMPTION_METRICS (no T07 data)
+     */
+    public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt,
+                                      final AuditHistoryFilter auditFilter) {
         if (type == null) {
             return List.of();
         }
         return switch (type) {
             case COHORT_SUMMARY, TEACHER_PANEL -> buildCohortRows(courseId, false);
             case STUDENTS_AT_RISK -> buildCohortRows(courseId, true);
-            case PARAMETERS_AUDIT -> parameterAuditRows.build();
+            case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter);
             case AI_CONSUMPTION_METRICS -> throw new UnsupportedOperationException(AI_NOT_AVAILABLE);
             case DYNAMIC_METRICS -> {
                 final String targetCourse = courseId != null ? courseLabel(courseId) : ALL_COURSES;
