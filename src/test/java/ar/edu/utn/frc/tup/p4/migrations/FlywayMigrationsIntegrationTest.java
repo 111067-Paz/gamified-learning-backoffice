@@ -81,10 +81,11 @@ class FlywayMigrationsIntegrationTest {
                 + "FROM administration.global_parameter p "
                 + "WHERE p.param_key IN ('PAR-16', 'PAR-17') ORDER BY p.param_key";
 
-        // WHEN / THEN
+        // WHEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
+            // THEN
             assertTrue(resultSet.next(), "PAR-16 must exist");
             assertEquals("T01, T08", resultSet.getString("consumers"));
             assertEquals("5", resultSet.getString("value"));
