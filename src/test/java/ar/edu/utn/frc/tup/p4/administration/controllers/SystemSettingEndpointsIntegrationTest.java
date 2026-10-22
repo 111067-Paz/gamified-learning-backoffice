@@ -76,14 +76,8 @@ class SystemSettingEndpointsIntegrationTest {
 
     private MockMvc mockMvc;
 
-    /** PAR-26 value before the test, put back after each test. */
+    /** PAR-26 value the test seeds; the row is created and deleted by each test. */
     private Object originalInstitutionalDomains;
-
-    /** PAR-26 version before the test; history rows above it belong to the test. */
-    private int originalInstitutionalDomainsVersion;
-
-    /** True when the test had to create PAR-26, because H2 has no Flyway seed. */
-    private boolean institutionalDomainsSeededByTest;
 
     SystemSettingEndpointsIntegrationTest(WebApplicationContext webApplicationContext,
                                          SystemSettingRepository systemSettingRepository,
@@ -106,14 +100,9 @@ class SystemSettingEndpointsIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
                 .apply(springSecurity())
                 .build();
-        GlobalParameter domains = globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY)
-                .orElse(null);
-        institutionalDomainsSeededByTest = domains == null;
-        if (institutionalDomainsSeededByTest) {
-            domains = seedInstitutionalDomains();
-        }
-        originalInstitutionalDomains = domains.getValue();
-        originalInstitutionalDomainsVersion = domains.getVersion();
+        // H2 runs without Flyway, so PAR-26 does not exist: this test owns the row from start to end
+        removeInstitutionalDomains();
+        originalInstitutionalDomains = seedInstitutionalDomains().getValue();
         resetSystemSettings();
         clearSettingsOutbox();
     }
@@ -121,22 +110,9 @@ class SystemSettingEndpointsIntegrationTest {
     @AfterEach
     void tearDown() {
         // The PUT goes through GlobalParameterServiceImpl: besides the value it bumps the version,
-        // writes a history row and queues a PARAMETER_CHANGED outbox row. Undo all of it.
-        List<GlobalParameterHistory> testHistory = globalParameterHistoryRepository
-                .findByParamKeyOrderByVersionAsc(INSTITUTIONAL_DOMAINS_KEY).stream()
-                .filter(row -> row.getVersion() > originalInstitutionalDomainsVersion)
-                .toList();
-        globalParameterHistoryRepository.deleteAll(testHistory);
-        globalParameterHistoryRepository.flush();
-        if (institutionalDomainsSeededByTest) {
-            globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY)
-                    .ifPresent(globalParameterRepository::delete);
-        } else {
-            GlobalParameter domains = institutionalDomainsParameter();
-            domains.setValue(originalInstitutionalDomains);
-            globalParameterRepository.saveAndFlush(domains);
-        }
-        globalParameterRepository.flush();
+        // writes a history row and queues a PARAMETER_CHANGED outbox row. Delete the row and its
+        // traces together, so no version is left without its history.
+        removeInstitutionalDomains();
         clearSettingsOutbox();
         systemSettingRepository.deleteAll();
         systemSettingRepository.flush();
@@ -676,6 +652,16 @@ class SystemSettingEndpointsIntegrationTest {
 
     private GlobalParameter institutionalDomainsParameter() {
         return globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY).orElseThrow();
+    }
+
+    private void removeInstitutionalDomains() {
+        List<GlobalParameterHistory> history = globalParameterHistoryRepository
+                .findByParamKeyOrderByVersionAsc(INSTITUTIONAL_DOMAINS_KEY);
+        globalParameterHistoryRepository.deleteAll(history);
+        globalParameterHistoryRepository.flush();
+        globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY)
+                .ifPresent(globalParameterRepository::delete);
+        globalParameterRepository.flush();
     }
 
     /** Creates PAR-26 as V34 seeds it; this H2 context runs without Flyway. */
