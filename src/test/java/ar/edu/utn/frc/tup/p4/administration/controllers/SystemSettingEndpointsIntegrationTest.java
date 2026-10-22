@@ -1,11 +1,18 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
+import ar.edu.utn.frc.tup.p4.administration.services.impl.ParameterChangeRecorderImpl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -28,6 +35,7 @@ import org.springframework.web.context.WebApplicationContext;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -57,25 +65,38 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SystemSettingEndpointsIntegrationTest {
 
     private static final String BASE_URL = "/api/backoffice/system-settings";
+    private static final String INSTITUTIONAL_DOMAINS_KEY = "PAR-26";
     private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
     private static final String UNAUTHORIZED_MESSAGE = "Missing or invalid credentials";
     private static final String DEFAULT_LIMITS_JSON = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
 
     private final WebApplicationContext webApplicationContext;
     private final SystemSettingRepository systemSettingRepository;
+    private final GlobalParameterRepository globalParameterRepository;
+    private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
+    private final ParameterDefinitionRepository parameterDefinitionRepository;
     private final OutboxMessageRepository outboxMessageRepository;
     private final SystemSettingService systemSettingService;
     private final ObjectMapper objectMapper;
 
     private MockMvc mockMvc;
 
+    /** PAR-26 value the test seeds; the row is created and deleted by each test. */
+    private Object originalInstitutionalDomains;
+
     SystemSettingEndpointsIntegrationTest(WebApplicationContext webApplicationContext,
                                          SystemSettingRepository systemSettingRepository,
+                                         GlobalParameterRepository globalParameterRepository,
+                                         GlobalParameterHistoryRepository globalParameterHistoryRepository,
+                                         ParameterDefinitionRepository parameterDefinitionRepository,
                                          OutboxMessageRepository outboxMessageRepository,
                                          SystemSettingService systemSettingService,
                                          ObjectMapper objectMapper) {
         this.webApplicationContext = webApplicationContext;
         this.systemSettingRepository = systemSettingRepository;
+        this.globalParameterRepository = globalParameterRepository;
+        this.globalParameterHistoryRepository = globalParameterHistoryRepository;
+        this.parameterDefinitionRepository = parameterDefinitionRepository;
         this.outboxMessageRepository = outboxMessageRepository;
         this.systemSettingService = systemSettingService;
         this.objectMapper = objectMapper;
@@ -86,12 +107,21 @@ class SystemSettingEndpointsIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
                 .apply(springSecurity())
                 .build();
+        // H2 runs without Flyway, so PAR-26 does not exist: this test owns the row from start to end
+        removeInstitutionalDomains();
+        seedInstitutionalDomains();
+        // read back from the database: jsonPath compares the class too, and List.of is not what Jackson parses
+        originalInstitutionalDomains = institutionalDomainsParameter().getValue();
         resetSystemSettings();
         clearSettingsOutbox();
     }
 
     @AfterEach
     void tearDown() {
+        // The PUT goes through GlobalParameterServiceImpl: besides the value it bumps the version,
+        // writes a history row and queues a PARAMETER_CHANGED outbox row. Delete the row and its
+        // traces together, so no version is left without its history.
+        removeInstitutionalDomains();
         clearSettingsOutbox();
         systemSettingRepository.deleteAll();
         systemSettingRepository.flush();
@@ -122,7 +152,9 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[4].value.max_days").value(180))
                 .andExpect(jsonPath("$[5].key").value("SYS-06"))
                 .andExpect(jsonPath("$[5].value").isArray())
-                .andExpect(jsonPath("$[5].value[0]").value("institucion.edu"))
+                // SYS-06 is PAR-26, not the stale row that holds institucion.edu
+                .andExpect(jsonPath("$[5].value").value(originalInstitutionalDomains))
+                .andExpect(jsonPath("$[5].version").value(institutionalDomainsParameter().getVersion()))
                 .andExpect(jsonPath("$[6].key").value("SYS-07"))
                 .andExpect(jsonPath("$[6].value").value(nullValue()));
     }
@@ -236,25 +268,48 @@ class SystemSettingEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("PUT /system-settings/SYS-06 as ADMIN updates institutional domains array")
-    void update_validDomainsSys06_asAdmin_updatesDomainsArray() throws Exception {
-        // GIVEN SYS-06 default domain
-        int initialVersion = systemSettingRepository.findById("SYS-06").orElseThrow().getVersion();
+    @DisplayName("PUT /system-settings/SYS-06 as ADMIN saves the domains in PAR-26, which registration reads")
+    void update_validDomainsSys06_asAdmin_savesDomainsInPar26() throws Exception {
+        // GIVEN PAR-26 as users-service reads it, and the stale SYS-06 row
+        int initialVersion = institutionalDomainsParameter().getVersion();
+        int staleRowVersion = systemSettingRepository.findById("SYS-06").orElseThrow().getVersion();
         String body = """
-                {"value": ["institucion.edu", "frc.utn.edu.ar", "gmail.com"]}
+                {"value": ["frc.utn.edu.ar", "Gmail.com", "nueva.edu.ar"]}
                 """;
 
         // WHEN
         ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "admin-it").content(body));
 
-        // THEN
+        // THEN the answer is SYS-06 with the new PAR-26 version, and domains lowercased
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.key").value("SYS-06"))
                 .andExpect(jsonPath("$.version").value(initialVersion + 1))
                 .andExpect(jsonPath("$.value").isArray())
-                .andExpect(jsonPath("$.value[0]").value("institucion.edu"))
-                .andExpect(jsonPath("$.value[1]").value("frc.utn.edu.ar"))
-                .andExpect(jsonPath("$.value[2]").value("gmail.com"));
+                .andExpect(jsonPath("$.value[0]").value("frc.utn.edu.ar"))
+                .andExpect(jsonPath("$.value[1]").value("gmail.com"))
+                .andExpect(jsonPath("$.value[2]").value("nueva.edu.ar"));
+        // AND PAR-26 holds them, so the next GET and the registration check agree
+        GlobalParameter par26 = institutionalDomainsParameter();
+        assertEquals(List.of("frc.utn.edu.ar", "gmail.com", "nueva.edu.ar"), par26.getValue());
+        assertEquals(initialVersion + 1, par26.getVersion());
+        assertEquals(staleRowVersion, systemSettingRepository.findById("SYS-06").orElseThrow().getVersion());
+        mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "admin-it"))
+                .andExpect(jsonPath("$[5].value[2]").value("nueva.edu.ar"));
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-06 with an invalid domain answers 400 and leaves PAR-26 alone")
+    void update_invalidDomainSys06_asAdmin_returns400AndKeepsPar26() throws Exception {
+        // GIVEN
+        int initialVersion = institutionalDomainsParameter().getVersion();
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "admin-it")
+                .content("{\"value\": [\"not a domain\"]}"));
+
+        // THEN
+        result.andExpect(status().isBadRequest());
+        assertEquals(initialVersion, institutionalDomainsParameter().getVersion());
     }
 
     @Test
@@ -604,6 +659,54 @@ class SystemSettingEndpointsIntegrationTest {
                 .header("X-Service-Scopes", "MS");
     }
 
+    private GlobalParameter institutionalDomainsParameter() {
+        return globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY).orElseThrow();
+    }
+
+    private void removeInstitutionalDomains() {
+        List<GlobalParameterHistory> history = globalParameterHistoryRepository
+                .findByParamKeyOrderByVersionAsc(INSTITUTIONAL_DOMAINS_KEY);
+        globalParameterHistoryRepository.deleteAll(history);
+        globalParameterHistoryRepository.flush();
+        globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY)
+                .ifPresent(globalParameterRepository::delete);
+        globalParameterRepository.flush();
+        parameterDefinitionRepository.findById(INSTITUTIONAL_DOMAINS_KEY)
+                .ifPresent(parameterDefinitionRepository::delete);
+        parameterDefinitionRepository.flush();
+    }
+
+    /**
+     * Creates PAR-26 and its definition as V34 and V35 seed them; this H2 context runs without
+     * Flyway. The PUT validates against the definition, so without it the answer would be a 404.
+     */
+    private GlobalParameter seedInstitutionalDomains() {
+        parameterDefinitionRepository.saveAndFlush(ParameterDefinition.builder()
+                .paramKey(INSTITUTIONAL_DOMAINS_KEY)
+                .name("Dominios de mail institucional")
+                .description("Dominios de mail institucional aceptados en el auto-registro de usuarios")
+                .ownerMicroservice("T01_USERS")
+                .parameterType("SYSTEM")
+                .valueType("ARRAY")
+                .validationRules(Map.of("type", "array", "min_items", 1, "rule", "email_domains"))
+                .defaultValue(List.of("frc.utn.edu.ar"))
+                .status("ACTIVE")
+                .createdBy("SYSTEM_SEED")
+                .createdAt(LocalDateTime.now(ZoneOffset.UTC))
+                .build());
+        return globalParameterRepository.saveAndFlush(GlobalParameter.builder()
+                .paramKey(INSTITUTIONAL_DOMAINS_KEY)
+                .name("Dominios de mail institucional")
+                .description("Dominios de mail aceptados en el auto-registro de usuarios")
+                .value(List.of("frc.utn.edu.ar"))
+                .status("CONFIRMED")
+                .valueType("ARRAY")
+                .consumers("T01")
+                .updatedBy("SYSTEM_SEED")
+                .updatedAt(LocalDateTime.now(ZoneOffset.UTC))
+                .build());
+    }
+
     private void resetSystemSettings() {
         systemSettingRepository.deleteAll();
         systemSettingRepository.flush();
@@ -632,7 +735,9 @@ class SystemSettingEndpointsIntegrationTest {
 
     private void clearSettingsOutbox() {
         List<OutboxMessage> stale = outboxMessageRepository.findAll().stream()
-                .filter(m -> "SYSTEM_SETTING_CHANGED".equals(m.getEventType()))
+                .filter(m -> "SYSTEM_SETTING_CHANGED".equals(m.getEventType())
+                        || (ParameterChangeRecorderImpl.EVENT_TYPE.equals(m.getEventType())
+                        && INSTITUTIONAL_DOMAINS_KEY.equals(m.getParamKey())))
                 .toList();
         outboxMessageRepository.deleteAll(stale);
     }

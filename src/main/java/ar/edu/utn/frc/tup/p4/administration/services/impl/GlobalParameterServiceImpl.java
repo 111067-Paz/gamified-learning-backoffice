@@ -110,9 +110,12 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Transactional
     public ParameterResponseDto update(String key, UpdateParameterRequestDto request, String idempotencyKey,
                                        String actorId) {
-        Optional<ParameterResponseDto> cached = idempotencyKeyGuard.findCached(idempotencyKey);
-        if (cached.isPresent()) {
-            return cached.get();
+        // Internal callers (system settings) send no Idempotency-Key and skip the cache.
+        if (idempotencyKey != null) {
+            Optional<ParameterResponseDto> cached = idempotencyKeyGuard.findCached(idempotencyKey);
+            if (cached.isPresent()) {
+                return cached.get();
+            }
         }
 
         GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
@@ -149,7 +152,9 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         publishAuditEvent(saved, previousValue, actorId);
 
         ParameterResponseDto response = parameterMapper.toDto(saved);
-        idempotencyKeyGuard.remember(idempotencyKey, key, response);
+        if (idempotencyKey != null) {
+            idempotencyKeyGuard.remember(idempotencyKey, key, response);
+        }
         return response;
     }
 
