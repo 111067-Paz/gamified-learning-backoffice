@@ -26,4 +26,12 @@ public interface ExportNameResolver {
      * @return the name, or empty when it is not known
      */
     Optional<String> courseName(String courseId);
+
+    /**
+     * Looks up the names of several courses in one call.
+     *
+     * @param courseIds identifiers of the courses
+     * @return the known names by identifier; an unknown course is absent
+     */
+    Map<String, String> courseNames(Collection<String> courseIds);
 }

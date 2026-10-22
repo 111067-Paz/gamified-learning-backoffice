@@ -42,8 +42,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -232,7 +230,7 @@ class CsatKpiExportServiceImplTest {
         // GIVEN
         when(csatKpiService.getPlatformKpis()).thenReturn(List.of(
                 hidden("ALL", true), hidden(COURSE_ID, true), hidden(OTHER_COURSE, false)));
-        lenient().when(nameResolver.courseName(anyString())).thenReturn(Optional.empty());
+        when(nameResolver.courseNames(List.of(COURSE_ID, OTHER_COURSE))).thenReturn(Map.of());
 
         // WHEN
         String text = textOf(format, service.exportPlatform(format).getContent());
@@ -251,8 +249,8 @@ class CsatKpiExportServiceImplTest {
         // GIVEN
         when(csatKpiService.getPlatformKpis()).thenReturn(List.of(
                 available("ALL"), available(OTHER_COURSE), available(COURSE_ID)));
-        when(nameResolver.courseName(OTHER_COURSE)).thenReturn(Optional.of("Base de Datos"));
-        when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.empty());
+        when(nameResolver.courseNames(List.of(OTHER_COURSE, COURSE_ID)))
+                .thenReturn(Map.of(OTHER_COURSE, "Base de Datos"));
 
         // WHEN
         ExportDownloadDto download = service.exportPlatform(ExportFormat.CSV);
@@ -264,6 +262,20 @@ class CsatKpiExportServiceImplTest {
         int numbered = csv.indexOf("Curso 2");
         assertTrue(consolidated >= 0 && consolidated < named && named < numbered, csv);
         assertEquals("export_csat_kpis_20261022_101500.csv", download.getFileName());
+    }
+
+    @Test
+    @DisplayName("exportPlatform with only the consolidated row looks up no course name")
+    void exportPlatform_onlyConsolidated_looksUpNoName() {
+        // GIVEN
+        when(csatKpiService.getPlatformKpis()).thenReturn(List.of(available("ALL")));
+
+        // WHEN
+        ExportDownloadDto download = service.exportPlatform(ExportFormat.CSV);
+
+        // THEN
+        assertTrue(download.getContent().length > 0);
+        verifyNoInteractions(nameResolver);
     }
 
     @Test

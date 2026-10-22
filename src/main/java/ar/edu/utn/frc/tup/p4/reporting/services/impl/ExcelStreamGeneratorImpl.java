@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExcelStreamGenerator;
 import lombok.NoArgsConstructor;
 import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.FillPatternType;
 import org.apache.poi.ss.usermodel.Font;
 import org.apache.poi.ss.usermodel.IndexedColors;
@@ -26,7 +27,7 @@ import java.util.regex.Pattern;
  * {@link ExcelStreamGenerator} backed by the Apache POI SXSSF streaming API.
  * A cell is a string cell, which Excel never evaluates as a formula, so a text
  * like {@code =1+1} needs no sanitizing here (CSV does). Only a plain number in
- * a numeric column becomes a numeric cell.
+ * a numeric column becomes a numeric cell, and an empty one a blank cell.
  */
 @Service
 @NoArgsConstructor
@@ -149,13 +150,23 @@ public class ExcelStreamGeneratorImpl implements ExcelStreamGenerator {
                                    final Set<Integer> numericColumns) {
         for (int i = 0; i < columnCount; i++) {
             final String value = i < row.size() ? row.get(i) : null;
-            final SXSSFCell cell = dataRow.createCell(i);
-            final OptionalDouble number = numericColumns.contains(i) ? numberOf(value) : OptionalDouble.empty();
-            if (number.isPresent()) {
-                cell.setCellValue(number.getAsDouble());
+            final boolean numeric = numericColumns.contains(i);
+            if (numeric && (value == null || value.isEmpty())) {
+                // A hidden value is a blank cell, not "" text: charts and
+                // ISBLANK see it as empty, never as 0.
+                dataRow.createCell(i, CellType.BLANK);
             } else {
-                cell.setCellValue(textOf(value));
+                writeCell(dataRow.createCell(i), value, numeric);
             }
+        }
+    }
+
+    private static void writeCell(final SXSSFCell cell, final String value, final boolean numeric) {
+        final OptionalDouble number = numeric ? numberOf(value) : OptionalDouble.empty();
+        if (number.isPresent()) {
+            cell.setCellValue(number.getAsDouble());
+        } else {
+            cell.setCellValue(textOf(value));
         }
     }
 

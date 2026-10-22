@@ -69,7 +69,6 @@ public final class ExportFileNames {
     /**
      * Builds the name of a CSAT KPI export: never the course id, only the
      * slug of its name, which is left out when there is none.
-     *
      * @param extension format extension, from its writer (csv, pdf, xlsx)
      * @param courseSlug fragment naming the course, or empty
      * @param timestamp generation moment, already formatted

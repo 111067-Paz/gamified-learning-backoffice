@@ -21,7 +21,6 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -80,13 +79,13 @@ public class CsatKpiExportServiceImpl implements CsatKpiExportService {
     public ExportDownloadDto exportPlatform(final ExportFormat format) {
         final ExportFileWriter writer = fileWriters.writerFor(format);
         final List<CsatKpiDto> kpis = loggingDenial(PLATFORM_SCOPE, format, csatKpiService::getPlatformKpis);
-        final Map<String, String> names = new HashMap<>();
-        for (CsatKpiDto kpi : kpis) {
-            final String courseId = kpi.getCourseId();
-            if (courseId != null && !TenantContext.ALL_COURSES.equals(courseId)) {
-                nameResolver.courseName(courseId).ifPresent(name -> names.put(courseId, name));
-            }
-        }
+        // One lookup for every course, not one call per row.
+        final List<String> courseIds = kpis.stream()
+                .map(CsatKpiDto::getCourseId)
+                .filter(courseId -> courseId != null && !TenantContext.ALL_COURSES.equals(courseId))
+                .distinct()
+                .toList();
+        final Map<String, String> names = courseIds.isEmpty() ? Map.of() : nameResolver.courseNames(courseIds);
         return build(writer, CsatKpiRows.forPlatform(kpis, names), "", PLATFORM_SCOPE);
     }
 

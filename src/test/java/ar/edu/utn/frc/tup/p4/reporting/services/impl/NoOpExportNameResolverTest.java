@@ -46,4 +46,14 @@ class NoOpExportNameResolverTest {
         // THEN
         assertEquals(Optional.empty(), name);
     }
+
+    @Test
+    @DisplayName("courseNames knows no course")
+    void courseNames_anyCourses_returnsNoNames() {
+        // GIVEN / WHEN
+        Map<String, String> names = resolver.courseNames(List.of("C-1", "C-2"));
+
+        // THEN
+        assertTrue(names.isEmpty());
+    }
 }
