@@ -1,4 +1,4 @@
--- V46: Accounting (T08) also consumes PAR-16 and PAR-17 (issue #239).
+-- V47: Accounting (T08) also consumes PAR-16 and PAR-17 (issue #239).
 --
 -- Accounting deletes its audit tables (`<table>_audit` and `audit_entries` of archived cohorts)
 -- when the academic retention expires: PAR-16 years after the course closes, with a warning to
