@@ -38,13 +38,13 @@ public class ManualAlertRequestDto {
     @NotBlank(message = "title is mandatory")
     @Size(max = ManualAlert.TITLE_MAX_LENGTH, message = "title must contain at most {max} characters")
     @Schema(description = "Title shown in the Backoffice alert list (students receive only the message)",
-            example = "Recuperatorio del parcial 1")
+            example = "Midterm 1 retake")
     private String title;
 
     /** Text every recipient receives as the notice body. */
     @NotBlank(message = "message is mandatory")
     @Size(max = ManualAlert.MESSAGE_MAX_LENGTH, message = "message must contain at most {max} characters")
-    @Schema(description = "Notice body each student receives", example = "El recuperatorio es el lunes 27 a las 18.")
+    @Schema(description = "Notice body each student receives", example = "The retake is on Monday 27 at 18:00.")
     private String message;
 
     /** Whether the whole course or the students in {@code studentIds} receive it. */

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -46,6 +47,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ManualAlertServiceImpl: manual alerts sent to students of one course (#11865)")
 class ManualAlertServiceImplTest {
@@ -301,8 +303,12 @@ class ManualAlertServiceImplTest {
         // GIVEN
         final ManualAlertRequestDto request = request(ManualAlertRecipients.ALL_COURSE, null);
 
-        // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> service.create(request, null));
+        // WHEN
+        final IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> service.create(request, null));
+
+        // THEN
+        assertEquals("The Idempotency-Key header is mandatory", exception.getMessage());
         verifyNoInteractions(reportScopeResolver);
     }
 
