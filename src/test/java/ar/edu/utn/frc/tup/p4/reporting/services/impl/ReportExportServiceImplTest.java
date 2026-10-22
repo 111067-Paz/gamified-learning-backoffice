@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -76,8 +77,17 @@ class ReportExportServiceImplTest {
                 asyncProcessor,
                 Optional.of(reportScopeResolver),
                 modelMapper,
-                new ExportAccessGuard()
+                new ExportAccessGuard(),
+                fileWriters()
         );
+    }
+
+    // The real writers: only their Content-Type is read here, the generators are never called.
+    private static ExportFileWriters fileWriters() {
+        return new ExportFileWriters(List.of(
+                new CsvFileWriter(new CsvStreamGeneratorImpl()),
+                new PdfFileWriter(new PdfStreamGeneratorImpl()),
+                new ExcelFileWriter(new ExcelStreamGeneratorImpl())));
     }
 
     @AfterEach
@@ -473,7 +483,8 @@ class ReportExportServiceImplTest {
         // GIVEN
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
-                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard());
+                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
+                fileWriters());
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
 
         // WHEN
@@ -489,7 +500,8 @@ class ReportExportServiceImplTest {
         // GIVEN
         setAuth(USER_ADMIN, "ROLE_ADMIN");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
-                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard());
+                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
+                fileWriters());
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -508,7 +520,8 @@ class ReportExportServiceImplTest {
         // GIVEN
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
-                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard());
+                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
+                fileWriters());
         ExportRequestDto request = ExportRequestDto.builder()
                 .exportType(ExportType.DYNAMIC_METRICS).courseId(COURSE_ID).build();
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));

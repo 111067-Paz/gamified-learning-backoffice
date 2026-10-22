@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
-import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -52,7 +51,7 @@ class ExportFileNamesTest {
     @DisplayName("fileName puts the type, the course fragment and the moment between underscores")
     void fileName_withCourseSlug_includesIt() {
         // GIVEN / WHEN
-        String name = ExportFileNames.fileName(ExportType.COHORT_SUMMARY, ExportFormat.CSV, "programacion-iv", TIMESTAMP);
+        String name = ExportFileNames.fileName(ExportType.COHORT_SUMMARY, "csv", "programacion-iv", TIMESTAMP);
 
         // THEN
         assertEquals("export_cohort_summary_programacion-iv_20261008_120000.csv", name);
@@ -62,7 +61,7 @@ class ExportFileNamesTest {
     @DisplayName("fileName with PDF format gives .pdf extension")
     void fileName_withPdfFormat_givesPdfExtension() {
         // GIVEN / WHEN
-        String name = ExportFileNames.fileName(ExportType.PARAMETERS_AUDIT, ExportFormat.PDF,
+        String name = ExportFileNames.fileName(ExportType.PARAMETERS_AUDIT, "pdf",
                 "", TIMESTAMP);
 
         // THEN
@@ -73,7 +72,7 @@ class ExportFileNamesTest {
     @DisplayName("fileName with XLSX format gives .xlsx extension")
     void fileName_withXlsxFormat_givesXlsxExtension() {
         // GIVEN / WHEN
-        String name = ExportFileNames.fileName(ExportType.STUDENTS_AT_RISK, ExportFormat.XLSX,
+        String name = ExportFileNames.fileName(ExportType.STUDENTS_AT_RISK, "xlsx",
                 "programacion-iv", TIMESTAMP);
 
         // THEN
@@ -85,7 +84,7 @@ class ExportFileNamesTest {
     @DisplayName("fileName leaves the course out when there is no fragment")
     void fileName_withoutCourseSlug_leavesItOut(String courseSlug) {
         // GIVEN / WHEN
-        String name = ExportFileNames.fileName(ExportType.DYNAMIC_METRICS, ExportFormat.CSV, courseSlug, TIMESTAMP);
+        String name = ExportFileNames.fileName(ExportType.DYNAMIC_METRICS, "csv", courseSlug, TIMESTAMP);
 
         // THEN
         assertEquals("export_dynamic_metrics_20261008_120000.csv", name);
