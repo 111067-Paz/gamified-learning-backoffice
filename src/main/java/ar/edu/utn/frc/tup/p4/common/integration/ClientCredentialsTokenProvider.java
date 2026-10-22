@@ -57,13 +57,21 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
      */
     @Override
     public String tokenFor(String audience, String scope) {
-        String key = audience + KEY_SEPARATOR + scope;
+        return tokenFor(audience, scope, null);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public String tokenFor(String audience, String scope, String onBehalfOf) {
+        String key = cacheKey(audience, scope, onBehalfOf);
         Instant now = clock.instant();
         CachedToken cached = cache.get(key);
         if (cached != null && now.isBefore(cached.renewAt())) {
             return cached.value();
         }
-        CachedToken fresh = requestToken(audience, scope, now);
+        CachedToken fresh = requestToken(audience, scope, onBehalfOf, now);
         cache.put(key, fresh);
         return fresh.value();
     }
@@ -73,7 +81,15 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
      */
     @Override
     public void invalidate(String audience, String scope) {
-        cache.remove(audience + KEY_SEPARATOR + scope);
+        invalidate(audience, scope, null);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public void invalidate(String audience, String scope, String onBehalfOf) {
+        cache.remove(cacheKey(audience, scope, onBehalfOf));
     }
 
     /**
@@ -89,10 +105,11 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
      *
      * @param audience service the token is issued for
      * @param scope operation the token allows
+     * @param onBehalfOf optional actor id included as a signed service-token claim
      * @param now instant of the request
      * @return the token and the instant to renew it
      */
-    private CachedToken requestToken(String audience, String scope, Instant now) {
+    private CachedToken requestToken(String audience, String scope, String onBehalfOf, Instant now) {
         if (!isProvisioned()) {
             throw new ServiceTokenException(HttpStatus.SERVICE_UNAVAILABLE,
                     "The Backoffice service client is not provisioned; no token for " + audience, null);
@@ -103,7 +120,7 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
                     .uri(properties.getTokenPath())
                     .contentType(MediaType.APPLICATION_JSON)
                     .accept(MediaType.APPLICATION_JSON)
-                    .body(tokenRequest(audience, scope))
+                    .body(tokenRequest(audience, scope, onBehalfOf))
                     .retrieve()
                     .body(String.class);
         } catch (RestClientResponseException rejected) {
@@ -124,20 +141,28 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
      *
      * @param audience service the token is issued for
      * @param scope operation the token allows
+     * @param onBehalfOf optional actor id included as a signed service-token claim
      * @return the JSON body
      */
-    private String tokenRequest(String audience, String scope) {
+    private String tokenRequest(String audience, String scope, String onBehalfOf) {
         Map<String, String> body = new LinkedHashMap<>();
         body.put("client_id", properties.getClientId());
         body.put("client_secret", properties.getClientSecret());
         body.put("grant_type", GRANT_TYPE);
         body.put("scope", scope);
         body.put("audience", audience);
+        if (onBehalfOf != null && !onBehalfOf.isBlank()) {
+            body.put("on_behalf_of", onBehalfOf);
+        }
         try {
             return objectMapper.writeValueAsString(body);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Cannot serialize the token request", e);
         }
+    }
+
+    private static String cacheKey(String audience, String scope, String onBehalfOf) {
+        return audience + KEY_SEPARATOR + scope + KEY_SEPARATOR + (onBehalfOf == null ? "" : onBehalfOf);
     }
 
     /**

@@ -12,14 +12,15 @@ import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * End-to-end tests of the delegated user (contract C1): the id of the ADMIN who
- * calls a facade reaches llm-service as X-Delegated-User, through security, the
+ * End-to-end tests of the delegated actor: the id of the ADMIN who calls a
+ * facade reaches Users as the signed on_behalf_of claim, through security, the
  * controller, the service and the real T07 client.
  */
 class LlmDelegatedUserWireMockIntegrationTest extends T07WireMockIntegrationTestBase {
@@ -40,9 +41,10 @@ class LlmDelegatedUserWireMockIntegrationTest extends T07WireMockIntegrationTest
     }
 
     @Test
-    @DisplayName("A read of the ADMIN reaches T07 with its id as X-Delegated-User")
-    void getProfile_adminWithUserId_sendsItAsDelegatedUser() throws Exception {
+    @DisplayName("A read of the ADMIN requests a T07 token with its signed actor claim")
+    void getProfile_adminWithUserId_requestsActorToken() throws Exception {
         // GIVEN
+        clearDelegatedTokenCache(ADMIN_ID, INSTITUTIONAL_SCOPE);
         GATEWAY.stubFor(get(urlEqualTo(T07_PROFILE_URL)).willReturn(okJson("{}")));
 
         // WHEN
@@ -51,13 +53,16 @@ class LlmDelegatedUserWireMockIntegrationTest extends T07WireMockIntegrationTest
 
         // THEN
         GATEWAY.verify(getRequestedFor(urlEqualTo(T07_PROFILE_URL))
-                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
+                .withoutHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER));
+        GATEWAY.verify(postRequestedFor(urlEqualTo(TOKEN_URL))
+                .withRequestBody(matchingJsonPath("$.on_behalf_of", equalTo(ADMIN_ID))));
     }
 
     @Test
-    @DisplayName("A write of the ADMIN reaches T07 with its id as X-Delegated-User")
-    void startRun_adminWithUserId_sendsItAsDelegatedUser() throws Exception {
+    @DisplayName("A write of the ADMIN requests a T07 token with its signed actor claim")
+    void startRun_adminWithUserId_requestsActorToken() throws Exception {
         // GIVEN
+        clearDelegatedTokenCache(ADMIN_ID, INSTITUTIONAL_SCOPE);
         GATEWAY.stubFor(post(urlEqualTo(T07_RUNS_URL))
                 .willReturn(aResponse().withStatus(202).withHeader("Content-Type", "application/json")
                         .withBody("{\"id\":\"run-1\",\"state\":\"QUEUED\"}")));
@@ -68,7 +73,9 @@ class LlmDelegatedUserWireMockIntegrationTest extends T07WireMockIntegrationTest
 
         // THEN
         GATEWAY.verify(postRequestedFor(urlEqualTo(T07_RUNS_URL))
-                .withHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER, equalTo(ADMIN_ID)));
+                .withoutHeader(DelegatedUserInterceptor.HEADER_DELEGATED_USER));
+        GATEWAY.verify(postRequestedFor(urlEqualTo(TOKEN_URL))
+                .withRequestBody(matchingJsonPath("$.on_behalf_of", equalTo(ADMIN_ID))));
     }
 
     @Test
