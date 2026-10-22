@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.p4.administration.controllers.llm.provider;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderSummaryDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
+import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -10,12 +13,8 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -32,6 +31,7 @@ public class LlmProviderControllerSecurityTest {
 
     @Configuration
     @EnableMethodSecurity
+    @Import(AuthzSecurityTestConfiguration.class)
     static class TestConfig {
 
         @Bean
@@ -53,7 +53,7 @@ public class LlmProviderControllerSecurityTest {
 
     @AfterEach
     public void tearDown() {
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
         Mockito.reset(providerService);
     }
 
@@ -61,11 +61,7 @@ public class LlmProviderControllerSecurityTest {
     @DisplayName("Admin role can invoke listProviders")
     public void listProviders_whenRoleIsAdmin_shouldSucceed() {
         // GIVEN
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(
-                        "admin-user", "N/A", List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))
-                )
-        );
+        GatewayIdentityTestSupport.authenticateWith("ROLE_ADMIN");
         when(providerService.getProviders()).thenReturn(List.of());
 
         // WHEN & THEN
@@ -77,14 +73,10 @@ public class LlmProviderControllerSecurityTest {
     @DisplayName("Professor role is denied access to listProviders")
     public void listProviders_whenRoleIsProfessor_shouldThrowAccessDenied() {
         // GIVEN
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(
-                        "prof-user", "N/A", List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR"))
-                )
-        );
+        GatewayIdentityTestSupport.authenticateWith("ROLE_PROFESSOR");
 
         // WHEN & THEN
-        assertThrows(AccessDeniedException.class, () -> controller.listProviders());
+        assertThrows(PermissionDeniedException.class, () -> controller.listProviders());
         verifyNoInteractions(providerService);
     }
 
@@ -92,14 +84,10 @@ public class LlmProviderControllerSecurityTest {
     @DisplayName("Student role is denied access to listProviders")
     public void listProviders_whenRoleIsStudent_shouldThrowAccessDenied() {
         // GIVEN
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(
-                        "student-user", "N/A", List.of(new SimpleGrantedAuthority("ROLE_STUDENT"))
-                )
-        );
+        GatewayIdentityTestSupport.authenticateWith("ROLE_STUDENT");
 
         // WHEN & THEN
-        assertThrows(AccessDeniedException.class, () -> controller.listProviders());
+        assertThrows(PermissionDeniedException.class, () -> controller.listProviders());
         verifyNoInteractions(providerService);
     }
 
@@ -109,7 +97,7 @@ public class LlmProviderControllerSecurityTest {
         // GIVEN: empty context
 
         // WHEN & THEN
-        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> controller.listProviders());
+        assertThrows(PermissionDeniedException.class, () -> controller.listProviders());
         verifyNoInteractions(providerService);
     }
 }

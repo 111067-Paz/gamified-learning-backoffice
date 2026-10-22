@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.contracts.ReadContractResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.contracts.ReadContractService;
+import org.springframework.security.access.prepost.PreAuthorize;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -50,6 +51,7 @@ public class ReadContractController {
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize("!hasRole('MS')")
     @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN"})
     @GetMapping("/contracts")
     public List<ReadContractResponseDto> findAll() {

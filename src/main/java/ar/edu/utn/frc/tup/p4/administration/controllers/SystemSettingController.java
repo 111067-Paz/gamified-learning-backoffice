@@ -108,6 +108,7 @@ public class SystemSettingController {
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize("!hasRole('MS')")
     @RequirePermission(value = BackofficePermissions.SETTINGS_WRITE, legacyRoles = {"ADMIN"})
     @PutMapping("/{key}")
     public SystemSettingResponseDto update(

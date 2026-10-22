@@ -55,6 +55,7 @@ public class ParameterDefinitionController {
     })
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("!hasRole('MS')")
     @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     public ParameterDefinitionResponseDto createDefinition(
             @Valid @RequestBody ParameterDefinitionRequestDto request,

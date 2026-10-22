@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +32,7 @@ public class LlmCalibrationProfileController {
      *         having a profile yet is a valid state, not an error.
      */
     @GetMapping("/golden-set/profile")
+    @PreAuthorize("!hasRole('MS')")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> getProfile() {
         return calibrationService.getInstitutionalProfile()

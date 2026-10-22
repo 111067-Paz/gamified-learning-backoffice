@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
+import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -13,11 +16,8 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import java.util.List;
@@ -44,6 +44,7 @@ class AlertControllerSecurityTest {
      */
     @Configuration
     @EnableMethodSecurity
+    @Import(AuthzSecurityTestConfiguration.class)
     static class TestConfig {
 
         @Bean
@@ -70,13 +71,11 @@ class AlertControllerSecurityTest {
 
     @AfterEach
     void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
     }
 
     private void authenticateAs(final String role) {
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(
-                        "test-admin", null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        GatewayIdentityTestSupport.authenticateWith("ROLE_" + role);
     }
 
     @Test
@@ -110,7 +109,7 @@ class AlertControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("getAlerts: STUDENT is rejected with AccessDeniedException")
+    @DisplayName("getAlerts: STUDENT is rejected with PermissionDeniedException")
     void getAlerts_student_isDenied() {
         // GIVEN
         authenticateAs("STUDENT");
@@ -120,7 +119,7 @@ class AlertControllerSecurityTest {
                 () -> controller.getAlerts(AlertStatus.ACTIVE, "CS-101");
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertEvaluatorService);
     }
 
@@ -140,7 +139,7 @@ class AlertControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("evaluateThresholds: PROFESSOR is rejected with AccessDeniedException")
+    @DisplayName("evaluateThresholds: PROFESSOR is rejected with PermissionDeniedException")
     void evaluateThresholds_professor_isDenied() {
         // GIVEN
         authenticateAs("PROFESSOR");
@@ -150,7 +149,7 @@ class AlertControllerSecurityTest {
                 () -> controller.evaluateThresholds();
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertEvaluatorService);
     }
 
@@ -171,7 +170,7 @@ class AlertControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("resolveAlert: PROFESSOR is rejected with AccessDeniedException")
+    @DisplayName("resolveAlert: PROFESSOR is rejected with PermissionDeniedException")
     void resolveAlert_professor_isDenied() {
         // GIVEN
         authenticateAs("PROFESSOR");
@@ -182,12 +181,12 @@ class AlertControllerSecurityTest {
                 () -> controller.resolveAlert(alertId);
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertEvaluatorService);
     }
 
     @Test
-    @DisplayName("resolveAlert: STUDENT is rejected with AccessDeniedException")
+    @DisplayName("resolveAlert: STUDENT is rejected with PermissionDeniedException")
     void resolveAlert_student_isDenied() {
         // GIVEN
         authenticateAs("STUDENT");
@@ -198,7 +197,7 @@ class AlertControllerSecurityTest {
                 () -> controller.resolveAlert(alertId);
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertEvaluatorService);
     }
 
@@ -206,7 +205,7 @@ class AlertControllerSecurityTest {
     @DisplayName("resolveAlert: anonymous caller is rejected")
     void resolveAlert_anonymous_isDenied() {
         // GIVEN
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
         final UUID alertId = UUID.randomUUID();
 
         // WHEN
@@ -253,7 +252,7 @@ class AlertControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("notifyAlert: STUDENT is rejected with AccessDeniedException")
+    @DisplayName("notifyAlert: STUDENT is rejected with PermissionDeniedException")
     void notifyAlert_student_isDenied() {
         // GIVEN
         authenticateAs("STUDENT");
@@ -263,7 +262,7 @@ class AlertControllerSecurityTest {
         final Executable action = () -> controller.notifyAlert(alertId, null);
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertEvaluatorService);
     }
 
@@ -271,7 +270,7 @@ class AlertControllerSecurityTest {
     @DisplayName("notifyAlert: anonymous caller is rejected")
     void notifyAlert_anonymous_isDenied() {
         // GIVEN
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
         final UUID alertId = UUID.randomUUID();
 
         // WHEN

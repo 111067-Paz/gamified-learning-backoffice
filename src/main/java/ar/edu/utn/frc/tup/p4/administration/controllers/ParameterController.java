@@ -150,6 +150,7 @@ public class ParameterController {
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize("!hasRole('MS')")
     @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     @PutMapping("/{key}")
     public ParameterResponseDto update(
@@ -188,6 +189,7 @@ public class ParameterController {
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize("!hasRole('MS')")
     @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     @GetMapping("/{key}/history")
     public List<ParameterHistoryResponseDto> findHistoryByKey(
