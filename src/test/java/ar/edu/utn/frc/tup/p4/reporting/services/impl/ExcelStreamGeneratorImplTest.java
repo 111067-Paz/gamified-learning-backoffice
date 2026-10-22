@@ -14,6 +14,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -142,5 +143,84 @@ class ExcelStreamGeneratorImplTest {
         // THEN
         byte[] bytes = baos.toByteArray();
         assertTrue(bytes.length > 0);
+    }
+
+    @Test
+    @DisplayName("generateExcelBytes stores the plain numbers of a numeric column as numeric cells")
+    void generateExcelBytes_numericColumn_storesPlainNumbersAsNumbers() throws IOException {
+        // GIVEN
+        List<String> headers = List.of("Name", "Pct", "Count");
+        List<List<String>> rows = List.of(List.of("A", "82.6", "0"), List.of("B", "-1.5", "42"));
+
+        // WHEN
+        byte[] bytes = generator.generateExcelBytes(headers, rows, Set.of(1, 2));
+
+        // THEN
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            XSSFSheet sheet = workbook.getSheetAt(0);
+            assertEquals(CellType.STRING, sheet.getRow(1).getCell(0).getCellType());
+            assertEquals(CellType.NUMERIC, sheet.getRow(1).getCell(1).getCellType());
+            assertEquals(82.6, sheet.getRow(1).getCell(1).getNumericCellValue());
+            assertEquals(0.0, sheet.getRow(1).getCell(2).getNumericCellValue());
+            assertEquals(-1.5, sheet.getRow(2).getCell(1).getNumericCellValue());
+            assertEquals(42.0, sheet.getRow(2).getCell(2).getNumericCellValue());
+        }
+    }
+
+    @Test
+    @DisplayName("generateExcelBytes keeps text, formulas, leading zeros and long numbers of a numeric column as text")
+    void generateExcelBytes_numericColumnWithNonNumbers_keepsThemAsText() throws IOException {
+        // GIVEN
+        List<String> values = List.of("=1+1", "-2+3", "+5", "007", "1,5", "12345678901234567");
+        List<List<String>> rows = values.stream().map(List::of).toList();
+
+        // WHEN
+        byte[] bytes = generator.generateExcelBytes(List.of("Col"), rows, Set.of(0));
+
+        // THEN
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            for (int i = 0; i < values.size(); i++) {
+                Cell cell = workbook.getSheetAt(0).getRow(i + 1).getCell(0);
+                assertEquals(CellType.STRING, cell.getCellType(), "row " + i);
+                assertEquals(values.get(i), cell.getStringCellValue());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("generateExcelBytes keeps a number outside the numeric columns as text")
+    void generateExcelBytes_numberOutsideNumericColumns_staysText() throws IOException {
+        // GIVEN
+        List<List<String>> rows = List.of(List.of("42", "42"));
+
+        // WHEN
+        byte[] bytes = generator.generateExcelBytes(List.of("Text", "Number"), rows, Set.of(1));
+
+        // THEN
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            XSSFRow row = workbook.getSheetAt(0).getRow(1);
+            assertEquals(CellType.STRING, row.getCell(0).getCellType());
+            assertEquals(CellType.NUMERIC, row.getCell(1).getCellType());
+        }
+    }
+
+    @Test
+    @DisplayName("generateExcelBytes without numeric columns writes every cell as text, as before")
+    void generateExcelBytes_withoutNumericColumns_writesEveryCellAsText() throws IOException {
+        // GIVEN
+        List<List<String>> rows = List.of(List.of("42", "82.6"));
+
+        // WHEN
+        byte[] withEmptySet = generator.generateExcelBytes(List.of("A", "B"), rows, Set.of());
+        byte[] withNullSet = generator.generateExcelBytes(List.of("A", "B"), rows, null);
+
+        // THEN
+        for (byte[] bytes : List.of(withEmptySet, withNullSet)) {
+            try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+                XSSFRow row = workbook.getSheetAt(0).getRow(1);
+                assertEquals(CellType.STRING, row.getCell(0).getCellType());
+                assertEquals(CellType.STRING, row.getCell(1).getCellType());
+            }
+        }
     }
 }
