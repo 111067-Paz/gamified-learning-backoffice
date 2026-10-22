@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.junit.jupiter.api.DisplayName;
@@ -72,6 +73,7 @@ class SnakeCaseContractTest {
             // Internal in-memory values, never serialized to the wire.
             CohortRosterDto.class,
             ExportDownloadDto.class,
+            ExportTable.class,
             OutboxEventRequestDto.class);
 
     /** Floor of scanned classes: well below the real count, far above zero. */

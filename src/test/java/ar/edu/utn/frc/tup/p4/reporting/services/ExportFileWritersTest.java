@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -106,6 +107,27 @@ class ExportFileWritersTest {
         // WHEN / THEN
         assertThrows(IllegalArgumentException.class, () -> csvOnly.writerFor(ExportFormat.XLSX));
         assertThrows(IllegalArgumentException.class, () -> csvOnly.writerFor(null));
+    }
+
+    @Test
+    @DisplayName("The startup check passes when every format has a writer")
+    void requireEveryFormat_everyWriter_passes() {
+        // GIVEN / WHEN / THEN
+        assertDoesNotThrow(() -> writers.requireEveryFormat());
+    }
+
+    @Test
+    @DisplayName("The startup check names the formats left without a writer")
+    void requireEveryFormat_formatsWithoutWriter_throwsIllegalState() {
+        // GIVEN
+        ExportFileWriters csvOnly = new ExportFileWriters(List.of(new CsvFileWriter(new CsvStreamGeneratorImpl())));
+
+        // WHEN
+        IllegalStateException error = assertThrows(IllegalStateException.class, csvOnly::requireEveryFormat);
+
+        // THEN
+        assertTrue(error.getMessage().contains("PDF"));
+        assertTrue(error.getMessage().contains("XLSX"));
     }
 
     @Test

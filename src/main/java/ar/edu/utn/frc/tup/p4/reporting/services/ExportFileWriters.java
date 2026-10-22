@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
+import jakarta.annotation.PostConstruct;
 import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
@@ -36,6 +37,22 @@ public class ExportFileWriters {
             }
         }
         this.byFormat = Collections.unmodifiableMap(indexed);
+    }
+
+    /**
+     * Stops the application at startup when a format of the enum has no
+     * writer, instead of failing later when a job of that format runs.
+     *
+     * @throws IllegalStateException naming the formats without a writer
+     */
+    @PostConstruct
+    public void requireEveryFormat() {
+        final List<ExportFormat> missing = Arrays.stream(ExportFormat.values())
+                .filter(format -> !byFormat.containsKey(format))
+                .toList();
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException("No export file writer for formats " + missing);
+        }
     }
 
     /**
