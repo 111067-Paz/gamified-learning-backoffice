@@ -373,12 +373,8 @@ class GlobalParameterServiceImplTest {
     void update_nullIdempotencyKey_savesWithoutCache() {
         // GIVEN an internal caller (system settings) that has no Idempotency-Key header
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Internal").build();
-        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> {
-            GlobalParameter gp = invocation.getArgument(0);
-            gp.setVersion(gp.getVersion() + 1);
-            return gp;
-        });
+        when(globalParameterRepository.findDefinitionForUpdate("PAR-13"))
+                .thenReturn(Optional.of(sampleParameter));
 
         // WHEN
         ParameterResponseDto result = globalParameterService.update("PAR-13", request, null, "admin-1");
@@ -386,8 +382,9 @@ class GlobalParameterServiceImplTest {
         // THEN
         assertEquals(5, result.getValue());
         assertEquals(2, result.getVersion());
-        verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
-        verify(parameterChangeRecorder).record(sampleParameter, 3);
+        verify(organizationParameterHistoryRepository).save(any(OrganizationParameterHistory.class));
+        verify(parameterChangeRecorder).record(any(GlobalParameter.class), eq(3), eq(ORGANIZATION_ID));
+        verify(globalParameterRepository, never()).save(any());
         verifyNoInteractions(idempotencyKeyGuard);
     }
 

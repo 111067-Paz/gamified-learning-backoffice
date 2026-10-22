@@ -400,7 +400,7 @@ class SystemSettingServiceImplTest {
     @DisplayName("update of a missing key answers not found naming the system setting")
     void update_missingKey_throwsNotFound() {
         // GIVEN
-        when(repository.findById("SYS-99")).thenReturn(Optional.empty());
+        when(repository.findForUpdate("SYS-99")).thenReturn(Optional.empty());
 
         // WHEN
         ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
@@ -417,7 +417,7 @@ class SystemSettingServiceImplTest {
     void update_invalidValue_throwsAndKeepsValue() {
         // GIVEN
         SystemSetting current = setting("SYS-01", "es", SystemSetting.TYPE_TEXT);
-        when(repository.findById("SYS-01")).thenReturn(Optional.of(current));
+        when(repository.findForUpdate("SYS-01")).thenReturn(Optional.of(current));
 
         // WHEN
         InvalidParameterValueException ex = assertThrows(InvalidParameterValueException.class,

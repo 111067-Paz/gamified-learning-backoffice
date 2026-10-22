@@ -116,12 +116,12 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     public SystemSettingResponseDto update(String key, Object value, String actorId) {
         UUID organizationId = OrganizationContext.requireOrganizationId();
         String actor = requireActor(actorId);
-        String stored = SystemSettingRules.toStoredValue(key, value);
         if (SystemSettingRules.INSTITUTIONAL_DOMAIN.equals(key)) {
-            return updateInstitutionalDomains(stored, actor);
+            return updateInstitutionalDomains(SystemSettingRules.toStoredValue(key, value), actor);
         }
         SystemSetting setting = systemSettingRepository.findForUpdate(key)
                 .orElseThrow(() -> new ResourceNotFoundException("System setting not found with key: " + key));
+        String stored = SystemSettingRules.toStoredValue(key, value);
         OrganizationSystemSetting override = organizationSystemSettingRepository
                 .findForUpdate(organizationId, key).orElse(null);
         String previousStored = override == null ? setting.getValue() : override.getValue();

@@ -3,11 +3,17 @@ package ar.edu.utn.frc.tup.p4.administration.controllers;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationSystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationSystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
@@ -24,6 +30,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.TestConstructor.AutowireMode;
 import org.springframework.test.web.servlet.MockMvc;
@@ -33,6 +40,8 @@ import java.util.UUID;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -71,6 +80,7 @@ class SystemSettingEndpointsIntegrationTest {
     private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
     private static final String UNAUTHORIZED_MESSAGE = "Missing or invalid credentials";
     private static final String DEFAULT_LIMITS_JSON = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
+    private static final UUID TEST_ORGANIZATION_ID = UUID.fromString("10000000-0000-4000-8000-000000000001");
 
     private final WebApplicationContext webApplicationContext;
     private final SystemSettingRepository systemSettingRepository;
@@ -78,6 +88,9 @@ class SystemSettingEndpointsIntegrationTest {
     private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
     private final ParameterDefinitionRepository parameterDefinitionRepository;
     private final OutboxMessageRepository outboxMessageRepository;
+    private final OrganizationSystemSettingRepository organizationSystemSettingRepository;
+    private final OrganizationParameterRepository organizationParameterRepository;
+    private final OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
     private final SystemSettingService systemSettingService;
     private final ObjectMapper objectMapper;
 
@@ -92,6 +105,9 @@ class SystemSettingEndpointsIntegrationTest {
                                          GlobalParameterHistoryRepository globalParameterHistoryRepository,
                                          ParameterDefinitionRepository parameterDefinitionRepository,
                                          OutboxMessageRepository outboxMessageRepository,
+                                         OrganizationSystemSettingRepository organizationSystemSettingRepository,
+                                         OrganizationParameterRepository organizationParameterRepository,
+                                         OrganizationParameterHistoryRepository organizationParameterHistoryRepository,
                                          SystemSettingService systemSettingService,
                                          ObjectMapper objectMapper) {
         this.webApplicationContext = webApplicationContext;
@@ -100,6 +116,9 @@ class SystemSettingEndpointsIntegrationTest {
         this.globalParameterHistoryRepository = globalParameterHistoryRepository;
         this.parameterDefinitionRepository = parameterDefinitionRepository;
         this.outboxMessageRepository = outboxMessageRepository;
+        this.organizationSystemSettingRepository = organizationSystemSettingRepository;
+        this.organizationParameterRepository = organizationParameterRepository;
+        this.organizationParameterHistoryRepository = organizationParameterHistoryRepository;
         this.systemSettingService = systemSettingService;
         this.objectMapper = objectMapper;
     }
@@ -110,6 +129,7 @@ class SystemSettingEndpointsIntegrationTest {
                 .apply(springSecurity())
                 .build();
         // H2 runs without Flyway, so PAR-26 does not exist: this test owns the row from start to end
+        clearOrganizationOverrides();
         removeInstitutionalDomains();
         seedInstitutionalDomains();
         // read back from the database: jsonPath compares the class too, and List.of is not what Jackson parses
@@ -123,10 +143,12 @@ class SystemSettingEndpointsIntegrationTest {
         // The PUT goes through GlobalParameterServiceImpl: besides the value it bumps the version,
         // writes a history row and queues a PARAMETER_CHANGED outbox row. Delete the row and its
         // traces together, so no version is left without its history.
+        clearOrganizationOverrides();
         removeInstitutionalDomains();
         clearSettingsOutbox();
         systemSettingRepository.deleteAll();
         systemSettingRepository.flush();
+        RequestContextHolder.resetRequestAttributes();
     }
 
     @Test
@@ -217,7 +239,8 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.value").value("en"))
                 .andExpect(jsonPath("$.version").value(initialVersion + 1));
 
-        SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
+        OrganizationSystemSetting stored = organizationSystemSettingRepository
+                .findByOrganizationIdAndSettingKey(TEST_ORGANIZATION_ID, "SYS-01").orElseThrow();
         assertEquals("en", stored.getValue());
         assertEquals(initialVersion + 1, stored.getVersion());
         assertEquals("306f8820-5530-546e-8682-d16f97b7d246", stored.getUpdatedBy());
@@ -259,7 +282,11 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.value.default_days").value(45))
                 .andExpect(jsonPath("$.value.max_days").value(120));
 
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Organization-Id", TEST_ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         ReportLimits limits = systemSettingService.findReportLimits();
+        RequestContextHolder.resetRequestAttributes();
         assertEquals(10, limits.minDays());
         assertEquals(45, limits.defaultDays());
         assertEquals(120, limits.maxDays());
@@ -291,12 +318,14 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.value[0]").value("frc.utn.edu.ar"))
                 .andExpect(jsonPath("$.value[1]").value("gmail.com"))
                 .andExpect(jsonPath("$.value[2]").value("nueva.edu.ar"));
-        // AND PAR-26 holds them, so the next GET and the registration check agree
-        GlobalParameter par26 = institutionalDomainsParameter();
+        // AND this organization's PAR-26 override holds them; the global default stays untouched.
+        OrganizationParameter par26 = organizationParameterRepository
+                .findByOrganizationIdAndParamKey(TEST_ORGANIZATION_ID, INSTITUTIONAL_DOMAINS_KEY).orElseThrow();
         assertEquals(List.of("frc.utn.edu.ar", "gmail.com", "nueva.edu.ar"), par26.getValue());
         assertEquals(initialVersion + 1, par26.getVersion());
+        assertEquals(initialVersion, institutionalDomainsParameter().getVersion());
         assertEquals(staleRowVersion, systemSettingRepository.findById("SYS-06").orElseThrow().getVersion());
-        mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "admin-it"))
+        mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246"))
                 .andExpect(jsonPath("$[5].value[2]").value("nueva.edu.ar"));
     }
 
@@ -307,7 +336,7 @@ class SystemSettingEndpointsIntegrationTest {
         int initialVersion = institutionalDomainsParameter().getVersion();
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "admin-it")
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246")
                 .content("{\"value\": [\"not a domain\"]}"));
 
         // THEN
@@ -631,6 +660,7 @@ class SystemSettingEndpointsIntegrationTest {
                                                         String userId) {
         return builder
                 .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Organization-Id", TEST_ORGANIZATION_ID.toString())
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
                 .header("X-User-Roles", role);
@@ -639,6 +669,7 @@ class SystemSettingEndpointsIntegrationTest {
     private static MockHttpServletRequestBuilder asService(MockHttpServletRequestBuilder builder) {
         return builder
                 .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Organization-Id", TEST_ORGANIZATION_ID.toString())
                 .header("X-Principal-Type", "service")
                 .header("X-Service-Id", "challenge-service")
                 .header("X-Service-Scopes", "MS");
@@ -646,6 +677,20 @@ class SystemSettingEndpointsIntegrationTest {
 
     private GlobalParameter institutionalDomainsParameter() {
         return globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY).orElseThrow();
+    }
+
+    private void clearOrganizationOverrides() {
+        List<OrganizationParameterHistory> histories = organizationParameterHistoryRepository.findAll().stream()
+                .filter(history -> TEST_ORGANIZATION_ID.equals(history.getOrganizationId()))
+                .toList();
+        organizationParameterHistoryRepository.deleteAll(histories);
+        organizationParameterHistoryRepository.flush();
+        organizationParameterRepository.deleteAll(
+                organizationParameterRepository.findAllByOrganizationId(TEST_ORGANIZATION_ID));
+        organizationParameterRepository.flush();
+        organizationSystemSettingRepository.deleteAll(
+                organizationSystemSettingRepository.findAllByOrganizationId(TEST_ORGANIZATION_ID));
+        organizationSystemSettingRepository.flush();
     }
 
     private void removeInstitutionalDomains() {
