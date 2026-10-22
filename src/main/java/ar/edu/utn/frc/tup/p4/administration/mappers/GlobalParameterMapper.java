@@ -74,7 +74,13 @@ public class GlobalParameterMapper {
                 .build();
     }
 
-    /** Maps an organization-owned parameter history row and its previous value. */
+    /**
+     * Maps an organization-owned parameter history row and its previous value.
+     *
+     * @param history organization-specific history row
+     * @param previousValue value recorded by the preceding version, or null
+     * @return parameter history response DTO, or null when the entity is null
+     */
     public ParameterHistoryResponseDto toHistoryDto(
             OrganizationParameterHistory history, Object previousValue) {
         if (history == null) {

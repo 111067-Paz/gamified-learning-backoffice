@@ -24,7 +24,12 @@ public interface SystemSettingRepository extends JpaRepository<SystemSetting, St
      */
     List<SystemSetting> findAllByOrderBySettingKeyAsc();
 
-    /** Locks a catalog row while creating the first organization override. */
+    /**
+     * Locks a catalog row while creating the first organization override.
+     *
+     * @param settingKey setting key to lock
+     * @return the locked setting, if it exists
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT setting FROM SystemSetting setting WHERE setting.settingKey = :settingKey")
     Optional<SystemSetting> findForUpdate(@Param("settingKey") String settingKey);

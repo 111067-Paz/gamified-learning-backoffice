@@ -40,6 +40,9 @@ import java.util.UUID;
 @Tag(name = "Alert Thresholds", description = "CRUD management of organization-scoped alert thresholds (ADMIN only)")
 public class AlertThresholdController {
 
+    /** Legacy administrator role used by the authorization advisor. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
     /** HTTP 200 status code string. */
     private static final String STATUS_OK = "200";
     /** HTTP 201 status code string. */
@@ -77,7 +80,7 @@ public class AlertThresholdController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<AlertThresholdResponseDto> createThreshold(
             @Valid @RequestBody final AlertThresholdRequestDto request) {
         final AlertThresholdResponseDto response = alertThresholdService.createThreshold(request);
@@ -100,7 +103,7 @@ public class AlertThresholdController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public List<AlertThresholdResponseDto> getThresholds(
             @RequestParam(value = "courseId", required = false) final String courseId) {
         return alertThresholdService.getThresholds(courseId);
@@ -123,7 +126,7 @@ public class AlertThresholdController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/{id}")
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public AlertThresholdResponseDto getThresholdById(@PathVariable final UUID id) {
         return alertThresholdService.getThresholdById(id);
     }
@@ -148,7 +151,7 @@ public class AlertThresholdController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PutMapping("/{id}")
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public AlertThresholdResponseDto updateThreshold(
             @PathVariable final UUID id,
             @Valid @RequestBody final AlertThresholdRequestDto request) {
@@ -171,7 +174,7 @@ public class AlertThresholdController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @DeleteMapping("/{id}")
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<Void> deleteThreshold(@PathVariable final UUID id) {
         alertThresholdService.deleteThreshold(id);
         return ResponseEntity.noContent().build();

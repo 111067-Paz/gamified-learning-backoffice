@@ -100,12 +100,10 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
         return properties.isProvisioned();
     }
 
-    /**
-     * Asks the identity service for a new token.
-     *
-     * @param audience service the token is issued for
+    /** Asks the identity service for a new token.
+     * @param audience peer service
      * @param scope operation the token allows
-     * @param onBehalfOf optional actor id included as a signed service-token claim
+     * @param onBehalfOf optional signed actor id
      * @param now instant of the request
      * @return the token and the instant to renew it
      */
@@ -135,13 +133,10 @@ public class ClientCredentialsTokenProvider implements ServiceTokenProvider {
         return readToken(response, audience, now);
     }
 
-    /**
-     * Serializes the client_credentials request body in snake_case, the wire
-     * format users-service 2.x requires.
-     *
-     * @param audience service the token is issued for
+    /** Serializes a client_credentials request in the users-service wire format.
+     * @param audience peer service
      * @param scope operation the token allows
-     * @param onBehalfOf optional actor id included as a signed service-token claim
+     * @param onBehalfOf optional signed actor id
      * @return the JSON body
      */
     private String tokenRequest(String audience, String scope, String onBehalfOf) {

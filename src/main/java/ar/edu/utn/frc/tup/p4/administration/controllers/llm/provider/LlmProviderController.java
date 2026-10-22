@@ -43,6 +43,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class LlmProviderController {
 
+    /** Legacy role permitted to manage LLM providers. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
     /** OpenAPI description for not found response. */
     private static final String NOT_FOUND_DESC = "Credential not found";
 
@@ -78,7 +81,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/providers")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<List<ProviderSummaryDto>> listProviders() {
         List<ProviderSummaryDto> providers = providerService.getProviders();
         return ResponseEntity.ok(providers);
@@ -112,7 +115,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/provider-credentials")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<List<ProviderCredentialSummaryDto>> listCredentials() {
         List<ProviderCredentialSummaryDto> credentials = providerService.getCredentials();
         return ResponseEntity.ok(credentials);
@@ -153,7 +156,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/provider-credentials")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<ProviderCredentialSummaryDto> createCredential(
             @Valid @RequestBody CreateProviderCredentialRequestDto request) {
         ProviderCredentialSummaryDto created = providerService.createCredential(request);
@@ -193,7 +196,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @DeleteMapping("/provider-credentials/{credentialId}")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<Void> disableCredential(
             @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId) {
         providerService.disableCredential(credentialId);
@@ -233,7 +236,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/provider-credentials/{credentialId}/discover-models")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<List<DiscoveredModelDto>> discoverModels(
             @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId) {
         List<DiscoveredModelDto> models = providerService.discoverModels(credentialId);
@@ -274,7 +277,7 @@ public class LlmProviderController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/provider-credentials/{credentialId}/test-model")
-    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<TestModelResponseDto> testModel(
             @Parameter(description = "Credential identifier UUID") @PathVariable UUID credentialId,
             @Valid @RequestBody TestModelRequestDto request) {

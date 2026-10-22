@@ -21,7 +21,13 @@ public interface ParameterChangeRecorder {
      */
     void record(GlobalParameter savedParameter, Object previousValue);
 
-    /** Writes an organization-owned parameter change with tenant routing metadata. */
+    /**
+     * Writes an organization-owned parameter change with tenant routing metadata.
+     *
+     * @param savedParameter parameter persisted with its new value and version
+     * @param previousValue value before the change, or null if there was none
+     * @param organizationId owning organization
+     */
     default void record(GlobalParameter savedParameter, Object previousValue, UUID organizationId) {
         record(savedParameter, previousValue);
     }

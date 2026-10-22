@@ -23,7 +23,7 @@ public final class ServiceTokenInterceptor implements ClientHttpRequestIntercept
     /** Message of a call for which no scope was resolved. */
     static final String MISSING_SCOPE_MESSAGE = "No service token scope was resolved for the call to ";
 
-    /** Temporary actor header consumed into the signed service-token claim when enabled. */
+    /** Temporary header consumed into a signed actor claim when enabled. */
     private static final String DELEGATED_USER_HEADER = "X-Delegated-User";
 
     /** Source of the cached client_credentials tokens. */
@@ -62,19 +62,19 @@ public final class ServiceTokenInterceptor implements ClientHttpRequestIntercept
     }
 
     /**
-     * Creates the interceptor for a peer that may receive the delegated actor as a signed claim.
+     * Creates an interceptor that can sign a delegated actor in the token.
      *
      * @param provider source of the cached tokens
      * @param peer service the token is issued for
      * @param resolver picks the scope of each request
-     * @param onBehalfOfEnabled whether to consume X-Delegated-User into the token request
+     * @param delegatedActorClaimEnabled whether to sign the delegated actor
      */
     public ServiceTokenInterceptor(ServiceTokenProvider provider, String peer,
-            Function<HttpRequest, String> resolver, boolean onBehalfOfEnabled) {
+            Function<HttpRequest, String> resolver, boolean delegatedActorClaimEnabled) {
         this.tokenProvider = Objects.requireNonNull(provider, "provider must not be null");
         this.audience = Objects.requireNonNull(peer, "peer must not be null");
         this.scopeResolver = Objects.requireNonNull(resolver, "resolver must not be null");
-        this.onBehalfOfEnabled = onBehalfOfEnabled;
+        this.onBehalfOfEnabled = delegatedActorClaimEnabled;
     }
 
     /**

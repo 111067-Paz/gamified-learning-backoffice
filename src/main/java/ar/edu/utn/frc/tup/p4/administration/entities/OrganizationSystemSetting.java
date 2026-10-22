@@ -29,6 +29,12 @@ import java.util.UUID;
 @Builder
 public class OrganizationSystemSetting {
 
+    /** Maximum setting key length, matching the default settings table. */
+    private static final int SETTING_KEY_LENGTH = 10;
+
+    /** Maximum actor identifier length. */
+    private static final int UPDATED_BY_LENGTH = 100;
+
     /** Technical identifier. */
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -40,7 +46,7 @@ public class OrganizationSystemSetting {
     private UUID organizationId;
 
     /** Key of the system-setting default. */
-    @Column(name = "setting_key", nullable = false, updatable = false, length = 10)
+    @Column(name = "setting_key", nullable = false, updatable = false, length = SETTING_KEY_LENGTH)
     private String settingKey;
 
     /** Current organization-specific value in the same format as the default. */
@@ -52,7 +58,7 @@ public class OrganizationSystemSetting {
     private Integer version;
 
     /** Author of the latest organization-specific change. */
-    @Column(name = "updated_by", length = 100)
+    @Column(name = "updated_by", length = UPDATED_BY_LENGTH)
     private String updatedBy;
 
     /** UTC instant of the latest organization-specific change. */

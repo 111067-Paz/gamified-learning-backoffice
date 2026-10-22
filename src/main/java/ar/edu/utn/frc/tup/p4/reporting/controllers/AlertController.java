@@ -37,6 +37,12 @@ import java.util.UUID;
 @Tag(name = "Alerts", description = "Organization-scoped Backoffice alert operations")
 public class AlertController {
 
+    /** Legacy administrator role used by the authorization advisor. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
+    /** Legacy professor role used by the authorization advisor. */
+    private static final String PROFESSOR_ROLE = "PROFESSOR";
+
     /** HTTP 200 status code string. */
     private static final String STATUS_OK = "200";
     /** HTTP 403 status code string. */
@@ -73,7 +79,8 @@ public class AlertController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping
-    @RequirePermission(value = BackofficePermissions.ALERTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.ALERTS_READ,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public List<AlertResponseDto> getAlerts(
             @RequestParam(value = "status", required = false) final AlertStatus status,
             @RequestParam(value = "courseId", required = false) final String courseId) {
@@ -97,7 +104,7 @@ public class AlertController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/evaluate")
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public List<AlertResponseDto> evaluateThresholds() {
         return alertEvaluatorService.evaluateOrganization();
     }
@@ -121,7 +128,7 @@ public class AlertController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/{id}/resolve")
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public AlertResponseDto resolveAlert(@PathVariable final UUID id) {
         return alertEvaluatorService.resolveAlert(id);
     }
@@ -152,7 +159,8 @@ public class AlertController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/{id}/notify")
-    @RequirePermission(value = BackofficePermissions.ALERTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.ALERTS_READ,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public AlertResponseDto notifyAlert(
             @PathVariable final UUID id,
             @Valid @RequestBody(required = false) final AlertNotificationRequestDto request) {

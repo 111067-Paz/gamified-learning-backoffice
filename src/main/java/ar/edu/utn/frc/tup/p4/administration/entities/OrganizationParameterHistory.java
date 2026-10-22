@@ -32,6 +32,12 @@ import java.util.UUID;
 @Builder
 public class OrganizationParameterHistory {
 
+    /** Maximum key length, matching the global parameter registry. */
+    private static final int PARAM_KEY_LENGTH = 50;
+
+    /** Maximum actor identifier length. */
+    private static final int UPDATED_BY_LENGTH = 100;
+
     /** Technical identifier. */
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -43,7 +49,7 @@ public class OrganizationParameterHistory {
     private UUID organizationId;
 
     /** Registry key of the global parameter definition. */
-    @Column(name = "param_key", nullable = false, length = 50)
+    @Column(name = "param_key", nullable = false, length = PARAM_KEY_LENGTH)
     private String paramKey;
 
     /** Value recorded by this organization-specific version. */
@@ -61,7 +67,7 @@ public class OrganizationParameterHistory {
     private String reason;
 
     /** Author of the change. */
-    @Column(name = "updated_by", length = 100)
+    @Column(name = "updated_by", length = UPDATED_BY_LENGTH)
     private String updatedBy;
 
     /** UTC instant of the change. */

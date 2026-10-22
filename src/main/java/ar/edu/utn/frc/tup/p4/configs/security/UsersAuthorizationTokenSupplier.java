@@ -4,7 +4,7 @@ import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** Bridges the local client-credentials provider without colliding with the starter's provider type. */
+/** Exposes local credentials through the starter's provider interface. */
 @Component
 @RequiredArgsConstructor
 public class UsersAuthorizationTokenSupplier {

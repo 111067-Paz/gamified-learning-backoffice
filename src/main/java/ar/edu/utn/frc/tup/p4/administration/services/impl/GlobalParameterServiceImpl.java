@@ -174,13 +174,11 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     }
 
     /**
-     * Emits the parameter changed audit event towards
-     * Tema 01 through the transactional outbox.
-     *
-     * @param saved the saved parameter entity
-     * @param previousValue the value prior to update
-     * @param actorId identifier of the actor
-     * @param organizationId organization that owns the value
+     * Publishes the parameter change to the transactional audit outbox.
+     * @param saved persisted parameter entity
+     * @param previousValue value before the update
+     * @param actorId actor identifier
+     * @param organizationId owning organization
      */
     private void publishAuditEvent(GlobalParameter saved, Object previousValue, String actorId, UUID organizationId) {
         AdministrativeAuditEventDto auditPayload = AdministrativeAuditEventDto.builder()

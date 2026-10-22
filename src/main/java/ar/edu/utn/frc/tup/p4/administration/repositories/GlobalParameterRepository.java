@@ -27,7 +27,12 @@ public interface GlobalParameterRepository extends JpaRepository<GlobalParameter
      */
     Optional<GlobalParameter> findByParamKey(String paramKey);
 
-    /** Locks a catalog row while creating the first organization override. */
+    /**
+     * Locks a catalog row while creating the first organization override.
+     *
+     * @param paramKey global parameter key
+     * @return the locked parameter definition, if it exists
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT parameter FROM GlobalParameter parameter WHERE parameter.paramKey = :paramKey")
     Optional<GlobalParameter> findDefinitionForUpdate(@Param("paramKey") String paramKey);

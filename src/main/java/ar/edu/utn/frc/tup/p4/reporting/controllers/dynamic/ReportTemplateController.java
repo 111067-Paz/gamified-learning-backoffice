@@ -43,6 +43,12 @@ import java.util.List;
 @Tag(name = "Dynamic reports", description = "US-15 - metric catalog and saved templates")
 public class ReportTemplateController {
 
+    /** Legacy administrator role used by the authorization advisor. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
+    /** Legacy professor role used by the authorization advisor. */
+    private static final String PROFESSOR_ROLE = "PROFESSOR";
+
     /** Response code of a caller without the role or without access to the course. */
     private static final String FORBIDDEN = "403";
 
@@ -71,7 +77,8 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/templates")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ,
+            legacyRoles = {ADMIN_ROLE, "GESTOR", PROFESSOR_ROLE})
     public ResponseEntity<List<ReportTemplateDto>> list(@Parameter(hidden = true) final Principal principal) {
         return ResponseEntity.ok(reportTemplateService.list(principal.getName()));
     }
@@ -104,7 +111,8 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/templates")
-    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public ResponseEntity<ReportTemplateDto> create(
             @Valid @RequestBody final ReportTemplateDto request,
             @Parameter(hidden = true) final Principal principal,
@@ -145,7 +153,8 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PutMapping("/templates/{id}")
-    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public ResponseEntity<ReportTemplateDto> update(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Valid @RequestBody final ReportTemplateDto request,
@@ -176,7 +185,8 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @DeleteMapping("/templates/{id}")
-    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public ResponseEntity<Void> delete(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Parameter(hidden = true) final Principal principal) {
@@ -214,7 +224,8 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PatchMapping("/templates/{id}/favorite")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ,
+            legacyRoles = {ADMIN_ROLE, "GESTOR", PROFESSOR_ROLE})
     public ResponseEntity<ReportTemplateDto> updateFavorite(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Valid @RequestBody final ReportTemplateFavoriteRequestDto request,

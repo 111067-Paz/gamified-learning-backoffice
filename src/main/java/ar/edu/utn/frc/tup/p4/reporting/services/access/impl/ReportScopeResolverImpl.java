@@ -24,7 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Resolves report scope from the report permission, Gateway roles and organization context. */
+/** Resolves report access from Gateway roles and organization scope. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -116,7 +116,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
         try {
             permissionEvaluator.require(identity, BackofficePermissions.REPORTS_READ, LEGACY_REPORT_ROLES);
         } catch (PermissionDeniedException denied) {
-            throw new AccessDeniedException(DENIED_MESSAGE);
+            throw new AccessDeniedException(DENIED_MESSAGE, denied);
         }
     }
 

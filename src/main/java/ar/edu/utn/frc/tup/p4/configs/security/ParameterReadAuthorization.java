@@ -14,18 +14,16 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
- * Decides who reads parameters. One route serves two kinds of caller, so a single
- * permission code is not enough: a person needs
- * {@code backoffice.parameter.read}, while a service (role MS) keeps the scope
- * {@code backoffice.parameters.read} because the starter leaves service credentials to the host.
+ * Decides who may read parameters through the shared route. People need
+ * {@code backoffice.parameter.read}; services use the
+ * {@code backoffice.parameters.read} scope, which the host validates.
  * Used from {@code @PreAuthorize("@parameterReadAuthorization.allowed()")}.
  */
 @Component("parameterReadAuthorization")
 @RequiredArgsConstructor
 public class ParameterReadAuthorization {
 
-    /** Trusted Gateway header that identifies whether the principal is a person or service. */
-    /** Principal type of a client credential. */
+    /** Principal type value used by a client credential. */
     private static final String SERVICE_PRINCIPAL_TYPE = "service";
 
     /** Legacy decision kept while the mode is off or shadow. */

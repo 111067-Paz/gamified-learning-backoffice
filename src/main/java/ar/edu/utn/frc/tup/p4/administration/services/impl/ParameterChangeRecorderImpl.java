@@ -116,7 +116,7 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
      * only method to replace once the official envelope class is available.
      *
      * @param payload business payload of the event
-     * @param organizationId organization that owns the value, or null for the platform default
+     * @param organizationId owning organization, or null for the platform default
      * @return the serialized envelope
      */
     private String buildEnvelope(GlobalConfigurationChangedPayloadDto payload, UUID organizationId) {

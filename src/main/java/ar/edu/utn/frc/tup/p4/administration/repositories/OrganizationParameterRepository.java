@@ -16,16 +16,33 @@ import java.util.UUID;
 @Repository
 public interface OrganizationParameterRepository extends JpaRepository<OrganizationParameter, UUID> {
 
-    /** Finds one organization-specific value without crossing tenant boundaries. */
+    /**
+     * Finds one organization-specific value without crossing tenant boundaries.
+     *
+     * @param organizationId owning organization identifier
+     * @param paramKey global parameter key
+     * @return the matching organization override, if present
+     */
     Optional<OrganizationParameter> findByOrganizationIdAndParamKey(UUID organizationId, String paramKey);
 
-    /** Locks an existing value so concurrent updates cannot skip a version. */
+    /**
+     * Locks an existing value so concurrent updates cannot skip a version.
+     *
+     * @param organizationId owning organization identifier
+     * @param paramKey global parameter key
+     * @return the matching locked override, if present
+     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT parameter FROM OrganizationParameter parameter "
             + "WHERE parameter.organizationId = :organizationId AND parameter.paramKey = :paramKey")
     Optional<OrganizationParameter> findForUpdate(
             @Param("organizationId") UUID organizationId, @Param("paramKey") String paramKey);
 
-    /** Lists only the values owned by one organization. */
+    /**
+     * Lists only the values owned by one organization.
+     *
+     * @param organizationId owning organization identifier
+     * @return all parameter overrides owned by the organization
+     */
     List<OrganizationParameter> findAllByOrganizationId(UUID organizationId);
 }

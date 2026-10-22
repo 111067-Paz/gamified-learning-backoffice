@@ -34,7 +34,7 @@ public class T07ClientProperties {
     /** Whether the real client replaces the stubs. */
     private boolean enabled;
 
-    /** Whether Users accepts and signs the optional {@code on_behalf_of} service-token claim. */
+    /** Whether Users signs an optional delegated-actor claim. */
     private boolean onBehalfOfEnabled;
 
     /** llm-service base path behind the Gateway (/admin, /courses). */

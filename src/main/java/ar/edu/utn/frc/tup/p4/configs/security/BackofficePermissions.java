@@ -1,9 +1,9 @@
 package ar.edu.utn.frc.tup.p4.configs.security;
 
 /**
- * Person permissions of the Backoffice, as declared in {@code registry/services.yml} of
- * Compose. Every code is {@code segment.entity.action}; organization permissions require
- * an active organization context and platform permissions require a platform account.
+ * Backoffice permissions declared in {@code registry/services.yml}.
+ * Codes follow {@code segment.entity.action}. Organization permissions require
+ * an active organization context; platform permissions require a platform account.
  */
 public final class BackofficePermissions {
 

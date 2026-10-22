@@ -39,7 +39,7 @@ public class AuthzConfig {
      * Gives the starter the Backoffice's own client_credentials token, never the
      * credential of a person.
      *
-     * @param tokenSupplier adapter for cached client_credentials tokens of the Backoffice
+     * @param tokenSupplier source of cached Backoffice service tokens
      * @return the provider the starter calls before each request to Users
      */
     @Bean

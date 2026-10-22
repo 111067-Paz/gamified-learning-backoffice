@@ -31,14 +31,14 @@ public class KafkaOrganizationResolver {
     /**
      * Creates the organization resolver with a configurable legacy cutoff.
      *
-     * @param organizationStatusRepository active organizations observed from Users events
-     * @param legacyNoOrganizationUntil inclusive last date for the historic TUP fallback
+     * @param statusRepository active organizations observed from Users events
+     * @param legacyCutoffDate inclusive last date for the historic TUP fallback
      */
-    public KafkaOrganizationResolver(OrganizationStatusRepository organizationStatusRepository,
+    public KafkaOrganizationResolver(OrganizationStatusRepository statusRepository,
             @Value("${reporting.kafka.organization.legacy-no-organization-until:2026-12-31}")
-            LocalDate legacyNoOrganizationUntil) {
-        this.organizationStatusRepository = organizationStatusRepository;
-        this.legacyNoOrganizationUntil = legacyNoOrganizationUntil;
+            LocalDate legacyCutoffDate) {
+        this.organizationStatusRepository = statusRepository;
+        this.legacyNoOrganizationUntil = legacyCutoffDate;
     }
 
     /**
@@ -46,7 +46,7 @@ public class KafkaOrganizationResolver {
      *
      * @param envelope event envelope
      * @param record Kafka record containing trusted headers
-     * @return the envelope/header organization, or TUP for legacy events before the cutoff
+     * @return organization id, including the legacy TUP fallback
      */
     public UUID resolve(EventEnvelope<?> envelope, ConsumerRecord<?, ?> record) {
         UUID envelopeOrganization = envelope.organizationId();

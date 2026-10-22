@@ -17,7 +17,12 @@ public interface AdministrativeAuditPublisher {
      */
     void publish(AdministrativeAuditEventDto event);
 
-    /** Publishes an audit event associated with an organization. */
+    /**
+     * Publishes an audit event associated with an organization.
+     *
+     * @param event administrative action to publish
+     * @param organizationId organization associated with the action
+     */
     default void publish(AdministrativeAuditEventDto event, UUID organizationId) {
         publish(event);
     }

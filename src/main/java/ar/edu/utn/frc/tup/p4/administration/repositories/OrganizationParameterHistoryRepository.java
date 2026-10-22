@@ -11,7 +11,13 @@ import java.util.UUID;
 @Repository
 public interface OrganizationParameterHistoryRepository extends JpaRepository<OrganizationParameterHistory, UUID> {
 
-    /** Reads one organization's history in ascending version order. */
+    /**
+     * Reads one organization's history in ascending version order.
+     *
+     * @param organizationId owning organization identifier
+     * @param paramKey global parameter key
+     * @return matching history rows in ascending version order
+     */
     List<OrganizationParameterHistory> findAllByOrganizationIdAndParamKeyOrderByVersionAsc(
             UUID organizationId, String paramKey);
 }
