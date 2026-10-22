@@ -16,8 +16,9 @@ CREATE TABLE IF NOT EXISTS reporting.manual_alert (
     notices_count   INTEGER      NOT NULL,
     created_by      VARCHAR(64)  NOT NULL,
     created_at      TIMESTAMPTZ  NOT NULL,
+    request_hash    VARCHAR(64)  NOT NULL,
 
-    CONSTRAINT uq_manual_alert_idempotency UNIQUE (idempotency_key),
+    CONSTRAINT uq_manual_alert_idempotency UNIQUE (created_by, idempotency_key),
     CONSTRAINT ck_manual_alert_course_not_blank CHECK (btrim(course_id) <> ''),
     CONSTRAINT ck_manual_alert_course_not_scope_marker CHECK (course_id <> 'ALL'),
     CONSTRAINT ck_manual_alert_title_not_blank CHECK (btrim(title) <> ''),
@@ -31,6 +32,10 @@ CREATE INDEX IF NOT EXISTS idx_manual_alert_course_created
 
 COMMENT ON TABLE reporting.manual_alert IS
     'Alert written by a teacher or ADMIN and sent as a notice to students of one course (#11865).';
+COMMENT ON COLUMN reporting.manual_alert.idempotency_key IS
+    'Client key, unique per author: a repeated key replays the alert only when request_hash matches.';
+COMMENT ON COLUMN reporting.manual_alert.request_hash IS
+    'SHA-256 of the normalized request (course, title, message, recipients, sorted student ids).';
 COMMENT ON COLUMN reporting.manual_alert.title IS
     'Names the alert in the Backoffice list; the student notice carries only the message.';
 

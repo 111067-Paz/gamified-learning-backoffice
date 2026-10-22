@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
@@ -25,8 +26,6 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -35,11 +34,13 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -47,14 +48,20 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+/**
+ * Unit tests of {@link ManualAlertServiceImpl}: recipients, the per-author Idempotency-Key with
+ * its request fingerprint, the course scope and the author of the alert.
+ */
 @Tag("unit")
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ManualAlertServiceImpl: manual alerts sent to students of one course (#11865)")
 class ManualAlertServiceImplTest {
 
     private static final String COURSE = "COH-2026-2W2";
+    private static final String OTHER_COURSE = "COH-2026-2W3";
     private static final String KEY = "key-1";
     private static final String ACTOR = "usr-prof-1";
+    private static final String KEY_REUSED = "The Idempotency-Key was already used with a different request";
     private static final UUID STUDENT_A = UUID.fromString("11111111-1111-4111-8111-111111111111");
     private static final UUID STUDENT_B = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
@@ -74,7 +81,8 @@ class ManualAlertServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new ManualAlertServiceImpl(manualAlertRepository, manualNoticeService, cohortSummaryQuery,
+        service = new ManualAlertServiceImpl(manualAlertRepository, manualNoticeService,
+                new ManualAlertRecipientResolver(cohortSummaryQuery),
                 reportScopeResolver, new ModelMapper());
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(ACTOR, null, List.of()));
@@ -88,8 +96,8 @@ class ManualAlertServiceImplTest {
     @Test
     @DisplayName("ALL_COURSE stores the alert and queues one notice per enrolled student, mapped field by field")
     void create_allCourse_storesTheAlertAndNotifiesEveryEnrolledStudent() {
-        // GIVEN a roster with a duplicate and an id that is not a UUID
-        when(manualAlertRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        // GIVEN a roster with a duplicate and ids that are not UUIDs
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.empty());
         when(cohortSummaryQuery.getCohortRoster(COURSE)).thenReturn(List.of(
                 roster(STUDENT_A.toString()), roster(" " + STUDENT_B + " "), roster(STUDENT_A.toString()),
                 roster("not-a-uuid"), roster(null), roster("  ")));
@@ -100,7 +108,7 @@ class ManualAlertServiceImplTest {
         // WHEN
         final ManualAlertResponseDto response = service.create(request, "  " + KEY + "  ");
 
-        // THEN the stored alert carries the trimmed values
+        // THEN the stored alert carries the trimmed values and a SHA-256 fingerprint
         final ArgumentCaptor<ManualAlert> stored = ArgumentCaptor.forClass(ManualAlert.class);
         verify(manualAlertRepository).insertIfAbsent(stored.capture());
         final ManualAlert alert = stored.getValue();
@@ -110,6 +118,7 @@ class ManualAlertServiceImplTest {
         assertEquals("El recuperatorio es el lunes.", alert.getMessage());
         assertEquals(2, alert.getNoticesCount());
         assertEquals(ACTOR, alert.getCreatedBy());
+        assertThat(alert.getRequestHash()).matches("[0-9a-f]{64}");
 
         // AND each student gets the message with a key derived from the alert
         final ArgumentCaptor<ManualNoticeRequestDto> notices = ArgumentCaptor.forClass(ManualNoticeRequestDto.class);
@@ -139,11 +148,12 @@ class ManualAlertServiceImplTest {
     }
 
     @Test
-    @DisplayName("SELECTED checks every student against the roster and notifies only them")
+    @DisplayName("SELECTED reads the roster once, checks every student and notifies only them")
     void create_selectedEnrolledStudents_notifiesOnlyTheChosenOnes() {
         // GIVEN
-        when(manualAlertRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
-        when(cohortSummaryQuery.isStudentEnrolled(eq(COURSE), anyString())).thenReturn(true);
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.empty());
+        when(cohortSummaryQuery.getCohortRoster(COURSE))
+                .thenReturn(List.of(roster(STUDENT_A.toString()), roster(STUDENT_B.toString())));
         when(manualAlertRepository.insertIfAbsent(any(ManualAlert.class))).thenReturn(1);
         final ManualAlertRequestDto request =
                 request(ManualAlertRecipients.SELECTED, Arrays.asList(STUDENT_B, null, STUDENT_B));
@@ -154,8 +164,8 @@ class ManualAlertServiceImplTest {
         // THEN
         assertEquals(1, response.getNoticesCount());
         assertEquals(ManualAlertRecipients.SELECTED, response.getRecipients());
-        verify(cohortSummaryQuery).isStudentEnrolled(COURSE, STUDENT_B.toString());
-        verify(cohortSummaryQuery, never()).getCohortRoster(anyString());
+        verify(cohortSummaryQuery, times(1)).getCohortRoster(COURSE);
+        verify(cohortSummaryQuery, never()).isStudentEnrolled(anyString(), anyString());
         final ArgumentCaptor<ManualNoticeRequestDto> notice = ArgumentCaptor.forClass(ManualNoticeRequestDto.class);
         verify(manualNoticeService).notify(notice.capture(), anyString(), eq(ACTOR));
         assertEquals(STUDENT_B, notice.getValue().getStudentId());
@@ -165,7 +175,7 @@ class ManualAlertServiceImplTest {
     @DisplayName("SELECTED with no students is a 400 and stores nothing")
     void create_selectedWithoutStudents_throwsAndStoresNothing() {
         // GIVEN
-        when(manualAlertRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.empty());
         final ManualAlertRequestDto request = request(ManualAlertRecipients.SELECTED, List.of());
 
         // WHEN
@@ -183,9 +193,8 @@ class ManualAlertServiceImplTest {
     @DisplayName("SELECTED with a student outside the course is a 400 and sends nothing")
     void create_selectedStudentNotEnrolled_throwsAndSendsNothing() {
         // GIVEN
-        when(manualAlertRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
-        when(cohortSummaryQuery.isStudentEnrolled(COURSE, STUDENT_A.toString())).thenReturn(true);
-        when(cohortSummaryQuery.isStudentEnrolled(COURSE, STUDENT_B.toString())).thenReturn(false);
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.empty());
+        when(cohortSummaryQuery.getCohortRoster(COURSE)).thenReturn(List.of(roster(STUDENT_A.toString())));
         final ManualAlertRequestDto request = request(ManualAlertRecipients.SELECTED, List.of(STUDENT_A, STUDENT_B));
 
         // WHEN
@@ -202,7 +211,7 @@ class ManualAlertServiceImplTest {
     @DisplayName("ALL_COURSE with student_ids is a 400: the request would be ambiguous")
     void create_allCourseWithStudentIds_throws() {
         // GIVEN
-        when(manualAlertRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.empty());
         final ManualAlertRequestDto request = request(ManualAlertRecipients.ALL_COURSE, List.of(STUDENT_A));
 
         // WHEN
@@ -211,6 +220,7 @@ class ManualAlertServiceImplTest {
 
         // THEN
         assertEquals("student_ids must be empty when recipients is ALL_COURSE", exception.getMessage());
+        verify(manualAlertRepository, never()).insertIfAbsent(any());
         verifyNoInteractions(manualNoticeService);
     }
 
@@ -218,12 +228,13 @@ class ManualAlertServiceImplTest {
     @DisplayName("ALL_COURSE on a course with no enrolled students is a 400")
     void create_allCourseEmptyRoster_throws() {
         // GIVEN
-        when(manualAlertRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.empty());
         when(cohortSummaryQuery.getCohortRoster(COURSE)).thenReturn(List.of());
+        final ManualAlertRequestDto request = request(ManualAlertRecipients.ALL_COURSE, null);
 
         // WHEN
-        final IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> service.create(request(ManualAlertRecipients.ALL_COURSE, null), KEY));
+        final IllegalArgumentException exception =
+                assertThrows(IllegalArgumentException.class, () -> service.create(request, KEY));
 
         // THEN
         assertEquals("Course " + COURSE + " has no enrolled students to notify", exception.getMessage());
@@ -231,11 +242,11 @@ class ManualAlertServiceImplTest {
     }
 
     @Test
-    @DisplayName("A repeated Idempotency-Key returns the stored alert as a replay and sends nothing")
-    void create_existingKey_returnsTheStoredAlertAsReplay() {
-        // GIVEN
-        final ManualAlert stored = storedAlert();
-        when(manualAlertRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.of(stored));
+    @DisplayName("The same request with the same Idempotency-Key is a replay that stores and sends nothing")
+    void create_existingKeySameRequest_returnsTheStoredAlertAsReplay() {
+        // GIVEN the alert the first request stored
+        final ManualAlert stored = storedBy(request(ManualAlertRecipients.ALL_COURSE, null));
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.of(stored));
 
         // WHEN
         final ManualAlertResponseDto response = service.create(request(ManualAlertRecipients.ALL_COURSE, null), KEY);
@@ -248,12 +259,90 @@ class ManualAlertServiceImplTest {
     }
 
     @Test
-    @DisplayName("A concurrent request that stored the key first turns this one into a replay")
-    void create_insertLostToAConcurrentRequest_returnsTheStoredAlertAsReplay() {
+    @DisplayName("The same key with an edited message is a 409, never the old alert passed off as sent")
+    void create_existingKeyEditedMessage_throwsConflictAndSendsNothing() {
         // GIVEN
-        final ManualAlert stored = storedAlert();
-        when(manualAlertRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty(), Optional.of(stored));
+        final ManualAlert stored = storedBy(request(ManualAlertRecipients.ALL_COURSE, null));
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.of(stored));
+        final ManualAlertRequestDto edited = request(ManualAlertRecipients.ALL_COURSE, null);
+        edited.setMessage("El recuperatorio pasa al martes.");
+
+        // WHEN
+        final BusinessConflictException exception =
+                assertThrows(BusinessConflictException.class, () -> service.create(edited, KEY));
+
+        // THEN
+        assertEquals(KEY_REUSED, exception.getReason());
+        verify(manualAlertRepository, never()).insertIfAbsent(any());
+        verifyNoInteractions(manualNoticeService, cohortSummaryQuery);
+    }
+
+    @Test
+    @DisplayName("The same key on another course is a 409 that reveals nothing of the stored alert")
+    void create_existingKeyOtherCourse_throwsConflict() {
+        // GIVEN an alert of the same author in another course, visible when the RLS is bypassed
+        final ManualAlert stored = storedBy(request(ManualAlertRecipients.ALL_COURSE, null));
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.of(stored));
+        final ManualAlertRequestDto otherCourse = request(ManualAlertRecipients.ALL_COURSE, null);
+        otherCourse.setCourseId(OTHER_COURSE);
+
+        // WHEN
+        final BusinessConflictException exception =
+                assertThrows(BusinessConflictException.class, () -> service.create(otherCourse, KEY));
+
+        // THEN
+        assertEquals(KEY_REUSED, exception.getReason());
+        verify(reportScopeResolver).resolve(OTHER_COURSE);
+        verifyNoInteractions(manualNoticeService);
+    }
+
+    @Test
+    @DisplayName("The same students in another order are the same request; fewer students are not")
+    void create_sameStudentsInAnotherOrder_isTheSameRequest() {
+        // GIVEN the first request chose A and B
+        when(cohortSummaryQuery.getCohortRoster(COURSE))
+                .thenReturn(List.of(roster(STUDENT_A.toString()), roster(STUDENT_B.toString())));
+        final ManualAlert stored = storedBy(request(ManualAlertRecipients.SELECTED, List.of(STUDENT_A, STUDENT_B)));
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.of(stored));
+
+        // WHEN
+        final ManualAlertResponseDto reordered =
+                service.create(request(ManualAlertRecipients.SELECTED, List.of(STUDENT_B, STUDENT_A)), KEY);
+        final BusinessConflictException fewer = assertThrows(BusinessConflictException.class,
+                () -> service.create(request(ManualAlertRecipients.SELECTED, List.of(STUDENT_A)), KEY));
+
+        // THEN
+        assertTrue(reordered.isReplayed());
+        assertEquals(KEY_REUSED, fewer.getReason());
+    }
+
+    @Test
+    @DisplayName("Moving text from the title to the message is a different request")
+    void create_textMovedBetweenTitleAndMessage_changesTheFingerprint() {
+        // GIVEN
         when(cohortSummaryQuery.getCohortRoster(COURSE)).thenReturn(List.of(roster(STUDENT_A.toString())));
+        final ManualAlertRequestDto first = request(ManualAlertRecipients.ALL_COURSE, null);
+        first.setTitle("ab");
+        first.setMessage("c");
+        final ManualAlertRequestDto second = request(ManualAlertRecipients.ALL_COURSE, null);
+        second.setTitle("a");
+        second.setMessage("bc");
+
+        // WHEN
+        final String firstHash = storedBy(first).getRequestHash();
+        final String secondHash = storedBy(second).getRequestHash();
+
+        // THEN
+        assertNotEquals(firstHash, secondHash);
+    }
+
+    @Test
+    @DisplayName("A concurrent request that stored the same alert first turns this one into a replay")
+    void create_insertLostToAConcurrentSameRequest_returnsTheStoredAlertAsReplay() {
+        // GIVEN
+        final ManualAlert stored = storedBy(request(ManualAlertRecipients.ALL_COURSE, null));
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY))
+                .thenReturn(Optional.empty(), Optional.of(stored));
         when(manualAlertRepository.insertIfAbsent(any(ManualAlert.class))).thenReturn(0);
 
         // WHEN
@@ -266,20 +355,21 @@ class ManualAlertServiceImplTest {
     }
 
     @Test
-    @DisplayName("A lost insert whose key then vanishes is an internal error, not a silent success")
-    void create_insertLostAndKeyMissing_throwsIllegalState() {
-        // GIVEN
-        when(manualAlertRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+    @DisplayName("A key held by an alert the course scope cannot read is a 409, not an internal error")
+    void create_insertLostAndKeyOutOfScope_throwsConflict() {
+        // GIVEN row level security hides the alert that holds the key (same author, another course)
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.empty());
         when(cohortSummaryQuery.getCohortRoster(COURSE)).thenReturn(List.of(roster(STUDENT_A.toString())));
         when(manualAlertRepository.insertIfAbsent(any(ManualAlert.class))).thenReturn(0);
         final ManualAlertRequestDto request = request(ManualAlertRecipients.ALL_COURSE, null);
 
         // WHEN
-        final IllegalStateException exception =
-                assertThrows(IllegalStateException.class, () -> service.create(request, KEY));
+        final BusinessConflictException exception =
+                assertThrows(BusinessConflictException.class, () -> service.create(request, KEY));
 
         // THEN
-        assertEquals("Manual alert not found for existing key", exception.getMessage());
+        assertEquals(KEY_REUSED, exception.getReason());
+        verifyNoInteractions(manualNoticeService);
     }
 
     @Test
@@ -313,22 +403,37 @@ class ManualAlertServiceImplTest {
     }
 
     @Test
-    @DisplayName("An Idempotency-Key of 201 characters is a 400; 200 is accepted")
+    @DisplayName("An Idempotency-Key of 201 characters is a 400")
     void create_idempotencyKeyOverTheLimit_throws() {
         // GIVEN
         final ManualAlertRequestDto request = request(ManualAlertRecipients.ALL_COURSE, null);
         final String tooLong = "k".repeat(ManualAlert.IDEMPOTENCY_KEY_MAX_LENGTH + 1);
-        final String atTheLimit = "k".repeat(ManualAlert.IDEMPOTENCY_KEY_MAX_LENGTH);
-        when(manualAlertRepository.findByIdempotencyKey(atTheLimit)).thenReturn(Optional.of(storedAlert()));
 
         // WHEN
         final IllegalArgumentException exception =
                 assertThrows(IllegalArgumentException.class, () -> service.create(request, tooLong));
-        final ManualAlertResponseDto accepted = service.create(request, atTheLimit);
 
         // THEN
         assertEquals("The Idempotency-Key header must contain at most 200 characters", exception.getMessage());
-        assertTrue(accepted.isReplayed());
+        verifyNoInteractions(reportScopeResolver, manualAlertRepository);
+    }
+
+    @Test
+    @DisplayName("An Idempotency-Key of exactly 200 characters is accepted")
+    void create_idempotencyKeyAtTheLimit_isAccepted() {
+        // GIVEN
+        final String atTheLimit = "k".repeat(ManualAlert.IDEMPOTENCY_KEY_MAX_LENGTH);
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, atTheLimit)).thenReturn(Optional.empty());
+        when(cohortSummaryQuery.getCohortRoster(COURSE)).thenReturn(List.of(roster(STUDENT_A.toString())));
+        when(manualAlertRepository.insertIfAbsent(any(ManualAlert.class))).thenReturn(1);
+
+        // WHEN
+        final ManualAlertResponseDto response =
+                service.create(request(ManualAlertRecipients.ALL_COURSE, null), atTheLimit);
+
+        // THEN
+        assertFalse(response.isReplayed());
+        assertEquals(1, response.getNoticesCount());
     }
 
     @Test
@@ -338,16 +443,21 @@ class ManualAlertServiceImplTest {
         when(reportScopeResolver.resolve(COURSE)).thenThrow(new AccessDeniedException("denied"));
         final ManualAlertRequestDto request = request(ManualAlertRecipients.ALL_COURSE, null);
 
-        // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> service.create(request, KEY));
+        // WHEN
+        final AccessDeniedException exception =
+                assertThrows(AccessDeniedException.class, () -> service.create(request, KEY));
+
+        // THEN
+        assertEquals("denied", exception.getMessage());
         verifyNoInteractions(manualAlertRepository, manualNoticeService, cohortSummaryQuery);
     }
 
     @Test
-    @DisplayName("The scope is applied before the replay lookup, so a replay never leaks another course")
+    @DisplayName("The course scope is applied before the key is looked up")
     void create_validRequest_resolvesTheScopeBeforeReadingTheKey() {
         // GIVEN
-        when(manualAlertRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.of(storedAlert()));
+        final ManualAlert stored = storedBy(request(ManualAlertRecipients.ALL_COURSE, null));
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.of(stored));
 
         // WHEN
         service.create(request(ManualAlertRecipients.ALL_COURSE, null), KEY);
@@ -355,15 +465,15 @@ class ManualAlertServiceImplTest {
         // THEN
         final InOrder order = inOrder(reportScopeResolver, manualAlertRepository);
         order.verify(reportScopeResolver).resolve(COURSE);
-        order.verify(manualAlertRepository).findByIdempotencyKey(KEY);
+        order.verify(manualAlertRepository).findByCreatedByAndIdempotencyKey(ACTOR, KEY);
     }
 
     @Test
-    @DisplayName("Without a named caller the alert is stored as created by 'system'")
+    @DisplayName("Without a named caller the alert is stored as created by 'system', and its key is looked up for 'system'")
     void create_noAuthentication_storesSystemAsAuthor() {
         // GIVEN
         SecurityContextHolder.clearContext();
-        givenANewAlertForOneStudent();
+        givenANewAlertForOneStudent("system");
 
         // WHEN
         final ManualAlertResponseDto response = service.create(request(ManualAlertRecipients.ALL_COURSE, null), KEY);
@@ -378,7 +488,7 @@ class ManualAlertServiceImplTest {
         // GIVEN
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken("  ", null, List.of()));
-        givenANewAlertForOneStudent();
+        givenANewAlertForOneStudent("system");
 
         // WHEN
         final ManualAlertResponseDto response = service.create(request(ManualAlertRecipients.ALL_COURSE, null), KEY);
@@ -391,22 +501,24 @@ class ManualAlertServiceImplTest {
     @DisplayName("A caller name longer than the column is cut to 64 characters")
     void create_longCallerName_isCutToTheColumnLength() {
         // GIVEN
+        final String cut = "u".repeat(ManualAlert.IDENTIFIER_LENGTH);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken("u".repeat(70), null, List.of()));
-        givenANewAlertForOneStudent();
+        givenANewAlertForOneStudent(cut);
 
         // WHEN
         final ManualAlertResponseDto response = service.create(request(ManualAlertRecipients.ALL_COURSE, null), KEY);
 
         // THEN
-        assertEquals("u".repeat(ManualAlert.IDENTIFIER_LENGTH), response.getCreatedBy());
+        assertEquals(cut, response.getCreatedBy());
     }
 
     @Test
     @DisplayName("list with a course resolves its scope and lists only that course")
     void list_withCourse_listsTheCourse() {
         // GIVEN
-        when(manualAlertRepository.findByCourseIdOrderByCreatedAtDesc(COURSE)).thenReturn(List.of(storedAlert()));
+        final ManualAlert stored = storedBy(request(ManualAlertRecipients.ALL_COURSE, null));
+        when(manualAlertRepository.findByCourseIdOrderByCreatedAtDesc(COURSE)).thenReturn(List.of(stored));
 
         // WHEN
         final List<ManualAlertResponseDto> alerts = service.list(" " + COURSE + " ");
@@ -434,10 +546,28 @@ class ManualAlertServiceImplTest {
         verify(reportScopeResolver, times(2)).resolve(null);
     }
 
-    private void givenANewAlertForOneStudent() {
-        when(manualAlertRepository.findByIdempotencyKey(KEY)).thenReturn(Optional.empty());
+    private void givenANewAlertForOneStudent(final String author) {
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(author, KEY)).thenReturn(Optional.empty());
         when(cohortSummaryQuery.getCohortRoster(COURSE)).thenReturn(List.of(roster(STUDENT_A.toString())));
         when(manualAlertRepository.insertIfAbsent(any(ManualAlert.class))).thenReturn(1);
+    }
+
+    /**
+     * Runs a first, successful creation of the request and returns the alert it stored, with its real
+     * fingerprint. The interactions of that first call are cleared, so each test checks only its own.
+     */
+    private ManualAlert storedBy(final ManualAlertRequestDto request) {
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY)).thenReturn(Optional.empty());
+        if (request.getRecipients() == ManualAlertRecipients.ALL_COURSE) {
+            when(cohortSummaryQuery.getCohortRoster(request.getCourseId().trim()))
+                    .thenReturn(List.of(roster(STUDENT_A.toString())));
+        }
+        when(manualAlertRepository.insertIfAbsent(any(ManualAlert.class))).thenReturn(1);
+        service.create(request, KEY);
+        final ArgumentCaptor<ManualAlert> stored = ArgumentCaptor.forClass(ManualAlert.class);
+        verify(manualAlertRepository).insertIfAbsent(stored.capture());
+        clearInvocations(manualAlertRepository, manualNoticeService, cohortSummaryQuery, reportScopeResolver);
+        return stored.getValue();
     }
 
     private static ManualAlertRequestDto request(final ManualAlertRecipients recipients, final List<UUID> studentIds) {
@@ -455,19 +585,5 @@ class ManualAlertServiceImplTest {
         dto.setCourseId(COURSE);
         dto.setStudentId(studentId);
         return dto;
-    }
-
-    private static ManualAlert storedAlert() {
-        final ManualAlert alert = new ManualAlert();
-        alert.setId(UUID.randomUUID());
-        alert.setIdempotencyKey(KEY);
-        alert.setCourseId(COURSE);
-        alert.setTitle("Recuperatorio");
-        alert.setMessage("El recuperatorio es el lunes.");
-        alert.setRecipients(ManualAlertRecipients.ALL_COURSE);
-        alert.setNoticesCount(3);
-        alert.setCreatedBy(ACTOR);
-        alert.setCreatedAt(OffsetDateTime.of(2026, 10, 21, 18, 0, 0, 0, ZoneOffset.UTC));
-        return alert;
     }
 }

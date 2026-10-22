@@ -11,9 +11,8 @@ import java.util.List;
 public interface ManualAlertService {
 
     /**
-     * Stores the alert and queues one notice per recipient in the same transaction.
-     * Repeating the idempotency key returns the stored alert and sends nothing new.
-     *
+     * Stores the alert and its notices in one transaction. The key is unique
+     * per author: the same request replays, another request is a 409.
      * @param request course, title, message and recipients
      * @param idempotencyKey client key of the request
      * @return the stored alert with its replayed flag

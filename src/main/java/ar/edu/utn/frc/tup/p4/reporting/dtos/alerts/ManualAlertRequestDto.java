@@ -53,7 +53,8 @@ public class ManualAlertRequestDto {
     private ManualAlertRecipients recipients;
 
     /** Students who receive it when {@code recipients} is SELECTED; empty otherwise. */
+    @Size(max = ManualAlert.MAX_SELECTED_STUDENTS, message = "student_ids must contain at most {max} students")
     @JsonProperty("student_ids")
     @Schema(description = "Students to notify, required and only allowed with SELECTED")
-    private List<UUID> studentIds;
+    private List<@NotNull(message = "student_ids must not contain null values") UUID> studentIds;
 }

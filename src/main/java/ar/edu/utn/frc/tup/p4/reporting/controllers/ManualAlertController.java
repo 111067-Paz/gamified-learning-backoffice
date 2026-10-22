@@ -42,6 +42,8 @@ public class ManualAlertController {
     private static final String STATUS_BAD_REQUEST = "400";
     /** HTTP 403 status code string. */
     private static final String STATUS_FORBIDDEN = "403";
+    /** HTTP 409 status code string: a key reused for another alert. */
+    private static final String STATUS_CONFLICT = "409";
     /** Description for HTTP 403 responses. */
     private static final String DESC_FORBIDDEN =
             "Forbidden - caller lacks ADMIN or PROFESSOR role, or does not teach the course";
@@ -52,7 +54,7 @@ public class ManualAlertController {
     /**
      * Creates a manual alert and queues one notice per recipient.
      *
-     * @param idempotencyKey client key; a repeat returns the stored alert
+     * @param idempotencyKey client key; the same request again replays it
      * @param request course, title, message and recipients
      * @return 201 with the new alert, or 200 with the stored one on a replay
      */
@@ -70,6 +72,10 @@ public class ManualAlertController {
                             + "or a course with no enrolled students",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = STATUS_CONFLICT,
+                    description = "The caller already used the Idempotency-Key for a different alert "
+                            + "(another course, title, message or recipients)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping

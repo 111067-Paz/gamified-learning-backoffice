@@ -37,6 +37,15 @@ public class ManualAlert {
     /** Maximum character length of the message, the same limit as a manual notice. */
     public static final int MESSAGE_MAX_LENGTH = 450;
 
+    /**
+     * Most students one request can choose. Well above a course, it bounds
+     * the notices and outbox rows a single transaction writes.
+     */
+    public static final int MAX_SELECTED_STUDENTS = 500;
+
+    /** Character length of the request hash: a SHA-256 in lowercase hex. */
+    public static final int REQUEST_HASH_LENGTH = 64;
+
     /** Character length of the recipients column. */
     private static final int RECIPIENTS_LENGTH = 16;
 
@@ -45,9 +54,8 @@ public class ManualAlert {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    /** Client key that makes the creation idempotent. */
-    @Column(name = "idempotency_key", nullable = false, unique = true,
-            updatable = false, length = IDEMPOTENCY_KEY_MAX_LENGTH)
+    /** Client key that makes the creation idempotent; unique per author. */
+    @Column(name = "idempotency_key", nullable = false, updatable = false, length = IDEMPOTENCY_KEY_MAX_LENGTH)
     private String idempotencyKey;
 
     /** Course whose students receive the alert. */
@@ -78,4 +86,8 @@ public class ManualAlert {
     /** Instant the alert was created and its notices queued. */
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
+
+    /** Fingerprint of the request: tells a replay from a reused key. */
+    @Column(name = "request_hash", nullable = false, updatable = false, length = REQUEST_HASH_LENGTH)
+    private String requestHash;
 }

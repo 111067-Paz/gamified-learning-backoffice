@@ -1,18 +1,15 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.notices.ManualNoticeRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ManualAlert;
-import ar.edu.utn.frc.tup.p4.reporting.entities.ManualAlertRecipients;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ManualAlertRepository;
-import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualAlertService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualNoticeService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -30,7 +27,6 @@ import java.util.UUID;
  * Default {@link ManualAlertService}: the alert, its notices and their outbox
  * events share one transaction, so a failure leaves nothing and sends nothing.
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ManualAlertServiceImpl implements ManualAlertService {
@@ -44,16 +40,20 @@ public class ManualAlertServiceImpl implements ManualAlertService {
     /** Separator between the alert and the student in a notice key. */
     private static final String NOTICE_KEY_STUDENT = "-student-";
 
+    /** Answer to a key its author already used for a different alert. */
+    private static final String KEY_REUSED_MESSAGE =
+            "The Idempotency-Key was already used with a different request";
+
     /** Repository of manual alerts. */
     private final ManualAlertRepository manualAlertRepository;
 
     /** Sends each student notice through the outbox (S3-31). */
     private final ManualNoticeService manualNoticeService;
 
-    /** Roster of the course, to resolve and check recipients. */
-    private final CohortSummaryQuery cohortSummaryQuery;
+    /** Resolves and checks the students who receive the alert. */
+    private final ManualAlertRecipientResolver recipientResolver;
 
-    /** Applies the caller's course scope (403 for a course a professor does not teach). */
+    /** Applies the caller's course scope (403 for a course not taught). */
     private final ReportScopeResolver reportScopeResolver;
 
     /** Maps alerts to their response. */
@@ -69,17 +69,21 @@ public class ManualAlertServiceImpl implements ManualAlertService {
         final String courseId = request.getCourseId().trim();
         reportScopeResolver.resolve(courseId);
 
-        final Optional<ManualAlert> existing = manualAlertRepository.findByIdempotencyKey(key);
+        final String actor = currentActor();
+        final List<UUID> chosen = chosenStudents(request);
+        final String requestHash = ManualAlertFingerprint.of(courseId, request, chosen);
+        final Optional<ManualAlert> existing = manualAlertRepository.findByCreatedByAndIdempotencyKey(actor, key);
         if (existing.isPresent()) {
-            return toResponse(existing.get(), true);
+            return replay(existing.get(), requestHash);
         }
 
-        final List<UUID> students = resolveRecipients(request, courseId);
-        final ManualAlert alert = newAlert(request, key, courseId, students.size());
+        final List<UUID> students = recipientResolver.resolve(request.getRecipients(), chosen, courseId);
+        final ManualAlert alert = newAlert(request, key, courseId, students.size(), actor, requestHash);
         if (manualAlertRepository.insertIfAbsent(alert) == 0) {
-            final ManualAlert stored = manualAlertRepository.findByIdempotencyKey(key)
-                    .orElseThrow(() -> new IllegalStateException("Manual alert not found for existing key"));
-            return toResponse(stored, true);
+            // Hidden by the scope: the same author used the key in another course.
+            final ManualAlert stored = manualAlertRepository.findByCreatedByAndIdempotencyKey(actor, key)
+                    .orElseThrow(() -> new BusinessConflictException(KEY_REUSED_MESSAGE));
+            return replay(stored, requestHash);
         }
 
         for (UUID studentId : students) {
@@ -121,58 +125,32 @@ public class ManualAlertServiceImpl implements ManualAlertService {
     }
 
     /**
-     * Resolves the recipients: the roster, or the chosen students it holds.
-     *
-     * @param request the alert request
-     * @param courseId trimmed course identifier
-     * @return the distinct students to notify, never empty
+     * Answers a repeated key: the stored alert for the same request, a 409
+     * otherwise, so an edited text never gets back an alert it did not send.
+     * @param stored alert stored with the key
+     * @param requestHash fingerprint of the current request
+     * @return the stored alert marked as replayed
      */
-    private List<UUID> resolveRecipients(final ManualAlertRequestDto request, final String courseId) {
-        final List<UUID> chosen = request.getStudentIds() == null
-                ? List.of()
-                : request.getStudentIds().stream().filter(Objects::nonNull).distinct().toList();
-        if (request.getRecipients() == ManualAlertRecipients.SELECTED) {
-            if (chosen.isEmpty()) {
-                throw new IllegalArgumentException("student_ids must name at least one student when "
-                        + "recipients is SELECTED");
-            }
-            for (UUID studentId : chosen) {
-                if (!cohortSummaryQuery.isStudentEnrolled(courseId, studentId.toString())) {
-                    throw new IllegalArgumentException("Student " + studentId + " is not enrolled in course "
-                            + courseId);
-                }
-            }
-            return chosen;
+    private ManualAlertResponseDto replay(final ManualAlert stored, final String requestHash) {
+        if (!requestHash.equals(stored.getRequestHash())) {
+            throw new BusinessConflictException(KEY_REUSED_MESSAGE);
         }
-        if (!chosen.isEmpty()) {
-            throw new IllegalArgumentException("student_ids must be empty when recipients is ALL_COURSE");
-        }
-        final List<UUID> roster = cohortSummaryQuery.getCohortRoster(courseId).stream()
-                .map(CohortRosterDto::getStudentId)
-                .map(this::parseStudentId)
-                .flatMap(Optional::stream)
-                .distinct()
-                .toList();
-        if (roster.isEmpty()) {
-            throw new IllegalArgumentException("Course " + courseId + " has no enrolled students to notify");
-        }
-        return roster;
+        return toResponse(stored, true);
     }
 
-    private Optional<UUID> parseStudentId(final String rawId) {
-        if (rawId == null || rawId.isBlank()) {
-            return Optional.empty();
-        }
-        try {
-            return Optional.of(UUID.fromString(rawId.trim()));
-        } catch (IllegalArgumentException ex) {
-            log.warn("Skipping a roster student whose id is not a UUID: {}", rawId);
-            return Optional.empty();
-        }
+    /**
+     * The students named in the request, without nulls or repetitions.
+     * @param request the alert request
+     * @return the chosen students in request order, never null
+     */
+    private static List<UUID> chosenStudents(final ManualAlertRequestDto request) {
+        return request.getStudentIds() == null
+                ? List.of()
+                : request.getStudentIds().stream().filter(Objects::nonNull).distinct().toList();
     }
 
     private ManualAlert newAlert(final ManualAlertRequestDto request, final String key, final String courseId,
-                                 final int noticesCount) {
+                                 final int noticesCount, final String actor, final String requestHash) {
         final ManualAlert alert = new ManualAlert();
         alert.setId(UUID.randomUUID());
         alert.setIdempotencyKey(key);
@@ -181,8 +159,9 @@ public class ManualAlertServiceImpl implements ManualAlertService {
         alert.setMessage(request.getMessage().trim());
         alert.setRecipients(request.getRecipients());
         alert.setNoticesCount(noticesCount);
-        alert.setCreatedBy(currentActor());
+        alert.setCreatedBy(actor);
         alert.setCreatedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        alert.setRequestHash(requestHash);
         return alert;
     }
 

@@ -13,8 +13,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -43,8 +45,11 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.everyItem;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -77,6 +82,7 @@ class ManualAlertIntegrationTest {
     private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
     private static final String MESSAGE = "El recuperatorio es el lunes a las 18.";
     private static final String REJECT_CONSTRAINT = "ck_it_reject_second_manual_notice";
+    private static final String KEY_REUSED_MESSAGE = "The Idempotency-Key was already used with a different request";
 
     private static final UUID STUDENT_A = UUID.fromString("aaaaaaaa-1111-4111-8111-111111111111");
     private static final UUID STUDENT_B = UUID.fromString("bbbbbbbb-2222-4222-8222-222222222222");
@@ -226,6 +232,120 @@ class ManualAlertIntegrationTest {
     }
 
     @Test
+    @DisplayName("The same Idempotency-Key with an edited message: 409 ErrorApi and nothing new is sent")
+    void createManualAlert_repeatedKeyEditedMessage_returns409() throws Exception {
+        // GIVEN
+        mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).header("Idempotency-Key", "key-edited")
+                .content(body(COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
+        final String edited = body(COURSE, "ALL_COURSE", List.of()).replace(MESSAGE, "El recuperatorio pasa al martes.");
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID)
+                .header("Idempotency-Key", "key-edited").content(edited));
+
+        // THEN
+        result.andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value(KEY_REUSED_MESSAGE));
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.manual_alert", Integer.class));
+        assertEquals(2, countNoticeEvents());
+    }
+
+    @Test
+    @DisplayName("A PROFESSOR reusing a key in another course they teach: 409, the first alert is not revealed")
+    void createManualAlert_professorReusesKeyInAnotherCourse_returns409() throws Exception {
+        // GIVEN the professor teaches both courses and already used the key in the first one
+        when(teacherMembershipPort.isMember(eq(OTHER_COURSE), eq(PROFESSOR_ID))).thenReturn(true);
+        mockMvc.perform(asUser(post(URL), "PROFESSOR", PROFESSOR_ID).header("Idempotency-Key", "key-two-courses")
+                .content(body(COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(asUser(post(URL), "PROFESSOR", PROFESSOR_ID)
+                .header("Idempotency-Key", "key-two-courses").content(body(OTHER_COURSE, "ALL_COURSE", List.of())));
+
+        // THEN
+        result.andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(KEY_REUSED_MESSAGE))
+                .andExpect(jsonPath("$.course_id").doesNotExist())
+                .andExpect(jsonPath("$.created_by").doesNotExist());
+        assertEquals(List.of(COURSE), jdbcTemplate.queryForList(
+                "SELECT course_id FROM reporting.manual_alert", String.class));
+    }
+
+    @Test
+    @DisplayName("Two authors with the same generic key: each one gets their own alert")
+    void createManualAlert_sameKeyByTwoAuthors_createsBothAlerts() throws Exception {
+        // GIVEN
+        mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).header("Idempotency-Key", "key-1")
+                .content(body(COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(asUser(post(URL), "PROFESSOR", PROFESSOR_ID)
+                .header("Idempotency-Key", "key-1").content(body(COURSE, "SELECTED", List.of(STUDENT_A))));
+
+        // THEN
+        result.andExpect(status().isCreated())
+                .andExpect(jsonPath("$.created_by").value(PROFESSOR_ID))
+                .andExpect(jsonPath("$.replayed").value(false));
+        assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.manual_alert", Integer.class));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = '|', value = {
+        "blank title|{\"course_id\": \"CURS-MANUAL-1\", \"title\": \"  \", \"message\": \"Aviso\", "
+                + "\"recipients\": \"ALL_COURSE\"}|title is mandatory",
+        "missing course_id|{\"title\": \"Aviso\", \"message\": \"Aviso\", \"recipients\": \"ALL_COURSE\"}"
+                + "|course_id is mandatory",
+        "missing recipients|{\"course_id\": \"CURS-MANUAL-1\", \"title\": \"Aviso\", \"message\": \"Aviso\"}"
+                + "|recipients is mandatory",
+        "unknown recipients|{\"course_id\": \"CURS-MANUAL-1\", \"title\": \"Aviso\", \"message\": \"Aviso\", "
+                + "\"recipients\": \"EVERYONE\"}|The request body is missing or malformed",
+        "null student id|{\"course_id\": \"CURS-MANUAL-1\", \"title\": \"Aviso\", \"message\": \"Aviso\", "
+                + "\"recipients\": \"SELECTED\", \"student_ids\": [null]}|student_ids must not contain null values",
+        "SELECTED without students|{\"course_id\": \"CURS-MANUAL-1\", \"title\": \"Aviso\", \"message\": \"Aviso\", "
+                + "\"recipients\": \"SELECTED\", \"student_ids\": []}"
+                + "|student_ids must name at least one student when recipients is SELECTED",
+        "ALL_COURSE with students|{\"course_id\": \"CURS-MANUAL-1\", \"title\": \"Aviso\", \"message\": \"Aviso\", "
+                + "\"recipients\": \"ALL_COURSE\", \"student_ids\": [\"aaaaaaaa-1111-4111-8111-111111111111\"]}"
+                + "|student_ids must be empty when recipients is ALL_COURSE",
+        "course with no students|{\"course_id\": \"CURS-EMPTY\", \"title\": \"Aviso\", \"message\": \"Aviso\", "
+                + "\"recipients\": \"ALL_COURSE\"}|Course CURS-EMPTY has no enrolled students to notify"
+    })
+    @DisplayName("An invalid body: 400 ErrorApi naming the problem, and nothing stored")
+    void createManualAlert_invalidBody_returns400(final String scenario, final String body, final String message)
+            throws Exception {
+        // GIVEN
+        final MockHttpServletRequestBuilder request = asUser(post(URL), "ADMIN", ADMIN_ID)
+                .header("Idempotency-Key", "key-invalid").content(body);
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value(containsString(message)));
+        assertNothingStored();
+    }
+
+    @Test
+    @DisplayName("Without the Gateway identity headers: 401 ErrorApi and nothing stored")
+    void createManualAlert_withoutIdentity_returns401() throws Exception {
+        // GIVEN
+        final MockHttpServletRequestBuilder request = post(URL).contentType(MediaType.APPLICATION_JSON)
+                .header("Idempotency-Key", "key-anonymous").content(body(COURSE, "ALL_COURSE", List.of()));
+
+        // WHEN
+        final ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value("Missing or invalid credentials"));
+        assertNothingStored();
+    }
+
+    @Test
     @DisplayName("A PROFESSOR on a course they do not teach: 403 and nothing stored")
     void createManualAlert_professorForeignCourse_returns403() throws Exception {
         // GIVEN
@@ -269,7 +389,9 @@ class ManualAlertIntegrationTest {
         final ResultActions result = mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).content(body));
 
         // THEN
-        result.andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message").value("Missing required header Idempotency-Key"));
         assertNothingStored();
     }
 
@@ -308,31 +430,61 @@ class ManualAlertIntegrationTest {
         }
 
         // THEN nothing survives: no alert, no notice, no event
-        result.andExpect(status().is5xxServerError());
+        result.andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.status").value(500))
+                .andExpect(jsonPath("$.message").value("An internal server error occurred"));
         assertNothingStored();
     }
 
     @Test
-    @DisplayName("GET: a PROFESSOR lists their course, and without a course gets 403")
+    @DisplayName("GET: a PROFESSOR lists their course newest first; another course or no course is a 403")
     void getManualAlerts_professor_listsOnlyTheirCourse() throws Exception {
-        // GIVEN one alert in each course
+        // GIVEN two alerts in the course, created one after the other, and one in another course
         mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).header("Idempotency-Key", "key-list-1")
                 .content(body(COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
         mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).header("Idempotency-Key", "key-list-2")
                 .content(body(OTHER_COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
+        mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).header("Idempotency-Key", "key-list-3")
+                .content(body(COURSE, "SELECTED", List.of(STUDENT_A)))).andExpect(status().isCreated());
 
         // WHEN
         final ResultActions ownCourse = mockMvc.perform(asUser(get(URL), "PROFESSOR", PROFESSOR_ID)
                 .param("courseId", COURSE));
+        final ResultActions foreignCourse = mockMvc.perform(asUser(get(URL), "PROFESSOR", PROFESSOR_ID)
+                .param("courseId", OTHER_COURSE));
         final ResultActions noCourse = mockMvc.perform(asUser(get(URL), "PROFESSOR", PROFESSOR_ID));
+
+        // THEN the newest alert comes first
+        ownCourse.andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].recipients").value("SELECTED"))
+                .andExpect(jsonPath("$[1].recipients").value("ALL_COURSE"))
+                .andExpect(jsonPath("$[*].course_id").value(everyItem(equalTo(COURSE))));
+        foreignCourse.andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value(FORBIDDEN_MESSAGE));
+        noCourse.andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("GET as ADMIN: one course with courseId, every course without it")
+    void getManualAlerts_admin_listsOneCourseOrThePlatform() throws Exception {
+        // GIVEN
+        mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).header("Idempotency-Key", "key-admin-1")
+                .content(body(COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
+        mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).header("Idempotency-Key", "key-admin-2")
+                .content(body(OTHER_COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
+
+        // WHEN
+        final ResultActions oneCourse = mockMvc.perform(asUser(get(URL), "ADMIN", ADMIN_ID)
+                .param("courseId", OTHER_COURSE));
         final ResultActions platform = mockMvc.perform(asUser(get(URL), "ADMIN", ADMIN_ID));
 
         // THEN
-        ownCourse.andExpect(status().isOk())
+        oneCourse.andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].course_id").value(COURSE));
-        noCourse.andExpect(status().isForbidden());
-        platform.andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+                .andExpect(jsonPath("$[0].course_id").value(OTHER_COURSE));
+        platform.andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].course_id").value(OTHER_COURSE));
     }
 
     @ParameterizedTest(name = "{0} gets 403")
@@ -372,6 +524,41 @@ class ManualAlertIntegrationTest {
         assertNotNull(response);
         assertEquals(2, response.getNoticesCount());
         assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.manual_alert", Integer.class));
+    }
+
+    @Test
+    @DisplayName("Under row level security a course scope neither reads nor writes alerts of another course")
+    void manualAlert_underRowLevelSecurity_isolatesTheCourses() throws Exception {
+        // GIVEN one alert in each course, stored as the superuser of the container
+        mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).header("Idempotency-Key", "key-rls-a")
+                .content(body(COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
+        mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).header("Idempotency-Key", "key-rls-b")
+                .content(body(OTHER_COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
+        createApplicationRole();
+
+        // WHEN the application role reads with the scope of the first course
+        final List<String> visible = writeTransaction.execute(status -> {
+            enterCourseScopeAsApplicationRole(COURSE);
+            return jdbcTemplate.queryForList("SELECT course_id FROM reporting.manual_alert", String.class);
+        });
+
+        // THEN it sees only that course, and cannot store an alert of the other one
+        assertEquals(List.of(COURSE), visible);
+        final DataAccessException denied = assertThrows(DataAccessException.class,
+                () -> writeTransaction.executeWithoutResult(status -> {
+                    enterCourseScopeAsApplicationRole(COURSE);
+                    jdbcTemplate.update("INSERT INTO reporting.manual_alert (id, idempotency_key, course_id, title, "
+                            + "message, recipients, notices_count, created_by, created_at, request_hash) VALUES "
+                            + "(gen_random_uuid(), 'key-rls-c', ?, 'Aviso', 'Aviso', 'ALL_COURSE', 1, ?, now(), ?)",
+                            OTHER_COURSE, ADMIN_ID, "0".repeat(64));
+                }));
+        assertThat(denied.getMostSpecificCause().getMessage()).contains("row-level security");
+        assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.manual_alert", Integer.class));
+    }
+
+    private void enterCourseScopeAsApplicationRole(final String courseId) {
+        jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
+        jdbcTemplate.queryForObject("SELECT set_config('app.current_course', ?, true)", String.class, courseId);
     }
 
     private static MockHttpServletRequestBuilder asUser(final MockHttpServletRequestBuilder builder,

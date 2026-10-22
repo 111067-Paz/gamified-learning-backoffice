@@ -19,12 +19,13 @@ import java.util.UUID;
 public interface ManualAlertRepository extends JpaRepository<ManualAlert, UUID> {
 
     /**
-     * Finds the alert stored with the given idempotency key.
+     * Finds the alert an author stored with the given idempotency key.
      *
+     * @param createdBy author of the alert
      * @param idempotencyKey client key of the request
-     * @return the stored alert, or empty when not found
+     * @return the stored alert, or empty when not found or outside the scope
      */
-    Optional<ManualAlert> findByIdempotencyKey(String idempotencyKey);
+    Optional<ManualAlert> findByCreatedByAndIdempotencyKey(String createdBy, String idempotencyKey);
 
     /**
      * Lists the alerts of one course, newest first.
@@ -42,17 +43,18 @@ public interface ManualAlertRepository extends JpaRepository<ManualAlert, UUID> 
     List<ManualAlert> findAllByOrderByCreatedAtDesc();
 
     /**
-     * Inserts the alert unless another request already stored its idempotency key.
+     * Inserts the alert unless its author already stored the same idempotency key.
      *
      * @param alert alert to persist
      * @return 1 if inserted, 0 if the key already existed
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = "INSERT INTO reporting.manual_alert "
-            + "(id, idempotency_key, course_id, title, message, recipients, notices_count, created_by, created_at) "
+            + "(id, idempotency_key, course_id, title, message, recipients, notices_count, created_by, created_at, "
+            + "request_hash) "
             + "VALUES (:#{#alert.id}, :#{#alert.idempotencyKey}, :#{#alert.courseId}, :#{#alert.title}, "
             + ":#{#alert.message}, :#{#alert.recipients.name()}, :#{#alert.noticesCount}, "
-            + ":#{#alert.createdBy}, :#{#alert.createdAt}) "
-            + "ON CONFLICT (idempotency_key) DO NOTHING", nativeQuery = true)
+            + ":#{#alert.createdBy}, :#{#alert.createdAt}, :#{#alert.requestHash}) "
+            + "ON CONFLICT (created_by, idempotency_key) DO NOTHING", nativeQuery = true)
     int insertIfAbsent(@Param("alert") ManualAlert alert);
 }
