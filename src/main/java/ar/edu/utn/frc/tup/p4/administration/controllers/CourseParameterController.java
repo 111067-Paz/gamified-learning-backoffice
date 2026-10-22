@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
-import ar.edu.utn.frc.tup.p4.configs.PlatformResource;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.CourseParameterDefaultDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
@@ -31,7 +30,6 @@ import java.util.List;
  * over {@code GET /parameters/{key}} in Spring mapping.
  */
 @RestController
-@PlatformResource
 @RequestMapping({"${app.api.private-path:/api/backoffice}/parameters", "/api/administration/parameters"})
 @RequiredArgsConstructor
 @Tag(name = "Course Parameters", description = "Course parameter defaults and override validation for Courses (T02)")

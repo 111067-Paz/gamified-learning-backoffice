@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
-import ar.edu.utn.frc.tup.p4.configs.PlatformResource;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
@@ -30,7 +29,6 @@ import java.util.List;
  * REST controller for managing the dynamic parameter definitions catalog (SL-02).
  */
 @RestController
-@PlatformResource
 @RequestMapping({"${app.api.private-path:/api/backoffice}/parameters", "/api/administration/parameters"})
 @RequiredArgsConstructor
 @Tag(name = "Parameter Definitions", description = "Dynamic catalog and creation of parameter definitions")

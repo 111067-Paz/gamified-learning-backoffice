@@ -2,8 +2,8 @@ package ar.edu.utn.frc.tup.p4.configs.security;
 
 /**
  * Person permissions of the Backoffice, as declared in {@code registry/services.yml} of
- * Compose. Every code is {@code segment.entity.action}; the platform ones are only held
- * by accounts without organization.
+ * Compose. Every code is {@code segment.entity.action}; organization permissions require
+ * an active organization context and platform permissions require a platform account.
  */
 public final class BackofficePermissions {
 
@@ -29,18 +29,15 @@ public final class BackofficePermissions {
     public static final String AUDIT_READ = "backoffice.audit.read";
 
     /** Read the parameters of an organization and of its courses (organization). */
-    public static final String PARAMETERS_READ = "backoffice.parameters.read";
+    public static final String PARAMETERS_READ = "backoffice.parameter.read";
 
-    /** Read the global system parameters and their definitions (platform). */
-    public static final String GLOBAL_PARAMETERS_READ = "backoffice.global-parameters.read";
-
-    /** Edit parameters, definitions and defaults (platform). */
+    /** Edit parameter values for the active organization. */
     public static final String PARAMETERS_WRITE = "backoffice.parameters.write";
 
-    /** Edit the SYS system settings (platform). */
+    /** Edit the system settings for the active organization. */
     public static final String SETTINGS_WRITE = "backoffice.settings.write";
 
-    /** Manage LLM providers, credentials, models and calibration (platform). */
+    /** Manage the organization LLM configuration through T07. */
     public static final String LLM_WRITE = "backoffice.llm.write";
 
     /** Manage the global Git installation and repository (platform). */

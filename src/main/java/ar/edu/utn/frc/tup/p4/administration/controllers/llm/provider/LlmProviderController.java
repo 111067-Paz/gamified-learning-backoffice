@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.provider;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
-import ar.edu.utn.frc.tup.p4.configs.PlatformResource;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.CreateProviderCredentialRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.DiscoveredModelDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderCredentialSummaryDto;
@@ -40,7 +39,6 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @Tag(name = "LLM Providers", description = "Administrative management of LLM providers and credentials (HU04, ADMIN only)")
 @RestController
-@PlatformResource
 @RequestMapping("${app.api.private-path:/api/backoffice}/llm")
 @RequiredArgsConstructor
 public class LlmProviderController {

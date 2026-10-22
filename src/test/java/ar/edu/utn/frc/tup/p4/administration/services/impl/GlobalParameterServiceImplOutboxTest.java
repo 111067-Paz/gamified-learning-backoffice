@@ -4,15 +4,19 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventD
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
-import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,6 +24,9 @@ import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -29,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
@@ -43,7 +51,10 @@ class GlobalParameterServiceImplOutboxTest {
     private GlobalParameterRepository globalParameterRepository;
 
     @Mock
-    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
+    private OrganizationParameterRepository organizationParameterRepository;
+
+    @Mock
+    private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
 
     @Mock
     private IdempotencyKeyGuard idempotencyKeyGuard;
@@ -65,8 +76,13 @@ class GlobalParameterServiceImplOutboxTest {
 
     private GlobalParameter sampleParameter;
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+
     @BeforeEach
     void setUp() {
+        MockHttpServletRequest servletRequest = new MockHttpServletRequest();
+        servletRequest.addHeader(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(servletRequest));
         sampleParameter = GlobalParameter.builder()
                 .id(UUID.randomUUID())
                 .paramKey("PAR-13")
@@ -77,6 +93,11 @@ class GlobalParameterServiceImplOutboxTest {
                 .build();
     }
 
+    @AfterEach
+    void clearRequestContext() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
     @Test
     @DisplayName("update should record the change with the previous value, after saving and before remembering the key")
     void update_valorValido_registraCambioEnOutboxConValorPrevio() {
@@ -85,9 +106,11 @@ class GlobalParameterServiceImplOutboxTest {
                 .value(5)
                 .reason("Ajuste acordado en reunion pedagogica")
                 .build();
-        when(idempotencyKeyGuard.findCached("idem-1")).thenReturn(Optional.empty());
-        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+        when(idempotencyKeyGuard.findCached("idem-1", ORGANIZATION_ID)).thenReturn(Optional.empty());
+        when(globalParameterRepository.findDefinitionForUpdate("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, "PAR-13"))
+                .thenReturn(Optional.empty());
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
                 .thenAnswer(call -> call.getArgument(0));
         when(parameterMapper.toDto(any(GlobalParameter.class)))
                 .thenReturn(ParameterResponseDto.builder().key("PAR-13").build());
@@ -96,13 +119,14 @@ class GlobalParameterServiceImplOutboxTest {
         globalParameterService.update("PAR-13", request, "idem-1", "usr-admin");
 
         // THEN
-        InOrder order = inOrder(globalParameterRepository, parameterChangeRecorder, administrativeAuditPublisher,
-                idempotencyKeyGuard);
-        order.verify(globalParameterRepository).saveAndFlush(sampleParameter);
-        order.verify(parameterChangeRecorder).record(sampleParameter, 3);
-        order.verify(administrativeAuditPublisher).publish(any(AdministrativeAuditEventDto.class));
+        InOrder order = inOrder(organizationParameterRepository, organizationParameterHistoryRepository,
+                parameterChangeRecorder, administrativeAuditPublisher, idempotencyKeyGuard);
+        order.verify(organizationParameterRepository).saveAndFlush(any(OrganizationParameter.class));
+        order.verify(organizationParameterHistoryRepository).save(any());
+        order.verify(parameterChangeRecorder).record(any(GlobalParameter.class), eq(3), eq(ORGANIZATION_ID));
+        order.verify(administrativeAuditPublisher).publish(any(AdministrativeAuditEventDto.class), eq(ORGANIZATION_ID));
         order.verify(idempotencyKeyGuard).remember(any(String.class), any(String.class),
-                any(ParameterResponseDto.class));
+                any(ParameterResponseDto.class), eq(ORGANIZATION_ID));
     }
 
     @Test
@@ -114,17 +138,21 @@ class GlobalParameterServiceImplOutboxTest {
                 .value(4)
                 .reason("Ajuste de version inicial")
                 .build();
-        when(idempotencyKeyGuard.findCached("idem-2")).thenReturn(Optional.empty());
-        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+        when(idempotencyKeyGuard.findCached("idem-2", ORGANIZATION_ID)).thenReturn(Optional.empty());
+        when(globalParameterRepository.findDefinitionForUpdate("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, "PAR-13"))
+                .thenReturn(Optional.empty());
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
                 .thenAnswer(call -> call.getArgument(0));
+        when(parameterMapper.toDto(any(GlobalParameter.class)))
+                .thenReturn(ParameterResponseDto.builder().key("PAR-13").build());
 
         // WHEN
         globalParameterService.update("PAR-13", request, "idem-2", "usr-admin");
 
         // THEN
-        verify(parameterChangeRecorder).record(sampleParameter, null);
-        verify(administrativeAuditPublisher).publish(any(AdministrativeAuditEventDto.class));
+        verify(parameterChangeRecorder).record(any(GlobalParameter.class), isNull(), eq(ORGANIZATION_ID));
+        verify(administrativeAuditPublisher).publish(any(AdministrativeAuditEventDto.class), eq(ORGANIZATION_ID));
     }
 
     @Test
@@ -136,7 +164,7 @@ class GlobalParameterServiceImplOutboxTest {
                 .value(5)
                 .reason("Reintento por corte de red")
                 .build();
-        when(idempotencyKeyGuard.findCached("idem-3")).thenReturn(Optional.of(cached));
+        when(idempotencyKeyGuard.findCached("idem-3", ORGANIZATION_ID)).thenReturn(Optional.of(cached));
 
         // WHEN
         ParameterResponseDto result = globalParameterService.update("PAR-13", request, "idem-3", "usr-admin");
@@ -155,8 +183,8 @@ class GlobalParameterServiceImplOutboxTest {
                 .value(5)
                 .reason("Parametro que no existe")
                 .build();
-        when(idempotencyKeyGuard.findCached("idem-4")).thenReturn(Optional.empty());
-        when(globalParameterRepository.findByParamKey("PAR-99")).thenReturn(Optional.empty());
+        when(idempotencyKeyGuard.findCached("idem-4", ORGANIZATION_ID)).thenReturn(Optional.empty());
+        when(globalParameterRepository.findDefinitionForUpdate("PAR-99")).thenReturn(Optional.empty());
 
         // WHEN & THEN
         assertThrows(ParameterNotFoundException.class,
@@ -174,8 +202,8 @@ class GlobalParameterServiceImplOutboxTest {
                 .value(-5)
                 .reason("Valor negativo invalido")
                 .build();
-        when(idempotencyKeyGuard.findCached("idem-5")).thenReturn(Optional.empty());
-        when(globalParameterRepository.findByParamKey("PAR-18")).thenReturn(Optional.of(param18));
+        when(idempotencyKeyGuard.findCached("idem-5", ORGANIZATION_ID)).thenReturn(Optional.empty());
+        when(globalParameterRepository.findDefinitionForUpdate("PAR-18")).thenReturn(Optional.of(param18));
         doThrow(new InvalidParameterValueException("Value out of range"))
                 .when(parameterValidationService).validateOrThrow(eq("PAR-18"), any());
 

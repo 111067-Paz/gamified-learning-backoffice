@@ -17,8 +17,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -28,6 +30,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -165,6 +168,25 @@ class IdempotencyKeyGuardTest {
         assertEquals(paramKey, guardada.getParamKey());
         assertNotNull(guardada.getCreatedAt());
         assertTrue(guardada.getResponseBody().contains("\"value\":8"));
+    }
+
+    @Test
+    @DisplayName("Organization idempotency keys are isolated by tenant")
+    void remember_sameKeyInDifferentOrganizations_storesDistinctKeys() {
+        // GIVEN
+        UUID firstOrganization = UUID.fromString("10000000-0000-4000-8000-000000000001");
+        UUID secondOrganization = UUID.fromString("20000000-0000-4000-8000-000000000002");
+        ParameterResponseDto response = ParameterResponseDto.builder().key("PAR-13").value(8).version(2).build();
+
+        // WHEN
+        idempotencyKeyGuard.remember("same-key", "PAR-13", response, firstOrganization);
+        idempotencyKeyGuard.remember("same-key", "PAR-13", response, secondOrganization);
+
+        // THEN
+        ArgumentCaptor<IdempotencyKey> captor = ArgumentCaptor.forClass(IdempotencyKey.class);
+        verify(idempotencyKeyRepository, times(2)).save(captor.capture());
+        assertNotEquals(captor.getAllValues().getFirst().getId(), captor.getAllValues().getLast().getId());
+        assertTrue(captor.getAllValues().stream().allMatch(entry -> entry.getId().length() == 64));
     }
 
     @Test

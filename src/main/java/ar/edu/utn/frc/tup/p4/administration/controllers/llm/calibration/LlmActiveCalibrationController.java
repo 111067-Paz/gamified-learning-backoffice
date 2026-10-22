@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
-import ar.edu.utn.frc.tup.p4.configs.PlatformResource;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.calibration.ActiveModelCalibrationDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmActiveCalibrationService;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
@@ -16,7 +15,6 @@ import org.springframework.web.bind.annotation.RestController;
  * (HU07) to the ADMIN: the last run of T07 next to the PAR-14 tolerance.
  */
 @RestController
-@PlatformResource
 @RequestMapping("${app.api.private-path:/api/backoffice}/llm")
 @RequiredArgsConstructor
 public class LlmActiveCalibrationController {

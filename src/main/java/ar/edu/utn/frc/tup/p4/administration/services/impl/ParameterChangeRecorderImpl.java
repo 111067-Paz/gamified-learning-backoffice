@@ -73,6 +73,13 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(GlobalParameter savedParameter, Object previousValue) {
+        record(savedParameter, previousValue, null);
+    }
+
+    /** Records a parameter change with optional organization routing metadata. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void record(GlobalParameter savedParameter, Object previousValue, UUID organizationId) {
         if (savedParameter == null) {
             throw new IllegalArgumentException("The saved parameter must not be null");
         }
@@ -93,7 +100,8 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
         message.setAggregateId(savedParameter.getParamKey());
         message.setParamKey(savedParameter.getParamKey());
         message.setEventType(EVENT_TYPE);
-        message.setPayload(buildEnvelope(payload));
+        message.setPayload(buildEnvelope(payload, organizationId));
+        message.setOrganizationId(organizationId);
         message.setStatus(OutboxStatus.PENDING);
         message.setCreatedAt(OffsetDateTime.now());
         // Trace context left in the MDC by the Gateway filter (US-02 T11).
@@ -108,15 +116,19 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
      * only method to replace once the official envelope class is available.
      *
      * @param payload business payload of the event
+     * @param organizationId organization that owns the value, or null for the platform default
      * @return the serialized envelope
      */
-    private String buildEnvelope(GlobalConfigurationChangedPayloadDto payload) {
+    private String buildEnvelope(GlobalConfigurationChangedPayloadDto payload, UUID organizationId) {
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put("event_id", UUID.randomUUID().toString());
         envelope.put("event_type", EVENT_TYPE);
         envelope.put("event_version", EVENT_VERSION);
         envelope.put("timestamp", Instant.now().toString());
         envelope.put("producer", PRODUCER);
+        if (organizationId != null) {
+            envelope.put("organization_id", organizationId);
+        }
         envelope.put("payload", payload);
         try {
             return objectMapper.writeValueAsString(envelope);

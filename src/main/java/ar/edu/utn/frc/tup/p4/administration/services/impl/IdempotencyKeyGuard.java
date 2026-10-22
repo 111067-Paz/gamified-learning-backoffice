@@ -9,7 +9,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Stores and retrieves the cached response of an Idempotency-Key (US-01 T12).
@@ -46,7 +51,12 @@ public class IdempotencyKeyGuard {
      *     empty otherwise
      */
     public Optional<ParameterResponseDto> findCached(String idempotencyKey) {
-        return idempotencyKeyRepository.findById(idempotencyKey)
+        return findCached(idempotencyKey, null);
+    }
+
+    /** Looks up the replay cache inside one organization namespace. */
+    public Optional<ParameterResponseDto> findCached(String idempotencyKey, UUID organizationId) {
+        return idempotencyKeyRepository.findById(scopedKey(idempotencyKey, organizationId))
                 .filter(entry -> entry.getCreatedAt().plusHours(TTL_HOURS).isAfter(LocalDateTime.now()))
                 .map(entry -> readResponse(entry.getResponseBody()));
     }
@@ -59,13 +69,32 @@ public class IdempotencyKeyGuard {
      * @param response generated response, to be cached
      */
     public void remember(String idempotencyKey, String paramKey, ParameterResponseDto response) {
+        remember(idempotencyKey, paramKey, response, null);
+    }
+
+    /** Stores a replay response inside one organization namespace. */
+    public void remember(String idempotencyKey, String paramKey, ParameterResponseDto response,
+                         UUID organizationId) {
         IdempotencyKey entry = IdempotencyKey.builder()
-                .id(idempotencyKey)
+                .id(scopedKey(idempotencyKey, organizationId))
                 .paramKey(paramKey)
                 .responseBody(writeResponse(response))
                 .createdAt(LocalDateTime.now())
                 .build();
         idempotencyKeyRepository.save(entry);
+    }
+
+    private String scopedKey(String idempotencyKey, UUID organizationId) {
+        if (organizationId == null) {
+            return idempotencyKey;
+        }
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest((organizationId + ":" + idempotencyKey).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is not available", exception);
+        }
     }
 
     private String writeResponse(ParameterResponseDto response) {

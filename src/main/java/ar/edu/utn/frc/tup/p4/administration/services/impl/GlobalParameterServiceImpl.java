@@ -6,11 +6,13 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResp
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
-import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
@@ -28,11 +30,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
- * Global parameter management and versioning (US-01): range rules,
- * optimistic locking (@Version), immutable history and forward-only,
- * non-retroactive changes (RF-CFG-04, RF-CFG-06).
+ * Organization parameter management over a global catalog: range rules,
+ * tenant-specific versions, immutable history and forward-only changes.
  */
 @Service
 @RequiredArgsConstructor
@@ -43,10 +45,11 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      */
     private final GlobalParameterRepository globalParameterRepository;
 
-    /**
-     * Global parameter history repository (US-01 CA1).
-     */
-    private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
+    /** Organization-specific parameter values. */
+    private final OrganizationParameterRepository organizationParameterRepository;
+
+    /** Organization-specific parameter history. */
+    private final OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
 
     /**
      * Dedicated mapper for parameter entities and DTOs.
@@ -83,9 +86,14 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Override
     @Transactional(readOnly = true)
     public List<ParameterResponseDto> findAll() {
+        UUID organizationId = OrganizationContext.requireOrganizationId();
         List<GlobalParameter> parameters = globalParameterRepository.findAll();
+        Map<String, OrganizationParameter> overrides = new LinkedHashMap<>();
+        for (OrganizationParameter override : organizationParameterRepository.findAllByOrganizationId(organizationId)) {
+            overrides.put(override.getParamKey(), override);
+        }
         return parameters.stream()
-                .map(parameterMapper::toDto)
+                .map(parameter -> toResponse(parameter, overrides.get(parameter.getParamKey())))
                 .toList();
     }
 
@@ -99,9 +107,12 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Override
     @Transactional(readOnly = true)
     public ParameterResponseDto findByKey(String key) {
+        UUID organizationId = OrganizationContext.requireOrganizationId();
         GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
                 .orElseThrow(() -> new ParameterNotFoundException(key));
-        return parameterMapper.toDto(parameter);
+        OrganizationParameter override = organizationParameterRepository
+                .findByOrganizationIdAndParamKey(organizationId, key).orElse(null);
+        return toResponse(parameter, override);
     }
 
     /**
@@ -111,47 +122,54 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Transactional
     public ParameterResponseDto update(String key, UpdateParameterRequestDto request, String idempotencyKey,
                                        String actorId) {
-        OrganizationContext.requirePlatformContext();
-        Optional<ParameterResponseDto> cached = idempotencyKeyGuard.findCached(idempotencyKey);
+        UUID organizationId = OrganizationContext.requireOrganizationId();
+        Optional<ParameterResponseDto> cached = idempotencyKeyGuard.findCached(idempotencyKey, organizationId);
         if (cached.isPresent()) {
             return cached.get();
         }
 
-        GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
+        GlobalParameter parameter = globalParameterRepository.findDefinitionForUpdate(key)
                 .orElseThrow(() -> new ParameterNotFoundException(key));
 
         // Whole decimals (1000.0) are written as integers before the checks.
         Object newValue = ParameterValueRules.normalize(key, request.getValue());
         parameterValidationService.validateOrThrow(key, newValue);
 
-        Object previousValue = parameter.getValue();
+        OrganizationParameter override = organizationParameterRepository
+                .findForUpdate(organizationId, key).orElse(null);
+        Object previousValue = override == null ? parameter.getValue() : override.getValue();
+        LocalDateTime updatedAt = LocalDateTime.now(ZoneOffset.UTC);
+        int version = override == null ? parameter.getVersion() + 1 : override.getVersion() + 1;
+        OrganizationParameter savedOverride = override == null
+                ? OrganizationParameter.builder()
+                        .organizationId(organizationId)
+                        .paramKey(key)
+                        .value(newValue)
+                        .version(version)
+                        .updatedBy(actorId)
+                        .updatedAt(updatedAt)
+                        .build()
+                : updateOverride(override, newValue, version, actorId, updatedAt);
+        savedOverride = organizationParameterRepository.saveAndFlush(savedOverride);
 
-        parameter.setValue(newValue);
-        parameter.setUpdatedBy(actorId);
-        // UTC, as the container runs: GET /audit reads this instant as UTC (FX-03).
-        parameter.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
-
-        // Flush so Hibernate bumps @Version before building history and outbox.
-        GlobalParameter saved = globalParameterRepository.saveAndFlush(parameter);
-
-        // Immutable history record with reason (CA1); an omitted reason becomes an empty
-        // string because the column is NOT NULL (V7) and the reason is optional.
-        GlobalParameterHistory history = GlobalParameterHistory.builder()
-                .paramKey(saved.getParamKey())
-                .value(saved.getValue())
-                .version(saved.getVersion())
+        OrganizationParameterHistory history = OrganizationParameterHistory.builder()
+                .organizationId(organizationId)
+                .paramKey(savedOverride.getParamKey())
+                .value(savedOverride.getValue())
+                .version(savedOverride.getVersion())
                 .reason(request.getReason() == null ? "" : request.getReason().trim())
                 .updatedBy(actorId)
-                .updatedAt(saved.getUpdatedAt())
+                .updatedAt(savedOverride.getUpdatedAt())
                 .build();
-        globalParameterHistoryRepository.save(history);
+        organizationParameterHistoryRepository.save(history);
 
         // Outbox and cross-team audit in the same transaction
-        parameterChangeRecorder.record(saved, previousValue);
-        publishAuditEvent(saved, previousValue, actorId);
+        GlobalParameter eventParameter = eventParameter(parameter, savedOverride);
+        parameterChangeRecorder.record(eventParameter, previousValue, organizationId);
+        publishAuditEvent(eventParameter, previousValue, actorId, organizationId);
 
-        ParameterResponseDto response = parameterMapper.toDto(saved);
-        idempotencyKeyGuard.remember(idempotencyKey, key, response);
+        ParameterResponseDto response = toResponse(parameter, savedOverride);
+        idempotencyKeyGuard.remember(idempotencyKey, key, response, organizationId);
         return response;
     }
 
@@ -162,11 +180,12 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      * @param saved the saved parameter entity
      * @param previousValue the value prior to update
      * @param actorId identifier of the actor
+     * @param organizationId organization that owns the value
      */
-    private void publishAuditEvent(GlobalParameter saved, Object previousValue, String actorId) {
+    private void publishAuditEvent(GlobalParameter saved, Object previousValue, String actorId, UUID organizationId) {
         AdministrativeAuditEventDto auditPayload = AdministrativeAuditEventDto.builder()
                 .action(AuditActions.PARAMETER_CHANGED)
-                .target("GlobalParameter")
+                .target("OrganizationParameter")
                 .targetKey(saved.getParamKey())
                 .oldValue(previousValue == null ? null : toSnapshot(previousValue))
                 .newValue(toSnapshot(saved.getValue()))
@@ -174,7 +193,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .actorRole("ADMIN")
                 .build();
 
-        administrativeAuditPublisher.publish(auditPayload);
+        administrativeAuditPublisher.publish(auditPayload, organizationId);
     }
 
     /**
@@ -210,20 +229,53 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Override
     @Transactional(readOnly = true)
     public List<ParameterHistoryResponseDto> findHistoryByKey(String key) {
-        OrganizationContext.requirePlatformContext();
+        UUID organizationId = OrganizationContext.requireOrganizationId();
         if (!globalParameterRepository.existsByParamKey(key)) {
             throw new ParameterNotFoundException(key);
         }
-        List<GlobalParameterHistory> historyList =
-                globalParameterHistoryRepository.findByParamKeyOrderByVersionAsc(key);
+        List<OrganizationParameterHistory> historyList =
+                organizationParameterHistoryRepository
+                        .findAllByOrganizationIdAndParamKeyOrderByVersionAsc(organizationId, key);
 
         List<ParameterHistoryResponseDto> result = new ArrayList<>();
-        Object previousVal = null;
-        for (GlobalParameterHistory entry : historyList) {
+        GlobalParameter definition = globalParameterRepository.findByParamKey(key)
+                .orElseThrow(() -> new ParameterNotFoundException(key));
+        Object previousVal = definition.getValue();
+        for (OrganizationParameterHistory entry : historyList) {
             result.add(parameterMapper.toHistoryDto(entry, previousVal));
             previousVal = entry.getValue();
         }
         Collections.reverse(result);
         return result;
+    }
+
+    private OrganizationParameter updateOverride(OrganizationParameter override, Object value, int version,
+                                                 String actorId, LocalDateTime updatedAt) {
+        override.setValue(value);
+        override.setVersion(version);
+        override.setUpdatedBy(actorId);
+        override.setUpdatedAt(updatedAt);
+        return override;
+    }
+
+    private ParameterResponseDto toResponse(GlobalParameter parameter, OrganizationParameter override) {
+        ParameterResponseDto response = parameterMapper.toDto(parameter);
+        if (override != null) {
+            response.setValue(override.getValue());
+            response.setVersion(override.getVersion());
+            response.setUpdatedAt(override.getUpdatedAt());
+        }
+        return response;
+    }
+
+    private GlobalParameter eventParameter(GlobalParameter definition, OrganizationParameter override) {
+        return GlobalParameter.builder()
+                .paramKey(definition.getParamKey())
+                .value(override.getValue())
+                .version(override.getVersion())
+                .parameterType(definition.getParameterType())
+                .updatedBy(override.getUpdatedBy())
+                .updatedAt(override.getUpdatedAt())
+                .build();
     }
 }

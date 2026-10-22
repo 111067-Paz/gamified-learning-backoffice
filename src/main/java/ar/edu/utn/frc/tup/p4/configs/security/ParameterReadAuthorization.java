@@ -4,22 +4,29 @@ import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
 import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
 import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
+import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * Decides who reads parameters. One route serves two kinds of caller, so a single
- * permission code is not enough: a person of an organization needs
- * {@code backoffice.parameters.read} and an account without organization needs
- * {@code backoffice.global-parameters.read}. Another microservice (role MS) keeps
- * the scope check, because the starter leaves service credentials to the host.
+ * permission code is not enough: a person needs
+ * {@code backoffice.parameter.read}, while a service (role MS) keeps the scope
+ * {@code backoffice.parameters.read} because the starter leaves service credentials to the host.
  * Used from {@code @PreAuthorize("@parameterReadAuthorization.allowed()")}.
  */
 @Component("parameterReadAuthorization")
 @RequiredArgsConstructor
 public class ParameterReadAuthorization {
+
+    /** Trusted Gateway header that identifies whether the principal is a person or service. */
+    /** Principal type of a client credential. */
+    private static final String SERVICE_PRINCIPAL_TYPE = "service";
 
     /** Legacy decision kept while the mode is off or shadow. */
     private static final String[] LEGACY_ROLES = {"ADMIN", "PROFESSOR"};
@@ -47,19 +54,33 @@ public class ParameterReadAuthorization {
      */
     public boolean allowed() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication != null && hasAuthority(authentication, SERVICE_ROLE)) {
-            return hasAuthority(authentication, READ_SCOPE) || hasAuthority(authentication, LEGACY_READ_SCOPE);
+        if (isServicePrincipal(authentication)) {
+            return authentication != null
+                    && hasAuthority(authentication, SERVICE_ROLE)
+                    && (hasAuthority(authentication, READ_SCOPE) || hasAuthority(authentication, LEGACY_READ_SCOPE));
         }
         AuthzIdentity identity = AuthzIdentity.current(authzProperties.getHeaders());
-        String permission = identity.organizationId() == null
-                ? BackofficePermissions.GLOBAL_PARAMETERS_READ
-                : BackofficePermissions.PARAMETERS_READ;
         try {
-            permissionEvaluator.require(identity, permission, LEGACY_ROLES);
+            permissionEvaluator.require(identity, BackofficePermissions.PARAMETERS_READ, LEGACY_ROLES);
             return true;
         } catch (PermissionDeniedException denied) {
             return false;
         }
+    }
+
+    private boolean isServicePrincipal(Authentication authentication) {
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (attributes instanceof ServletRequestAttributes servletAttributes) {
+            String principalType = servletAttributes.getRequest()
+                    .getHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE);
+            if (SERVICE_PRINCIPAL_TYPE.equalsIgnoreCase(principalType)) {
+                return true;
+            }
+        }
+        return authentication != null
+                && (hasAuthority(authentication, SERVICE_ROLE)
+                || hasAuthority(authentication, READ_SCOPE)
+                || hasAuthority(authentication, LEGACY_READ_SCOPE));
     }
 
     private static boolean hasAuthority(Authentication authentication, String authority) {

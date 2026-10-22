@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationSystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationSystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
@@ -11,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * System settings SYS-01..07 (HU19, S3-10): lists them, saves a new value
@@ -57,6 +61,9 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     /** Settings repository. */
     private final SystemSettingRepository systemSettingRepository;
 
+    /** Organization-specific system-setting values. */
+    private final OrganizationSystemSettingRepository organizationSystemSettingRepository;
+
     /** Publisher of the cross-team audit event. */
     private final AdministrativeAuditPublisher administrativeAuditPublisher;
 
@@ -71,8 +78,14 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     @Override
     @Transactional(readOnly = true)
     public List<SystemSettingResponseDto> findAll() {
+        UUID organizationId = OrganizationContext.requireOrganizationId();
+        Map<String, OrganizationSystemSetting> overrides = new LinkedHashMap<>();
+        for (OrganizationSystemSetting override : organizationSystemSettingRepository
+                .findAllByOrganizationId(organizationId)) {
+            overrides.put(override.getSettingKey(), override);
+        }
         return systemSettingRepository.findAllByOrderBySettingKeyAsc().stream()
-                .map(this::toDto)
+                .map(setting -> toDto(setting, overrides.get(setting.getSettingKey())))
                 .toList();
     }
 
@@ -87,30 +100,40 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     @Override
     @Transactional
     public SystemSettingResponseDto update(String key, Object value, String actorId) {
+        UUID organizationId = OrganizationContext.requireOrganizationId();
         String actor = requireActor(actorId);
-        SystemSetting setting = systemSettingRepository.findById(key)
+        SystemSetting setting = systemSettingRepository.findForUpdate(key)
                 .orElseThrow(() -> new ResourceNotFoundException("System setting not found with key: " + key));
+        OrganizationSystemSetting override = organizationSystemSettingRepository
+                .findForUpdate(organizationId, key).orElse(null);
+        String previousStored = override == null ? setting.getValue() : override.getValue();
         String stored = SystemSettingRules.toStoredValue(key, value);
-        if (stored.equals(setting.getValue())) {
+        if (stored.equals(previousStored)) {
             // Same value: no new version and nothing to audit, so a repeated save is harmless.
-            return toDto(setting);
+            return toDto(setting, override);
         }
 
-        Object previousValue = readValue(setting);
-        setting.setValue(stored);
-        setting.setUpdatedBy(actor);
-        setting.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
-        SystemSetting saved;
+        Object previousValue = readValue(setting, previousStored);
+        LocalDateTime updatedAt = LocalDateTime.now(ZoneOffset.UTC);
+        OrganizationSystemSetting savedOverride = override == null
+                ? OrganizationSystemSetting.builder()
+                        .organizationId(organizationId)
+                        .settingKey(key)
+                        .value(stored)
+                        .version(setting.getVersion() + 1)
+                        .updatedBy(actor)
+                        .updatedAt(updatedAt)
+                        .build()
+                : updateOverride(override, stored, actor, updatedAt);
         try {
-            saved = systemSettingRepository.saveAndFlush(setting);
+            savedOverride = organizationSystemSettingRepository.saveAndFlush(savedOverride);
         } catch (ObjectOptimisticLockingFailureException ex) {
-            // Two admins saved at once: the second one reloads instead of getting a 500.
             throw new BusinessConflictException(
                     "System setting " + key + " was modified by another user; reload and try again", ex);
         }
 
-        publishAuditEvent(saved, previousValue, actor);
-        return toDto(saved);
+        publishAuditEvent(key, previousValue, readValue(setting, savedOverride.getValue()), actor, organizationId);
+        return toDto(setting, savedOverride);
     }
 
     /**
@@ -142,8 +165,13 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     @Override
     @Transactional(readOnly = true)
     public ReportLimits findReportLimits() {
-        Optional<Object> stored = systemSettingRepository.findById(SystemSettingRules.REPORT_LIMITS)
-                .map(this::readValue);
+        Optional<OrganizationSystemSetting> override = OrganizationContext.currentOrganizationId()
+                .flatMap(organizationId -> organizationSystemSettingRepository
+                        .findByOrganizationIdAndSettingKey(organizationId, SystemSettingRules.REPORT_LIMITS));
+        Optional<Object> stored = override.isPresent()
+                ? Optional.of(readValue(systemSettingRepository.findById(SystemSettingRules.REPORT_LIMITS)
+                        .orElseThrow(), override.get().getValue()))
+                : systemSettingRepository.findById(SystemSettingRules.REPORT_LIMITS).map(this::readValue);
         // The warnings name the key but never the stored value.
         if (stored.isEmpty() || !(stored.get() instanceof Map<?, ?> limits)) {
             LOG.warn("System setting {} is missing or unreadable; using the default report limits",
@@ -171,6 +199,17 @@ public class SystemSettingServiceImpl implements SystemSettingService {
                 .build();
     }
 
+    private SystemSettingResponseDto toDto(SystemSetting setting, OrganizationSystemSetting override) {
+        if (override == null) {
+            return toDto(setting);
+        }
+        return SystemSettingResponseDto.builder()
+                .key(setting.getSettingKey())
+                .value(readValue(setting, override.getValue()))
+                .version(override.getVersion())
+                .build();
+    }
+
     /**
      * Answers the value as it travels: the text itself, or the object a JSON
      * value holds. A JSON value that cannot be read travels as its raw text.
@@ -179,27 +218,41 @@ public class SystemSettingServiceImpl implements SystemSettingService {
      * @return the value as it travels on the wire
      */
     private Object readValue(SystemSetting setting) {
+        return readValue(setting, setting.getValue());
+    }
+
+    private Object readValue(SystemSetting setting, String rawValue) {
         if (!SystemSetting.TYPE_JSON.equals(setting.getValueType())) {
-            return setting.getValue();
+            return rawValue;
         }
         try {
-            return objectMapper.readValue(setting.getValue(), Object.class);
+            return objectMapper.readValue(rawValue, Object.class);
         } catch (JsonProcessingException ex) {
-            return setting.getValue();
+            return rawValue;
         }
     }
 
-    private void publishAuditEvent(SystemSetting saved, Object previousValue, String actorId) {
+    private void publishAuditEvent(String key, Object previousValue, Object newValue, String actorId,
+                                   UUID organizationId) {
         AdministrativeAuditEventDto event = AdministrativeAuditEventDto.builder()
                 .action(AuditActions.SYSTEM_SETTING_CHANGED)
                 .target(AUDIT_TARGET)
-                .targetKey(saved.getSettingKey())
+                .targetKey(key)
                 .oldValue(toSnapshot(previousValue))
-                .newValue(toSnapshot(readValue(saved)))
+                .newValue(toSnapshot(newValue))
                 .actorId(actorId)
                 .actorRole(ACTOR_ROLE)
                 .build();
-        administrativeAuditPublisher.publish(event);
+        administrativeAuditPublisher.publish(event, organizationId);
+    }
+
+    private OrganizationSystemSetting updateOverride(OrganizationSystemSetting override, String value,
+                                                      String actorId, LocalDateTime updatedAt) {
+        override.setValue(value);
+        override.setVersion(override.getVersion() + 1);
+        override.setUpdatedBy(actorId);
+        override.setUpdatedAt(updatedAt);
+        return override;
     }
 
     private static Map<String, Object> toSnapshot(Object value) {

@@ -85,10 +85,7 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     @Override
     @Transactional(readOnly = true)
     public AuditPageDto findAuditEvents(AuditQueryDto query) {
-        if (OrganizationContext.currentOrganizationId().isPresent()) {
-            // This history holds platform parameters only.
-            return AuditPageDto.builder().items(List.of()).total(0L).nextOffset(null).build();
-        }
+        OrganizationContext.requirePlatformContext();
         AuditQueryDto effectiveQuery = query == null ? AuditQueryDto.builder().build() : query;
         Set<String> eventTypes = requestedEventTypes(effectiveQuery.getEventType());
         boolean changes = eventTypes.isEmpty() || eventTypes.contains(AuditActions.PARAMETER_CHANGED);

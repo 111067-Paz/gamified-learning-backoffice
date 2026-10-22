@@ -32,6 +32,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
@@ -42,6 +43,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -79,18 +81,19 @@ class AdministrativeAuditQueryServiceImplTest {
     }
 
     @Test
-    @DisplayName("Organization audit cannot disclose platform parameter history")
-    void findAuditEvents_organizationContext_returnsNoPlatformHistory() {
+    @DisplayName("Organization audit cannot access platform parameter history")
+    void findAuditEvents_organizationContext_throwsNotFound() {
         // GIVEN
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, UUID.randomUUID().toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
         // WHEN
-        AuditPageDto page = service.findAuditEvents(null);
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> service.findAuditEvents(null));
 
         // THEN
-        assertThat(page.getItems()).isEmpty();
+        assertThat(exception.getStatusCode().value()).isEqualTo(404);
         verifyNoInteractions(historyRepository);
     }
 

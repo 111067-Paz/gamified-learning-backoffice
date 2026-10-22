@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -255,6 +256,23 @@ class AdministrativeAuditControllerTest {
         assertNull(query.getFrom());
         assertNull(query.getLimit());
         assertNull(query.getOffset());
+    }
+
+    @Test
+    @DisplayName("GET audit as an organization ADMIN returns 404 without reading platform history")
+    void findAuditEvents_asOrganizationAdmin_returns404() throws Exception {
+        // GIVEN
+        MockHttpServletRequestBuilder request = getAuditAs("ADMIN")
+                .header(OrganizationContext.ORGANIZATION_HEADER, "74835f35-da31-47a0-afff-607eea7e6ec1");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").value("Resource not found"));
+        verifyNoInteractions(auditQueryService);
     }
 
     @ParameterizedTest(name = "GET audit as {0} is rejected with 403")

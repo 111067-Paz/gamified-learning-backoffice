@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.model;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
-import ar.edu.utn.frc.tup.p4.configs.PlatformResource;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.DeployModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmModelService;
@@ -36,7 +35,6 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @Tag(name = "LLM Models", description = "Administrative management of deployed and active evaluator LLM models (HU05, ADMIN only)")
 @RestController
-@PlatformResource
 @RequestMapping("${app.api.private-path:/api/backoffice}/llm")
 @RequiredArgsConstructor
 public class LlmModelController {

@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationSystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationSystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
@@ -12,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -21,10 +24,14 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -45,6 +52,8 @@ import static org.mockito.Mockito.when;
 @DisplayName("SystemSettingServiceImpl")
 class SystemSettingServiceImplTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("10000000-0000-4000-8000-000000000001");
+
     /** Stored text of the SYS-05 seed. */
     private static final String LIMITS_SEED = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
 
@@ -54,6 +63,10 @@ class SystemSettingServiceImplTest {
     /** Mocked repository. */
     @Mock
     private SystemSettingRepository repository;
+
+    /** Mocked organization override repository. */
+    @Mock
+    private OrganizationSystemSettingRepository organizationRepository;
 
     /** Mocked audit publisher. */
     @Mock
@@ -67,7 +80,31 @@ class SystemSettingServiceImplTest {
      */
     @BeforeEach
     void setUp() {
-        service = new SystemSettingServiceImpl(repository, auditPublisher, new ObjectMapper());
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Organization-Id", ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        service = new SystemSettingServiceImpl(repository, organizationRepository, auditPublisher, new ObjectMapper());
+        org.mockito.Mockito.lenient().when(repository.findForUpdate(org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(invocation -> repository.findById(invocation.getArgument(0)));
+        org.mockito.Mockito.lenient().when(organizationRepository.findAllByOrganizationId(ORGANIZATION_ID))
+                .thenReturn(List.of());
+        org.mockito.Mockito.lenient().when(organizationRepository.findForUpdate(
+                ORGANIZATION_ID, "SYS-03")).thenReturn(Optional.empty());
+        org.mockito.Mockito.lenient().when(organizationRepository.findForUpdate(
+                ORGANIZATION_ID, "SYS-05")).thenReturn(Optional.empty());
+        org.mockito.Mockito.lenient().when(organizationRepository.findForUpdate(
+                ORGANIZATION_ID, "SYS-06")).thenReturn(Optional.empty());
+        org.mockito.Mockito.lenient().when(organizationRepository.findForUpdate(
+                ORGANIZATION_ID, "SYS-07")).thenReturn(Optional.empty());
+        org.mockito.Mockito.lenient().when(organizationRepository.findForUpdate(
+                ORGANIZATION_ID, "SYS-01")).thenReturn(Optional.empty());
+        org.mockito.Mockito.lenient().when(organizationRepository.saveAndFlush(any(OrganizationSystemSetting.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
+    @AfterEach
+    void tearDown() {
+        RequestContextHolder.resetRequestAttributes();
     }
 
     private static SystemSetting setting(String key, String value, String valueType) {
@@ -97,6 +134,30 @@ class SystemSettingServiceImplTest {
         assertEquals("dd/MM/yyyy HH:mm", settings.get(0).getValue());
         assertEquals(Map.of("min_days", 7, "default_days", 30, "max_days", 180), settings.get(1).getValue());
         assertEquals(1, settings.get(1).getVersion());
+    }
+
+    @Test
+    @DisplayName("findAll prefers only the active organization's setting override")
+    void findAll_organizationOverride_returnsScopedValue() {
+        // GIVEN
+        SystemSetting defaultSetting = setting("SYS-03", "dd/MM/yyyy", SystemSetting.TYPE_TEXT);
+        OrganizationSystemSetting override = OrganizationSystemSetting.builder()
+                .organizationId(ORGANIZATION_ID)
+                .settingKey("SYS-03")
+                .value("yyyy-MM-dd")
+                .version(4)
+                .build();
+        when(repository.findAllByOrderBySettingKeyAsc()).thenReturn(List.of(defaultSetting));
+        when(organizationRepository.findAllByOrganizationId(ORGANIZATION_ID)).thenReturn(List.of(override));
+
+        // WHEN
+        List<SystemSettingResponseDto> settings = service.findAll();
+
+        // THEN
+        assertEquals(1, settings.size());
+        assertEquals("yyyy-MM-dd", settings.getFirst().getValue());
+        assertEquals(4, settings.getFirst().getVersion());
+        verify(organizationRepository).findAllByOrganizationId(ORGANIZATION_ID);
     }
 
     @Test
@@ -135,22 +196,20 @@ class SystemSettingServiceImplTest {
         // GIVEN
         SystemSetting current = setting("SYS-03", "dd/MM/yyyy HH:mm", SystemSetting.TYPE_TEXT);
         when(repository.findById("SYS-03")).thenReturn(Optional.of(current));
-        when(repository.saveAndFlush(current)).thenAnswer(invocation -> {
-            current.setVersion(2);
-            return current;
-        });
-
         // WHEN
         SystemSettingResponseDto result = service.update("SYS-03", "yyyy-MM-dd", ADMIN_ID);
 
         // THEN
         assertEquals("yyyy-MM-dd", result.getValue());
         assertEquals(2, result.getVersion());
-        assertEquals(ADMIN_ID, current.getUpdatedBy());
-        assertNotNull(current.getUpdatedAt());
+        ArgumentCaptor<OrganizationSystemSetting> saved = ArgumentCaptor.forClass(OrganizationSystemSetting.class);
+        verify(organizationRepository).saveAndFlush(saved.capture());
+        assertEquals(ORGANIZATION_ID, saved.getValue().getOrganizationId());
+        assertEquals(ADMIN_ID, saved.getValue().getUpdatedBy());
+        assertNotNull(saved.getValue().getUpdatedAt());
 
         ArgumentCaptor<AdministrativeAuditEventDto> event = ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
-        verify(auditPublisher).publish(event.capture());
+        verify(auditPublisher).publish(event.capture(), org.mockito.ArgumentMatchers.eq(ORGANIZATION_ID));
         assertEquals(AuditActions.SYSTEM_SETTING_CHANGED, event.getValue().getAction());
         assertEquals(SystemSettingServiceImpl.AUDIT_TARGET, event.getValue().getTarget());
         assertEquals("SYS-03", event.getValue().getTargetKey());
@@ -166,17 +225,19 @@ class SystemSettingServiceImplTest {
         // GIVEN
         SystemSetting current = setting("SYS-05", LIMITS_SEED, SystemSetting.TYPE_JSON);
         when(repository.findById("SYS-05")).thenReturn(Optional.of(current));
-        when(repository.saveAndFlush(current)).thenReturn(current);
 
         // WHEN
         SystemSettingResponseDto result = service.update(
                 "SYS-05", Map.of("min_days", 7, "default_days", 14, "max_days", 180), ADMIN_ID);
 
         // THEN
-        assertEquals("{\"min_days\": 7, \"default_days\": 14, \"max_days\": 180}", current.getValue());
+        assertEquals(LIMITS_SEED, current.getValue());
         assertEquals(Map.of("min_days", 7, "default_days", 14, "max_days", 180), result.getValue());
+        ArgumentCaptor<OrganizationSystemSetting> saved = ArgumentCaptor.forClass(OrganizationSystemSetting.class);
+        verify(organizationRepository).saveAndFlush(saved.capture());
+        assertEquals("{\"min_days\": 7, \"default_days\": 14, \"max_days\": 180}", saved.getValue().getValue());
         ArgumentCaptor<AdministrativeAuditEventDto> event = ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
-        verify(auditPublisher).publish(event.capture());
+        verify(auditPublisher).publish(event.capture(), org.mockito.ArgumentMatchers.eq(ORGANIZATION_ID));
         assertEquals(30, event.getValue().getOldValue().get("default_days"));
         assertEquals(14, event.getValue().getNewValue().get("default_days"));
     }
@@ -187,10 +248,6 @@ class SystemSettingServiceImplTest {
         // GIVEN
         SystemSetting current = setting("SYS-06", "[\"institucion.edu\"]", SystemSetting.TYPE_JSON);
         when(repository.findById("SYS-06")).thenReturn(Optional.of(current));
-        when(repository.saveAndFlush(current)).thenAnswer(invocation -> {
-            current.setVersion(2);
-            return current;
-        });
 
         // WHEN
         SystemSettingResponseDto result = service.update(
@@ -199,7 +256,9 @@ class SystemSettingServiceImplTest {
         // THEN
         assertEquals(List.of("institucion.edu", "gmail.com"), result.getValue());
         assertEquals(2, result.getVersion());
-        assertEquals("[\"institucion.edu\", \"gmail.com\"]", current.getValue());
+        ArgumentCaptor<OrganizationSystemSetting> saved = ArgumentCaptor.forClass(OrganizationSystemSetting.class);
+        verify(organizationRepository).saveAndFlush(saved.capture());
+        assertEquals("[\"institucion.edu\", \"gmail.com\"]", saved.getValue().getValue());
     }
 
     @Test
@@ -209,10 +268,6 @@ class SystemSettingServiceImplTest {
         String logo = "data:image/png;base64,iVBORw0KGgoAAAAA";
         SystemSetting current = setting("SYS-07", "null", SystemSetting.TYPE_JSON);
         when(repository.findById("SYS-07")).thenReturn(Optional.of(current));
-        when(repository.saveAndFlush(current)).thenAnswer(invocation -> {
-            current.setVersion(2);
-            return current;
-        });
 
         // WHEN
         SystemSettingResponseDto result = service.update("SYS-07", logo, ADMIN_ID);
@@ -220,8 +275,10 @@ class SystemSettingServiceImplTest {
         // THEN
         assertEquals(logo, result.getValue());
         assertEquals(2, result.getVersion());
-        assertEquals("\"" + logo + "\"", current.getValue());
-        verify(auditPublisher).publish(any());
+        ArgumentCaptor<OrganizationSystemSetting> saved = ArgumentCaptor.forClass(OrganizationSystemSetting.class);
+        verify(organizationRepository).saveAndFlush(saved.capture());
+        assertEquals("\"" + logo + "\"", saved.getValue().getValue());
+        verify(auditPublisher).publish(any(), org.mockito.ArgumentMatchers.eq(ORGANIZATION_ID));
     }
 
     @Test
@@ -231,17 +288,15 @@ class SystemSettingServiceImplTest {
         SystemSetting current = setting("SYS-07", "\"data:image/png;base64,iVBORw0KGgoAAAAA\"",
                 SystemSetting.TYPE_JSON);
         when(repository.findById("SYS-07")).thenReturn(Optional.of(current));
-        when(repository.saveAndFlush(current)).thenAnswer(invocation -> {
-            current.setVersion(2);
-            return current;
-        });
 
         // WHEN
         SystemSettingResponseDto result = service.update("SYS-07", null, ADMIN_ID);
 
         // THEN
         assertNull(result.getValue());
-        assertEquals("null", current.getValue());
+        ArgumentCaptor<OrganizationSystemSetting> saved = ArgumentCaptor.forClass(OrganizationSystemSetting.class);
+        verify(organizationRepository).saveAndFlush(saved.capture());
+        assertEquals("null", saved.getValue().getValue());
     }
 
     @Test
@@ -257,6 +312,7 @@ class SystemSettingServiceImplTest {
         // THEN
         assertEquals(1, result.getVersion());
         verify(repository, never()).saveAndFlush(any());
+        verify(organizationRepository, never()).saveAndFlush(any());
         verifyNoInteractions(auditPublisher);
     }
 
@@ -343,15 +399,16 @@ class SystemSettingServiceImplTest {
         String actorId = "a".repeat(SystemSettingServiceImpl.ACTOR_MAX_LENGTH);
         SystemSetting current = setting("SYS-01", "es", SystemSetting.TYPE_TEXT);
         when(repository.findById("SYS-01")).thenReturn(Optional.of(current));
-        when(repository.saveAndFlush(current)).thenReturn(current);
 
         // WHEN
         service.update("SYS-01", "en", actorId);
 
         // THEN
-        assertEquals(actorId, current.getUpdatedBy());
+        ArgumentCaptor<OrganizationSystemSetting> saved = ArgumentCaptor.forClass(OrganizationSystemSetting.class);
+        verify(organizationRepository).saveAndFlush(saved.capture());
+        assertEquals(actorId, saved.getValue().getUpdatedBy());
         ArgumentCaptor<AdministrativeAuditEventDto> event = ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
-        verify(auditPublisher).publish(event.capture());
+        verify(auditPublisher).publish(event.capture(), org.mockito.ArgumentMatchers.eq(ORGANIZATION_ID));
         assertEquals(actorId, event.getValue().getActorId());
     }
 
@@ -361,15 +418,16 @@ class SystemSettingServiceImplTest {
         // GIVEN
         SystemSetting current = setting("SYS-01", "es", SystemSetting.TYPE_TEXT);
         when(repository.findById("SYS-01")).thenReturn(Optional.of(current));
-        when(repository.saveAndFlush(current)).thenReturn(current);
 
         // WHEN
         service.update("SYS-01", "en", "  " + ADMIN_ID + " ");
 
         // THEN
-        assertEquals(ADMIN_ID, current.getUpdatedBy());
+        ArgumentCaptor<OrganizationSystemSetting> saved = ArgumentCaptor.forClass(OrganizationSystemSetting.class);
+        verify(organizationRepository).saveAndFlush(saved.capture());
+        assertEquals(ADMIN_ID, saved.getValue().getUpdatedBy());
         ArgumentCaptor<AdministrativeAuditEventDto> event = ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
-        verify(auditPublisher).publish(event.capture());
+        verify(auditPublisher).publish(event.capture(), org.mockito.ArgumentMatchers.eq(ORGANIZATION_ID));
         assertEquals(ADMIN_ID, event.getValue().getActorId());
     }
 
@@ -379,8 +437,8 @@ class SystemSettingServiceImplTest {
         // GIVEN
         SystemSetting current = setting("SYS-01", "es", SystemSetting.TYPE_TEXT);
         when(repository.findById("SYS-01")).thenReturn(Optional.of(current));
-        when(repository.saveAndFlush(current)).thenThrow(
-                new ObjectOptimisticLockingFailureException(SystemSetting.class, "SYS-01"));
+        when(organizationRepository.saveAndFlush(any(OrganizationSystemSetting.class))).thenThrow(
+                new ObjectOptimisticLockingFailureException(OrganizationSystemSetting.class, "SYS-01"));
 
         // WHEN
         BusinessConflictException ex = assertThrows(BusinessConflictException.class,
