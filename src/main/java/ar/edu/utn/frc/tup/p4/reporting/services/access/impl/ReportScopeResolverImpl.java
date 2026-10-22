@@ -1,6 +1,11 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.access.impl;
 
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
+import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
@@ -19,7 +24,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Resolves report scope from Gateway roles and organization context. */
+/** Resolves report scope from the report permission, Gateway roles and organization context. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -28,8 +33,14 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     /** Authority of the ADMIN role, as the Gateway filter builds it. */
     static final String ROLE_ADMIN = "ROLE_ADMIN";
 
+    /** Authority of the GESTOR role, which has organization-wide report access. */
+    static final String ROLE_GESTOR = "ROLE_GESTOR";
+
     /** Authority of the PROFESSOR role. */
     static final String ROLE_PROFESSOR = "ROLE_PROFESSOR";
+
+    /** Legacy roles accepted while report permissions are being adopted. */
+    private static final String[] LEGACY_REPORT_ROLES = {"ADMIN", "GESTOR", "PROFESSOR"};
 
     /** Message of every denial; it never says whether the course exists. */
     static final String DENIED_MESSAGE = "The report is not available for this course";
@@ -43,6 +54,12 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     /** Ownership associations learned from trusted Courses events. */
     private final CourseOrganizationRepository courseOrganizationRepository;
 
+    /** Checks the current person's effective report permission. */
+    private final PermissionEvaluator permissionEvaluator;
+
+    /** Trusted Gateway header names used to construct the authorization identity. */
+    private final AuthzProperties authzProperties;
+
     /**
      * {@inheritDoc}
      */
@@ -52,6 +69,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
         if (caller == null || !caller.isAuthenticated()) {
             throw new AccessDeniedException(DENIED_MESSAGE);
         }
+        requireReportPermission();
         String courseId = requestedCourseId == null ? "" : requestedCourseId.trim();
         if (TenantContext.ALL_COURSES.equalsIgnoreCase(courseId)) {
             log.warn("Caller {} asked for a course named like the platform scope marker", caller.getName());
@@ -72,7 +90,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
      * @return the scope the caller may read
      */
     private ReportScope scopeFor(Authentication caller, String courseId, Optional<UUID> organizationId) {
-        if (hasAuthority(caller, ROLE_ADMIN)) {
+        if (hasAuthority(caller, ROLE_ADMIN) || hasAuthority(caller, ROLE_GESTOR)) {
             if (organizationId.isEmpty()) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found");
             }
@@ -91,6 +109,15 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
             }
         }
         return denied(caller, courseId);
+    }
+
+    private void requireReportPermission() {
+        AuthzIdentity identity = AuthzIdentity.current(authzProperties.getHeaders());
+        try {
+            permissionEvaluator.require(identity, BackofficePermissions.REPORTS_READ, LEGACY_REPORT_ROLES);
+        } catch (PermissionDeniedException denied) {
+            throw new AccessDeniedException(DENIED_MESSAGE);
+        }
     }
 
     private void requireCourseOrganization(String courseId, UUID organizationId) {

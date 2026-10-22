@@ -59,7 +59,7 @@ public class ReportMetricController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/metrics")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
     public ResponseEntity<List<ReportMetricInfoDto>> listMetrics() {
         return ResponseEntity.ok(reportMetricCatalogService.listMetrics());
     }

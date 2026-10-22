@@ -71,7 +71,7 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/templates")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
     public ResponseEntity<List<ReportTemplateDto>> list(@Parameter(hidden = true) final Principal principal) {
         return ResponseEntity.ok(reportTemplateService.list(principal.getName()));
     }
@@ -214,7 +214,7 @@ public class ReportTemplateController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PatchMapping("/templates/{id}/favorite")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
     public ResponseEntity<ReportTemplateDto> updateFavorite(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Valid @RequestBody final ReportTemplateFavoriteRequestDto request,

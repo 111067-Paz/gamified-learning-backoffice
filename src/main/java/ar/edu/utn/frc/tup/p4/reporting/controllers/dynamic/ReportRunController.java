@@ -77,7 +77,7 @@ public class ReportRunController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/run")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
     public ResponseEntity<ReportRunResponseDto> run(@Valid @RequestBody ReportRunRequestDto request) {
         return ResponseEntity.ok(reportRunService.run(request));
     }

@@ -113,7 +113,7 @@ public class ReportExportController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/{id}")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
     public ResponseEntity<ExportJobResponseDto> getExportJob(
             @Parameter(description = "Export job UUID", required = true)
             @PathVariable("id") final UUID id) {
@@ -157,7 +157,7 @@ public class ReportExportController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/{id}/download")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"},
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"},
             sensitive = true)
     public ResponseEntity<byte[]> downloadExport(
             @Parameter(description = "Export job UUID", required = true)

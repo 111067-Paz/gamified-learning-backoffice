@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
+import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
@@ -77,14 +79,24 @@ class AlertThresholdServiceAuthorizationTest {
     @Mock
     private TenantContext tenantContext;
 
+    @Mock
+    private PermissionEvaluator permissionEvaluator;
+
+    private final AuthzProperties authzProperties = new AuthzProperties();
+
     private AlertThresholdServiceImpl service;
 
     @BeforeEach
     void setUp() {
         RequestContextHolder.resetRequestAttributes();
+        authzProperties.getHeaders().setPrincipalType("X-Principal-Type");
+        authzProperties.getHeaders().setUserId("X-User-Id");
+        authzProperties.getHeaders().setOrganizationId(OrganizationContext.ORGANIZATION_HEADER);
+        authzProperties.getHeaders().setRoles("X-User-Roles");
         service = new AlertThresholdServiceImpl(alertThresholdRepository, alertRepository,
                 courseOrganizationRepository,
-                new ReportScopeResolverImpl(teacherMembershipPort, tenantContext, courseOrganizationRepository),
+                new ReportScopeResolverImpl(teacherMembershipPort, tenantContext, courseOrganizationRepository,
+                        permissionEvaluator, authzProperties),
                 new ModelMapper(),
                 new AlertThresholdValidator());
         // A professor of the course: even then, the administration is ADMIN only.
@@ -215,6 +227,9 @@ class AlertThresholdServiceAuthorizationTest {
                 userId, null, List.of(new SimpleGrantedAuthority(authority))));
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString());
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", "30000000-0000-4000-8000-000000000003");
+        request.addHeader("X-User-Roles", authority.replace("ROLE_", ""));
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 

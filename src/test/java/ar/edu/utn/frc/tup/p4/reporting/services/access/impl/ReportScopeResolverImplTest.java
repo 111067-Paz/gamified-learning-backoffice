@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.access.impl;
 
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
@@ -35,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -60,13 +64,23 @@ class ReportScopeResolverImplTest {
     @Mock
     private CourseOrganizationRepository courseOrganizationRepository;
 
+    @Mock
+    private PermissionEvaluator permissionEvaluator;
+
+    private final AuthzProperties authzProperties = new AuthzProperties();
+
     private ReportScopeResolverImpl resolver;
 
     @BeforeEach
     void setUp() {
-        resolver = new ReportScopeResolverImpl(teacherMembershipPort, tenantContext, courseOrganizationRepository);
+        authzProperties.getHeaders().setPrincipalType("X-Principal-Type");
+        authzProperties.getHeaders().setUserId("X-User-Id");
+        authzProperties.getHeaders().setOrganizationId(OrganizationContext.ORGANIZATION_HEADER);
+        authzProperties.getHeaders().setRoles("X-User-Roles");
+        resolver = new ReportScopeResolverImpl(teacherMembershipPort, tenantContext, courseOrganizationRepository,
+                permissionEvaluator, authzProperties);
         SecurityContextHolder.clearContext();
-        RequestContextHolder.resetRequestAttributes();
+        setOrganizationContext(null);
     }
 
     @AfterEach
@@ -122,6 +136,21 @@ class ReportScopeResolverImplTest {
         // THEN
         assertEquals(ReportScope.forCourse(COURSE_A, ORGANIZATION_A), scope);
         verify(tenantContext).apply(ReportScope.forCourse(COURSE_A, ORGANIZATION_A));
+    }
+
+    @Test
+    @DisplayName("An organization GESTOR gets the organization-wide report scope")
+    void resolve_organizationGestorWithoutCourse_returnsOrganizationScope() {
+        // GIVEN
+        signIn("manager-1", "GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+
+        // WHEN
+        ReportScope scope = resolver.resolve(null);
+
+        // THEN
+        assertEquals(ReportScope.forOrganization(ORGANIZATION_A), scope);
+        verify(tenantContext).apply(ReportScope.forOrganization(ORGANIZATION_A));
     }
 
     @Test
@@ -194,8 +223,8 @@ class ReportScopeResolverImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"STUDENT", "GESTOR", "MS"})
-    @DisplayName("Any role other than ADMIN or PROFESSOR gets 403")
+    @ValueSource(strings = {"STUDENT", "MS"})
+    @DisplayName("Any role other than ADMIN, GESTOR or PROFESSOR gets 403")
     void resolve_otherRoles_throwsAccessDenied(String role) {
         // GIVEN
         signIn("someone", role);
@@ -208,8 +237,27 @@ class ReportScopeResolverImplTest {
 
     private static void setOrganizationContext(UUID organizationId) {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", "30000000-0000-4000-8000-000000000003");
+        request.addHeader("X-User-Roles", "ADMIN, GESTOR, PROFESSOR");
+        if (organizationId != null) {
+            request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        }
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    @Test
+    @DisplayName("A caller without the report permission is denied before scope resolution")
+    void resolve_withoutReportPermission_throwsAccessDenied() {
+        // GIVEN
+        signIn("admin-1", "ADMIN");
+        setOrganizationContext(ORGANIZATION_A);
+        doThrow(new PermissionDeniedException()).when(permissionEvaluator)
+                .require(any(), anyString(), any());
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> resolver.resolve(null));
+        verifyNoInteractions(teacherMembershipPort, tenantContext, courseOrganizationRepository);
     }
 
     private static CourseOrganization course(UUID organizationId) {
