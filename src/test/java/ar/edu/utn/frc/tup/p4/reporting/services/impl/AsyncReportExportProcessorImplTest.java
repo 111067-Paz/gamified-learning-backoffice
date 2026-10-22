@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExcelStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.PdfStreamGenerator;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -102,9 +103,10 @@ class AsyncReportExportProcessorImplTest {
 
         asyncProcessor = new AsyncReportExportProcessorImpl(
                 exportJobRepository,
-                csvStreamGenerator,
-                pdfStreamGenerator,
-                excelStreamGenerator,
+                new ExportFileWriters(List.of(
+                        new CsvFileWriter(csvStreamGenerator),
+                        new PdfFileWriter(pdfStreamGenerator),
+                        new ExcelFileWriter(excelStreamGenerator))),
                 datasetFormatter,
                 domainEventOutbox,
                 transactionManager,

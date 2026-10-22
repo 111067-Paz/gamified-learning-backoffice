@@ -369,6 +369,29 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("update without an idempotency key saves and emits events without touching the cache")
+    void update_nullIdempotencyKey_savesWithoutCache() {
+        // GIVEN an internal caller (system settings) that has no Idempotency-Key header
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Internal").build();
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> {
+            GlobalParameter gp = invocation.getArgument(0);
+            gp.setVersion(gp.getVersion() + 1);
+            return gp;
+        });
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.update("PAR-13", request, null, "admin-1");
+
+        // THEN
+        assertEquals(5, result.getValue());
+        assertEquals(2, result.getVersion());
+        verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
+        verify(parameterChangeRecorder).record(sampleParameter, 3);
+        verifyNoInteractions(idempotencyKeyGuard);
+    }
+
+    @Test
     @DisplayName("update should return cached response when idempotency key is already cached")
     void update_cachedIdempotencyKey_returnsCachedResponseWithoutModifying() {
         // GIVEN

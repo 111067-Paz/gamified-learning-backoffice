@@ -1,13 +1,17 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
-import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationSystemSetting;
+import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationSystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
+import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
@@ -15,6 +19,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -32,9 +37,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * System settings SYS-01..07 (HU19, S3-10): lists them, saves a new value
- * checked by {@link SystemSettingRules} and audits the change on
- * identity.audit.events through the transactional outbox.
+ * System settings SYS-01..07 (HU19, S3-10): lists them, saves a value checked
+ * by {@link SystemSettingRules} and audits the change through the outbox.
+ * SYS-06 is an alias of PAR-26, the domains users-service enforces.
  */
 @Service
 @RequiredArgsConstructor
@@ -55,6 +60,12 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     /** Role of the actor: only ADMIN can change a setting. */
     private static final String ACTOR_ROLE = "ADMIN";
 
+    /** Global parameter that holds the SYS-06 institutional email domains. */
+    static final String INSTITUTIONAL_DOMAINS_PARAMETER = "PAR-26";
+
+    /** Reason in the PAR-26 history when SYS-06 changes it. */
+    static final String SYS06_CHANGE_REASON = "Changed from system setting SYS-06";
+
     /** Snapshot key of a text value in the audit event. */
     private static final String SNAPSHOT_VALUE = "value";
 
@@ -66,6 +77,9 @@ public class SystemSettingServiceImpl implements SystemSettingService {
 
     /** Publisher of the cross-team audit event. */
     private final AdministrativeAuditPublisher administrativeAuditPublisher;
+
+    /** Global parameters, where PAR-26 (the SYS-06 domains) lives. */
+    private final GlobalParameterService globalParameterService;
 
     /** Reads the JSON values stored as text. */
     private final ObjectMapper objectMapper;
@@ -102,12 +116,15 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     public SystemSettingResponseDto update(String key, Object value, String actorId) {
         UUID organizationId = OrganizationContext.requireOrganizationId();
         String actor = requireActor(actorId);
+        String stored = SystemSettingRules.toStoredValue(key, value);
+        if (SystemSettingRules.INSTITUTIONAL_DOMAIN.equals(key)) {
+            return updateInstitutionalDomains(stored, actor);
+        }
         SystemSetting setting = systemSettingRepository.findForUpdate(key)
                 .orElseThrow(() -> new ResourceNotFoundException("System setting not found with key: " + key));
         OrganizationSystemSetting override = organizationSystemSettingRepository
                 .findForUpdate(organizationId, key).orElse(null);
         String previousStored = override == null ? setting.getValue() : override.getValue();
-        String stored = SystemSettingRules.toStoredValue(key, value);
         if (stored.equals(previousStored)) {
             // Same value: no new version and nothing to audit, so a repeated save is harmless.
             return toDto(setting, override);
@@ -134,6 +151,46 @@ public class SystemSettingServiceImpl implements SystemSettingService {
 
         publishAuditEvent(key, previousValue, readValue(setting, savedOverride.getValue()), actor, organizationId);
         return toDto(setting, savedOverride);
+    }
+
+    /**
+     * Saves the SYS-06 domains in PAR-26. PAR-26 versions, records and audits
+     * the change itself, so nothing is written to the SYS-06 row.
+     *
+     * @param stored the checked and normalized domains, as a JSON array
+     * @param actor the acting user
+     * @return SYS-06 with the domains and the version of PAR-26
+     */
+    private SystemSettingResponseDto updateInstitutionalDomains(String stored, String actor) {
+        List<String> domains = readDomains(stored);
+        ParameterResponseDto current = globalParameterService.findByKey(INSTITUTIONAL_DOMAINS_PARAMETER);
+        if (domains.equals(current.getValue())) {
+            // Same domains: no new version, so a repeated save is harmless.
+            return toInstitutionalDomainsDto(current);
+        }
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(domains)
+                .reason(SYS06_CHANGE_REASON)
+                .build();
+        return toInstitutionalDomainsDto(
+                globalParameterService.update(INSTITUTIONAL_DOMAINS_PARAMETER, request, null, actor));
+    }
+
+    private List<String> readDomains(String stored) {
+        try {
+            return objectMapper.readValue(stored, new TypeReference<>() { });
+        } catch (JsonProcessingException ex) {
+            // SystemSettingRules just built this text, so it cannot be broken.
+            throw new IllegalStateException("SYS-06 domains are not a JSON array", ex);
+        }
+    }
+
+    private static SystemSettingResponseDto toInstitutionalDomainsDto(ParameterResponseDto parameter) {
+        return SystemSettingResponseDto.builder()
+                .key(SystemSettingRules.INSTITUTIONAL_DOMAIN)
+                .value(parameter.getValue())
+                .version(parameter.getVersion())
+                .build();
     }
 
     /**
@@ -192,6 +249,9 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     }
 
     private SystemSettingResponseDto toDto(SystemSetting setting) {
+        if (SystemSettingRules.INSTITUTIONAL_DOMAIN.equals(setting.getSettingKey())) {
+            return institutionalDomainsDto(setting);
+        }
         return SystemSettingResponseDto.builder()
                 .key(setting.getSettingKey())
                 .value(readValue(setting))
@@ -200,6 +260,9 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     }
 
     private SystemSettingResponseDto toDto(SystemSetting setting, OrganizationSystemSetting override) {
+        if (SystemSettingRules.INSTITUTIONAL_DOMAIN.equals(setting.getSettingKey())) {
+            return institutionalDomainsDto(setting);
+        }
         if (override == null) {
             return toDto(setting);
         }
@@ -208,6 +271,27 @@ public class SystemSettingServiceImpl implements SystemSettingService {
                 .value(readValue(setting, override.getValue()))
                 .version(override.getVersion())
                 .build();
+    }
+
+    /**
+     * SYS-06 as PAR-26 holds it; the stored row only when PAR-26 is missing.
+     *
+     * @param setting the stored SYS-06 row
+     * @return SYS-06 with the domains and the version users-service enforces
+     */
+    private SystemSettingResponseDto institutionalDomainsDto(SystemSetting setting) {
+        try {
+            return toInstitutionalDomainsDto(
+                    globalParameterService.findByKey(INSTITUTIONAL_DOMAINS_PARAMETER));
+        } catch (ParameterNotFoundException ex) {
+            LOG.warn("Global parameter {} is missing; SYS-06 shows its stored value",
+                    INSTITUTIONAL_DOMAINS_PARAMETER);
+            return SystemSettingResponseDto.builder()
+                    .key(setting.getSettingKey())
+                    .value(readValue(setting))
+                    .version(setting.getVersion())
+                    .build();
+        }
     }
 
     /**

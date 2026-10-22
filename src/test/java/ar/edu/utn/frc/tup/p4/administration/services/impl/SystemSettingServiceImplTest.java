@@ -1,20 +1,24 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
-import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationSystemSetting;
+import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationSystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
+import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -39,6 +43,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -72,6 +78,10 @@ class SystemSettingServiceImplTest {
     @Mock
     private AdministrativeAuditPublisher auditPublisher;
 
+    /** Mocked global parameters, where PAR-26 (the SYS-06 domains) lives. */
+    @Mock
+    private GlobalParameterService globalParameterService;
+
     /** Service under test, with a real ObjectMapper. */
     private SystemSettingServiceImpl service;
 
@@ -83,7 +93,8 @@ class SystemSettingServiceImplTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader("X-Organization-Id", ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
-        service = new SystemSettingServiceImpl(repository, organizationRepository, auditPublisher, new ObjectMapper());
+        service = new SystemSettingServiceImpl(
+                repository, organizationRepository, auditPublisher, globalParameterService, new ObjectMapper());
         org.mockito.Mockito.lenient().when(repository.findForUpdate(org.mockito.ArgumentMatchers.anyString()))
                 .thenAnswer(invocation -> repository.findById(invocation.getArgument(0)));
         org.mockito.Mockito.lenient().when(organizationRepository.findAllByOrganizationId(ORGANIZATION_ID))
@@ -114,6 +125,14 @@ class SystemSettingServiceImplTest {
                 .value(value)
                 .valueType(valueType)
                 .version(1)
+                .build();
+    }
+
+    private static ParameterResponseDto par26(List<String> domains, int version) {
+        return ParameterResponseDto.builder()
+                .key("PAR-26")
+                .value(domains)
+                .version(version)
                 .build();
     }
 
@@ -161,11 +180,13 @@ class SystemSettingServiceImplTest {
     }
 
     @Test
-    @DisplayName("findAll returns JSON arrays as lists")
-    void findAll_jsonArraySetting_returnsList() {
-        // GIVEN
+    @DisplayName("findAll answers SYS-06 with the domains and the version of PAR-26")
+    void findAll_sys06_answersPar26Domains() {
+        // GIVEN the stored SYS-06 row is a stale seed and PAR-26 holds what users-service enforces
         when(repository.findAllByOrderBySettingKeyAsc()).thenReturn(List.of(
-                setting("SYS-06", "[\"institucion.edu\", \"gmail.com\"]", SystemSetting.TYPE_JSON)));
+                setting("SYS-06", "[\"institucion.edu\"]", SystemSetting.TYPE_JSON)));
+        when(globalParameterService.findByKey("PAR-26"))
+                .thenReturn(par26(List.of("frc.utn.edu.ar", "gmail.com"), 3));
 
         // WHEN
         List<SystemSettingResponseDto> settings = service.findAll();
@@ -173,7 +194,24 @@ class SystemSettingServiceImplTest {
         // THEN
         assertEquals(1, settings.size());
         assertEquals("SYS-06", settings.get(0).getKey());
-        assertEquals(List.of("institucion.edu", "gmail.com"), settings.get(0).getValue());
+        assertEquals(List.of("frc.utn.edu.ar", "gmail.com"), settings.get(0).getValue());
+        assertEquals(3, settings.get(0).getVersion());
+    }
+
+    @Test
+    @DisplayName("findAll falls back to the stored SYS-06 row when PAR-26 does not exist")
+    void findAll_sys06WithoutPar26_returnsStoredRow() {
+        // GIVEN
+        when(repository.findAllByOrderBySettingKeyAsc()).thenReturn(List.of(
+                setting("SYS-06", "[\"institucion.edu\"]", SystemSetting.TYPE_JSON)));
+        when(globalParameterService.findByKey("PAR-26")).thenThrow(new ParameterNotFoundException("PAR-26"));
+
+        // WHEN
+        List<SystemSettingResponseDto> settings = service.findAll();
+
+        // THEN
+        assertEquals(List.of("institucion.edu"), settings.get(0).getValue());
+        assertEquals(1, settings.get(0).getVersion());
     }
 
     @Test
@@ -243,22 +281,64 @@ class SystemSettingServiceImplTest {
     }
 
     @Test
-    @DisplayName("update stores SYS-06 as JSON array and audits it")
-    void update_validDomainsSys06_savesAndAudits() {
+    @DisplayName("update of SYS-06 saves the domains in PAR-26, normalized, and leaves the SYS-06 row alone")
+    void update_validDomainsSys06_savesInPar26() {
         // GIVEN
-        SystemSetting current = setting("SYS-06", "[\"institucion.edu\"]", SystemSetting.TYPE_JSON);
-        when(repository.findById("SYS-06")).thenReturn(Optional.of(current));
+        when(globalParameterService.findByKey("PAR-26")).thenReturn(par26(List.of("frc.utn.edu.ar"), 1));
+        when(globalParameterService.update(eq("PAR-26"), any(UpdateParameterRequestDto.class), isNull(), eq(ADMIN_ID)))
+                .thenReturn(par26(List.of("frc.utn.edu.ar", "gmail.com"), 2));
 
         // WHEN
         SystemSettingResponseDto result = service.update(
-                "SYS-06", List.of("institucion.edu", "gmail.com"), ADMIN_ID);
+                "SYS-06", List.of(" FRC.utn.edu.ar ", "gmail.com", "gmail.com"), ADMIN_ID);
 
         // THEN
-        assertEquals(List.of("institucion.edu", "gmail.com"), result.getValue());
+        ArgumentCaptor<UpdateParameterRequestDto> request = ArgumentCaptor.forClass(UpdateParameterRequestDto.class);
+        verify(globalParameterService).update(eq("PAR-26"), request.capture(), isNull(), eq(ADMIN_ID));
+        assertEquals(List.of("frc.utn.edu.ar", "gmail.com"), request.getValue().getValue());
+        assertEquals("Changed from system setting SYS-06", request.getValue().getReason());
+        assertEquals("SYS-06", result.getKey());
+        assertEquals(List.of("frc.utn.edu.ar", "gmail.com"), result.getValue());
         assertEquals(2, result.getVersion());
-        ArgumentCaptor<OrganizationSystemSetting> saved = ArgumentCaptor.forClass(OrganizationSystemSetting.class);
-        verify(organizationRepository).saveAndFlush(saved.capture());
-        assertEquals("[\"institucion.edu\", \"gmail.com\"]", saved.getValue().getValue());
+        verify(repository, never()).saveAndFlush(any());
+        // PAR-26 already audits the change; a second event would report it twice.
+        verifyNoInteractions(auditPublisher);
+    }
+
+    @Test
+    @DisplayName("update of SYS-06 with the domains PAR-26 already has creates no new version")
+    void update_sameDomainsSys06_isNoOp() {
+        // GIVEN
+        when(globalParameterService.findByKey("PAR-26"))
+                .thenReturn(par26(List.of("frc.utn.edu.ar", "gmail.com"), 4));
+
+        // WHEN
+        SystemSettingResponseDto result = service.update("SYS-06", List.of("frc.utn.edu.ar", "gmail.com"), ADMIN_ID);
+
+        // THEN
+        assertEquals(4, result.getVersion());
+        verify(globalParameterService, never()).update(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("update of SYS-06 rejects an invalid domain before touching PAR-26")
+    void update_invalidDomainSys06_throwsAndSavesNothing() {
+        // WHEN / THEN
+        assertThrows(InvalidParameterValueException.class,
+                () -> service.update("SYS-06", List.of("not a domain"), ADMIN_ID));
+        verify(globalParameterService, never()).update(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("update of SYS-06 answers 404 when PAR-26 does not exist")
+    void update_sys06WithoutPar26_throwsNotFound() {
+        // GIVEN
+        when(globalParameterService.findByKey("PAR-26")).thenThrow(new ParameterNotFoundException("PAR-26"));
+
+        // WHEN / THEN
+        assertThrows(ParameterNotFoundException.class,
+                () -> service.update("SYS-06", List.of("frc.utn.edu.ar"), ADMIN_ID));
+        verify(globalParameterService, never()).update(any(), any(), any(), any());
     }
 
     @Test

@@ -1,0 +1,381 @@
+package ar.edu.utn.frc.tup.p4.reporting.controllers;
+
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
+import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestConstructor;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Cross-testing of teammate's S3-23 (CSV export with readable headers, no UUIDs and sanitized cells,
+ * completing the export of HU09) through the whole path: POST /reports/exports, the background worker,
+ * PostgreSQL and GET /reports/exports/{id}/download. The unit tests of the generator, the file names and
+ * the sanitization fix each piece with hand-made data; this class checks what they cannot see: the real
+ * rows read from the database with UUID identifiers, the bytes that really reach the download, and the
+ * wiring of the name resolver, which is the one the application runs with (not a mock).
+ * The hostile names of students and courses are covered by ExportCsvSanitizationTest, because a name only
+ * reaches the CSV through the resolver and the only adapter wired today knows none.
+ */
+@SpringBootTest
+@Testcontainers(disabledWithoutDocker = true)
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
+@Tag("integration")
+@DisplayName("S3-23 CSV export end to end on PostgreSQL (cross-testing teammate)")
+class ReportExportCsvIntegrationTest {
+
+    private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
+    private static final String ADMIN = "usr-admin-s3-23";
+    private static final String ADMIN_ROLES = "ADMIN";
+    private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
+
+    /** Marker of the history rows this class creates, so each test removes only its own. */
+    private static final String HISTORY_MARKER = "it-s323";
+
+    /** Same shape as the UUIDs that the platform uses as identifiers of courses, students and users. */
+    private static final Pattern UUID_SHAPE =
+            Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
+    private static final String STUDENT_HEADER = "Alumno,Curso,Intentos,Intentos aprobados,Intentos desaprobados,"
+            + "Desafíos aprobados,Desafíos desaprobados,Vidas agotadas,Nivel de riesgo,Última actividad";
+    private static final String RISK_HEADER = "Alumno,Curso,Nivel de riesgo,Intentos,Intentos aprobados,"
+            + "Intentos desaprobados,Desafíos aprobados,Desafíos desaprobados,Vidas agotadas,Última actividad";
+    private static final String METRIC_HEADER = "Métrica,Curso,Valor,Generado el";
+    private static final String AUDIT_HEADER = "Clave,Versión,Valor,Motivo,Modificado por,Fecha";
+
+    /** Real PostgreSQL, same image as the project compose. */
+    @Container
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
+
+    /** T02 membership: not used by an ADMIN, but the context needs the bean. */
+    @MockitoBean
+    private TeacherMembershipPort teacherMembershipPort;
+
+    private final WebApplicationContext webApplicationContext;
+    private final JdbcTemplate jdbcTemplate;
+    /** The resolver the application is wired with: nothing replaces it in this class. */
+    private final ExportNameResolver wiredNameResolver;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    /** Identifiers as the platform issues them: UUIDs. */
+    private final String courseId = UUID.randomUUID().toString();
+    private final String redStudent = UUID.randomUUID().toString();
+    private final String yellowStudent = UUID.randomUUID().toString();
+    private final String greenStudent = UUID.randomUUID().toString();
+
+    private MockMvc mockMvc;
+
+    ReportExportCsvIntegrationTest(WebApplicationContext webApplicationContext, JdbcTemplate jdbcTemplate,
+                                   ExportNameResolver wiredNameResolver) {
+        this.webApplicationContext = webApplicationContext;
+        this.jdbcTemplate = jdbcTemplate;
+        this.wiredNameResolver = wiredNameResolver;
+    }
+
+    @DynamicPropertySource
+    static void registerPostgres(DynamicPropertyRegistry registry) {
+        ReportingPostgresTestProperties.register(registry, POSTGRES);
+    }
+
+    @BeforeEach
+    void setUp() {
+        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
+        clean();
+        insertStudent(redStudent, "RED");
+        insertStudent(yellowStudent, "YELLOW");
+        insertStudent(greenStudent, "GREEN");
+    }
+
+    @AfterEach
+    void tearDown() {
+        clean();
+    }
+
+    private void clean() {
+        jdbcTemplate.update("DELETE FROM reporting.export_job");
+        jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
+        jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
+        jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE reason LIKE ?",
+                HISTORY_MARKER + "%");
+    }
+
+    // ------------------------------------------------------------------
+    // Cohort export: the rows of the database, with UUID identifiers
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("A cohort export with UUID identifiers has no UUID and labels students and course neutrally")
+    void cohortExport_withUuidIdentifiers_hasNoUuidAndNeutralLabels() throws Exception {
+        // GIVEN three students of a course, all identified by UUID, and the resolver the application runs with
+        // WHEN an ADMIN exports the cohort and downloads the file
+        MockHttpServletResponse download = exportAndDownload("COHORT_SUMMARY", courseId);
+        List<String> lines = linesOf(download);
+
+        // THEN no UUID reaches the file
+        assertThat(textOf(download)).doesNotContainPattern(UUID_SHAPE.pattern());
+        // THEN the headers are the readable ones, in Spanish
+        assertThat(lines.get(0)).isEqualTo(STUDENT_HEADER);
+        // THEN there is one row per student, with a neutral label instead of the identifier
+        List<String> rows = lines.subList(1, lines.size());
+        assertThat(rows).hasSize(3);
+        assertThat(rows).allSatisfy(row -> assertThat(row).startsWith("Alumno ").contains("Curso sin nombre"));
+    }
+
+    @Test
+    @DisplayName("The download is UTF-8 with a byte order mark, CRLF line ends and a text/csv content type")
+    void cohortExport_download_hasBomCrlfAndContentType() throws Exception {
+        // GIVEN a cohort export
+        // WHEN it is downloaded
+        MockHttpServletResponse download = exportAndDownload("COHORT_SUMMARY", courseId);
+        byte[] bytes = download.getContentAsByteArray();
+
+        // THEN the file starts with the UTF-8 byte order mark, so a spreadsheet reads the accents
+        assertThat(Arrays.copyOf(bytes, 3)).containsExactly((byte) 0xEF, (byte) 0xBB, (byte) 0xBF);
+        // THEN every line ends with CRLF (RFC 4180) and none with a bare LF
+        String text = textOf(download);
+        assertThat(text).endsWith("\r\n");
+        assertThat(text.replace("\r\n", "")).doesNotContain("\n");
+        // THEN the content type says what it is
+        assertThat(download.getContentType()).startsWith("text/csv");
+    }
+
+    @Test
+    @DisplayName("The file name carries the type and the moment, never the course identifier")
+    void cohortExport_fileName_hasNoIdentifier() throws Exception {
+        // GIVEN a course whose name no resolver knows
+        // WHEN the export is downloaded
+        MockHttpServletResponse download = exportAndDownload("COHORT_SUMMARY", courseId);
+        String disposition = download.getHeader("Content-Disposition");
+
+        // THEN the header names the file by type and moment, with no course fragment and no UUID
+        assertThat(disposition).matches("attachment; filename=\"export_cohort_summary_\\d{8}_\\d{6}\\.csv\"");
+        assertThat(disposition).doesNotContainPattern(UUID_SHAPE.pattern()).doesNotContain(courseId);
+    }
+
+    @Test
+    @DisplayName("The students at risk export keeps only the RED and YELLOW rows, with its own headers")
+    void studentsAtRiskExport_keepsOnlyRedAndYellow() throws Exception {
+        // GIVEN one RED, one YELLOW and one GREEN student
+        // WHEN the students at risk are exported
+        MockHttpServletResponse download = exportAndDownload("STUDENTS_AT_RISK", courseId);
+        List<String> lines = linesOf(download);
+
+        // THEN the green student is left out and no UUID appears
+        assertThat(lines.get(0)).isEqualTo(RISK_HEADER);
+        assertThat(lines.subList(1, lines.size())).hasSize(2);
+        assertThat(textOf(download)).doesNotContainPattern(UUID_SHAPE.pattern());
+    }
+
+    @Test
+    @DisplayName("A course without students exports the header row alone, not an error")
+    void cohortExport_courseWithoutStudents_hasOnlyTheHeader() throws Exception {
+        // GIVEN a course with no students
+        String emptyCourse = UUID.randomUUID().toString();
+
+        // WHEN it is exported
+        MockHttpServletResponse download = exportAndDownload("COHORT_SUMMARY", emptyCourse);
+
+        // THEN the file has the header and nothing else
+        assertThat(linesOf(download)).containsExactly(STUDENT_HEADER);
+    }
+
+    // ------------------------------------------------------------------
+    // The other export types
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("The platform metrics export names the scope in words, with or without a course")
+    void metricsExport_namesTheScopeInWords() throws Exception {
+        // GIVEN no course
+        // WHEN the metrics are exported for the whole platform
+        MockHttpServletResponse platform = exportAndDownload("DYNAMIC_METRICS", null);
+        // WHEN they are exported for a course
+        MockHttpServletResponse course = exportAndDownload("DYNAMIC_METRICS", courseId);
+
+        // THEN the scope is "Todos los cursos" for the platform and a neutral label for the course
+        assertThat(linesOf(platform).get(0)).isEqualTo(METRIC_HEADER);
+        assertThat(linesOf(platform).get(1)).contains("Todos los cursos");
+        assertThat(linesOf(course).get(1)).contains("Curso sin nombre");
+        // THEN neither file has a UUID
+        assertThat(textOf(platform)).doesNotContainPattern(UUID_SHAPE.pattern());
+        assertThat(textOf(course)).doesNotContainPattern(UUID_SHAPE.pattern());
+    }
+
+    @Test
+    @DisplayName("The parameters audit export hides the UUIDs of the authors and of the reasons")
+    void parametersAuditExport_hidesUuidsOfAuthorsAndReasons() throws Exception {
+        // GIVEN a history row written by a user identified by UUID, with a UUID inside its reason and value,
+        // and another written by the platform itself
+        String author = UUID.randomUUID().toString();
+        insertHistory("PAR-13", 901, "\"value-of-" + author + "\"", HISTORY_MARKER + " ticket " + author, author);
+        insertHistory("PAR-13", 902, "7", HISTORY_MARKER + " platform alignment", "SYSTEM_ALIGN");
+
+        // WHEN the audit is exported
+        MockHttpServletResponse download = exportAndDownload("PARAMETERS_AUDIT", null);
+        String text = textOf(download);
+
+        // THEN no UUID reaches the file, wherever it came from, seeded rows included
+        assertThat(text).doesNotContainPattern(UUID_SHAPE.pattern());
+        assertThat(linesOf(download).get(0)).isEqualTo(AUDIT_HEADER);
+        // THEN the identifiers became a marker, the user author is neutral and the platform author is kept
+        assertThat(text).contains("[id]");
+        assertThat(rowWith(download, "ticket")).contains("Usuario sin nombre");
+        assertThat(rowWith(download, "platform alignment")).contains("SYSTEM_ALIGN");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"COHORT_SUMMARY", "TEACHER_PANEL", "STUDENTS_AT_RISK", "DYNAMIC_METRICS"})
+    @DisplayName("Every course export type answers a CSV that starts with the byte order mark and has no UUID")
+    void everyCourseExportType_hasNoUuid(String exportType) throws Exception {
+        // GIVEN the students of the course
+        // WHEN each type is exported
+        MockHttpServletResponse download = exportAndDownload(exportType, courseId);
+
+        // THEN the file is a clean CSV
+        assertThat(download.getContentAsByteArray()).startsWith((byte) 0xEF, (byte) 0xBB, (byte) 0xBF);
+        assertThat(textOf(download)).doesNotContainPattern(UUID_SHAPE.pattern());
+    }
+
+    @Test
+    @DisplayName("The AI consumption export is not available yet: 501 and no job is saved")
+    void aiConsumptionExport_answers501AndSavesNothing() throws Exception {
+        // GIVEN no T07 data integrated
+        // WHEN an ADMIN asks for it
+        mockMvc.perform(as(exportRequest("{\"export_type\":\"AI_CONSUMPTION_METRICS\"}")))
+                // THEN it is a 501 and nothing is queued
+                .andExpect(status().isNotImplemented());
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.export_job", Integer.class))
+                .isZero();
+    }
+
+    // ------------------------------------------------------------------
+    // The wiring of the names
+    // ------------------------------------------------------------------
+
+    @Test
+    @Disabled("Finding of the cross-testing of S3-23: NoOpExportNameResolver is the only ExportNameResolver wired, "
+            + "so it answers an empty map and every cohort export shows \"Alumno N\" and \"Curso sin nombre\"; "
+            + "HU22 asks for names instead of ids. Enable it when an adapter that resolves names is wired.")
+    @DisplayName("The resolver the application is wired with knows the name of a student")
+    void wiredNameResolver_knowsTheNameOfAStudent() {
+        // GIVEN the acceptance criterion of HU22: the CSV shows names instead of ids
+        // WHEN the resolver that the application runs with is asked for a student of the course
+        // THEN it gives a name, which is what lets the export show it instead of "Alumno N"
+        assertThat(wiredNameResolver.studentNames(List.of(redStudent))).containsKey(redStudent);
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    /** Requests an export as an ADMIN, waits for the worker and downloads the file. */
+    private MockHttpServletResponse exportAndDownload(String exportType, String course) throws Exception {
+        String body = course == null
+                ? "{\"export_type\":\"" + exportType + "\"}"
+                : "{\"export_type\":\"" + exportType + "\",\"course_id\":\"" + course + "\"}";
+        MvcResult requested = mockMvc.perform(as(exportRequest(body)))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andReturn();
+        UUID jobId = jobIdOf(requested);
+        await().atMost(GENERATION_TIMEOUT).until(() -> {
+            String current = statusOf(jobId);
+            return "COMPLETED".equals(current) || "FAILED".equals(current);
+        });
+        assertThat(statusOf(jobId)).isEqualTo("COMPLETED");
+        return mockMvc.perform(as(get(EXPORTS_PATH + "/{id}/download", jobId)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse();
+    }
+
+    private void insertStudent(String studentId, String riskLevel) {
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
+                courseId, studentId);
+        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
+                + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, 4, 3, 1, ?)",
+                courseId, studentId, riskLevel);
+    }
+
+    private void insertHistory(String key, int version, String jsonValue, String reason, String updatedBy) {
+        jdbcTemplate.update("INSERT INTO administration.global_parameter_history "
+                + "(param_key, value, version, reason, updated_by) VALUES (?, CAST(? AS jsonb), ?, ?, ?)",
+                key, jsonValue, version, reason, updatedBy);
+    }
+
+    private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {
+        return request.header("X-Principal-Type", "user")
+                .header("X-User-Id", ADMIN)
+                .header("X-User-Roles", ADMIN_ROLES);
+    }
+
+    private static MockHttpServletRequestBuilder exportRequest(String body) {
+        return post(EXPORTS_PATH).contentType(MediaType.APPLICATION_JSON).content(body);
+    }
+
+    private UUID jobIdOf(MvcResult result) throws Exception {
+        JsonNode json = objectMapper.readTree(result.getResponse().getContentAsString());
+        return UUID.fromString(json.get("job_id").asText());
+    }
+
+    private String statusOf(UUID jobId) {
+        return jdbcTemplate.queryForObject("SELECT status FROM reporting.export_job WHERE id = ?",
+                String.class, jobId);
+    }
+
+    /** The file as text, UTF-8, with the byte order mark removed. */
+    private static String textOf(MockHttpServletResponse download) throws Exception {
+        String text = new String(download.getContentAsByteArray(), StandardCharsets.UTF_8);
+        return text.startsWith("﻿") ? text.substring(1) : text;
+    }
+
+    private static List<String> linesOf(MockHttpServletResponse download) throws Exception {
+        return Arrays.asList(textOf(download).split("\r\n"));
+    }
+
+    private static String rowWith(MockHttpServletResponse download, String fragment) throws Exception {
+        return linesOf(download).stream()
+                .filter(line -> line.contains(fragment))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No row contains " + fragment));
+    }
+}

@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
@@ -46,15 +47,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ReportExportServiceImpl implements ReportExportService {
 
-    /** CSV Content-Type with UTF-8 character encoding. */
-    private static final String CSV_CONTENT_TYPE = "text/csv; charset=UTF-8";
-
-    /** PDF Content-Type. */
-    private static final String PDF_CONTENT_TYPE = "application/pdf";
-
-    /** XLSX Content-Type. */
-    private static final String XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
     /** Parameter name for export job identifier. */
     private static final String JOB_ID_PARAM = "jobId";
 
@@ -78,6 +70,9 @@ public class ReportExportServiceImpl implements ReportExportService {
 
     /** Purges expired file content in a committed organization-scoped transaction. */
     private final ExpiredExportContentPurger expiredExportContentPurger;
+
+    /** Writer of each export format, which knows its Content-Type. */
+    private final ExportFileWriters fileWriters;
 
     /**
      * {@inheritDoc}
@@ -156,17 +151,9 @@ public class ReportExportServiceImpl implements ReportExportService {
 
         return ExportDownloadDto.builder()
                 .fileName(job.getFileName())
-                .contentType(resolveContentType(job.getFormat()))
+                .contentType(fileWriters.writerFor(job.getFormat()).contentType())
                 .content(job.getFileContent())
                 .build();
-    }
-
-    private static String resolveContentType(final ExportFormat format) {
-        return switch (format) {
-            case CSV -> CSV_CONTENT_TYPE;
-            case PDF -> PDF_CONTENT_TYPE;
-            case XLSX -> XLSX_CONTENT_TYPE;
-        };
     }
 
     private static String resolveCourseId(final ExportType type, final String requestedCourseId) {
