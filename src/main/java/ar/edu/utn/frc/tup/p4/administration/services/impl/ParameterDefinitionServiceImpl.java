@@ -28,6 +28,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Implementation of {@link ParameterDefinitionService} (SL-02).
@@ -153,8 +155,13 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     @Override
     @Transactional(readOnly = true)
     public List<ParameterDefinitionResponseDto> getAllDefinitions() {
+        // One query for every capability instead of one per definition.
+        Map<String, ParameterCapability> capabilities = parameterCapabilityRepository.findAll().stream()
+                .collect(Collectors.toMap(capability -> capabilityKey(capability.getOwnerMicroservice(),
+                        capability.getParamKey()), capability -> capability, (first, second) -> first));
         return parameterDefinitionRepository.findAll().stream()
-                .map(this::enrich)
+                .map(definition -> enrich(definition, capabilities.get(capabilityKey(
+                        definition.getOwnerMicroservice(), definition.getParamKey()))))
                 .toList();
     }
 
@@ -226,14 +233,22 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     }
 
     private ParameterDefinitionResponseDto enrich(ParameterDefinition definition) {
+        return enrich(definition, parameterCapabilityRepository.findByOwnerMicroserviceAndParamKey(
+                definition.getOwnerMicroservice(), definition.getParamKey()).orElse(null));
+    }
+
+    private ParameterDefinitionResponseDto enrich(ParameterDefinition definition, ParameterCapability capability) {
         ParameterDefinitionResponseDto response = mapToDto(definition);
         response.setDynamic(!definition.getParamKey().startsWith("PAR-") && !definition.getParamKey().startsWith("SYS-"));
         response.setDrift(false);
-        parameterCapabilityRepository.findByOwnerMicroserviceAndParamKey(definition.getOwnerMicroservice(), definition.getParamKey())
-                .ifPresent(capability -> {
-                    response.setReadiness(capability.getReadiness());
-                    response.setDrift(capability.isDrift());
-                });
+        if (capability != null) {
+            response.setReadiness(capability.getReadiness());
+            response.setDrift(capability.isDrift());
+        }
         return response;
+    }
+
+    private static String capabilityKey(String owner, String paramKey) {
+        return owner + "|" + paramKey;
     }
 }
