@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.administration.controllers;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterCatalogService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -47,10 +48,16 @@ public class ParameterDefinitionControllerSecurityTest {
         }
 
         @Bean
-        public ParameterDefinitionController parameterDefinitionController(
-                ParameterDefinitionService parameterDefinitionService) {
-            return new ParameterDefinitionController(parameterDefinitionService);
+        public ParameterCatalogService parameterCatalogService() {
+            return Mockito.mock(ParameterCatalogService.class);
         }
+
+        @Bean
+        public ParameterDefinitionController parameterDefinitionController(
+                ParameterDefinitionService parameterDefinitionService, ParameterCatalogService parameterCatalogService) {
+            return new ParameterDefinitionController(parameterDefinitionService, parameterCatalogService);
+        }
+
     }
 
     @Autowired

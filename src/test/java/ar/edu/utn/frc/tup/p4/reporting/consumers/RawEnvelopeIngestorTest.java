@@ -39,6 +39,9 @@ class RawEnvelopeIngestorTest {
     private static final String VALID_ENVELOPE = "{\"event_id\":\"" + EVENT_ID + "\",\"event_type\":\"BALANCE_CHANGED\","
             + "\"event_version\":1,\"timestamp\":\"2026-09-26T12:00:00Z\",\"producer\":\"tema-08-banco\","
             + "\"payload\":{\"student_id\":\"alu-1\",\"balance\":120}}";
+    private static final String CATALOG_ENVELOPE = "{\"event_id\":\"" + EVENT_ID + "\",\"event_type\":\"PARAMETER_CATALOG_DECLARED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-10-23T12:00:00Z\",\"producer\":\"tema-08-accounting-service\","
+            + "\"payload\":{\"owner_microservice\":\"T08_BANK\",\"catalog_version\":1,\"parameters\":[]}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
     private static final String MISSING_EVENT_ID = "{\"event_type\":\"BALANCE_CHANGED\",\"payload\":{}}";
     private static final String MISSING_EVENT_TYPE = "{\"event_id\":\"" + EVENT_ID + "\",\"payload\":{}}";
@@ -224,4 +227,16 @@ class RawEnvelopeIngestorTest {
         return meterRegistry.get(RawEnvelopeIngestor.DROPPED_METRIC)
                 .tag("source", TEAM).tag("reason", reason).counter().count();
     }
+
+    @Test
+    @DisplayName("Una declaración de catálogo se ignora: no se deduplica, no se cuenta y no se descarta")
+    void ingest_catalogDeclaration_isIgnoredBeforeAnyIngestionWork() {
+        // WHEN
+        ingestor.ingest(record(CATALOG_ENVELOPE), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
+        assertThat(meterRegistry.getMeters()).isEmpty();
+    }
+
 }

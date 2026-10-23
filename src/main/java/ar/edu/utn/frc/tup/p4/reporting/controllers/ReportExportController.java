@@ -53,7 +53,9 @@ public class ReportExportController {
             description = "Roles: `ADMIN`, `PROFESSOR`. Initiates async export and emits EXPORT_READY. "
                     + "`AI_CONSUMPTION_METRICS` is rejected with 501 until T07 consumption data is integrated. "
                     + "`PARAMETERS_AUDIT` ignores course_id (platform-wide); its author column shows a neutral "
-                    + "label until a user-name adapter is available.")
+                    + "label until a user-name adapter is available. It takes the optional `filters` of GET /audit "
+                    + "(resource, actor_id, event_type, from, to) and holds the same rows the audit screen shows; "
+                    + "`filters` on any other type is rejected with 400.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "202",
@@ -62,7 +64,8 @@ public class ReportExportController {
             @ApiResponse(
                     responseCode = "400",
                     description = "Bad Request - invalid request payload; course_id is mandatory for "
-                            + "COHORT_SUMMARY, TEACHER_PANEL and STUDENTS_AT_RISK",
+                            + "COHORT_SUMMARY, TEACHER_PANEL and STUDENTS_AT_RISK; filters is only for "
+                            + "PARAMETERS_AUDIT and filters.from must not be after filters.to",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",

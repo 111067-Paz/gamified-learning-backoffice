@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
@@ -19,8 +20,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -34,8 +38,10 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -184,6 +190,59 @@ class ReportDatasetFormatterTest {
         assertEquals("1", rows.get(0).get(1));
         assertEquals("{\"initial_lives\":3}", rows.get(0).get(2));
         assertEquals("Initial seed", rows.get(0).get(3));
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT with filters reads the history through them, newest first")
+    void getRows_parametersAuditWithFilters_readsThroughTheFilters() {
+        // GIVEN
+        AuditHistoryFilter filter = AuditHistoryFilter.of("PAR-12", null, List.of("PARAMETER_CHANGED"), null, null);
+        when(parameterHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(List.of(auditRow("SYSTEM_ALIGN")));
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, filter);
+
+        // THEN
+        assertEquals(1, rows.size());
+        ArgumentCaptor<Sort> order = ArgumentCaptor.forClass(Sort.class);
+        verify(parameterHistoryRepository).findAll(anySpecification(), order.capture());
+        assertEquals(Sort.by(Sort.Order.desc("updatedAt"), Sort.Order.asc("paramKey"), Sort.Order.desc("version")),
+                order.getValue());
+        verify(parameterHistoryRepository, never()).findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc();
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT with only event types the history does not hold reads nothing")
+    void getRows_parametersAuditWithForeignEventTypes_returnsNoRows() {
+        // GIVEN
+        AuditHistoryFilter filter = AuditHistoryFilter.of(null, null, List.of("ADMIN_ASSIGNED"), null, null);
+
+        // WHEN
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, filter);
+
+        // THEN
+        assertEquals(List.of(), rows);
+        verifyNoInteractions(parameterHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("getRows for PARAMETERS_AUDIT with no filter, or a null one, reads the whole history as before")
+    void getRows_parametersAuditWithNoFilter_readsTheWholeHistory() {
+        // GIVEN
+        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc())
+                .thenReturn(List.of(auditRow("SYSTEM_ALIGN")));
+
+        // WHEN
+        List<List<String>> none = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT,
+                AuditHistoryFilter.NONE);
+        List<List<String>> nullFilter = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, null);
+
+        // THEN
+        assertEquals(1, none.size());
+        assertEquals(1, nullFilter.size());
+        verify(parameterHistoryRepository, times(2)).findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc();
+        verify(parameterHistoryRepository, never()).findAll(anySpecification(), any(Sort.class));
     }
 
     @Test
@@ -378,6 +437,11 @@ class ReportDatasetFormatterTest {
         // THEN
         assertEquals(List.of(), rows);
         verifyNoInteractions(nameResolver);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Specification<GlobalParameterHistory> anySpecification() {
+        return any(Specification.class);
     }
 
     private static GlobalParameterHistory auditRowWithUuids() {

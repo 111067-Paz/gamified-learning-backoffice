@@ -5,12 +5,16 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
@@ -73,6 +77,12 @@ class GlobalParameterServiceImplTest {
     @Mock
     private ParameterValidationService parameterValidationService;
 
+    @Mock
+    private ParameterDefinitionRepository parameterDefinitionRepository;
+
+    @Mock
+    private ParameterCapabilityRepository parameterCapabilityRepository;
+
     @Spy
     private GlobalParameterMapper parameterMapper = new GlobalParameterMapper();
 
@@ -111,6 +121,36 @@ class GlobalParameterServiceImplTest {
         assertEquals(3, result.getFirst().getValue());
         assertEquals(1, result.getFirst().getVersion());
         verify(globalParameterRepository).findAll();
+    }
+
+    @Test
+    @DisplayName("findAll should enrich every parameter from one read of definitions and capabilities")
+    void findAll_withDeclaredDefinition_enrichesWithoutQueryingPerParameter() {
+        // GIVEN
+        GlobalParameter declared = GlobalParameter.builder()
+                .id(UUID.randomUUID()).paramKey("t10.limit").name("Límite").value(10).version(1)
+                .updatedBy("SYSTEM_SEED").updatedAt(LocalDateTime.now()).build();
+        when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter, declared));
+        when(parameterDefinitionRepository.findAll()).thenReturn(List.of(ParameterDefinition.builder()
+                .paramKey("t10.limit").ownerMicroservice("T10_ROADMAP").origin("DECLARED").build()));
+        when(parameterCapabilityRepository.findAll()).thenReturn(List.of(ParameterCapability.builder()
+                .ownerMicroservice("T10_ROADMAP").paramKey("t10.limit").readiness("READY").drift(true).build()));
+
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        ParameterResponseDto seeded = result.get(0);
+        assertEquals(false, seeded.getDynamic());
+        assertNull(seeded.getOrigin());
+        ParameterResponseDto dynamic = result.get(1);
+        assertEquals("T10_ROADMAP", dynamic.getOwnerMicroservice());
+        assertEquals("DECLARED", dynamic.getOrigin());
+        assertEquals("READY", dynamic.getReadiness());
+        assertEquals(true, dynamic.getDrift());
+        assertEquals(true, dynamic.getDynamic());
+        verify(parameterDefinitionRepository, never()).findById(any());
+        verify(parameterCapabilityRepository, never()).findByOwnerMicroserviceAndParamKey(any(), any());
     }
 
     @Test
@@ -307,6 +347,29 @@ class GlobalParameterServiceImplTest {
         } finally {
             TimeZone.setDefault(original);
         }
+    }
+
+    @Test
+    @DisplayName("update without an idempotency key saves and emits events without touching the cache")
+    void update_nullIdempotencyKey_savesWithoutCache() {
+        // GIVEN an internal caller (system settings) that has no Idempotency-Key header
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(5).reason("Internal").build();
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(invocation -> {
+            GlobalParameter gp = invocation.getArgument(0);
+            gp.setVersion(gp.getVersion() + 1);
+            return gp;
+        });
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.update("PAR-13", request, null, "admin-1");
+
+        // THEN
+        assertEquals(5, result.getValue());
+        assertEquals(2, result.getVersion());
+        verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
+        verify(parameterChangeRecorder).record(sampleParameter, 3);
+        verifyNoInteractions(idempotencyKeyGuard);
     }
 
     @Test

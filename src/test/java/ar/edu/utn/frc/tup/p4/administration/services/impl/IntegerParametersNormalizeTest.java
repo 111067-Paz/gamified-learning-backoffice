@@ -116,7 +116,7 @@ class IntegerParametersNormalizeTest {
         Object sent = 12.0;
 
         // WHEN
-        Object result = ParameterValueRules.normalize(key, sent);
+        Object result = ParameterValueRules.normalize(key, "INTEGER", sent);
 
         // THEN
         assertEquals(12L, result);
@@ -129,7 +129,7 @@ class IntegerParametersNormalizeTest {
         Object sent = 300;
 
         // WHEN
-        Object result = ParameterValueRules.normalize("PAR-06", sent);
+        Object result = ParameterValueRules.normalize("PAR-06", "INTEGER", sent);
 
         // THEN
         assertEquals(300, result);
@@ -142,7 +142,7 @@ class IntegerParametersNormalizeTest {
         Object sent = 300.5;
 
         // WHEN
-        Object result = ParameterValueRules.normalize("PAR-06", sent);
+        Object result = ParameterValueRules.normalize("PAR-06", "INTEGER", sent);
 
         // THEN
         assertEquals(300.5, result);
@@ -202,7 +202,7 @@ class IntegerParametersNormalizeTest {
         BigDecimal sent = new BigDecimal("2.0000000000000000001");
 
         // WHEN
-        Object result = ParameterValueRules.normalize("PAR-06", sent);
+        Object result = ParameterValueRules.normalize("PAR-06", "INTEGER", sent);
 
         // THEN
         assertSame(sent, result);
@@ -215,7 +215,7 @@ class IntegerParametersNormalizeTest {
         BigDecimal sent = new BigDecimal("9223372036854775808");
 
         // WHEN
-        Object result = ParameterValueRules.normalize("PAR-06", sent);
+        Object result = ParameterValueRules.normalize("PAR-06", "INTEGER", sent);
 
         // THEN
         assertSame(sent, result);
