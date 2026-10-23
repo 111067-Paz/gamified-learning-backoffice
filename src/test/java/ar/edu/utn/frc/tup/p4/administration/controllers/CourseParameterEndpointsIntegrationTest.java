@@ -86,7 +86,8 @@ class CourseParameterEndpointsIntegrationTest {
 
     /** Wire fields of section 9.2: the ParameterResponseDto fields plus parameter_type and constraints. */
     private static final Set<String> COURSE_DEFAULT_FIELDS = Set.of("key", "name", "description", "value",
-            "version", "status", "value_type", "consumers", "parameter_type", "constraints", "updated_at");
+            "version", "status", "value_type", "consumers", "parameter_type", "constraints", "updated_at",
+            "owner_microservice", "origin", "readiness", "dynamic", "drift");
 
     private final WebApplicationContext webApplicationContext;
     private final JdbcTemplate jdbcTemplate;

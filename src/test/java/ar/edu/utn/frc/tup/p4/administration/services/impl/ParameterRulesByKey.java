@@ -23,6 +23,9 @@ final class ParameterRulesByKey {
 
     /** The only scalar that is text. */
     private static final String TEXT_SCALAR_KEY = "PAR-15";
+    private static final java.util.Set<String> INTEGER_KEYS = java.util.Set.of("PAR-04", "PAR-05", "PAR-06",
+            "PAR-08", "PAR-10", "PAR-11", "PAR-13", "PAR-16", "PAR-17", "PAR-18", "PAR-19",
+            "PAR-20", "PAR-22", "PAR-23", "PAR-24", "PAR-27");
 
     private ParameterRulesByKey() {
     }
@@ -31,7 +34,7 @@ final class ParameterRulesByKey {
         if (value == null) {
             throw new InvalidParameterValueException("Parameter value cannot be null");
         }
-        if (ParameterValueRules.INTEGER_KEYS.contains(key) || TEXT_SCALAR_KEY.equals(key)) {
+        if (INTEGER_KEYS.contains(key) || TEXT_SCALAR_KEY.equals(key)) {
             validateScalar(key, value);
             return;
         }

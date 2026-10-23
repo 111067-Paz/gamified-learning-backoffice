@@ -106,7 +106,7 @@ class ParameterValidationParityTest {
 
     private static Outcome legacyOutcome(String key, Object value) {
         try {
-            Object normalized = ParameterValueRules.normalize(key, value);
+            Object normalized = ParameterValueRules.normalize(key, DEFINITIONS.get(key).getValueType(), value);
             ParameterRulesByKey.validate(key, normalized);
             return Outcome.ACCEPTED;
         } catch (BusinessRuleViolationException ex) {
