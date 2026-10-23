@@ -1,49 +1,188 @@
-# 11 — Épicas e Historias de Usuario (SDD por épica)
+# 11 — Épicas e historias (diseño por épica)
 
-> Documento de diseño general por **épica** (no por tarea). Cada épica describe: **objetivo · alcance técnico · historias incluidas · contratos · dependencias**. El detalle por historia (template, CA, BDD, tareas con horas) está en el repo `plan/sprint0/uh/` y `plan/tareas.md`.
-
----
-
-## EP-01 · Parámetros Globales (administration-service · T-A)
-
-- **Objetivo:** centralizar, versionar y gobernar los parámetros de economía y operativos (PAR-01..24), con cambios solo hacia adelante (RF-CFG-06) y propagación confiable a los consumidores.
-- **Alcance técnico:** entidad `GlobalParameter` (versionada) · `Idempotency-Key` · auditoría hacia T01 · tabla `outbox_message` + publisher a Kafka (`administration.events`) · caché TTL 10 min en consumidores (Temas 03/05/08/10) con contrato publicado.
-- **Historias:** US-01 (5 SP) · US-02 (5 SP).
-- **Contratos:** evento `GlobalConfigurationChanged` (envelope estándar, definido en Sprint 0).
-- **Dependencias:** Temas 03/05/08/10 (consumidores) · T01 (auditoría) · Kafka.
-
-## EP-02 · Administración de la Plataforma (administration-service · T-A)
-
-- **Objetivo:** controlar quién opera la plataforma (rol administrador), con salvaguarda cero-admin y auditoría.
-- **Alcance técnico:** gestión del rol sobre identidades de T01 · protección del último admin · no auto-revocación · auditoría con motivo · aviso de administradores restantes.
-- **Historias:** US-03 (5 SP).
-- **Contratos:** T01 (identidad/roles) · evento de auditoría/baja.
-- **Dependencias:** T01. *En coordinación: delegar la gestión a T01 (`/api/admin/accounts/*`) o mantenerla en Backoffice (a definir con cátedra/T01).*
-
-## EP-03 · Modelos LLM y Golden Set (administration-service · T-A)
-
-- **Objetivo:** gobernanza de los modelos de IA (evaluador): qué proveedor/modelo se usa y que esté calibrado antes de habilitarse.
-- **Alcance técnico:** catálogo de proveedores/modelos (claves cifradas) · estados (PENDING → APPROVED → ACTIVE/STANDBY) · modelo único activo · ejecución del golden set (despacho a T07, el Backoffice NO invoca LLMs) · tolerancia PAR-14 · monitor de deriva + fallback + alerta.
-- **Historias:** US-04 (5) · US-05 (5) · US-06 (5) · US-07 (5). **US-06 BLOQUEADO** (pendiente contrato con T07: quién ejecuta el golden set).
-- **Contratos:** `ModelProviderChanged` (consumido por T07) · invocación de calibración a T07 (a coordinar) · alerta de deriva a T11.
-- **Dependencias:** T07 (evaluación), T11 (notificaciones), proveedores externos, cátedra (golden set).
-
-## EP-04 · Contratos de Lectura e Ingesta (reporting-service · T-B)
-
-- **Objetivo:** recibir y deduplicar los datos de los 6 temas (02/04/05/07/08/10) y controlar su frescura (≤ 15 min).
-- **Alcance técnico:** consumidores por tema con deduplicación por `eventId` · cola de descarte (DLT) · monitor de frescura + avisos + marcado de reportes · mapeo de contratos.
-- **Historias:** US-08 (5) · US-10 (3).
-- **Contratos:** topics de los 6 temas (acordados en Sprint 0) · evento de degradación de frescura a T11.
-- **Dependencias:** Temas 02/04/05/07/08/10 (productores) · T11. **Habilitador del tema T-B.**
-
-## EP-05 · Analítica, Reportes y Panel de Riesgo (reporting-service · T-B)
-
-- **Objetivo:** mostrar reportes y métricas (docente por cohorte · ADMIN consolidado), con privacidad (anonimato, sin rankings) y exportación.
-- **Alcance técnico:** read model por alumno/cohorte + cálculo de riesgo (ROJO/AMARILLO/VERDE) · panel docente con **RLS** (`course_id` + sentinel `ALL` para ADMIN) · indicadores con bloqueo de anonimato · umbrales + alertas · exportación asíncrona (PDF/CSV).
-- **Historias:** US-09 (5, Could) · US-11 (5) · US-12 (5) · US-13 (5) · US-14 (3).
-- **Contratos:** T02 (matrícula/pertenencia) · T11 (notificaciones) · RLS por `course_id` (clave `app.current_course`).
-- **Dependencias:** EP-04 (datos) · T02 · T11.
+> Diseño por **épica**, no por tarea. Cada épica describe objetivo, alcance **implementado**,
+> historias, contratos y dependencias. El detalle de planificación y el estado por historia están
+> en `10-planificacion.md`; las tareas con horas, en `docs/sprint03/`. Los endpoints concretos,
+> en `05-endpoints.md`.
 
 ---
 
-> **Regla transversal:** multitenancy (tenant = curso-cohorte + RLS) aplicada en Reporting; ver `docs/02-arquitectura.md` y la página [Multitenancy y RLS](/backend/arquitectura/multitenancy).
+## EP-01 · Parámetros Globales (T-A · `administration`)
+
+**Objetivo.** Centralizar, versionar y gobernar los parámetros de la plataforma, con cambios solo
+hacia adelante y propagación confiable a los consumidores.
+
+**Implementado.**
+
+- `administration.global_parameter` + `global_parameter_history`: cada cambio crea una versión
+  nueva; nunca se recalcula historia.
+- `Idempotency-Key` sobre `administration.idempotency_key` para que un reintento del cliente no
+  duplique el cambio.
+- Transactional Outbox: la entidad, el historial, el evento de dominio y la auditoría se escriben
+  en la misma transacción.
+- Publisher con partición por `param_key`, 5 reintentos, backoff exponencial 2 s→120 s y
+  `<topic>.DLT`.
+- Lectura pública vía Gateway (`/api/backoffice/parameters`) y alias legacy
+  `/api/administration/parameters/**`.
+
+**Historias.** US-01 (modificación y versionado) · US-02 (propagación outbox + Kafka).
+
+**Contratos.** `GLOBAL_CONFIGURATION_CHANGED` y `PARAMETER_CHANGED` (ver `08-eventos-kafka.md`).
+El envelope es el de seis campos y `event_version=1`.
+
+**Dependencias.** T03/T05/T07/T08/T09/T10 como lectores · T01 para auditoría · T11 para topics.
+
+---
+
+## EP-02 · Administración de la Plataforma (T-A · `administration`)
+
+**Objetivo.** Fijar el borde de seguridad del microservicio y dejar rastro auditable de toda
+acción administrativa.
+
+**Implementado.**
+
+- `GatewayAuthenticationFilter`: el Gateway autentica y el Backoffice **solo autoriza**. Toma
+  `X-Principal-Type`, `X-User-Id`, `X-User-Roles` (`ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`) y
+  el rol de servicio `MS` con scopes en `X-Service-Scopes`.
+- Autorización por endpoint con `SecurityExpressions` y `@PreAuthorize`; el alcance global `ALL`
+  se deriva del rol `ADMIN` en el servidor, no viaja en headers.
+- `ErrorApiSecurityHandler` responde 401/403 ya en la cadena de filtros, con el mismo contrato de
+  error que el resto del API.
+- Auditoría administrativa: `AdministrativeAuditPublisher` escribe en el outbox un evento
+  `PARAMETER_CHANGED` / `SYSTEM_SETTING_CHANGED` hacia `identity.audit.events`, con actor, rol,
+  target, valores anterior y nuevo sanitizados.
+- `GET /api/backoffice/audit` con filtros por tipo de evento y entidad, y DTO enriquecido
+  (`entity_type`, `summary_label`, `old_value`, `new_value`) para el diff visual.
+- Integración global de GitHub (issue #199): `git_integration`, `git_installation_flow` y
+  `git_integration_idempotency`, con callback público y `state` de TTL corto.
+
+**Historias.** US-03 (borde de seguridad e identidades) · HU de auditoría (SL-04) · git
+integration (#199).
+
+**Contratos.** Headers del Gateway (v3) · `identity.audit.events` · GitHub App (slug, callback,
+secreto en Vault).
+
+**Dependencias.** T01 (Gateway, JWKS, servicio de token) · T11 (topic de auditoría).
+
+> La **gestión de cuentas y roles vive en T01**. Este repo no crea usuarios, no revoca
+> administradores y no tiene rol `AUDITOR`: auditar es potestad de `ADMIN`.
+
+---
+
+## EP-03 · Modelos LLM y Golden Set (T-A · `administration`)
+
+**Objetivo.** Gobernar qué proveedor y modelo usa la evaluación, y que un modelo esté calibrado
+antes de habilitarse. **El Backoffice nunca invoca un LLM.**
+
+**Implementado.**
+
+- Catálogo de proveedores con credenciales enmascaradas (`sk-****`) y prueba de conexión.
+- Catálogo de modelos con estados (`PENDING → APPROVED → ACTIVE/STANDBY`) y **un solo modelo
+  activo** por función.
+- Perfiles y corridas de calibración: el Backoffice administra el perfil, dispara la corrida en
+  T07 y consume el resultado; la ejecución del golden set y el scoring son de T07.
+- Tolerancia de calibración con PAR-14 (`{"average": 5, "dimension": 10}`) y PAR-13.
+- Cliente de T07 (`app.integration.t07.enabled`, apagado por defecto) con un scope por grupo de
+  rutas: golden set, calibración institucional, asignación de modelos y plantillas de rúbrica.
+- Ingesta de `llm.events` limitada a `SCORE_CALCULATED` y `SCORE_DEFERRED`.
+
+**Historias.** US-04 (proveedores) · US-05 (modelos y conmutación) · US-06 (golden set) · US-07
+(deriva).
+
+**Estado por historia.**
+
+- US-04 y US-05: entregadas.
+- US-06: entregada **del lado Backoffice** (administración y despacho); la ejecución es de T07.
+- US-07: **no implementada acá**. El monitoreo de deriva del modelo pertenece a T07; el
+  Backoffice solo consume los eventos de scoring.
+
+**Contratos.** Rutas `/api/llm/admin/**` de T07 (C1) · `llm.events` · alertas por T11.
+
+**Dependencias.** T07 (evaluación) · T11 (notificaciones) · proveedores externos · cátedra
+(golden set de referencia).
+
+---
+
+## EP-04 · Contratos de Lectura e Ingesta (T-B · `reporting`)
+
+**Objetivo.** Recibir, deduplicar y controlar la frescura de los datos de los demás temas.
+
+**Implementado.**
+
+- Un consumidor por fuente: `challenges.events`, `courses.events`, `accounting.events`,
+  `roadmap.events`, `llm.events` y `sandbox.events`, más el catálogo declarado en los topics de
+  dominio (`PARAMETER_CATALOG_DECLARED`, contratos-kafka v11).
+- Deduplicación por `(event_id, consumer)` en `reporting.processed_event`.
+- Sobre crudo en `reporting.ingested_event` + contadores en `reporting.ingestion_counter`.
+- `reporting.source_contract`: estado y mecanismo por tema, expuesto en
+  `GET /api/backoffice/reports/contracts`.
+- Frescura con umbral **PAR-23** (15 min): último evento, procesados, duplicados, DLT, minutos
+  sin eventos y `health_status` (`HEALTHY`/`DEGRADED`/`STALE`).
+- DLT de consumo con `DeadLetterPublisher` y motivo; un evento salteado no se reintenta.
+- Flags por fuente (`ingestion.sources.*`, `reporting.projection.t02-roster-enabled`,
+  `reporting.ingestion.t02-survey-enabled`) para encender cada integración cuando cierra su
+  contrato.
+
+**Historias.** US-08 (ingesta) · US-10 (contratos y frescura) · SL-05 (monitoreo de ingesta).
+
+**Contratos.** Topics por tema y esquema de eventos · contrato C3 con T02 · contrato C5 con T05.
+
+**Dependencias.** T02/T03/T05/T06/T07/T08/T10 (productores) · T11 (topics y DLT).
+
+> La ingesta **no ordena por versión**: cada evento es un hecho independiente. El orden por
+> versión solo aplica a los parámetros.
+
+---
+
+## EP-05 · Analítica, Reportes y Panel (T-B · `reporting`)
+
+**Objetivo.** Mostrar métricas y reportes con privacidad, aislamiento por curso y capacidad de
+exportación.
+
+**Implementado.**
+
+- Read model: `cohort_roster`, `student_activity_summary`, `student_challenge_outcome`,
+  `survey_summary`, `projection_checkpoint`.
+- Proyección cada 60 s desde `ingested_event`, por lotes, con checkpoint y tolerancia a fallos.
+- Riesgo por alumno (`VERDE`/`AMARILLO`/`ROJO`) con refresco periódico; la transición a RED emite
+  `STUDENT_AT_HIGH_RISK` por el outbox.
+- Panel docente (`/reports/courses/{courseId}/teacher`) con **RLS** por `course_id`: `ReportScopeResolver`
+  aplica `app.current_course` y el rol `backoffice_rls` en cada transacción.
+- Pertenencia docente contra T02 detrás de `reporting.access.t02-membership-enabled`; apagado,
+  fail-closed: `PROFESSOR` recibe 403 y `ADMIN` lee todo.
+- PAR-12 efectivo por cohorte desde T02 detrás de `reporting.access.t02-course-config-enabled`,
+  con fallback al global.
+- Reportes dinámicos: plantillas (`report_template`), ejecución (`ReportRunController`) y
+  métricas (`ReportMetricController`), con período mínimo y resolución de fechas.
+- CSAT anónimo: con menos de 5 respuestas el backend responde `INSUFFICIENT_SAMPLE` y suprime
+  promedios; no se oculta solo en el frontend.
+- Alertas: umbrales (`alert_threshold`), alertas calculadas (`alert`), alertas manuales
+  (`manual_alert`) y evaluador cada 15 minutos (`ALERT_EVALUATOR_CRON`).
+- Avisos manuales: `notice_dispatch` con `idempotency_key` propia y evento
+  `MANUAL_STUDENT_NOTICE_REQUESTED`.
+- Exportación asíncrona: `export_job`, workers con pool propio, descarga autenticada y
+  `EXPORT_READY` hacia T11.
+
+**Historias.** US-09 (exportación) · US-11 (read model y riesgo) · US-12 (panel docente con RLS)
+· US-13 (CSAT) · US-14 (alertas) · US-15 (reportes dinámicos) · HU24 (vidas/XP/riesgo) · SL-07
+(notificar).
+
+**Contratos.** T02 (pertenencia y configuración de cohorte) · T11 (`notifications.events`) ·
+RLS por `app.current_course` · PAR-23 (frescura) · PAR-12 (vidas).
+
+**Dependencias.** EP-04 (datos) · T02 · T08 (saldo de vidas) · T11.
+
+---
+
+## Reglas transversales
+
+1. **Multitenancy:** curso-cohorte como unidad de aislamiento, aplicada con RLS en `reporting`.
+   `ALL` es un valor derivado del rol `ADMIN`, nunca un curso real.
+2. **Privacidad:** sin rankings de alumnos, sin exponer UUID crudos en pantallas, CSAT suprimido
+   con muestra chica.
+3. **No retroactividad:** un cambio de parámetro aplica hacia adelante; no reescribe historia.
+4. **Un solo dueño por dato:** el Backoffice es dueño de parámetros y gobernanza; los dominios
+   operativos (usuarios, cursos, desafíos, economía) son de sus temas.
+
+Ver también: `02-arquitectura.md` (multitenancy y RLS), `12-riesgo-read-model.md` (límites del
+read model) y `13-calibracion-par14-veredicto.md` (caso de calibración).

@@ -1,42 +1,159 @@
-# 03 — Microservicios (los 2 propietarios)
+# 03 — Módulos internos (bounded contexts)
 
-El Backoffice (Tema 12) es **consumidor puro**: solo **2 servicios propietarios**. Cada uno con **base propia** y capas Clean Architecture. No hay FKs entre bases; las relaciones se modelan con IDs.
+> El diseño original hablaba de "2 microservicios". La implementación es **un solo servicio**
+> (`backoffice-service`) con **dos esquemas** y dos bounded contexts internos. Este documento
+> reemplaza esa noción y describe los módulos reales.
 
-## Administration & Configuration Service
+## Por qué un servicio y no dos
 
-- Registro de parámetros **PAR-01..PAR-23** (base PRD PAR-01..18; **sin PAR-03/06/07** que gestiona T09 · PAR-24 → T01; registro genérico/extensible), versionados, hacia adelante.
-- **Gestión de proveedores de LLM** (RF-IA-35): alta, sustitución, baja, auditada — exclusiva ADMIN. **Secretos (API Keys) se envían al Vault de T01** y se guarda una referencia enmascarada (RF-IA-ADM-08).
-- **Panel de administración (Admin y Profesor):** el Backoffice define la **matriz de acciones por rol** en su panel; **GESTOR** y **"PROFESOR con permiso de vista"** a coordinar con T01. **Lista blanca de profesores** (RF-USR-02) a coordinar con T01. **Grupo de soporte**: analiza/implementa configuraciones que otros microservicios quieran gestionar desde el panel.
-- **Asignación modelo ↔ función** (RF-IA-23/24) y configuración del evaluador (RF-IA-25/28).
-- **Golden set base y calibración a nivel plataforma** (RF-IA-30/31) y **detección de deriva** (RF-IA-32).
-- Autoriza sus endpoints consumiendo roles del **Tema 01**.
-- **Base:** `administration_db`
-- **No debe:** llamar a los LLM (Tema 07 los usa), ni implementar identidad/auth/auditoría (Tema 01) ni cohorte (Tema 02).
+- Un único ciclo de despliegue, una única configuración y un único contrato con el Gateway.
+- La separación se mantiene a nivel de **esquema**, **paquete** y **responsabilidad**: reporting
+  nunca escribe en `administration` y viceversa.
+- Las transacciones que cruzan ambos contextos son excepcionales y explícitas (por ejemplo, un
+  export registra el job en `reporting` y publica la notificación por el outbox de
+  `administration`).
 
-## Reporting & Analytics Service
+## Mapa de módulos
 
-- **Reportes docentes** por cohorte (PROFESOR) y consolidado de plataforma (ADMIN).
-- **Panel del profesor** con **indicador de alumno en riesgo**.
-- **Métricas de cohorte**: satisfacción (**KPIs CSAT 5★**, encuestas agregadas/anónimas), engagement, aprobación/abandono.
-- **Exportación de datos** (CSV/PDF) y **alertas configurables**.
-- **Frescura ≤ 15 minutos**; **sin comparación entre docentes**.
-- **Reportes docentes dinámicos (RF-RPT-DYN):** motor configurable (métricas/filtros/período/columnas) + plantillas guardadas en `report_template`.
-- Consume **contratos de lectura** de los temas 02/04/05/07/08/10 → read models.
-- **Base:** `reporting_db` (reconstruible por contratos de lectura (REST)).
+| Módulo | Paquete | Esquema | Responsabilidad |
+|---|---|---|---|
+| Administración de parámetros | `administration` | `administration` | Registro PAR, definiciones dinámicas, capacidades, defaults por curso, historial |
+| Sistema y gobernanza | `administration` | `administration` | SYS-01..07, repositorio Git global, auditoría administrativa |
+| Gobernanza LLM | `administration.controllers.llm`, `administration.services.llm` | `administration` (solo estado local mínimo) | Fachada ADMIN sobre T07: credenciales, modelos, golden set y calibración |
+| Ingesta | `reporting.consumers`, `reporting.services.ingestion` | `reporting` | Consumir topics de otros temas, deduplicar, guardar sobre y contadores |
+| Read model y riesgo | `reporting.services.projection`, `reporting.services.risk` | `reporting` | Proyectar eventos, calcular semáforo y refrescar riesgo |
+| Reportes dinámicos | `reporting.services.dynamic`, `reporting.controllers` | `reporting` | Catálogo de métricas, ejecución, plantillas y filtros |
+| Exportaciones | `reporting.services.impl` (`AsyncReportExportProcessor`) | `reporting` | Generar CSV/PDF/XLSX, almacenar, expirar y notificar |
+| Alertas | `reporting.controllers`, `reporting.services.impl` | `reporting` | Umbrales, evaluación programada, alertas manuales y notificación |
+| KPIs y panel | `reporting.services.kpi`, `reporting.services.panel` | `reporting` | CSAT por curso/plataforma y panel docente con RLS |
+| Transversal | `common`, `configs`, `controllers` | — | Errores, seguridad, Kafka, Eureka, OpenAPI, reloj, ping |
 
-## Consumidos (no implementados)
+## 1. Administración de parámetros
 
-| Dominio | Tema | Uso del Backoffice |
+**Controllers**
+
+- `ParameterController`: `GET /parameters`, `GET /parameters/{key}`, `PUT /parameters/{key}`,
+  `GET /parameters/{key}/history`.
+- `ParameterDefinitionController`: `POST /parameters`, `GET /parameters/definitions`,
+  `GET /parameters/definitions/{key}`, `GET /parameters/capabilities?owner=T0X`.
+- `CourseParameterController`: `GET /parameters/course-defaults`,
+  `GET /parameters/course-defaults/{key}`, `POST /parameters/{key}/validate`.
+
+**Entidades y tablas**
+
+- `global_parameter` (valor actual y versión), `global_parameter_history` (cada cambio).
+- `parameter_definition` (catálogo dinámico), `parameter_capability` (qué puede leer cada tema).
+
+**Reglas**
+
+- Los cambios son **hacia adelante**: nunca recalculan historial.
+- Cada cambio escribe historial + outbox + auditoría en la misma transacción.
+- `PUT` exige `Idempotency-Key`; la respuesta original se devuelve ante un reintento.
+- La validación depende del tipo y de las reglas declaradas en la definición (estrategias por
+  tipo: entero, decimal, booleano, string, JSON, lista, etc.).
+
+## 2. Sistema y gobernanza
+
+**Controllers**
+
+- `SystemSettingController`: `GET /system-settings`, `PUT /system-settings/{key}`.
+- `GitIntegrationController`: `POST /git-integrations/global-repository/installations`,
+  `GET` y `PUT /git-integrations/global-repository`,
+  `GET /git-integrations/global-repository/resolved`.
+- `GitIntegrationCallbackController`: `GET /api/backoffice/public/git-integrations/github/callback`
+  (anónimo, validado por `state`).
+- `AdministrativeAuditController`: `GET /audit` (solo ADMIN).
+
+**Tablas**
+
+- `system_setting` (SYS-01..07).
+- `git_integration`, `git_installation_flow`, `git_integration_idempotency`.
+- La auditoría se materializa desde `global_parameter_history` y `parameter_definition`, y se
+  publica a `identity.audit.events`.
+
+**Reglas**
+
+- SYS-05 define los límites de período de los reportes (min/default/max en días).
+- SYS-06 son los dominios institucionales permitidos (array).
+- SYS-07 es el logotipo institucional (data URL o `null`).
+- El flujo de instalación de GitHub usa `state` con TTL (`app.git-integration.state-ttl=15m`) y
+  una tabla de idempotencia propia.
+
+## 3. Gobernanza LLM
+
+**Controllers** (todos ADMIN, bajo `/llm`)
+
+- `LlmProviderController`: `GET /providers`, `GET/POST /provider-credentials`,
+  `DELETE /provider-credentials/{id}`, `POST /provider-credentials/{id}/discover-models`,
+  `POST /provider-credentials/{id}/test-model`.
+- `LlmModelController`: `GET /models`, `GET /models/active`, `POST /models`,
+  `POST /models/{id}/activate`, `DELETE /models/{id}`.
+- `LlmCalibrationRunController`: `GET/POST /golden-set/runs`, `GET /golden-set/runs/{runId}`.
+- `LlmCalibrationProfileController`: `GET /golden-set/profile`.
+- `LlmActiveCalibrationController`: `GET /models/active/calibration`.
+
+**Integración**
+
+- Cliente HTTP hacia T07 (`app.integration.t07.*`) con un token de servicio por grupo de scopes:
+  `llm.golden-set.manage`, `llm.institutional-calibration.manage`,
+  `llm.model-assignment.manage`, `llm.rubric-template.manage`.
+- Con `app.integration.t07.enabled=false` responden los stubs `Default*`; los endpoints siguen
+  funcionando para desarrollo y tests.
+- El Backoffice **no persiste** secretos de proveedores ni resultados de calibración: T07 es la
+  fuente de verdad. Solo conserva estado local mínimo de credenciales/modelos cuando corresponde.
+
+## 4. Ingesta
+
+**Consumidores**
+
+| Consumidor | Topic | Qué guarda |
 |---|---|---|
-| Identidad, auth, 2FA, roles, sesión, **auditoría**, retención, **API Gateway** | **T01** | Consume para autenticar/autorizar/auditar |
-| Curso-cohorte, matrícula, padrón | **T02** | Consume la cohorte (`course_id`) y la pertenencia docente |
-| Desafíos, teóricos, encuestas, prácticas, sandbox, evaluación LLM, banco, mercado, roadmap, social | Temas 03-11 | Solo **lectura** (02/04/05/07/08/10) |
+| `ChallengeEventConsumer` | `challenges.events` | Intentos y resultados de desafíos |
+| `CourseEventConsumer` | `courses.events` | Padrón y encuestas (según contrato C3) |
+| `EconomyTransactionConsumer` | `accounting.events` | Transacciones económicas (flag T08) |
+| `LlmEventConsumer` | `llm.events` | Solo `SCORE_CALCULATED` y `SCORE_DEFERRED` |
+| `RoadmapEventConsumer` | `roadmap.events` | Progreso, promoción y abandono (flag T10) |
+| `SandboxEventConsumer` | `sandbox.events` | Actividad de sandbox (flag) |
+| `ParameterCatalogConsumer` | topics de dominio | Catálogo `PARAMETER_CATALOG_DECLARED` |
+| `ReferenceConfigConsumer` | `administration.events` | Invalidación de caché local de configuración |
 
-## Tabla de bases
+**Tablas**
 
-| Servicio | Base |
-|---|---|
-| Administration & Configuration | administration_db |
-| Reporting & Analytics | reporting_db |
+- `ingested_event` (sobre crudo), `ingestion_counter` (métricas por fuente),
+  `processed_event` (deduplicación), `source_contract` (estado del acuerdo).
 
-> Detalle: `backoffice_backend_requerimientos_arquitectura.md` (§8) · `TUP_PIV_BE_PROPUESTA_ARQ.pdf` (Tema 12).
+**Reglas**
+
+- Deduplicación por `event_id` + nombre de consumidor.
+- Un evento malformado o con `event_version` no soportada va al DLT; no bloquea la partición.
+- Los flags `ingestion.sources.t0X.enabled` permiten activar fuentes sin desplegar código.
+- La proyección al read model corre cada 60 s y es idempotente vía `projection_checkpoint`.
+
+## 5. Read model, riesgo y panel
+
+- `cohort_roster`: padrón por curso.
+- `student_activity_summary`: actividad, contadores, `risk_level`, factores y transición previa.
+- `student_challenge_outcome`: resultado por desafío (aprobado/reprobado/en curso).
+- `projection_checkpoint`: posición de la proyección.
+- El cálculo de riesgo es puro (sin Spring) y configurable por `reporting.risk.*`.
+- `GET /reports/courses/{courseId}/teacher` devuelve alumnos, distribución, tasa de aprobación,
+  configuración de vidas y frescura.
+- Detalle de la regla: [`12-riesgo-read-model.md`](12-riesgo-read-model.md).
+
+## 6. Reportes, exportaciones y alertas
+
+- Catálogo **cerrado** de métricas (`ReportMetric`) con fuente y disponibilidad; nunca se aceptan
+  expresiones libres.
+- `report_template` guarda configuración, curso y favorito por usuario.
+- `export_job` guarda tipo, formato, filtros, estado, vencimiento y error tipado.
+- `alert_threshold` y `alert` cubren umbrales y alertas; `notice_dispatch` registra los avisos
+  enviados a alumnos.
+- `survey_summary` alimenta CSAT; `report_template` y `export_job` se limitan por RLS.
+
+## 7. Transversal
+
+- `common.exceptions.BackofficeErrorCode`: catálogo de códigos de error.
+- `configs.GatewayAuthenticationFilter`: traduce headers del Gateway a `SecurityContext`.
+- `configs.security.SecurityExpressions`: expresiones reutilizables de autorización.
+- `controllers.GlobalExceptionHandler`: `ProblemDetail` RFC 9457.
+- `common.integration`: token de servicio, reintentos idempotentes y propagación de request ID.
