@@ -86,11 +86,14 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Override
     @Transactional(readOnly = true)
     public List<ParameterResponseDto> findAll() {
-        UUID organizationId = OrganizationContext.requireOrganizationId();
+        Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
         List<GlobalParameter> parameters = globalParameterRepository.findAll();
         Map<String, OrganizationParameter> overrides = new LinkedHashMap<>();
-        for (OrganizationParameter override : organizationParameterRepository.findAllByOrganizationId(organizationId)) {
-            overrides.put(override.getParamKey(), override);
+        if (organizationId.isPresent()) {
+            for (OrganizationParameter override
+                    : organizationParameterRepository.findAllByOrganizationId(organizationId.get())) {
+                overrides.put(override.getParamKey(), override);
+            }
         }
         return parameters.stream()
                 .map(parameter -> toResponse(parameter, overrides.get(parameter.getParamKey())))
@@ -107,11 +110,11 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Override
     @Transactional(readOnly = true)
     public ParameterResponseDto findByKey(String key) {
-        UUID organizationId = OrganizationContext.requireOrganizationId();
+        Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
         GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
                 .orElseThrow(() -> new ParameterNotFoundException(key));
-        OrganizationParameter override = organizationParameterRepository
-                .findByOrganizationIdAndParamKey(organizationId, key).orElse(null);
+        OrganizationParameter override = organizationId.flatMap(id -> organizationParameterRepository
+                .findByOrganizationIdAndParamKey(id, key)).orElse(null);
         return toResponse(parameter, override);
     }
 

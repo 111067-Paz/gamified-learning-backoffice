@@ -21,6 +21,9 @@ public final class OrganizationContext {
     /** Organization assigned to rows created before tenant context existed. */
     public static final UUID TUP_ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
 
+    /** Principal type header value of a service credential. */
+    private static final String SERVICE_PRINCIPAL_TYPE = "service";
+
     /** Generic message used when an organization cannot be resolved. */
     private static final String ORGANIZATION_NOT_FOUND = "Resource not found";
 
@@ -56,6 +59,26 @@ public final class OrganizationContext {
     public static UUID requireOrganizationId() {
         return currentOrganizationId()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND));
+    }
+
+    /**
+     * Resolves the organization of a catalogue read; a service credential without
+     * organization (a background refresh) reads the global catalogue instead.
+     *
+     * @return the organization, or empty when a service reads the global catalogue
+     */
+    public static Optional<UUID> organizationOrGlobalForService() {
+        Optional<UUID> organizationId = currentOrganizationId();
+        if (organizationId.isPresent() || isServiceRequest()) {
+            return organizationId;
+        }
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
+    }
+
+    private static boolean isServiceRequest() {
+        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                && SERVICE_PRINCIPAL_TYPE.equalsIgnoreCase(
+                        attributes.getRequest().getHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE));
     }
 
     /**

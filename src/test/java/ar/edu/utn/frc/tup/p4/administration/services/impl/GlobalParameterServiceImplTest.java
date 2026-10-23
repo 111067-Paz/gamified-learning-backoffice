@@ -178,6 +178,52 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("findAll reads the global catalogue for a service without organization")
+    void findAll_serviceWithoutOrganization_returnsGlobalCatalogue() {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "service");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
+
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        assertEquals(1, result.size());
+        assertEquals(3, result.getFirst().getValue());
+        verify(organizationParameterRepository, never()).findAllByOrganizationId(any());
+    }
+
+    @Test
+    @DisplayName("findByKey reads the global value for a service without organization")
+    void findByKey_serviceWithoutOrganization_returnsGlobalValue() {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "service");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKey("PAR-13");
+
+        // THEN
+        assertEquals(3, result.getValue());
+        verify(organizationParameterRepository, never()).findByOrganizationIdAndParamKey(any(), anyString());
+    }
+
+    @Test
+    @DisplayName("findAll still hides the catalogue from a person without organization")
+    void findAll_personWithoutOrganization_isNotFound() {
+        // GIVEN
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+
+        // WHEN / THEN
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> globalParameterService.findAll());
+    }
+
+    @Test
     @DisplayName("findByKey uses this organization's override")
     void findByKey_organizationOverride_returnsScopedValue() {
         // GIVEN
