@@ -104,8 +104,9 @@ public class RawEnvelopeIngestor {
             return;
         }
 
-        // A catalog declaration shares the topic of its domain but is not data the Backoffice stores
-        // here: it is the catalog consumer's, so it is neither counted nor reserved.
+        // A catalog declaration shares the topic of its domain but is not data
+        // the Backoffice stores here: it is the catalog consumer's, so it is
+        // neither counted nor reserved.
         if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
             log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), eventId);
             return;
