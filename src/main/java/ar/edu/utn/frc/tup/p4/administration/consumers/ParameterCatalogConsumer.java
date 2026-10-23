@@ -17,13 +17,13 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+// The event travels in the topic of each microservice's own domain, next to
+// the events the ingestion consumers read, so this listener has its own
+// consumer group and ignores everything that is not a catalog declaration:
+// unreadable or unrelated records belong to the ingestion consumers, which
+// already dead-letter them.
 /**
  * Consumes and validates parameter catalog declaration events.
- *
- * <p>The event travels in the topic of each microservice's own domain, next to the events the
- * ingestion consumers read, so this listener has its own consumer group and ignores everything
- * that is not a catalog declaration: unreadable or unrelated records belong to the ingestion
- * consumers, which already dead-letter them.</p>
  */
 @Component
 @ConditionalOnProperty(name = "parameters.catalog.consumer.enabled", havingValue = "true")
@@ -33,7 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ParameterCatalogConsumer {
     /** Reason used when the catalog event cannot be deserialized. */
     private static final String MALFORMED_ENVELOPE = "malformed envelope";
-    /** Reason used when the envelope does not carry event_version 1 (contratos-kafka v11). */
+    /** Reason when the envelope does not carry event_version 1 (v11). */
     private static final String BAD_EVENT_VERSION = "bad event_version";
     /** The only envelope version accepted by the platform. */
     private static final int SUPPORTED_EVENT_VERSION = 1;
@@ -54,7 +54,9 @@ public class ParameterCatalogConsumer {
     /** Dead Letter Topic publisher for invalid catalog events. */
     private final DeadLetterPublisher deadLetterPublisher;
 
-    /** Processes a catalog declaration record and routes invalid catalog data to the DLT.
+    /**
+     * Processes a catalog declaration record and routes invalid catalog data to
+     * the DLT.
      *
      * @param record Kafka record from the domain topic of a microservice
      */

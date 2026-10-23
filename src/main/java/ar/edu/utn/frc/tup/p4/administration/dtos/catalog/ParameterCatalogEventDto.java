@@ -10,7 +10,8 @@ import lombok.Setter;
 /**
  * Kafka envelope declaring an owner's parameter catalog.
  *
- * <p>The wire is snake_case only (contratos-kafka v11); unknown fields are ignored.</p>
+ * <p>The wire is snake_case only (contratos-kafka v11); unknown fields are
+ * ignored.</p>
  */
 @Getter
 @Setter
