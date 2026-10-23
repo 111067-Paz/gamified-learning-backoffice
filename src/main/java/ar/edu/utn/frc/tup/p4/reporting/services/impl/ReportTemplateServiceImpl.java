@@ -45,7 +45,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     public List<ReportTemplateDto> list(String ownerId) {
         requireOwner(ownerId);
         return reportTemplateRepository.findByOwnerIdOrderByFavoriteDescNameAscIdAsc(ownerId).stream()
-                .map(this::readable)
+                .map(template -> readable(template))
                 .flatMap(Optional::stream)
                 .toList();
     }

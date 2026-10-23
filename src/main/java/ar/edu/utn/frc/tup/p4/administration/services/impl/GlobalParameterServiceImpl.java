@@ -94,8 +94,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Transactional(readOnly = true)
     public List<ParameterResponseDto> findAll() {
         List<GlobalParameter> parameters = globalParameterRepository.findAll();
-        // Every team polls this list: one query for the definitions and one for the capabilities,
-        // instead of two per parameter.
+        // Every team polls this list: one query for the definitions and one
+        // for the capabilities, instead of two per parameter.
         Map<String, ParameterDefinition> definitions = parameterDefinitionRepository.findAll().stream()
                 .collect(Collectors.toMap(ParameterDefinition::getParamKey, definition -> definition,
                         (first, second) -> first));
