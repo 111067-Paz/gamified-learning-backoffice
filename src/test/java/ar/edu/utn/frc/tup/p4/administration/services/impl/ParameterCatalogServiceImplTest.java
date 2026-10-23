@@ -55,13 +55,14 @@ class ParameterCatalogServiceImplTest {
         when(producerRepository.existsByOwnerMicroserviceAndProducer("T10_ROADMAP", "tema-10-roadmap-service"))
                 .thenReturn(true);
         when(entryValidator.isOwnerAllowed("T10_ROADMAP")).thenReturn(true);
+        when(entryValidator.isTopicOfOwner("T10_ROADMAP", "roadmap.events")).thenReturn(true);
         when(snapshotRepository.findById("T10_ROADMAP")).thenReturn(Optional.empty());
         when(capabilityRepository.findByOwnerMicroserviceOrderByParamKeyAsc("T10_ROADMAP")).thenReturn(List.of());
         when(definitionRepository.findById("t10.limit")).thenReturn(Optional.empty());
         when(entryValidator.validate(any(), any(), any())).thenReturn(null);
 
         // WHEN
-        service.receive(event, "T10_ROADMAP");
+        service.receive(event, "T10_ROADMAP", "roadmap.events");
 
         // THEN
         verify(capabilityRepository).save(any());
@@ -77,11 +78,12 @@ class ParameterCatalogServiceImplTest {
         when(producerRepository.existsByOwnerMicroserviceAndProducer("T10_ROADMAP", "tema-10-roadmap-service"))
                 .thenReturn(true);
         when(entryValidator.isOwnerAllowed("T10_ROADMAP")).thenReturn(true);
+        when(entryValidator.isTopicOfOwner("T10_ROADMAP", "roadmap.events")).thenReturn(true);
         when(snapshotRepository.findById("T10_ROADMAP")).thenReturn(Optional.of(ParameterCatalogSnapshot.builder()
                 .ownerMicroservice("T10_ROADMAP").catalogVersion(3L).rejected(List.of()).build()));
 
         // WHEN
-        service.receive(event, "T10_ROADMAP");
+        service.receive(event, "T10_ROADMAP", "roadmap.events");
 
         // THEN
         verify(capabilityRepository, never()).save(any());
@@ -97,7 +99,22 @@ class ParameterCatalogServiceImplTest {
                 .thenReturn(false);
 
         // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> service.receive(event, "T10_ROADMAP"));
+        assertThrows(IllegalArgumentException.class, () -> service.receive(event, "T10_ROADMAP", "roadmap.events"));
+        verify(snapshotRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("rejects a catalog read from the domain topic of another owner")
+    void receive_topicOfAnotherOwner_throwsForDeadLetterHandling() {
+        // GIVEN
+        ParameterCatalogEventDto event = event(4L, entry("t10.limit", 10));
+        when(producerRepository.existsByOwnerMicroserviceAndProducer("T10_ROADMAP", "tema-10-roadmap-service"))
+                .thenReturn(true);
+        when(entryValidator.isOwnerAllowed("T10_ROADMAP")).thenReturn(true);
+        when(entryValidator.isTopicOfOwner("T10_ROADMAP", "courses.events")).thenReturn(false);
+
+        // WHEN / THEN
+        assertThrows(IllegalArgumentException.class, () -> service.receive(event, "T10_ROADMAP", "courses.events"));
         verify(snapshotRepository, never()).save(any());
     }
 

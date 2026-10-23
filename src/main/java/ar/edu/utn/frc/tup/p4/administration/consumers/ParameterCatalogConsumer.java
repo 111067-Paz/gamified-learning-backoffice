@@ -2,9 +2,11 @@ package ar.edu.utn.frc.tup.p4.administration.consumers;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.catalog.ParameterCatalogEventDto;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterCatalogService;
+import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,43 +16,54 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Consumes and validates parameter catalog declaration events. */
+/**
+ * Consumes and validates parameter catalog declaration events.
+ *
+ * <p>The event travels in the topic of each microservice's own domain, next to the events the
+ * ingestion consumers read, so this listener has its own consumer group and ignores everything
+ * that is not a catalog declaration: unreadable or unrelated records belong to the ingestion
+ * consumers, which already dead-letter them.</p>
+ */
 @Component
 @ConditionalOnProperty(name = "parameters.catalog.consumer.enabled", havingValue = "true")
 @RequiredArgsConstructor
 @Slf4j
 @SuppressWarnings("checkstyle:MagicNumber")
 public class ParameterCatalogConsumer {
-    /** Reason used when the incoming event cannot be deserialized. */
+    /** Reason used when the catalog event cannot be deserialized. */
     private static final String MALFORMED_ENVELOPE = "malformed envelope";
-    /** Stores or describes EVENT_TYPE. */
-    static final String EVENT_TYPE = "PARAMETER_CATALOG_DECLARED";
-    /** Stores or describes CONSUMER_NAME. */
+    /** Reason used when the envelope does not carry event_version 1 (contratos-kafka v11). */
+    private static final String BAD_EVENT_VERSION = "bad event_version";
+    /** The only envelope version accepted by the platform. */
+    private static final int SUPPORTED_EVENT_VERSION = 1;
+    /** Event type handled by this consumer. */
+    static final String EVENT_TYPE = PlatformEventTypes.PARAMETER_CATALOG_DECLARED;
+    /** Logical consumer name recorded in the idempotency registry. */
     static final String CONSUMER_NAME = "parameter-catalog-consumer";
-    /** Stores or describes MAX_MESSAGE_BYTES. */
+    /** Maximum size of a catalog message. */
     private static final int MAX_MESSAGE_BYTES = 256 * 1024;
     /** Maximum number of parameter entries accepted in one catalog event. */
     private static final int MAX_CATALOG_ENTRIES = 100;
-    /** Stores or describes objectMapper. */
+    /** JSON mapper used to read the envelope. */
     private final ObjectMapper objectMapper;
-    /** Stores or describes parameterCatalogService. */
+    /** Service that validates and stores the declared catalog. */
     private final ParameterCatalogService parameterCatalogService;
-    /** Stores or describes processedEventRegistry. */
+    /** Idempotency registry used to discard duplicate events. */
     private final ProcessedEventRegistry processedEventRegistry;
-    /** Stores or describes deadLetterPublisher. */
+    /** Dead Letter Topic publisher for invalid catalog events. */
     private final DeadLetterPublisher deadLetterPublisher;
 
-    /** Processes a catalog declaration record and routes invalid data to the DLT.
+    /** Processes a catalog declaration record and routes invalid catalog data to the DLT.
      *
-     * @param record Kafka record containing the catalog event
+     * @param record Kafka record from the domain topic of a microservice
      */
-    @KafkaListener(topics = "${parameters.catalog.topic:parameters.catalog.events}",
+    @KafkaListener(topics = "#{'${parameters.catalog.topics}'.split(',')}",
             groupId = "${parameters.catalog.consumer.group-id:tema-12-backoffice-catalog-group}",
             properties = "auto.offset.reset=earliest")
     @Transactional
     public void onCatalogEvent(ConsumerRecord<String, String> record) {
-        if (record.value() == null) {
-            deadLetterPublisher.publish(record.topic(), record.key(), null, MALFORMED_ENVELOPE);
+        // Cheap filter first: the topic carries every other event of the domain.
+        if (record.value() == null || !record.value().contains(EVENT_TYPE)) {
             return;
         }
         if (record.value().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
@@ -59,17 +72,23 @@ public class ParameterCatalogConsumer {
         }
         ParameterCatalogEventDto event;
         try {
-            event = objectMapper.readValue(record.value(), ParameterCatalogEventDto.class);
+            JsonNode root = objectMapper.readTree(record.value());
+            JsonNode type = root.get("event_type");
+            if (type != null && !type.isNull() && !EVENT_TYPE.equals(type.asText())) {
+                log.debug("Ignored non-catalog record on {} offset={}", record.topic(), record.offset());
+                return;
+            }
+            event = objectMapper.treeToValue(root, ParameterCatalogEventDto.class);
         } catch (JsonProcessingException exception) {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(), MALFORMED_ENVELOPE);
             return;
         }
-        if (event.getEventId() == null || event.getEventType() == null) {
+        if (event.getEventId() == null) {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(), MALFORMED_ENVELOPE);
             return;
         }
-        if (!EVENT_TYPE.equals(event.getEventType())) {
-            log.debug("Ignored non-catalog eventType={} eventId={}", event.getEventType(), event.getEventId());
+        if (event.getEventVersion() == null || event.getEventVersion() != SUPPORTED_EVENT_VERSION) {
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(), BAD_EVENT_VERSION);
             return;
         }
         if (event.getPayload() == null || event.getPayload().getOwnerMicroservice() == null
@@ -81,11 +100,11 @@ public class ParameterCatalogConsumer {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(), "too many entries");
             return;
         }
-        if (!processedEventRegistry.shouldProcess(event.getEventId(), event.getEventType(), record.topic(), CONSUMER_NAME)) {
+        if (!processedEventRegistry.shouldProcess(event.getEventId(), EVENT_TYPE, record.topic(), CONSUMER_NAME)) {
             return;
         }
         try {
-            parameterCatalogService.receive(event, record.key());
+            parameterCatalogService.receive(event, record.key(), record.topic());
         } catch (IllegalArgumentException exception) {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(), exception.getMessage());
         }

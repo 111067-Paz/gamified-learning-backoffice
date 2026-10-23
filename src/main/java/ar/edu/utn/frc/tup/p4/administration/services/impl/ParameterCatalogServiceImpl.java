@@ -41,7 +41,7 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
     /** {@inheritDoc} */
     @Override
     @Transactional
-    public void receive(ParameterCatalogEventDto event, String kafkaKey) {
+    public void receive(ParameterCatalogEventDto event, String kafkaKey, String sourceTopic) {
         ParameterCatalogEventDto.Payload payload = event.getPayload();
         String owner = payload.getOwnerMicroservice();
         long version = payload.getCatalogVersion();
@@ -50,6 +50,9 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
         }
         if (!entryValidator.isOwnerAllowed(owner) || !owner.equals(kafkaKey)) {
             throw new IllegalArgumentException("owner does not match catalog key");
+        }
+        if (!entryValidator.isTopicOfOwner(owner, sourceTopic)) {
+            throw new IllegalArgumentException("owner does not match topic");
         }
         ParameterCatalogSnapshot previous = snapshotRepository.findById(owner).orElse(null);
         if (previous != null && version <= previous.getCatalogVersion()) {

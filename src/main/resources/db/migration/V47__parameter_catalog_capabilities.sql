@@ -12,6 +12,7 @@ INSERT INTO administration.parameter_catalog_producer (owner_microservice, produ
     ('T05_PRACTICES', 'tema-05-practical-challenge-service'),
     ('T07_LLM', 'tema-07-llm-service'),
     ('T08_BANK', 'tema-08-accounting-service'),
+    ('T09_MARKET', 'tema-09-market-service'),
     ('T10_ROADMAP', 'tema-10-roadmap-service');
 
 CREATE TABLE administration.parameter_capability (

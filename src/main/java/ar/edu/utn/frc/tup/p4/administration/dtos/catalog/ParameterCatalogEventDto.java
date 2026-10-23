@@ -1,48 +1,49 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.catalog;
 
-import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** Kafka envelope declaring an owner's parameter catalog. */
+/**
+ * Kafka envelope declaring an owner's parameter catalog.
+ *
+ * <p>The wire is snake_case only (contratos-kafka v11); unknown fields are ignored.</p>
+ */
 @Getter
 @Setter
 @NoArgsConstructor
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class ParameterCatalogEventDto {
-    /** Stores or describes @JsonProperty("event_id"). */
+    /** Unique id of the event, used for idempotency. */
     @JsonProperty("event_id")
-    @JsonAlias("eventId")
     private String eventId;
-    /** Stores or describes @JsonProperty("event_type"). */
+    /** Event type, always PARAMETER_CATALOG_DECLARED here. */
     @JsonProperty("event_type")
-    @JsonAlias("eventType")
     private String eventType;
-    /** Stores or describes @JsonProperty("event_version"). */
+    /** Version of the envelope contract; the platform only accepts 1. */
     @JsonProperty("event_version")
-    @JsonAlias("eventVersion")
     private Integer eventVersion;
-    /** Stores or describes producer. */
+    /** Logical name of the producing service. */
     private String producer;
-    /** Stores or describes payload. */
+    /** Catalog metadata and parameter declarations. */
     private Payload payload;
 
     /** Catalog metadata and parameter declarations. */
     @Getter
     @Setter
     @NoArgsConstructor
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class Payload {
-    /** Stores or describes @JsonProperty("owner_microservice"). */
+        /** Owning microservice, equal to the Kafka key. */
         @JsonProperty("owner_microservice")
-        @JsonAlias("ownerMicroservice")
         private String ownerMicroservice;
-    /** Stores or describes @JsonProperty("catalog_version"). */
+        /** Version of the declared list; only a greater one replaces the stored catalog. */
         @JsonProperty("catalog_version")
-        @JsonAlias("catalogVersion")
         private Long catalogVersion;
-    /** Stores or describes parameters. */
+        /** The complete list of declared parameters. */
         private List<Entry> parameters;
     }
 
@@ -50,32 +51,28 @@ public class ParameterCatalogEventDto {
     @Getter
     @Setter
     @NoArgsConstructor
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class Entry {
-    /** Stores or describes @JsonProperty("param_key"). */
+        /** Key of the parameter. */
         @JsonProperty("param_key")
-        @JsonAlias("paramKey")
         private String paramKey;
-    /** Stores or describes name. */
+        /** Readable name, in Spanish. */
         private String name;
-    /** Stores or describes description. */
+        /** What the parameter controls, in Spanish. */
         private String description;
-    /** Stores or describes @JsonProperty("parameter_type"). */
+        /** COURSE or SYSTEM. */
         @JsonProperty("parameter_type")
-        @JsonAlias("parameterType")
         private String parameterType;
-    /** Stores or describes @JsonProperty("value_type"). */
+        /** INTEGER, DECIMAL, BOOLEAN, STRING, OBJECT or ARRAY. */
         @JsonProperty("value_type")
-        @JsonAlias("valueType")
         private String valueType;
-    /** Stores or describes @JsonProperty("default_value"). */
+        /** Factory default value. */
         @JsonProperty("default_value")
-        @JsonAlias("defaultValue")
         private Object defaultValue;
-    /** Stores or describes @JsonProperty("validation_rules"). */
+        /** Declarative validation rules, with snake_case keys. */
         @JsonProperty("validation_rules")
-        @JsonAlias("validationRules")
         private Object validationRules;
-    /** Stores or describes readiness. */
+        /** READY when the service reads the key today, PLANNED when it is committed. */
         private String readiness;
     }
 }

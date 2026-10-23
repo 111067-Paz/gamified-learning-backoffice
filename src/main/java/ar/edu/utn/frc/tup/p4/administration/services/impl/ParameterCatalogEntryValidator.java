@@ -28,6 +28,14 @@ public class ParameterCatalogEntryValidator {
     private static final Map<String, String> PREFIXES = Map.of("T01_USERS", "t01.", "T02_COURSES", "t02.",
             "T03_CHALLENGES", "t03.", "T05_PRACTICES", "t05.", "T07_LLM", "t07.",
             "T08_BANK", "t08.", "T09_MARKET", "t09.", "T10_ROADMAP", "t10.");
+    /**
+     * Domain topic of each producer (contratos-kafka v11: one topic per domain). T03 and T05 share
+     * {@code challenges.events}.
+     */
+    private static final Map<String, String> OWNER_TOPICS = Map.of("T01_USERS", "users.events",
+            "T02_COURSES", "courses.events", "T03_CHALLENGES", "challenges.events",
+            "T05_PRACTICES", "challenges.events", "T07_LLM", "llm.events", "T08_BANK", "accounting.events",
+            "T09_MARKET", "market.events", "T10_ROADMAP", "roadmap.events");
     /** Validation rule names allowed for each value type. */
     private static final Map<String, Set<String>> RULES = Map.of(
             "INTEGER", Set.of("min", "max"), "DECIMAL", Set.of("min", "max"),
@@ -45,6 +53,16 @@ public class ParameterCatalogEntryValidator {
      */
     public boolean isOwnerAllowed(String owner) {
         return OWNERS.contains(owner);
+    }
+
+    /** Checks that a catalog was read from the domain topic of the owner that declares it.
+     *
+     * @param owner catalog producer owner
+     * @param topic topic the record was consumed from
+     * @return true when the topic is the domain topic of that owner
+     */
+    public boolean isTopicOfOwner(String owner, String topic) {
+        return topic != null && topic.equals(OWNER_TOPICS.get(owner));
     }
 
     /** Validates one entry and returns its stable rejection code when invalid.
