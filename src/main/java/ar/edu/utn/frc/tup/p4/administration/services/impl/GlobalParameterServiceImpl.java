@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
@@ -30,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Global parameter management and versioning (US-01): range rules,
@@ -92,8 +94,22 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Transactional(readOnly = true)
     public List<ParameterResponseDto> findAll() {
         List<GlobalParameter> parameters = globalParameterRepository.findAll();
+        // Every team polls this list: one query for the definitions and one for the capabilities,
+        // instead of two per parameter.
+        Map<String, ParameterDefinition> definitions = parameterDefinitionRepository.findAll().stream()
+                .collect(Collectors.toMap(ParameterDefinition::getParamKey, definition -> definition,
+                        (first, second) -> first));
+        Map<String, ParameterCapability> capabilities = parameterCapabilityRepository.findAll().stream()
+                .collect(Collectors.toMap(capability -> capabilityKey(capability.getOwnerMicroservice(),
+                        capability.getParamKey()), capability -> capability, (first, second) -> first));
         return parameters.stream()
-                .map(parameter -> enrich(parameterMapper.toDto(parameter)))
+                .map(parameter -> {
+                    ParameterDefinition definition = definitions.get(parameter.getParamKey());
+                    ParameterCapability capability = definition == null ? null
+                            : capabilities.get(capabilityKey(definition.getOwnerMicroservice(),
+                                    definition.getParamKey()));
+                    return enrich(parameterMapper.toDto(parameter), definition, capability);
+                })
                 .toList();
     }
 
@@ -173,24 +189,35 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         if (response == null) {
             return null;
         }
+        ParameterDefinition definition = parameterDefinitionRepository.findById(response.getKey()).orElse(null);
+        ParameterCapability capability = definition == null ? null
+                : parameterCapabilityRepository.findByOwnerMicroserviceAndParamKey(
+                        definition.getOwnerMicroservice(), definition.getParamKey()).orElse(null);
+        return enrich(response, definition, capability);
+    }
+
+    private ParameterResponseDto enrich(ParameterResponseDto response, ParameterDefinition definition,
+            ParameterCapability capability) {
+        if (response == null) {
+            return null;
+        }
         String key = response.getKey();
-        ParameterDefinition definition = parameterDefinitionRepository.findById(key).orElse(null);
+        response.setDynamic(!key.startsWith("PAR-") && !key.startsWith("SYS-"));
         if (definition == null) {
-            response.setDynamic(!key.startsWith("PAR-") && !key.startsWith("SYS-"));
             return response;
         }
         response.setOwnerMicroservice(definition.getOwnerMicroservice());
         response.setOrigin(definition.getOrigin());
-        response.setDynamic(!key.startsWith("PAR-") && !key.startsWith("SYS-"));
-        parameterCapabilityRepository.findByOwnerMicroserviceAndParamKey(definition.getOwnerMicroservice(), key)
-                .ifPresent(capability -> {
-                    response.setReadiness(capability.getReadiness());
-                    response.setDrift(capability.isDrift());
-                });
-        if (response.getDrift() == null) {
-            response.setDrift(false);
+        response.setDrift(false);
+        if (capability != null) {
+            response.setReadiness(capability.getReadiness());
+            response.setDrift(capability.isDrift());
         }
         return response;
+    }
+
+    private static String capabilityKey(String owner, String paramKey) {
+        return owner + "|" + paramKey;
     }
 
     /**

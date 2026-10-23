@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -66,7 +67,7 @@ public class ParameterCatalogConsumer {
         if (record.value() == null || !record.value().contains(EVENT_TYPE)) {
             return;
         }
-        if (record.value().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
+        if (record.value().getBytes(StandardCharsets.UTF_8).length > MAX_MESSAGE_BYTES) {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(), "message exceeds 256 KB");
             return;
         }

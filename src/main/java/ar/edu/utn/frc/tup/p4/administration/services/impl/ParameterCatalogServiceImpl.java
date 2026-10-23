@@ -13,8 +13,10 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCatalogSnapsho
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterCatalogService;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,9 +40,16 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
     /** Validates owner, metadata, rules, and default values in catalog entries. */
     private final ParameterCatalogEntryValidator entryValidator;
 
-    /** {@inheritDoc} */
+    /**
+     * {@inheritDoc}
+     *
+     * <p>A rejected catalog does not roll back: the consumer's transaction joins this one, and a
+     * rollback would mark it rollback-only, so the consumer's commit would fail after sending the
+     * record to the DLT and Kafka would deliver it again. Every check that throws runs before the
+     * first write, so nothing is left half done.</p>
+     */
     @Override
-    @Transactional
+    @Transactional(noRollbackFor = IllegalArgumentException.class)
     public void receive(ParameterCatalogEventDto event, String kafkaKey, String sourceTopic) {
         ParameterCatalogEventDto.Payload payload = event.getPayload();
         String owner = payload.getOwnerMicroservice();
@@ -61,7 +70,7 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
         }
         List<RejectedCatalogEntryDto> rejected = new ArrayList<>();
         List<ParameterCatalogEventDto.Entry> entries = payload.getParameters();
-        Set<String> seen = new java.util.HashSet<>();
+        Set<String> seen = new HashSet<>();
         capabilityRepository.findByOwnerMicroserviceOrderByParamKeyAsc(owner).forEach(capability -> {
             capability.setStatus("DEPRECATED");
             capability.setCatalogVersion(version);
@@ -110,7 +119,7 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
     }
 
     private boolean equalsJson(Object left, Object right) {
-        return java.util.Objects.equals(left, right);
+        return Objects.equals(left, right);
     }
 
     private List<RejectedCatalogEntryDto> rejectedEntries(ParameterCatalogSnapshot snapshot) {

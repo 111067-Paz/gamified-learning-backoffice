@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
@@ -119,6 +121,36 @@ class GlobalParameterServiceImplTest {
         assertEquals(3, result.getFirst().getValue());
         assertEquals(1, result.getFirst().getVersion());
         verify(globalParameterRepository).findAll();
+    }
+
+    @Test
+    @DisplayName("findAll should enrich every parameter from one read of definitions and capabilities")
+    void findAll_withDeclaredDefinition_enrichesWithoutQueryingPerParameter() {
+        // GIVEN
+        GlobalParameter declared = GlobalParameter.builder()
+                .id(UUID.randomUUID()).paramKey("t10.limit").name("Límite").value(10).version(1)
+                .updatedBy("SYSTEM_SEED").updatedAt(LocalDateTime.now()).build();
+        when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter, declared));
+        when(parameterDefinitionRepository.findAll()).thenReturn(List.of(ParameterDefinition.builder()
+                .paramKey("t10.limit").ownerMicroservice("T10_ROADMAP").origin("DECLARED").build()));
+        when(parameterCapabilityRepository.findAll()).thenReturn(List.of(ParameterCapability.builder()
+                .ownerMicroservice("T10_ROADMAP").paramKey("t10.limit").readiness("READY").drift(true).build()));
+
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        ParameterResponseDto seeded = result.get(0);
+        assertEquals(false, seeded.getDynamic());
+        assertNull(seeded.getOrigin());
+        ParameterResponseDto dynamic = result.get(1);
+        assertEquals("T10_ROADMAP", dynamic.getOwnerMicroservice());
+        assertEquals("DECLARED", dynamic.getOrigin());
+        assertEquals("READY", dynamic.getReadiness());
+        assertEquals(true, dynamic.getDrift());
+        assertEquals(true, dynamic.getDynamic());
+        verify(parameterDefinitionRepository, never()).findById(any());
+        verify(parameterCapabilityRepository, never()).findByOwnerMicroserviceAndParamKey(any(), any());
     }
 
     @Test

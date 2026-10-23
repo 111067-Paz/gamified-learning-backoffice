@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -14,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepo
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCatalogProducerRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCatalogSnapshotRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -24,6 +28,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionAttribute;
 
 @Tag("unit")
 @ExtendWith(MockitoExtension.class)
@@ -116,6 +122,23 @@ class ParameterCatalogServiceImplTest {
         // WHEN / THEN
         assertThrows(IllegalArgumentException.class, () -> service.receive(event, "T10_ROADMAP", "courses.events"));
         verify(snapshotRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("does not roll back the consumer's transaction when it rejects a catalog")
+    void receive_rejectedCatalog_doesNotMarkTheJoinedTransactionRollbackOnly() throws NoSuchMethodException {
+        // GIVEN
+        Method receive = ParameterCatalogServiceImpl.class.getMethod("receive",
+                ParameterCatalogEventDto.class, String.class, String.class);
+
+        // WHEN
+        TransactionAttribute attribute = new AnnotationTransactionAttributeSource()
+                .getTransactionAttribute(receive, ParameterCatalogServiceImpl.class);
+
+        // THEN
+        assertNotNull(attribute);
+        assertFalse(attribute.rollbackOn(new IllegalArgumentException("owner does not match topic")));
+        assertTrue(attribute.rollbackOn(new IllegalStateException("database down")));
     }
 
     @Test

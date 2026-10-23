@@ -29,6 +29,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -87,9 +88,9 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .findByOwnerMicroserviceAndParamKey(request.getOwnerMicroservice().trim(), key)
                 .filter(capability -> "OFFERED".equals(capability.getStatus())).orElse(null);
         if (offeredCapability != null && (!offeredCapability.getValueType().equals(request.getValueType())
-                || !java.util.Objects.equals(offeredCapability.getValidationRules(), request.getValidationRules()))) {
+                || !Objects.equals(offeredCapability.getValidationRules(), request.getValidationRules()))) {
             throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
-                    java.util.Map.of("param_key", key), "Parameter definition does not match the offered capability");
+                    Map.of("param_key", key), "Parameter definition does not match the offered capability");
         }
 
         if (parameterDefinitionRepository.existsById(key) || globalParameterRepository.existsByParamKey(key)) {
