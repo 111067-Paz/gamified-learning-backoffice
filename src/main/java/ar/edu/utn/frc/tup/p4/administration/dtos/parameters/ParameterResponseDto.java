@@ -92,4 +92,20 @@ public class ParameterResponseDto {
     @JsonProperty("updated_at")
     @JsonAlias("updatedAt")
     private LocalDateTime updatedAt;
+
+    /** Stores or describes @JsonProperty("owner_microservice"). */
+    @JsonProperty("owner_microservice")
+    private String ownerMicroservice;
+
+    /** Stores or describes origin. */
+    private String origin;
+
+    /** Stores or describes readiness. */
+    private String readiness;
+
+    /** Stores or describes dynamic. */
+    private Boolean dynamic;
+
+    /** Stores or describes drift. */
+    private Boolean drift;
 }

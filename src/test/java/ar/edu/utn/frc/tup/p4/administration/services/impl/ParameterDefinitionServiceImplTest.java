@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
@@ -49,6 +50,9 @@ class ParameterDefinitionServiceImplTest {
     private ParameterDefinitionRepository parameterDefinitionRepository;
 
     @Mock
+    private ParameterCapabilityRepository parameterCapabilityRepository;
+
+    @Mock
     private GlobalParameterRepository globalParameterRepository;
 
     @Mock
@@ -66,6 +70,7 @@ class ParameterDefinitionServiceImplTest {
     void setUp() {
         service = new ParameterDefinitionServiceImpl(
                 parameterDefinitionRepository,
+                parameterCapabilityRepository,
                 globalParameterRepository,
                 globalParameterHistoryRepository,
                 parameterValidationService,

@@ -81,6 +81,19 @@ public class ParameterDefinitionResponseDto {
     @Schema(description = "Status of the definition", example = "ACTIVE")
     private String status;
 
+    /** Stores or describes @JsonProperty("origin"). */
+    @JsonProperty("origin")
+    private String origin;
+
+    /** Stores or describes readiness. */
+    private String readiness;
+
+    /** Stores or describes dynamic. */
+    private Boolean dynamic;
+
+    /** Stores or describes drift. */
+    private Boolean drift;
+
     /**
      * Creation timestamp.
      */

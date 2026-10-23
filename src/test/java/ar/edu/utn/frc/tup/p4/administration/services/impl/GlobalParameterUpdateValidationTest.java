@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ParameterValidationStrategy;
@@ -76,6 +77,9 @@ class GlobalParameterUpdateValidationTest {
     @Mock
     private ParameterDefinitionRepository parameterDefinitionRepository;
 
+    @Mock
+    private ParameterCapabilityRepository parameterCapabilityRepository;
+
     private GlobalParameterServiceImpl service;
 
     @BeforeEach
@@ -91,7 +95,7 @@ class GlobalParameterUpdateValidationTest {
                 new ParameterValidationServiceImpl(strategies, parameterDefinitionRepository);
         service = new GlobalParameterServiceImpl(globalParameterRepository, globalParameterHistoryRepository,
                 new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
-                administrativeAuditPublisher, validation);
+                administrativeAuditPublisher, validation, parameterDefinitionRepository, parameterCapabilityRepository);
     }
 
     @ParameterizedTest(name = "{0}: {4}")

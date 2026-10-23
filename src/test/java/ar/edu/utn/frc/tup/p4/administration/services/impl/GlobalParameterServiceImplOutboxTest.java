@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
@@ -56,6 +58,12 @@ class GlobalParameterServiceImplOutboxTest {
 
     @Mock
     private ParameterValidationService parameterValidationService;
+
+    @Mock
+    private ParameterDefinitionRepository parameterDefinitionRepository;
+
+    @Mock
+    private ParameterCapabilityRepository parameterCapabilityRepository;
 
     @Mock
     private GlobalParameterMapper parameterMapper;

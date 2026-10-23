@@ -59,6 +59,8 @@ public enum BackofficeErrorCode {
     VALIDATION_INVALID_VALUE(HttpStatus.BAD_REQUEST, "Value is invalid"),
     /** Field value duplicate error code. */
     VALIDATION_DUPLICATE(HttpStatus.BAD_REQUEST, "Duplicate value"),
+    /** Request does not match the declared parameter capability. */
+    CAPABILITY_MISMATCH(HttpStatus.BAD_REQUEST, "Parameter capability mismatch"),
 
     // --- Domain: Global and Course Parameters ---
     /** Parameter not found error code. */

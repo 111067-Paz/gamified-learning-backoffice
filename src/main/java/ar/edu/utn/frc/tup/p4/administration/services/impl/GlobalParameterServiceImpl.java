@@ -6,10 +6,13 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
@@ -74,6 +77,12 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      */
     private final ParameterValidationService parameterValidationService;
 
+    /** Stores or describes parameterDefinitionRepository. */
+    private final ParameterDefinitionRepository parameterDefinitionRepository;
+
+    /** Stores or describes parameterCapabilityRepository. */
+    private final ParameterCapabilityRepository parameterCapabilityRepository;
+
     /**
      * Returns the full catalog of active global parameters.
      *
@@ -84,7 +93,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     public List<ParameterResponseDto> findAll() {
         List<GlobalParameter> parameters = globalParameterRepository.findAll();
         return parameters.stream()
-                .map(parameterMapper::toDto)
+                .map(parameter -> enrich(parameterMapper.toDto(parameter)))
                 .toList();
     }
 
@@ -100,7 +109,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     public ParameterResponseDto findByKey(String key) {
         GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
                 .orElseThrow(() -> new ParameterNotFoundException(key));
-        return parameterMapper.toDto(parameter);
+        return enrich(parameterMapper.toDto(parameter));
     }
 
     /**
@@ -122,7 +131,9 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .orElseThrow(() -> new ParameterNotFoundException(key));
 
         // Whole decimals (1000.0) are written as integers before the checks.
-        Object newValue = ParameterValueRules.normalize(key, request.getValue());
+        String valueType = parameterDefinitionRepository.findById(key)
+                .map(definition -> definition.getValueType()).orElse(null);
+        Object newValue = ParameterValueRules.normalize(key, valueType, request.getValue());
         parameterValidationService.validateOrThrow(key, newValue);
 
         Object previousValue = parameter.getValue();
@@ -151,9 +162,33 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         parameterChangeRecorder.record(saved, previousValue);
         publishAuditEvent(saved, previousValue, actorId);
 
-        ParameterResponseDto response = parameterMapper.toDto(saved);
+        ParameterResponseDto response = enrich(parameterMapper.toDto(saved));
         if (idempotencyKey != null) {
             idempotencyKeyGuard.remember(idempotencyKey, key, response);
+        }
+        return response;
+    }
+
+    private ParameterResponseDto enrich(ParameterResponseDto response) {
+        if (response == null) {
+            return null;
+        }
+        String key = response.getKey();
+        ParameterDefinition definition = parameterDefinitionRepository.findById(key).orElse(null);
+        if (definition == null) {
+            response.setDynamic(!key.startsWith("PAR-") && !key.startsWith("SYS-"));
+            return response;
+        }
+        response.setOwnerMicroservice(definition.getOwnerMicroservice());
+        response.setOrigin(definition.getOrigin());
+        response.setDynamic(!key.startsWith("PAR-") && !key.startsWith("SYS-"));
+        parameterCapabilityRepository.findByOwnerMicroserviceAndParamKey(definition.getOwnerMicroservice(), key)
+                .ifPresent(capability -> {
+                    response.setReadiness(capability.getReadiness());
+                    response.setDrift(capability.isDrift());
+                });
+        if (response.getDrift() == null) {
+            response.setDrift(false);
         }
         return response;
     }

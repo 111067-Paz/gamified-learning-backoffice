@@ -7,15 +7,18 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionR
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -47,6 +50,9 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
      */
     private final ParameterDefinitionRepository parameterDefinitionRepository;
 
+    /** Stores or describes parameterCapabilityRepository. */
+    private final ParameterCapabilityRepository parameterCapabilityRepository;
+
     /**
      * Repository for accessing runtime global parameter entities.
      */
@@ -75,6 +81,15 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     public ParameterDefinitionResponseDto createDefinition(ParameterDefinitionRequestDto request, String actorId) {
         String key = request.getParamKey().trim();
 
+        ParameterCapability offeredCapability = parameterCapabilityRepository
+                .findByOwnerMicroserviceAndParamKey(request.getOwnerMicroservice().trim(), key)
+                .filter(capability -> "OFFERED".equals(capability.getStatus())).orElse(null);
+        if (offeredCapability != null && (!offeredCapability.getValueType().equals(request.getValueType())
+                || !java.util.Objects.equals(offeredCapability.getValidationRules(), request.getValidationRules()))) {
+            throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
+                    java.util.Map.of("param_key", key), "Parameter definition does not match the offered capability");
+        }
+
         if (parameterDefinitionRepository.existsById(key) || globalParameterRepository.existsByParamKey(key)) {
             throw new BackofficeException(HttpStatus.CONFLICT, "Parameter definition already exists: " + key);
         }
@@ -91,6 +106,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .validationRules(request.getValidationRules())
                 .defaultValue(request.getDefaultValue())
                 .status("ACTIVE")
+                .origin(offeredCapability == null ? "MANUAL" : "DECLARED")
                 .createdAt(nowUtc)
                 .createdBy(actorId != null && !actorId.isBlank() ? actorId : "SYSTEM")
                 .build();
@@ -128,7 +144,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
 
         appendDefinitionCreatedEvent(saved);
 
-        return mapToDto(saved);
+        return enrich(saved);
     }
 
     /**
@@ -138,7 +154,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     @Transactional(readOnly = true)
     public List<ParameterDefinitionResponseDto> getAllDefinitions() {
         return parameterDefinitionRepository.findAll().stream()
-                .map(this::mapToDto)
+                .map(this::enrich)
                 .toList();
     }
 
@@ -150,7 +166,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     public ParameterDefinitionResponseDto getDefinitionByKey(String paramKey) {
         ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
-        return mapToDto(definition);
+        return enrich(definition);
     }
 
     /**
@@ -205,6 +221,19 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .status(entity.getStatus())
                 .createdAt(entity.getCreatedAt())
                 .createdBy(entity.getCreatedBy())
+                .origin(entity.getOrigin())
                 .build();
+    }
+
+    private ParameterDefinitionResponseDto enrich(ParameterDefinition definition) {
+        ParameterDefinitionResponseDto response = mapToDto(definition);
+        response.setDynamic(!definition.getParamKey().startsWith("PAR-") && !definition.getParamKey().startsWith("SYS-"));
+        response.setDrift(false);
+        parameterCapabilityRepository.findByOwnerMicroserviceAndParamKey(definition.getOwnerMicroservice(), definition.getParamKey())
+                .ifPresent(capability -> {
+                    response.setReadiness(capability.getReadiness());
+                    response.setDrift(capability.isDrift());
+                });
+        return response;
     }
 }
