@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.administration.entities.JsonValueConverter;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -12,6 +14,8 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -118,6 +122,15 @@ public class ExportJob {
     /** Timestamp when the job finished execution. */
     @Column(name = "completed_at")
     private OffsetDateTime completedAt;
+
+    /**
+     * Filters of a PARAMETERS_AUDIT export, as their wire names in JSON; null
+     * for every other type and for an audit export of the whole history.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Convert(converter = JsonValueConverter.class)
+    @Column(name = "filters")
+    private Object filters;
 
     /**
      * Initializes identifiers and timestamps before persisting.

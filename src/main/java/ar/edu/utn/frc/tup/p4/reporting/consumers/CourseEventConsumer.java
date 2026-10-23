@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
@@ -119,6 +120,13 @@ public class CourseEventConsumer {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope without eventId/eventType");
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
+        // A catalog declaration of T03 shares this topic but is not a course event: it is the
+        // catalog consumer's, so it is skipped before deduplication and the ingestion counters.
+        if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
+            log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), eventId);
             return;
         }
 

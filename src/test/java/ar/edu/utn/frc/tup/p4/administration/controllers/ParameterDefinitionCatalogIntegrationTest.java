@@ -109,10 +109,10 @@ class ParameterDefinitionCatalogIntegrationTest {
             "T01_USERS", "T01",
             "T02_COURSES", "T02",
             "T03_CHALLENGES", "T03",
-            "T05_PRACTICALS", "T05",
+            "T05_PRACTICES", "T05",
             "T07_LLM", "T07",
             "T08_BANK", "T08",
-            "T09_MARKETPLACE", "T09",
+            "T09_MARKET", "T09",
             "T10_ROADMAP", "T10",
             "T12_BACKOFFICE", "T12");
 
@@ -364,7 +364,7 @@ class ParameterDefinitionCatalogIntegrationTest {
         JsonNode par12 = findByKey(body, "param_key", "PAR-12");
         assertThat(fieldNames(par12)).containsExactlyInAnyOrder("param_key", "name", "description",
                 "owner_microservice", "parameter_type", "value_type", "validation_rules", "default_value",
-                "status", "created_at", "created_by");
+                "status", "created_at", "created_by", "origin", "readiness", "dynamic", "drift");
         assertThat(par12.get("parameter_type").asText()).isEqualTo("COURSE");
         assertThat(par12.get("value_type").asText()).isEqualTo("OBJECT");
         assertThat(par12.get("status").asText()).isEqualTo("ACTIVE");
@@ -539,7 +539,7 @@ class ParameterDefinitionCatalogIntegrationTest {
     }
 
     @ParameterizedTest(name = "{0} of {1} characters is accepted")
-    @CsvSource({"param_key,50", "name,100", "owner_microservice,50", "description,5000"})
+    @CsvSource({"param_key,50", "name,100", "description,5000"})
     @DisplayName("POST /parameters accepts each field at the column width of V35")
     void createDefinition_atFieldLengthLimit_answers201(String field, int length) throws Exception {
         // GIVEN a valid request whose field has exactly the length of its column

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
 import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
 import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterCatalogService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,10 +49,16 @@ public class ParameterDefinitionControllerSecurityTest {
         }
 
         @Bean
-        public ParameterDefinitionController parameterDefinitionController(
-                ParameterDefinitionService parameterDefinitionService) {
-            return new ParameterDefinitionController(parameterDefinitionService);
+        public ParameterCatalogService parameterCatalogService() {
+            return Mockito.mock(ParameterCatalogService.class);
         }
+
+        @Bean
+        public ParameterDefinitionController parameterDefinitionController(
+                ParameterDefinitionService parameterDefinitionService, ParameterCatalogService parameterCatalogService) {
+            return new ParameterDefinitionController(parameterDefinitionService, parameterCatalogService);
+        }
+
     }
 
     @Autowired

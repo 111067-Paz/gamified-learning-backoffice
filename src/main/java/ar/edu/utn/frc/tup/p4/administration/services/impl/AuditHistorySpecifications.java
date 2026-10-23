@@ -1,0 +1,97 @@
+package ar.edu.utn.frc.tup.p4.administration.services.impl;
+
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import org.springframework.data.jpa.domain.Specification;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Turns an {@link AuditHistoryFilter} into a query over the parameter history.
+ * GET /audit and the audit export use it, so both select the same rows.
+ */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+public final class AuditHistorySpecifications {
+
+    /**
+     * Author of the rows a migration seeded: a seed is no one's action. Every
+     * migration that seeds a definition must keep writing created_by =
+     * 'SYSTEM_SEED' (docs/Contracts/CONTRATOS.md §4), or its version 1 would
+     * show as a creation.
+     */
+    public static final String SEED_AUTHOR = "SYSTEM_SEED";
+
+    /** Version a parameter gets when it is created. */
+    public static final int INITIAL_VERSION = 1;
+
+    /**
+     * Builds the AND of the filters the query sets. With changes and creations
+     * both asked for (or neither), the event type adds no condition.
+     *
+     * @param filter filters of the query
+     * @return the combined specification, unrestricted without filters
+     */
+    public static Specification<GlobalParameterHistory> of(AuditHistoryFilter filter) {
+        List<Specification<GlobalParameterHistory>> filters = new ArrayList<>();
+        boolean changes = filter.asksForChanges();
+        boolean creations = filter.asksForCreations();
+        if (changes != creations) {
+            Specification<GlobalParameterHistory> definitionCreations = definitionCreations();
+            filters.add(creations ? definitionCreations : Specification.not(definitionCreations));
+        }
+        if (filter.resource() != null) {
+            String resource = filter.resource();
+            filters.add((root, criteria, builder) -> builder.equal(root.get("paramKey"), resource));
+        }
+        if (filter.actorId() != null) {
+            String actorId = filter.actorId();
+            filters.add((root, criteria, builder) -> builder.equal(root.get("updatedBy"), actorId));
+        }
+        if (filter.from() != null) {
+            LocalDateTime from = toUtc(filter.from());
+            filters.add((root, criteria, builder) -> builder.greaterThanOrEqualTo(root.get("updatedAt"), from));
+        }
+        if (filter.to() != null) {
+            LocalDateTime to = toUtc(filter.to());
+            filters.add((root, criteria, builder) -> builder.lessThanOrEqualTo(root.get("updatedAt"), to));
+        }
+        return Specification.allOf(filters);
+    }
+
+    /**
+     * Rows that are the creation of a definition: version 1 of a definition no
+     * migration seeded, so the event type filter can keep them or leave them out.
+     *
+     * @return the specification of the creation rows
+     */
+    static Specification<GlobalParameterHistory> definitionCreations() {
+        return (root, criteria, builder) -> {
+            Subquery<String> createdKeys = criteria.subquery(String.class);
+            Root<ParameterDefinition> definition = createdKeys.from(ParameterDefinition.class);
+            createdKeys.select(definition.get("paramKey"))
+                    .where(builder.notEqual(definition.get("createdBy"), SEED_AUTHOR));
+            return builder.and(
+                    builder.equal(root.get("version"), INITIAL_VERSION),
+                    root.get("paramKey").in(createdKeys));
+        };
+    }
+
+    /**
+     * Converts a filter instant to the zone the history is written in.
+     *
+     * @param instant instant of the filter
+     * @return the same instant as a UTC local date-time
+     */
+    private static LocalDateTime toUtc(Instant instant) {
+        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+    }
+}

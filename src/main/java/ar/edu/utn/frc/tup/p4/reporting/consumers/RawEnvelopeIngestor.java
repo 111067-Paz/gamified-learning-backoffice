@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
@@ -106,6 +107,13 @@ public class RawEnvelopeIngestor {
         if (eventId == null || eventType == null) {
             rejectUnreadable(record, sourceTeam, envelope, acceptedEventTypes,
                     "envelope without eventId/eventType", null);
+            return;
+        }
+
+        // A catalog declaration shares the topic of its domain but is not data the Backoffice stores
+        // here: it is the catalog consumer's, so it is neither counted nor reserved.
+        if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
+            log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), eventId);
             return;
         }
 

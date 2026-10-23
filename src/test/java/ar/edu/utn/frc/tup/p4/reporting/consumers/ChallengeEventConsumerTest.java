@@ -60,6 +60,10 @@ class ChallengeEventConsumerTest {
     private static final String UNHANDLED_EVENT_TYPE = "{"
             + "\"event_id\":\"4b1e2c3d-0002-4a5b-8c6d-000000000002\",\"event_type\":\"CHALLENGE_STARTED\","
             + "\"timestamp\":\"2026-09-19T15:20:00Z\",\"producer\":\"tema-03-challenges-service\",\"payload\":{}}";
+    private static final String CATALOG_ENVELOPE = "{"
+            + "\"event_id\":\"4b1e2c3d-0010-4a5b-8c6d-000000000010\",\"event_type\":\"PARAMETER_CATALOG_DECLARED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-10-23T12:00:00Z\",\"producer\":\"tema-03-challenges-service\","
+            + "\"payload\":{\"owner_microservice\":\"T03_CHALLENGES\",\"catalog_version\":1,\"parameters\":[]}}";
     private static final String ABORTED_ENVELOPE = "{"
             + "\"event_id\":\"4b1e2c3d-0006-4a5b-8c6d-000000000006\",\"event_type\":\"CHALLENGE_ABORTED\","
             + "\"event_version\":1,\"timestamp\":\"2026-10-04T16:05:00Z\","
@@ -451,4 +455,18 @@ class ChallengeEventConsumerTest {
         // THEN
         verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
     }
+
+    @Test
+    @DisplayName("A catalog declaration of T03 is skipped before the registry and the counters")
+    void onChallengeEvent_catalogDeclaration_isSkippedBeforeAnyIngestionWork() {
+        // GIVEN
+        ConsumerRecord<String, String> catalogRecord = record("T03_CHALLENGES", CATALOG_ENVELOPE);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(catalogRecord);
+
+        // THEN
+        verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher, rawEnvelopeIngestor);
+    }
+
 }

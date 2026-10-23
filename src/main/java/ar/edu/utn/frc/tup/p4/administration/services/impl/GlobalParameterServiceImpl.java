@@ -8,11 +8,15 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterReque
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
@@ -31,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Organization parameter management over a global catalog: range rules,
@@ -78,6 +83,12 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      */
     private final ParameterValidationService parameterValidationService;
 
+    /** Stores or describes parameterDefinitionRepository. */
+    private final ParameterDefinitionRepository parameterDefinitionRepository;
+
+    /** Stores or describes parameterCapabilityRepository. */
+    private final ParameterCapabilityRepository parameterCapabilityRepository;
+
     /**
      * Returns the full catalog of active global parameters.
      *
@@ -95,8 +106,23 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 overrides.put(override.getParamKey(), override);
             }
         }
+        // Every team polls this list: one query for the definitions and one for the capabilities,
+        // instead of two per parameter.
+        Map<String, ParameterDefinition> definitions = parameterDefinitionRepository.findAll().stream()
+                .collect(Collectors.toMap(ParameterDefinition::getParamKey, definition -> definition,
+                        (first, second) -> first));
+        Map<String, ParameterCapability> capabilities = parameterCapabilityRepository.findAll().stream()
+                .collect(Collectors.toMap(capability -> capabilityKey(capability.getOwnerMicroservice(),
+                        capability.getParamKey()), capability -> capability, (first, second) -> first));
         return parameters.stream()
-                .map(parameter -> toResponse(parameter, overrides.get(parameter.getParamKey())))
+                .map(parameter -> {
+                    ParameterDefinition definition = definitions.get(parameter.getParamKey());
+                    ParameterCapability capability = definition == null ? null
+                            : capabilities.get(capabilityKey(definition.getOwnerMicroservice(),
+                                    definition.getParamKey()));
+                    return enrich(toResponse(parameter, overrides.get(parameter.getParamKey())),
+                            definition, capability);
+                })
                 .toList();
     }
 
@@ -115,7 +141,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .orElseThrow(() -> new ParameterNotFoundException(key));
         OrganizationParameter override = organizationId.flatMap(id -> organizationParameterRepository
                 .findByOrganizationIdAndParamKey(id, key)).orElse(null);
-        return toResponse(parameter, override);
+        return enrich(toResponse(parameter, override));
     }
 
     /**
@@ -137,7 +163,9 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .orElseThrow(() -> new ParameterNotFoundException(key));
 
         // Whole decimals (1000.0) are written as integers before the checks.
-        Object newValue = ParameterValueRules.normalize(key, request.getValue());
+        String valueType = parameterDefinitionRepository.findById(key)
+                .map(definition -> definition.getValueType()).orElse(null);
+        Object newValue = ParameterValueRules.normalize(key, valueType, request.getValue());
         parameterValidationService.validateOrThrow(key, newValue);
 
         OrganizationParameter override = organizationParameterRepository
@@ -173,11 +201,46 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         parameterChangeRecorder.record(eventParameter, previousValue, organizationId);
         publishAuditEvent(eventParameter, previousValue, actorId, organizationId);
 
-        ParameterResponseDto response = toResponse(parameter, savedOverride);
+        ParameterResponseDto response = enrich(toResponse(parameter, savedOverride));
         if (idempotencyKey != null) {
             idempotencyKeyGuard.remember(idempotencyKey, key, response, organizationId);
         }
         return response;
+    }
+
+    private ParameterResponseDto enrich(ParameterResponseDto response) {
+        if (response == null) {
+            return null;
+        }
+        ParameterDefinition definition = parameterDefinitionRepository.findById(response.getKey()).orElse(null);
+        ParameterCapability capability = definition == null ? null
+                : parameterCapabilityRepository.findByOwnerMicroserviceAndParamKey(
+                        definition.getOwnerMicroservice(), definition.getParamKey()).orElse(null);
+        return enrich(response, definition, capability);
+    }
+
+    private ParameterResponseDto enrich(ParameterResponseDto response, ParameterDefinition definition,
+            ParameterCapability capability) {
+        if (response == null) {
+            return null;
+        }
+        String key = response.getKey();
+        response.setDynamic(!key.startsWith("PAR-") && !key.startsWith("SYS-"));
+        if (definition == null) {
+            return response;
+        }
+        response.setOwnerMicroservice(definition.getOwnerMicroservice());
+        response.setOrigin(definition.getOrigin());
+        response.setDrift(false);
+        if (capability != null) {
+            response.setReadiness(capability.getReadiness());
+            response.setDrift(capability.isDrift());
+        }
+        return response;
+    }
+
+    private static String capabilityKey(String owner, String paramKey) {
+        return owner + "|" + paramKey;
     }
 
     /**

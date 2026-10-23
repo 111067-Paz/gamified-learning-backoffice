@@ -50,6 +50,10 @@ class CourseEventConsumerTest {
             + "\"event_id\":\"3ae1f2a3-b4c5-4678-90de-123456789012\",\"event_type\":\"SURVEY_SUBMITTED\","
             + "\"event_version\":1,\"timestamp\":\"2026-09-19T15:30:00Z\",\"producer\":\"tema-02-cursos\","
             + "\"payload\":{\"course_id\":\"cur-2026-2w2\",\"dimension\":\"COURSE\",\"stars\":5}}";
+    private static final String CATALOG_ENVELOPE = "{"
+            + "\"event_id\":\"5c2f3a4b-c5d6-4789-a1ef-234567890123\",\"event_type\":\"PARAMETER_CATALOG_DECLARED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-10-23T12:00:00Z\",\"producer\":\"tema-02-cursos\","
+            + "\"payload\":{\"owner_microservice\":\"T02_COURSES\",\"catalog_version\":1,\"parameters\":[]}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
     private static final String MISSING_EVENT_TYPE = "{\"event_id\":\"4b1e2c3d-0004-4a5b-8c6d-000000000004\",\"payload\":{}}";
     private static final String MISSING_EVENT_ID = "{\"event_type\":\"ROSTER_UPDATED\",\"payload\":{}}";
@@ -344,4 +348,18 @@ class CourseEventConsumerTest {
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUBMITTED_ENVELOPE), anyString());
         verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
     }
+
+    @Test
+    @DisplayName("A catalog declaration keyed by the microservice is skipped before the registry and the counters")
+    void onCourseEvent_catalogDeclaration_isSkippedBeforeAnyIngestionWork() {
+        // GIVEN
+        ConsumerRecord<String, String> catalogRecord = record("T02_COURSES", CATALOG_ENVELOPE);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(catalogRecord);
+
+        // THEN
+        verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
+    }
+
 }

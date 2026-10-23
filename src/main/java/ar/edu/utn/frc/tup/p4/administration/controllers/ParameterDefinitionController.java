@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.administration.controllers;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.catalog.ParameterCatalogResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterCatalogService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -38,6 +41,9 @@ public class ParameterDefinitionController {
      * Service handling parameter definitions catalog and validation.
      */
     private final ParameterDefinitionService parameterDefinitionService;
+
+    /** Stores or describes parameterCatalogService. */
+    private final ParameterCatalogService parameterCatalogService;
 
     /**
      * Registers a new parameter definition in the catalog.
@@ -77,6 +83,17 @@ public class ParameterDefinitionController {
     @PreAuthorize("@parameterReadAuthorization.allowed()")
     public List<ParameterDefinitionResponseDto> getAllDefinitions() {
         return parameterDefinitionService.getAllDefinitions();
+    }
+
+    /** Retrieves catalog capabilities and rejected declarations for an owner.
+     *
+     * @param owner microservice owner identifier
+     * @return capabilities and rejected declarations
+     */
+    @GetMapping("/capabilities")
+    @PreAuthorize("@parameterReadAuthorization.allowed()")
+    public ParameterCatalogResponseDto getCapabilities(@RequestParam("owner") String owner) {
+        return parameterCatalogService.findCapabilities(owner);
     }
 
     /**

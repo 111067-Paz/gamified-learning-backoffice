@@ -72,6 +72,33 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
+    @DisplayName("V48 adds the optional JSONB filters column of the export jobs")
+    void migrate_v48_addsTheNullableJsonbFiltersOfTheExportJobs() throws SQLException {
+        // GIVEN
+        String columnSql = "SELECT data_type, is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'reporting' AND table_name = 'export_job' AND column_name = 'filters'";
+        String insertSql = "INSERT INTO reporting.export_job (id, requester_id, requester_role, export_type, format, "
+                + "status, expires_at, created_at, filters) VALUES (gen_random_uuid(), 'admin', 'ADMIN', "
+                + "'PARAMETERS_AUDIT', 'PDF', 'PENDING', now(), now(), '{\"resource\":\"PAR-13\"}'::jsonb) "
+                + "RETURNING filters ->> 'resource' AS resource";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(columnSql)) {
+                assertTrue(resultSet.next(), "V48 must add reporting.export_job.filters");
+                assertEquals("jsonb", resultSet.getString("data_type"));
+                assertEquals("YES", resultSet.getString("is_nullable"));
+            }
+            try (ResultSet resultSet = statement.executeQuery(insertSql)) {
+                assertTrue(resultSet.next());
+                assertEquals("PAR-13", resultSet.getString("resource"));
+            }
+            statement.executeUpdate("DELETE FROM reporting.export_job WHERE requester_id = 'admin'");
+        }
+    }
+
+    @Test
     @DisplayName("V43 seeds PAR-27 as a CONFIRMED SYSTEM integer 0..10 for T01, version 1, with its v1 history row")
     void migrate_v43_seedsPar27TrustedDevicesMax() throws SQLException {
         // GIVEN
