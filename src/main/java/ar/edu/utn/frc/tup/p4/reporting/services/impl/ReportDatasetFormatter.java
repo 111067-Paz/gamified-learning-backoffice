@@ -117,14 +117,14 @@ public class ReportDatasetFormatter {
         return getRows(type, courseId, generatedAt, AuditHistoryFilter.NONE);
     }
 
+    // The filters only apply to PARAMETERS_AUDIT; AI_CONSUMPTION_METRICS throws.
     /**
-     * Builds data rows for the export type and scope; the audit export applies its filters.
+     * Builds data rows for the export type and scope.
      * @param type export type
      * @param courseId optional course identifier
      * @param generatedAt generation instant
-     * @param auditFilter filters of a PARAMETERS_AUDIT export; ignored by any other type
+     * @param auditFilter filters of a PARAMETERS_AUDIT export
      * @return tabular data rows
-     * @throws UnsupportedOperationException for AI_CONSUMPTION_METRICS (no T07 data)
      */
     public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt,
                                       final AuditHistoryFilter auditFilter) {

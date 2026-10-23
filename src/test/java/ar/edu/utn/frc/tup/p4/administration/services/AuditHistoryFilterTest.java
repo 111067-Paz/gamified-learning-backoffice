@@ -5,11 +5,11 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.Arrays;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DisplayName("AuditHistoryFilter")
 class AuditHistoryFilterTest {
@@ -108,13 +108,14 @@ class AuditHistoryFilterTest {
     @DisplayName("The event types of a filter cannot be changed after it is built")
     void eventTypes_areUnmodifiable() {
         // GIVEN
-        Set<String> types = new HashSet<>(Set.of("PARAMETER_CHANGED"));
-        AuditHistoryFilter filter = new AuditHistoryFilter(null, null, types, null, null);
+        List<String> types = new ArrayList<>(List.of("PARAMETER_CHANGED"));
+        AuditHistoryFilter filter = AuditHistoryFilter.of(null, null, types, null, null);
 
-        // WHEN the original set changes
+        // WHEN the original list changes
         types.add("PARAMETER_DEFINITION_CREATED");
 
-        // THEN the filter keeps what it was built with
+        // THEN the filter keeps what it was built with, and its set refuses changes
         assertThat(filter.eventTypes()).containsExactly("PARAMETER_CHANGED");
+        assertThatThrownBy(() -> filter.eventTypes().add("X")).isInstanceOf(UnsupportedOperationException.class);
     }
 }

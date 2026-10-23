@@ -2,10 +2,13 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.AuditExportFiltersDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -13,9 +16,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Keeps the filters of an audit export in the job and reads them back. They
- * are stored with their wire names and the instants in ISO-8601, so the column
- * reads like the request did; a filter that was not sent is not stored.
+ * Checks the filters of an audit export, keeps them in the job and reads them
+ * back. They are stored with their wire names and ISO-8601 instants, so the
+ * column reads like the request did; a filter not sent is not stored.
  */
 @Component
 @RequiredArgsConstructor
@@ -24,11 +27,33 @@ public class AuditExportFilterCodec {
     /** Mapper of the application, which reads the ISO-8601 instants back. */
     private final ObjectMapper objectMapper;
 
+    // The filters are the ones of GET /audit: they only make sense on the export
+    // of that history, and on any other report they would be ignored.
+    /**
+     * Refuses filters the export cannot apply.
+     *
+     * @param type type of the export
+     * @param filters filters of the request, or null
+     * @throws ResponseStatusException 400 on another type or an inverted period
+     */
+    public void check(final ExportType type, final AuditExportFiltersDto filters) {
+        if (filters == null) {
+            return;
+        }
+        if (type != ExportType.PARAMETERS_AUDIT) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "filters is accepted only for PARAMETERS_AUDIT exports");
+        }
+        if (filters.getFrom() != null && filters.getTo() != null && filters.getFrom().isAfter(filters.getTo())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "filters.from must not be after filters.to");
+        }
+    }
+
     /**
      * Turns the filters of the request into the value of the job column.
      *
      * @param filters filters of the request, or null
-     * @return the filters by their wire names, or null without filters (the column stays empty)
+     * @return the filters by their wire names; null without filters
      */
     public Object toColumn(final AuditExportFiltersDto filters) {
         if (filters == null) {

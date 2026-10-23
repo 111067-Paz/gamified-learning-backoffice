@@ -11,7 +11,8 @@ import java.util.stream.Collectors;
 
 /**
  * Filters over the parameter history that GET /audit and the audit export share.
- * Blank text is no filter; event types are trimmed and deduplicated.
+ * Build it with {@link #of}: blank text is no filter and the event types are
+ * trimmed, deduplicated and unmodifiable.
  *
  * @param resource parameter key to match, or null
  * @param actorId author to match, or null
@@ -19,20 +20,12 @@ import java.util.stream.Collectors;
  * @param from first instant, inclusive, or null
  * @param to last instant, inclusive, or null
  */
+@SuppressWarnings("PMD.CommentSize")
 public record AuditHistoryFilter(String resource, String actorId, Set<String> eventTypes,
                                  Instant from, Instant to) {
 
     /** No filter at all: the whole history. */
-    public static final AuditHistoryFilter NONE = new AuditHistoryFilter(null, null, Set.of(), null, null);
-
-    /**
-     * Normalizes the text and the event types and keeps the set unmodifiable.
-     */
-    public AuditHistoryFilter {
-        resource = StringUtils.hasText(resource) ? resource.trim() : null;
-        actorId = StringUtils.hasText(actorId) ? actorId.trim() : null;
-        eventTypes = eventTypes == null ? Set.of() : Set.copyOf(eventTypes);
-    }
+    public static final AuditHistoryFilter NONE = of(null, null, null, null, null);
 
     /**
      * Builds a filter from the raw values of a query.
@@ -50,7 +43,7 @@ public record AuditHistoryFilter(String resource, String actorId, Set<String> ev
                 .filter(StringUtils::hasText)
                 .map(String::trim)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        return new AuditHistoryFilter(resource, actorId, types, from, to);
+        return new AuditHistoryFilter(textOrNull(resource), textOrNull(actorId), Set.copyOf(types), from, to);
     }
 
     /**
@@ -79,5 +72,15 @@ public record AuditHistoryFilter(String resource, String actorId, Set<String> ev
      */
     public boolean canMatch() {
         return asksForChanges() || asksForCreations();
+    }
+
+    /**
+     * Trims a text filter.
+     *
+     * @param value the text as it came
+     * @return the trimmed text, or null when it is blank
+     */
+    private static String textOrNull(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
     }
 }
