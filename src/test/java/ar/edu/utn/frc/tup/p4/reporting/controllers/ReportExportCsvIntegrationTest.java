@@ -295,7 +295,8 @@ class ReportExportCsvIntegrationTest {
     @Test
     @Disabled("Finding of the cross-testing of S3-23: NoOpExportNameResolver is the only ExportNameResolver wired, "
             + "so it answers an empty map and every cohort export shows \"Alumno N\" and \"Curso sin nombre\"; "
-            + "HU22 asks for names instead of ids. Enable it when an adapter that resolves names is wired.")
+            + "HU22 asks for names instead of ids. Tracked in #254. "
+            + "Enable it when an adapter that resolves names is wired.")
     @DisplayName("The resolver the application is wired with knows the name of a student")
     void wiredNameResolver_knowsTheNameOfAStudent() {
         // GIVEN the acceptance criterion of HU22: the CSV shows names instead of ids
