@@ -35,7 +35,8 @@ public final class PlatformOverviewCalculator {
      *
      * @param counts raw counts
      * @param minimumSample PAR-18, the fewest students whose aggregates may be shown
-     * @return NO_DATA without students, INSUFFICIENT_SAMPLE below the sample, AVAILABLE otherwise
+     * @return NO_DATA without students, INSUFFICIENT_SAMPLE below the sample,
+     * AVAILABLE otherwise
      */
     public static OverviewStatus studentStatus(PlatformOverviewCounts counts, int minimumSample) {
         if (counts.students() == 0) {
@@ -87,7 +88,8 @@ public final class PlatformOverviewCalculator {
     }
 
     /**
-     * Share of the resolved challenges that were passed, rounded half up to one decimal.
+     * Share of the resolved challenges that were passed, rounded half up to one
+     * decimal.
      *
      * @param counts raw counts
      * @param minimumSample PAR-18
