@@ -12,23 +12,14 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterReposito
 import ar.edu.utn.frc.tup.p4.administration.repositories.OffsetLimitRequest;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
-import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
-import jakarta.persistence.criteria.Root;
-import jakarta.persistence.criteria.Subquery;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
 
-import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,16 +39,11 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     /** Page size when the query does not set one. */
     static final int DEFAULT_LIMIT = 50;
 
-    /**
-     * Author of the rows a migration seeded: a seed is no one's action. Every
-     * migration that seeds a definition must keep writing created_by =
-     * 'SYSTEM_SEED' (docs/Contracts/CONTRATOS.md §4), or its version 1 would
-     * show as a creation.
-     */
-    static final String SEED_AUTHOR = "SYSTEM_SEED";
+    /** Author of the rows a migration seeded, as the history filters read it. */
+    static final String SEED_AUTHOR = AuditHistorySpecifications.SEED_AUTHOR;
 
     /** Version a parameter gets when it is created. */
-    private static final int INITIAL_VERSION = 1;
+    private static final int INITIAL_VERSION = AuditHistorySpecifications.INITIAL_VERSION;
 
     /** Newest change first; version and id keep the order stable. */
     private static final Sort NEWEST_FIRST = Sort.by(
@@ -85,41 +71,25 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     @Transactional(readOnly = true)
     public AuditPageDto findAuditEvents(AuditQueryDto query) {
         AuditQueryDto effectiveQuery = query == null ? AuditQueryDto.builder().build() : query;
-        Set<String> eventTypes = requestedEventTypes(effectiveQuery.getEventType());
-        boolean changes = eventTypes.isEmpty() || eventTypes.contains(AuditActions.PARAMETER_CHANGED);
-        boolean creations = eventTypes.isEmpty()
-                || eventTypes.contains(AuditActions.PARAMETER_DEFINITION_CREATED);
-        if (!changes && !creations) {
+        AuditHistoryFilter filter = AuditHistoryFilter.of(effectiveQuery.getResource(),
+                effectiveQuery.getActorId(), effectiveQuery.getEventType(),
+                effectiveQuery.getFrom(), effectiveQuery.getTo());
+        if (!filter.canMatch()) {
             // The history holds only changes and creations.
             return AuditPageDto.builder().items(List.of()).total(0L).nextOffset(null).build();
         }
         int limit = normalizeLimit(effectiveQuery.getLimit());
         int offset = normalizeOffset(effectiveQuery.getOffset());
         Page<GlobalParameterHistory> page = historyRepository.findAll(
-                filtersOf(effectiveQuery, changes, creations), new OffsetLimitRequest(offset, limit, NEWEST_FIRST));
-        List<AuditEntryDto> items = toEntries(page.getContent(), changes, creations);
+                AuditHistorySpecifications.of(filter), new OffsetLimitRequest(offset, limit, NEWEST_FIRST));
+        List<AuditEntryDto> items = toEntries(page.getContent(), filter.asksForChanges(),
+                filter.asksForCreations());
         long nextOffset = (long) offset + items.size();
         return AuditPageDto.builder()
                 .items(items)
                 .total(page.getTotalElements())
                 .nextOffset(nextOffset < page.getTotalElements() ? (int) nextOffset : null)
                 .build();
-    }
-
-    /**
-     * Cleans the event types of the query: trimmed, without blanks or repeats.
-     *
-     * @param eventTypes event types as they came, possibly null
-     * @return the types to match; empty means no event type filter
-     */
-    private static Set<String> requestedEventTypes(List<String> eventTypes) {
-        if (eventTypes == null) {
-            return Set.of();
-        }
-        return eventTypes.stream()
-                .filter(StringUtils::hasText)
-                .map(String::trim)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     /**
@@ -177,24 +147,6 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     }
 
     /**
-     * Rows that are the creation of a definition, as {@link #isCreation} tells it,
-     * so the event type filter can keep them or leave them out.
-     *
-     * @return version 1 of the definitions no migration seeded
-     */
-    private static Specification<GlobalParameterHistory> definitionCreations() {
-        return (root, criteria, builder) -> {
-            Subquery<String> createdKeys = criteria.subquery(String.class);
-            Root<ParameterDefinition> definition = createdKeys.from(ParameterDefinition.class);
-            createdKeys.select(definition.get("paramKey"))
-                    .where(builder.notEqual(definition.get("createdBy"), SEED_AUTHOR));
-            return builder.and(
-                    builder.equal(root.get("version"), INITIAL_VERSION),
-                    root.get("paramKey").in(createdKeys));
-        };
-    }
-
-    /**
      * Finds the version right before a row: the highest one below it. A gap
      * in the numbering still finds the last value that was in force.
      *
@@ -212,50 +164,6 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
             }
         }
         return previous;
-    }
-
-    /**
-     * Builds the AND of the filters the query sets.
-     *
-     * @param query filters of the query
-     * @param changes whether parameter changes are asked for
-     * @param creations whether definition creations are asked for
-     * @return the combined specification, unrestricted without filters
-     */
-    private Specification<GlobalParameterHistory> filtersOf(AuditQueryDto query, boolean changes,
-                                                            boolean creations) {
-        List<Specification<GlobalParameterHistory>> filters = new ArrayList<>();
-        if (changes != creations) {
-            Specification<GlobalParameterHistory> definitionCreations = definitionCreations();
-            filters.add(creations ? definitionCreations : Specification.not(definitionCreations));
-        }
-        if (StringUtils.hasText(query.getResource())) {
-            String resource = query.getResource().trim();
-            filters.add((root, criteria, builder) -> builder.equal(root.get("paramKey"), resource));
-        }
-        if (StringUtils.hasText(query.getActorId())) {
-            String actorId = query.getActorId().trim();
-            filters.add((root, criteria, builder) -> builder.equal(root.get("updatedBy"), actorId));
-        }
-        if (query.getFrom() != null) {
-            LocalDateTime from = toUtc(query.getFrom());
-            filters.add((root, criteria, builder) -> builder.greaterThanOrEqualTo(root.get("updatedAt"), from));
-        }
-        if (query.getTo() != null) {
-            LocalDateTime to = toUtc(query.getTo());
-            filters.add((root, criteria, builder) -> builder.lessThanOrEqualTo(root.get("updatedAt"), to));
-        }
-        return Specification.allOf(filters);
-    }
-
-    /**
-     * Converts a filter instant to the zone the history is written in.
-     *
-     * @param instant instant of the filter
-     * @return the same instant as a UTC local date-time
-     */
-    private static LocalDateTime toUtc(Instant instant) {
-        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
     }
 
     /**

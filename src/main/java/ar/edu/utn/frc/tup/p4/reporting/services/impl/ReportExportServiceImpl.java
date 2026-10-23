@@ -65,6 +65,9 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** Writer of each export format, which knows its Content-Type. */
     private final ExportFileWriters fileWriters;
 
+    /** Checks the filters of an audit export and keeps them in the job. */
+    private final AuditExportFilterCodec filterCodec;
+
     /**
      * {@inheritDoc}
      */
@@ -86,6 +89,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         final String courseId = resolveCourseId(type, request.getCourseId());
 
         validateTypeAccess(type, isAdmin, courseId);
+        filterCodec.check(type, request.getFilters());
         validateScope(isAdmin, courseId);
 
         final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId);
@@ -202,6 +206,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         job.setDownloadUrl(downloadUrl);
         job.setExpiresAt(expiresAt);
         job.setCreatedAt(now);
+        job.setFilters(filterCodec.toColumn(request.getFilters()));
         return job;
     }
 

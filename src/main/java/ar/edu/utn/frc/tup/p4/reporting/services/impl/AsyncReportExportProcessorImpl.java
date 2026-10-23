@@ -64,6 +64,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     /** Destination topic of the EXPORT_READY notifications. */
     private final ExportNotificationProperties notificationProperties;
 
+    /** Reads back the filters an audit export stored. */
+    private final AuditExportFilterCodec filterCodec;
+
     /**
      * {@inheritDoc}
      */
@@ -141,7 +144,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 : ReportScope.all();
         return readTx.execute(status -> {
             tenantContext.apply(scope);
-            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt);
+            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
+                    filterCodec.toFilter(job.getFilters()));
         });
     }
 
