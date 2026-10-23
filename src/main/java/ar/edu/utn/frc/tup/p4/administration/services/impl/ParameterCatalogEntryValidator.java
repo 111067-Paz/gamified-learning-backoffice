@@ -29,8 +29,8 @@ public class ParameterCatalogEntryValidator {
             "T03_CHALLENGES", "t03.", "T05_PRACTICES", "t05.", "T07_LLM", "t07.",
             "T08_BANK", "t08.", "T09_MARKET", "t09.", "T10_ROADMAP", "t10.");
     /**
-     * Domain topic of each producer (contratos-kafka v11: one topic per domain). T03 and T05 share
-     * {@code challenges.events}.
+     * Domain topic of each producer (contratos-kafka v11: one topic per domain). T03
+     * and T05 share {@code challenges.events}.
      */
     private static final Map<String, String> OWNER_TOPICS = Map.of("T01_USERS", "users.events",
             "T02_COURSES", "courses.events", "T03_CHALLENGES", "challenges.events",
@@ -55,7 +55,9 @@ public class ParameterCatalogEntryValidator {
         return OWNERS.contains(owner);
     }
 
-    /** Checks that a catalog was read from the domain topic of the owner that declares it.
+    /**
+     * Checks that a catalog was read from the domain topic of the owner that
+     * declares it.
      *
      * @param owner catalog producer owner
      * @param topic topic the record was consumed from

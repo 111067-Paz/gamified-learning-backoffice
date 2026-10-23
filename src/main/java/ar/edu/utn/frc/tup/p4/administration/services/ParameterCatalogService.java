@@ -9,7 +9,8 @@ public interface ParameterCatalogService {
      *
      * @param event catalog event received from the owning microservice
      * @param kafkaKey partition key used to validate event ownership
-     * @param sourceTopic domain topic the event was read from, which must belong to the owner
+     * @param sourceTopic domain topic the event was read from, which must belong to
+     * the owner
      */
     void receive(ParameterCatalogEventDto event, String kafkaKey, String sourceTopic);
     /** Returns the current capabilities and rejected entries for an owner.

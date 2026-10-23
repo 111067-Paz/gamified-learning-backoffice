@@ -40,13 +40,13 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
     /** Validates owner, metadata, rules, and default values in catalog entries. */
     private final ParameterCatalogEntryValidator entryValidator;
 
+    // A rejected catalog does not roll back: the consumer's transaction joins
+    // this one, and a rollback would mark it rollback-only, so the consumer's
+    // commit would fail after sending the record to the DLT and Kafka would
+    // deliver it again. Every check that throws runs before the first write, so
+    // nothing is left half done.
     /**
      * {@inheritDoc}
-     *
-     * <p>A rejected catalog does not roll back: the consumer's transaction joins this one, and a
-     * rollback would mark it rollback-only, so the consumer's commit would fail after sending the
-     * record to the DLT and Kafka would deliver it again. Every check that throws runs before the
-     * first write, so nothing is left half done.</p>
      */
     @Override
     @Transactional(noRollbackFor = IllegalArgumentException.class)
