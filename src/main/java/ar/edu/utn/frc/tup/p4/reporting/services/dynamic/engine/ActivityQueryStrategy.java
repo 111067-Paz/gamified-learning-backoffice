@@ -59,7 +59,8 @@ public class ActivityQueryStrategy {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public List<ReportRowDto> execute(ReportPlan plan, ReportScope scope) {
-        List<ReportMetric> metrics = plan.metrics().stream().filter(ActivityQueryStrategy::isRunnable).toList();
+        List<ReportMetric> metrics = plan.metrics().stream()
+                .filter(metric -> isRunnable(metric)).toList();
         if (metrics.isEmpty()) {
             return List.of();
         }

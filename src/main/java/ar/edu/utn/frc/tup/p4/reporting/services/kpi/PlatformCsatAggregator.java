@@ -41,7 +41,8 @@ public final class PlatformCsatAggregator {
         SurveyCounts consolidated = courses.stream()
                 .map(CourseSurveyCounts::counts)
                 .filter(counts -> counts.responses() >= minResponses && counts.surveyClosed())
-                .reduce(new SurveyCounts(0, 0, 0, 0, 0, 0, true), PlatformCsatAggregator::merge);
+                .reduce(new SurveyCounts(0, 0, 0, 0, 0, 0, true),
+                        (first, second) -> merge(first, second));
         return new PlatformCsatResult(CsatKpiCalculator.calculate(consolidated, minResponses), byCourse);
     }
 

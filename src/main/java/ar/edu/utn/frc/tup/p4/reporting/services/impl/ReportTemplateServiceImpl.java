@@ -48,7 +48,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
         courseGuard.applyOrganizationScope();
         return reportTemplateRepository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(
                         organizationId, ownerId).stream()
-                .map(this::readableForCaller)
+                .map(template -> readableForCaller(template))
                 .flatMap(Optional::stream)
                 .toList();
     }

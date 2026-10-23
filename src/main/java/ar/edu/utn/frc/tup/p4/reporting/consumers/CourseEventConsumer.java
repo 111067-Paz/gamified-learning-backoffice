@@ -123,8 +123,10 @@ public class CourseEventConsumer {
             return;
         }
 
-        // A catalog declaration of T03 shares this topic but is not a course event: it is the
-        // catalog consumer's, so it is skipped before deduplication and the ingestion counters.
+        // A catalog declaration shares this topic but is not a course event: its
+        // key is the declaring microservice, not a course id. It is the catalog
+        // consumer's, so it is skipped before deduplication and the ingestion
+        // counters.
         if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
             log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), eventId);
             return;

@@ -117,7 +117,7 @@ public class CourseParameterServiceImpl implements CourseParameterService {
 
         ValidationResult result = parameterValidationService.validate(definition, value);
         List<ValidationError> errors = result.getErrors().stream()
-                .map(CourseParameterServiceImpl::toContractCode)
+                .map(error -> toContractCode(error))
                 .toList();
 
         return ValidationResult.builder()
