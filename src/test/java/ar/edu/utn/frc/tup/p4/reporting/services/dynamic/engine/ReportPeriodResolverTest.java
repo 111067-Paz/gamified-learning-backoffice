@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine;
 
+import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
+import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -38,9 +40,16 @@ class ReportPeriodResolverTest {
     @Mock
     private ObjectProvider<Clock> clockProvider;
 
+    /** No SYS-05 in the context unless a test says so: the engine properties apply. */
+    @Mock
+    private ObjectProvider<SystemSettingService> settingsProvider;
+
+    @Mock
+    private SystemSettingService systemSettings;
+
     private ReportPeriodResolver resolverAt(String instant, ReportEngineProperties properties) {
         when(clockProvider.getIfAvailable(any())).thenReturn(Clock.fixed(Instant.parse(instant), ZoneOffset.UTC));
-        return new ReportPeriodResolver(properties, clockProvider);
+        return new ReportPeriodResolver(properties, clockProvider, settingsProvider);
     }
 
     private ReportPeriodResolver resolverAt(String instant) {
@@ -266,7 +275,8 @@ class ReportPeriodResolverTest {
     void resolve_noClockBean_usesSystemClock() {
         // GIVEN: the provider has no bean, so it hands back the fallback it is given
         when(clockProvider.getIfAvailable(any())).thenAnswer(call -> call.<Supplier<Clock>>getArgument(0).get());
-        ReportPeriodResolver resolver = new ReportPeriodResolver(new ReportEngineProperties(), clockProvider);
+        ReportPeriodResolver resolver = new ReportPeriodResolver(new ReportEngineProperties(), clockProvider,
+                settingsProvider);
         LocalDate before = LocalDate.now(CORDOBA);
 
         // WHEN
@@ -276,5 +286,69 @@ class ReportPeriodResolverTest {
         LocalDate after = LocalDate.now(CORDOBA);
         assertFalse(period.to().isBefore(before));
         assertFalse(period.to().isAfter(after));
+    }
+
+    @Test
+    @DisplayName("resolve - the minimum of SYS-05 is the one that applies")
+    void resolve_sys05RaisesTheMinimum_refusesAShorterPeriod() {
+        // GIVEN: an admin saved min_days = 10 in SYS-05
+        when(settingsProvider.getIfAvailable()).thenReturn(systemSettings);
+        when(systemSettings.findReportLimits()).thenReturn(new ReportLimits(10, 30, 180));
+        ReportPeriodResolver resolver = resolverAt(NOON_IN_CORDOBA);
+
+        // WHEN: a period of 8 days, which the engine defaults accept
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> resolver.resolve(LocalDate.parse("2026-09-01"), LocalDate.parse("2026-09-08")));
+
+        // THEN
+        assertEquals(10, thrown.getParams().get("min"));
+    }
+
+    @Test
+    @DisplayName("resolve - the maximum of SYS-05 is the one that applies")
+    void resolve_sys05LowersTheMaximum_refusesALongerPeriod() {
+        // GIVEN: an admin saved max_days = 20 in SYS-05
+        when(settingsProvider.getIfAvailable()).thenReturn(systemSettings);
+        when(systemSettings.findReportLimits()).thenReturn(new ReportLimits(7, 14, 20));
+        ReportPeriodResolver resolver = resolverAt(NOON_IN_CORDOBA);
+
+        // WHEN: a period of 21 days
+        BusinessRuleViolationException thrown = assertThrows(BusinessRuleViolationException.class,
+                () -> resolver.resolve(LocalDate.parse("2026-09-01"), LocalDate.parse("2026-09-21")));
+
+        // THEN
+        assertEquals(20, thrown.getParams().get("max"));
+    }
+
+    @Test
+    @DisplayName("resolve - without dates the default length of SYS-05 is used")
+    void resolve_sys05DefaultLength_fillsTheStart() {
+        // GIVEN: SYS-05 with a default of 14 days
+        when(settingsProvider.getIfAvailable()).thenReturn(systemSettings);
+        when(systemSettings.findReportLimits()).thenReturn(new ReportLimits(7, 14, 180));
+        ReportPeriodResolver resolver = resolverAt(NOON_IN_CORDOBA);
+
+        // WHEN
+        ReportPlan.Period period = resolver.resolve(null, null);
+
+        // THEN: 14 days ending today, 2026-10-02
+        assertEquals(LocalDate.parse("2026-09-19"), period.from());
+        assertEquals(LocalDate.parse("2026-10-02"), period.to());
+    }
+
+    @Test
+    @DisplayName("resolve - a failing read of SYS-05 falls back to the engine limits")
+    void resolve_sys05ReadFails_usesTheEngineLimits() {
+        // GIVEN: SYS-05 cannot be read
+        when(settingsProvider.getIfAvailable()).thenReturn(systemSettings);
+        when(systemSettings.findReportLimits()).thenThrow(new IllegalStateException("database down"));
+        ReportPeriodResolver resolver = resolverAt(NOON_IN_CORDOBA);
+
+        // WHEN: no dates, so the engine default of 30 days
+        ReportPlan.Period period = resolver.resolve(null, null);
+
+        // THEN
+        assertEquals(LocalDate.parse("2026-09-03"), period.from());
+        assertEquals(LocalDate.parse("2026-10-02"), period.to());
     }
 }

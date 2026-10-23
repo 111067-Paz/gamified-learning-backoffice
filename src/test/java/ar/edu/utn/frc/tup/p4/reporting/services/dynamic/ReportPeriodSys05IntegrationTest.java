@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -51,15 +50,6 @@ class ReportPeriodSys05IntegrationTest {
 
     private static final String RUN_PATH = "/api/backoffice/reports/run";
     private static final String ADMIN = "usr-admin-s3-22";
-
-    /**
-     * Finding of the cross-testing of S3-22: both tests were run and answered 200 instead of 422.
-     * ReportPeriodResolver reads its limits only from ReportEngineProperties (reporting.dynamic.*);
-     * SystemSettingService.findReportLimits() exists but nothing in the reports engine calls it.
-     */
-    private static final String SYS_05_NOT_APPLIED = "S3-22 does not read SYS-05: ReportPeriodResolver uses "
-            + "ReportEngineProperties and nothing in reporting calls SystemSettingService.findReportLimits(). "
-            + "Tracked in #252. Enable it when the resolver takes its limits from SYS-05.";
 
     private static final String SYS_05 = "SYS-05";
     private static final String SYS_05_SEED = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
@@ -181,7 +171,6 @@ class ReportPeriodSys05IntegrationTest {
     // ------------------------------------------------------------------
 
     @Test
-    @Disabled(SYS_05_NOT_APPLIED)
     @DisplayName("When an admin raises min_days in SYS-05 to 10, a period of 8 days answers 422")
     void run_minDaysRaisedInSys05_isTheLimitThatApplies() throws Exception {
         // GIVEN an admin that saved min_days = 10 in SYS-05
@@ -197,7 +186,6 @@ class ReportPeriodSys05IntegrationTest {
     }
 
     @Test
-    @Disabled(SYS_05_NOT_APPLIED)
     @DisplayName("When an admin lowers max_days in SYS-05 to 20, a period of 21 days answers 422 TOO_LONG")
     void run_maxDaysLoweredInSys05_isTheLimitThatApplies() throws Exception {
         // GIVEN an admin that saved max_days = 20 in SYS-05
