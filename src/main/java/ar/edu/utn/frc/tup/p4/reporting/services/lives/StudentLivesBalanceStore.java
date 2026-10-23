@@ -13,11 +13,11 @@ import java.util.List;
 import java.util.Map;
 
 // Each method opens its own short transaction (or joins the consumer's) and
-// applies the row level security scope itself (V47): the panel calls it after
+// applies the row level security scope itself (V49): the panel calls it after
 // its report transaction closed, and neither the consumer nor the background
 // seed has a request scope.
 /**
- * Reads and writes the current lives of the students (V47).
+ * Reads and writes the current lives of the students (V49).
  */
 @Service
 @RequiredArgsConstructor
@@ -92,10 +92,10 @@ public class StudentLivesBalanceStore {
         };
     }
 
-    // Checked here, before the statement: a row that breaks a V47 CHECK would
+    // Checked here, before the statement: a row that breaks a V49 CHECK would
     // abort the whole transaction, so one bad answer would lose the others.
     /**
-     * Tells whether an answer can be stored without breaking a V47 rule.
+     * Tells whether an answer can be stored without breaking a V49 rule.
      *
      * @param courseId course identifier
      * @param seed the answer

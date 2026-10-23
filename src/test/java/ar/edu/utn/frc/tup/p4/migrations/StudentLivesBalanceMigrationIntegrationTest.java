@@ -24,13 +24,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * V47 on a real PostgreSQL: the current lives of the students follow the same
+ * V49 on a real PostgreSQL: the current lives of the students follow the same
  * row level security as the other tables of the teacher panel (V20), and the
  * constraints keep a balance consistent with its source.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
-@DisplayName("Integration tests for the student lives balance (V47)")
+@DisplayName("Integration tests for the student lives balance (V49)")
 class StudentLivesBalanceMigrationIntegrationTest {
 
     /** Role created by V20 for report reads. */

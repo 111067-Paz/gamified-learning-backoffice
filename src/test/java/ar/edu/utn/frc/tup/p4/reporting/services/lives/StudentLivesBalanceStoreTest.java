@@ -30,7 +30,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests of the store of the current lives (V47): the scope each transaction
+ * Tests of the store of the current lives (V49): the scope each transaction
  * applies, and which upsert each answer of T08 goes to.
  */
 @Tag("unit")
@@ -125,7 +125,7 @@ class StudentLivesBalanceStoreTest {
     }
 
     @Test
-    @DisplayName("Answers that would break a V47 rule are skipped, so the others are still stored")
+    @DisplayName("Answers that would break a V49 rule are skipped, so the others are still stored")
     void saveSeeds_invalidAnswers_areSkippedAndTheRestStored() {
         // GIVEN
         List<LivesSeed> seeds = List.of(

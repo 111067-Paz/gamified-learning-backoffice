@@ -33,7 +33,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Tests of the projection of LIFE_CREDITED / LIFE_DEBITED (T08) into the
- * current lives of the students (V47): the balance is copied as T08 sends it,
+ * current lives of the students (V49): the balance is copied as T08 sends it,
  * and an event without strict ids, an integer current_lives or a timestamp
  * within the clock tolerance is unusable, so it goes to the DLT.
  */

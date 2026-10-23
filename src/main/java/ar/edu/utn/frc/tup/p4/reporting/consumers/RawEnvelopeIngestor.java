@@ -77,7 +77,7 @@ public class RawEnvelopeIngestor {
     }
 
     // Same as the first method, also projecting the payload of the types the
-    // projection handles (T08 lives, V47). A payload it cannot use is
+    // projection handles (T08 lives, V49). A payload it cannot use is
     // dead-lettered like a malformed envelope, before its eventId is reserved;
     // the usable ones and every other type are still stored raw as before.
     /**

@@ -247,9 +247,9 @@ Todos los procesos programados comparten un pool de hilos: el publicador del out
 - uno por proceso programado (`@Scheduled`, hoy 5);
 - los workers de exportación de HU09 (`AsyncConfig`, hasta 8);
 - los 2 hilos de la siembra de vidas de T08 (`LivesSeedExecutorConfig`, `lives-seed-*`);
-- uno por consumidor de Kafka (`@KafkaListener`, cada uno con un solo hilo: hoy `ChallengeEventConsumer`, `CourseEventConsumer`, `ReferenceConfigConsumer`, `EconomyTransactionConsumer`, `LlmEventConsumer` y `RoadmapEventConsumer`, 6 contando los que están detrás de un flag).
+- uno por consumidor de Kafka (`@KafkaListener`, cada uno con un solo hilo: hoy `ChallengeEventConsumer`, `CourseEventConsumer`, `ReferenceConfigConsumer`, `ParameterCatalogConsumer`, `EconomyTransactionConsumer`, `LlmEventConsumer` y `RoadmapEventConsumer`, 7 contando los que están detrás de un flag).
 
-Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + hilos de la siembra de vidas + consumidores de Kafka + 10 para HTTP** (hoy 5 + 8 + 2 + 6 + 10 = 31, por eso 32). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
+Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + hilos de la siembra de vidas + consumidores de Kafka + 10 para HTTP** (hoy 5 + 8 + 2 + 7 + 10 = 32). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
 
 **Apagado.** Docker espera 10 segundos por defecto antes de matar el contenedor. Los dos compose del repo le dan 40 (`stop_grace_period: 40s`) para que entren los 30 de espera del scheduler: el local (`.compose/docker-compose.yml`) y el del despliegue en la plataforma (`.tpi/platform/docker-compose.yml`, servicio `app`). Este último sale de la plantilla de la plataforma: **al sincronizarla con una versión nueva hay que conservar esa línea.** Si se despliega con otra herramienta, darle al menos esos 40 segundos.
 
@@ -326,13 +326,13 @@ El panel docente (`GET .../reports/courses/{courseId}/teacher`) devuelve `lives_
 
 Usa además `T02_BASE_PATH`, `T02_AUDIENCE`, los timeouts y los reintentos de la tabla anterior.
 
-### Vidas actuales de cada alumno desde T08 (HU24, C3-03, V47)
+### Vidas actuales de cada alumno desde T08 (HU24, C3-03, V49)
 
 El panel docente agrega a cada alumno `current_lives` (aditivo: `lives_exhausted` y `lives_config` no cambian). Es `null` cuando no hay dato, y el front sigue mostrando "veces agotadas". Puede superar `max_lives` del `PAR-12` (si se bajó el máximo, T08 conserva las vidas de más) y se muestra tal cual.
 
 **`reserved_lives` no se expone.** T08 lo devuelve en `lives-availability`, pero los eventos `LIFE_*` no lo traen: quedaría en `null` después de cualquier movimiento, y en las siembras con horas de atraso. Mostrarlo sería engañoso. Si el panel necesita marcar un intento abierto, hay que pedirle a T08 un dato de reserva que se mantenga por evento.
 
-Salen del read model `reporting.student_lives_balance` (V47, misma RLS por curso que el resto del panel; V43 a V45 son de PAR-27, SYS-07 y los formatos de export, y V46 queda para las alertas manuales). Se llena por dos caminos, como recomendó T08:
+Salen del read model `reporting.student_lives_balance` (V49, misma RLS por curso que el resto del panel; V43 a V45 son de PAR-27, SYS-07 y los formatos de export, V46 de las alertas manuales, V47 de las capacidades del catálogo de parámetros y V48 de los filtros de la exportación). Se llena por dos caminos, como recomendó T08:
 
 - **Eventos** (`INGESTION_T08_ENABLED=true`): `EconomyTransactionConsumer` proyecta `LIFE_CREDITED` y `LIFE_DEBITED` de `accounting.events` en la misma transacción en que guarda el evento crudo. Copia `current_lives` (el saldo **después** del movimiento; nunca suma deltas) y deduplica por `eventId`.
   - Un evento con `course_id` / `student_id` fuera de `[A-Za-z0-9_-]{1,64}` (o `course_id = ALL` en cualquier combinación de mayúsculas), sin `current_lives` entero JSON ≥ 0, sin `timestamp` o con `timestamp` más de 5 minutos en el futuro va al DLT **antes** de reservar su `eventId`. Ese evento inválido tampoco se guarda en crudo: `ingested_event` es único por `topic + event_id` y bloquearía al corregido, y el DLT conserva el registro original.
@@ -352,7 +352,7 @@ Salen del read model `reporting.student_lives_balance` (V47, misma RLS por curso
     - Los sospechosos van al final de la cola. Si un sospechoso vuelve a fallar, se guarda como `LOOKUP_FAILED` y **no cuenta** ni como primera llamada ni como seguida: ya tuvo su segunda oportunidad. Una respuesta que no sea falla de servicio lo saca de los sospechosos.
     - Resultado: con uno, dos o tres alumnos malos, al cabo de unas pocas corridas (una pausa por alumno malo como mucho) todos tienen fila, los demás quedan sembrados, las filas vencidas se vuelven a pedir aunque haya malos, y un alumno malo solo no genera un `WARN` cada 5 minutos.
   - Los logs del cliente llevan solo el status o la clase de la excepción: nunca el cuerpo de T08 ni la URL con los ids.
-- **Quién gana:** una siembra (`SEED`, `NO_ACCOUNT`, `LOOKUP_FAILED`) **nunca** pisa una fila `EVENT`, y entre ellas solo pisa datos más viejos. Un evento siempre pisa una fila que no sea `EVENT`, sin mirar `as_of`. Entre eventos gana el de `timestamp` mayor o igual (orden de la partición, key `studentId:courseId`). Solo las filas `EVENT` tienen `last_event_id` (CHECK de V47).
+- **Quién gana:** una siembra (`SEED`, `NO_ACCOUNT`, `LOOKUP_FAILED`) **nunca** pisa una fila `EVENT`, y entre ellas solo pisa datos más viejos. Un evento siempre pisa una fila que no sea `EVENT`, sin mirar `as_of`. Entre eventos gana el de `timestamp` mayor o igual (orden de la partición, key `studentId:courseId`). Solo las filas `EVENT` tienen `last_event_id` (CHECK de V49).
 - **Escritura de una corrida:** las respuestas se validan antes de escribir (ids, vidas ≥ 0), así que una fila inválida se descarta y no revierte las demás.
 - **Peor caso real:** un trabajo hace como máximo `REPORTING_T08_LIVES_MAX_SEEDS` llamadas secuenciales de hasta `T08_CONNECT_TIMEOUT_MS + T08_READ_TIMEOUT_MS` (2,5 s) cada una: unos 25 s si T08 responde lento pero bien, y uno o dos timeouts si se cae (primera llamada o dos seguidas). Como mucho 2 cursos a la vez y 20 en espera, todo fuera del request. Una cohorte de 30 alumnos necesita unos 3 refrescos para quedar sembrada.
 

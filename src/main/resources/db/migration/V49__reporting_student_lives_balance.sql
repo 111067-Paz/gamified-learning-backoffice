@@ -1,7 +1,7 @@
 -- =========================================================================
--- V47: Current lives of each student, read from accounting-service (T08)
--- (V43 to V45 are PAR-27, SYS-07 and the export formats; V46 is kept for the
--- manual alerts.)
+-- V49: Current lives of each student, read from accounting-service (T08)
+-- (V43 to V45 are PAR-27, SYS-07 and the export formats; V46 is the manual
+-- alerts, V47 the parameter catalog capabilities and V48 the export filters.)
 -- The teacher panel draws hearts with them (HU24, C3-03). T08 keeps the
 -- balance; this table is a read model of it, fed two ways:
 --   * EVENT: LIFE_CREDITED / LIFE_DEBITED on accounting.events. Their

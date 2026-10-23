@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The store of the current lives on a real PostgreSQL with the V47 policies,
+ * The store of the current lives on a real PostgreSQL with the V49 policies,
  * one test per combination of what is stored and what arrives: a seed never
  * replaces an event, an event always replaces a seed or a row without lives,
  * and between events the later timestamp wins.
@@ -37,7 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Testcontainers(disabledWithoutDocker = true)
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @Tag("integration")
-@DisplayName("StudentLivesBalanceStore on PostgreSQL with row level security (V47)")
+@DisplayName("StudentLivesBalanceStore on PostgreSQL with row level security (V49)")
 class StudentLivesBalanceStoreIntegrationTest {
 
     private static final String COURSE_A = "CURS-A";

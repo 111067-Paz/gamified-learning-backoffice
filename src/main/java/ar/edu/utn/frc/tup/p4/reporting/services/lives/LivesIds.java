@@ -9,11 +9,11 @@ import java.util.regex.Pattern;
 // Anything else (dots, slashes, spaces, invisible or non ASCII characters)
 // never reaches the read model nor the URL of T08.
 /**
- * Validation of the course and student ids of the lives (V47).
+ * Validation of the course and student ids of the lives (V49).
  */
 public final class LivesIds {
 
-    /** Letters, digits, dash and underscore, 1 to 64 characters (V47). */
+    /** Letters, digits, dash and underscore, 1 to 64 characters (V49). */
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
     /** Static helpers only: it must not be instantiated. */

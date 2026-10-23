@@ -14,7 +14,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 // SecurityContext: the seed acts as the service, not as the teacher. Its two
 // threads count in the rule of spring.datasource.hikari.maximum-pool-size.
 /**
- * Executor of the background seed of the current lives (T08, V47).
+ * Executor of the background seed of the current lives (T08, V49).
  */
 @Configuration(proxyBeanMethods = false)
 public class LivesSeedExecutorConfig {
