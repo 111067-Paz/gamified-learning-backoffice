@@ -4,15 +4,14 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
-import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
-import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
-import ar.edu.utn.frc.tup.p4.reporting.services.ExcelStreamGenerator;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
-import ar.edu.utn.frc.tup.p4.reporting.services.PdfStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriter;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -47,14 +46,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
 
-    /** Generator for RFC 4180 compliant CSV buffers. */
-    private final CsvStreamGenerator csvStreamGenerator;
-
-    /** Generator for PDF buffers. */
-    private final PdfStreamGenerator pdfStreamGenerator;
-
-    /** Generator for Excel XLSX buffers. */
-    private final ExcelStreamGenerator excelStreamGenerator;
+    /** Writer of each export format (CSV, PDF, XLSX). */
+    private final ExportFileWriters fileWriters;
 
     /** Helper formatter for report datasets into tabular rows. */
     private final ReportDatasetFormatter datasetFormatter;
@@ -70,6 +63,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     /** Destination topic of the EXPORT_READY notifications. */
     private final ExportNotificationProperties notificationProperties;
+
+    /** Reads back the filters an audit export stored. */
+    private final AuditExportFilterCodec filterCodec;
 
     /**
      * {@inheritDoc}
@@ -103,10 +99,11 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
             final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
             final List<List<String>> rows = readRows(job, generatedAt);
 
-            final byte[] fileBytes = generateFileBytes(job.getFormat(), headers, rows);
+            final ExportFileWriter writer = fileWriters.writerFor(job.getFormat());
+            final byte[] fileBytes = writer.write(ExportTable.of(headers, rows));
             final String courseLabel = job.getCourseId() != null
                     ? datasetFormatter.getCourseFileLabel(job.getCourseId()) : "";
-            final String fileName = ExportFileNames.fileName(job.getExportType(), job.getFormat(),
+            final String fileName = ExportFileNames.fileName(job.getExportType(), writer.extension(),
                     courseLabel, timestamp);
 
             // 3. Atomically persist completed status, binary content, and domain outbox event
@@ -136,16 +133,6 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         }
     }
 
-    private byte[] generateFileBytes(final ExportFormat format,
-                                     final List<String> headers,
-                                     final List<List<String>> rows) {
-        return switch (format) {
-            case CSV -> csvStreamGenerator.generateCsvBytes(headers, rows);
-            case PDF -> pdfStreamGenerator.generatePdfBytes(headers, rows);
-            case XLSX -> excelStreamGenerator.generateExcelBytes(headers, rows);
-        };
-    }
-
     // This thread has no request: the scope comes from the job, authorized
     // when it was requested. A read-only transaction gets the RLS role too, so
     // the V20 policies apply even when the application user is a superuser.
@@ -157,7 +144,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 : ReportScope.all();
         return readTx.execute(status -> {
             tenantContext.apply(scope);
-            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt);
+            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
+                    filterCodec.toFilter(job.getFilters()));
         });
     }
 

@@ -2,11 +2,14 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
+import ar.edu.utn.frc.tup.p4.administration.services.impl.AuditHistorySpecifications;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
 import java.time.ZoneOffset;
@@ -40,6 +43,10 @@ public class ParameterAuditRows {
     /** Markers the platform writes as author of its own changes, e.g. SYSTEM_ALIGN. */
     private static final Pattern SYSTEM_MARKER = Pattern.compile("SYSTEM_[A-Z0-9_]+");
 
+    /** The order of the whole history, kept when filters apply: newest first. */
+    private static final Sort NEWEST_FIRST = Sort.by(
+            Sort.Order.desc("updatedAt"), Sort.Order.asc("paramKey"), Sort.Order.desc("version"));
+
     /** History of every version of the global parameters. */
     private final GlobalParameterHistoryRepository parameterHistoryRepository;
 
@@ -58,14 +65,36 @@ public class ParameterAuditRows {
      * @return the audit rows; empty when there is no history
      */
     public List<List<String>> build() {
-        final List<GlobalParameterHistory> histories = parameterHistoryRepository
-                .findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc();
+        return build(AuditHistoryFilter.NONE);
+    }
+
+    /**
+     * Builds one row per history version that matches the filters, newest
+     * first. They are the filters of GET /audit, so the file holds the rows
+     * the audit screen shows.
+     *
+     * @param filter filters of the export; null or none reads the whole history
+     * @return the audit rows; empty when nothing matches
+     */
+    public List<List<String>> build(final AuditHistoryFilter filter) {
+        final List<GlobalParameterHistory> histories = readHistory(filter);
         final Map<String, String> authorNames = lookUpAuthorNames(histories);
         final List<List<String>> rows = new ArrayList<>(histories.size());
         for (GlobalParameterHistory h : histories) {
             rows.add(buildRow(h, authorNames));
         }
         return rows;
+    }
+
+    private List<GlobalParameterHistory> readHistory(final AuditHistoryFilter filter) {
+        if (filter == null || AuditHistoryFilter.NONE.equals(filter)) {
+            return parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc();
+        }
+        if (!filter.canMatch()) {
+            // The history holds only changes and creations.
+            return List.of();
+        }
+        return parameterHistoryRepository.findAll(AuditHistorySpecifications.of(filter), NEWEST_FIRST);
     }
 
     private List<String> buildRow(final GlobalParameterHistory h, final Map<String, String> authorNames) {

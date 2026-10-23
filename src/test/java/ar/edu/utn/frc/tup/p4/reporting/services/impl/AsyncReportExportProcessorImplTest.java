@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExcelStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.PdfStreamGenerator;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -19,6 +20,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -101,14 +105,16 @@ class AsyncReportExportProcessorImplTest {
 
         asyncProcessor = new AsyncReportExportProcessorImpl(
                 exportJobRepository,
-                csvStreamGenerator,
-                pdfStreamGenerator,
-                excelStreamGenerator,
+                new ExportFileWriters(List.of(
+                        new CsvFileWriter(csvStreamGenerator),
+                        new PdfFileWriter(pdfStreamGenerator),
+                        new ExcelFileWriter(excelStreamGenerator))),
                 datasetFormatter,
                 domainEventOutbox,
                 transactionManager,
                 tenantContext,
-                notificationProperties()
+                notificationProperties(),
+                new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule()))
         );
     }
 
@@ -138,7 +144,8 @@ class AsyncReportExportProcessorImplTest {
         // A real JPA save returns the entity; null would read as "job not found"
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h1", "h2"));
-        when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), any(OffsetDateTime.class)))
+        when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), any(OffsetDateTime.class),
+                any(AuditHistoryFilter.class)))
                 .thenReturn(List.of(List.of("v1", "v2")));
 
         byte[] fakeCsv = "h1,h2\r\nv1,v2\r\n".getBytes(StandardCharsets.UTF_8);
@@ -179,7 +186,7 @@ class AsyncReportExportProcessorImplTest {
         // A real JPA save returns the entity; null would read as "job not found"
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(any())).thenReturn(List.of("metric"));
-        when(datasetFormatter.getRows(any(), any(), any())).thenReturn(List.of(List.of("row")));
+        when(datasetFormatter.getRows(any(), any(), any(), any())).thenReturn(List.of(List.of("row")));
         when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenThrow(new RuntimeException("CSV error"));
 
         // WHEN
@@ -454,7 +461,8 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.PARAMETERS_AUDIT)).thenReturn(List.of("Col1"));
-        when(datasetFormatter.getRows(eq(ExportType.PARAMETERS_AUDIT), eq(null), any(OffsetDateTime.class)))
+        when(datasetFormatter.getRows(eq(ExportType.PARAMETERS_AUDIT), eq(null), any(OffsetDateTime.class),
+                eq(AuditHistoryFilter.NONE)))
                 .thenReturn(List.of(List.of("Val1")));
         when(pdfStreamGenerator.generatePdfBytes(anyList(), anyList())).thenReturn(fakePdf);
 
@@ -487,7 +495,8 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.STUDENTS_AT_RISK)).thenReturn(List.of("Col1"));
-        when(datasetFormatter.getRows(eq(ExportType.STUDENTS_AT_RISK), eq(COURSE_ID), any(OffsetDateTime.class)))
+        when(datasetFormatter.getRows(eq(ExportType.STUDENTS_AT_RISK), eq(COURSE_ID), any(OffsetDateTime.class),
+                any(AuditHistoryFilter.class)))
                 .thenReturn(List.of(List.of("Val1")));
         when(excelStreamGenerator.generateExcelBytes(anyList(), anyList())).thenReturn(fakeXlsx);
 

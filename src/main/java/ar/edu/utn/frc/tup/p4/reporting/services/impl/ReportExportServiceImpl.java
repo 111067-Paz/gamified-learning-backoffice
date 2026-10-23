@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import lombok.RequiredArgsConstructor;
@@ -43,15 +44,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ReportExportServiceImpl implements ReportExportService {
 
-    /** CSV Content-Type with UTF-8 character encoding. */
-    private static final String CSV_CONTENT_TYPE = "text/csv; charset=UTF-8";
-
-    /** PDF Content-Type. */
-    private static final String PDF_CONTENT_TYPE = "application/pdf";
-
-    /** XLSX Content-Type. */
-    private static final String XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
     /** Parameter name for export job identifier. */
     private static final String JOB_ID_PARAM = "jobId";
 
@@ -69,6 +61,12 @@ public class ReportExportServiceImpl implements ReportExportService {
 
     /** Caller checks: authentication, ADMIN role and job ownership. */
     private final ExportAccessGuard accessGuard;
+
+    /** Writer of each export format, which knows its Content-Type. */
+    private final ExportFileWriters fileWriters;
+
+    /** Checks the filters of an audit export and keeps them in the job. */
+    private final AuditExportFilterCodec filterCodec;
 
     /**
      * {@inheritDoc}
@@ -91,6 +89,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         final String courseId = resolveCourseId(type, request.getCourseId());
 
         validateTypeAccess(type, isAdmin, courseId);
+        filterCodec.check(type, request.getFilters());
         validateScope(isAdmin, courseId);
 
         final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId);
@@ -140,17 +139,9 @@ public class ReportExportServiceImpl implements ReportExportService {
 
         return ExportDownloadDto.builder()
                 .fileName(job.getFileName())
-                .contentType(resolveContentType(job.getFormat()))
+                .contentType(fileWriters.writerFor(job.getFormat()).contentType())
                 .content(job.getFileContent())
                 .build();
-    }
-
-    private static String resolveContentType(final ExportFormat format) {
-        return switch (format) {
-            case CSV -> CSV_CONTENT_TYPE;
-            case PDF -> PDF_CONTENT_TYPE;
-            case XLSX -> XLSX_CONTENT_TYPE;
-        };
     }
 
     private static String resolveCourseId(final ExportType type, final String requestedCourseId) {
@@ -215,6 +206,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         job.setDownloadUrl(downloadUrl);
         job.setExpiresAt(expiresAt);
         job.setCreatedAt(now);
+        job.setFilters(filterCodec.toColumn(request.getFilters()));
         return job;
     }
 
