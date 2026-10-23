@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,6 +28,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 @Tag("unit")
 @DisplayName("ParameterValueRules")
 class ParameterValueRulesTest {
+
+    @Test
+    @DisplayName("normalizes whole numeric values for dynamic integer definitions")
+    void normalize_dynamicInteger_convertsWholeDecimalToLong() {
+        // GIVEN
+        Object value = new BigDecimal("250.0");
+
+        // WHEN
+        Object normalized = ParameterValueRules.normalize("t10.limit", "INTEGER", value);
+
+        // THEN
+        assertEquals(250L, normalized);
+    }
 
     /**
      * Runs the call and asserts it fails with exactly this message.
@@ -305,7 +319,7 @@ class ParameterValueRulesTest {
         Object wholeDecimal = 5.0;
 
         // WHEN
-        Object normalized = ParameterValueRules.normalize("PAR-27", wholeDecimal);
+        Object normalized = ParameterValueRules.normalize("PAR-27", "INTEGER", wholeDecimal);
 
         // THEN
         assertEquals(5L, normalized);

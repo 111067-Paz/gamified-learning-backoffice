@@ -96,6 +96,11 @@ public class ParameterDefinition {
     @Column(name = "status", nullable = false, length = CODE_LENGTH)
     private String status;
 
+    /** Origin of this definition: DECLARED by a producer or MANUAL by an administrator. */
+    @Column(name = "origin", nullable = false, length = CODE_LENGTH)
+    @Builder.Default
+    private String origin = "MANUAL";
+
     /**
      * Creation timestamp.
      */
