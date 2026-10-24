@@ -13,9 +13,10 @@ import java.util.List;
 public interface GlobalParameterService {
 
     /**
-     * Returns the current catalog of parameters.
+     * Returns the current catalog of parameters, without PAR-26 (the storage
+     * of SYS-06), which stays available by key.
      *
-     * @return the current value and version of every parameter, never null
+     * @return the current value and version of every listed parameter, never null
      */
     List<ParameterResponseDto> findAll();
 

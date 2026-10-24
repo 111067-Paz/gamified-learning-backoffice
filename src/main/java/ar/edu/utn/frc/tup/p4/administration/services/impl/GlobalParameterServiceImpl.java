@@ -31,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -41,6 +42,14 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class GlobalParameterServiceImpl implements GlobalParameterService {
+
+    /**
+     * Parameters edited through the system settings, so the catalog does not list
+     * them twice: PAR-26 is the storage of SYS-06. They stay readable, writable and
+     * versioned by key; only the catalog listing leaves them out.
+     */
+    static final Set<String> SYSTEM_SETTING_PARAMETERS =
+            Set.of(SystemSettingServiceImpl.INSTITUTIONAL_DOMAINS_PARAMETER);
 
     /**
      * Global parameter repository.
@@ -86,14 +95,17 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     private final ParameterCapabilityRepository parameterCapabilityRepository;
 
     /**
-     * Returns the full catalog of active global parameters.
+     * Returns the catalog of active global parameters, without the ones the
+     * system settings edit ({@link #SYSTEM_SETTING_PARAMETERS}).
      *
      * @return list of DTOs with the current parameters
      */
     @Override
     @Transactional(readOnly = true)
     public List<ParameterResponseDto> findAll() {
-        List<GlobalParameter> parameters = globalParameterRepository.findAll();
+        List<GlobalParameter> parameters = globalParameterRepository.findAll().stream()
+                .filter(parameter -> !SYSTEM_SETTING_PARAMETERS.contains(parameter.getParamKey()))
+                .toList();
         // Every team polls this list: one query for the definitions and one
         // for the capabilities, instead of two per parameter.
         Map<String, ParameterDefinition> definitions = parameterDefinitionRepository.findAll().stream()

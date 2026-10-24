@@ -124,6 +124,23 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("findAll should leave out the parameters edited through the system settings")
+    void findAll_withSystemSettingParameter_omitsItAndKeepsTheRest() {
+        // GIVEN
+        GlobalParameter institutionalDomains = GlobalParameter.builder()
+                .id(UUID.randomUUID()).paramKey("PAR-26").name("Dominios").value(List.of("frc.utn.edu.ar"))
+                .version(2).updatedBy("SYSTEM_SEED").updatedAt(LocalDateTime.now()).build();
+        when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter, institutionalDomains));
+
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        assertEquals(1, result.size());
+        assertEquals("PAR-13", result.getFirst().getKey());
+    }
+
+    @Test
     @DisplayName("findAll should enrich every parameter from one read of definitions and capabilities")
     void findAll_withDeclaredDefinition_enrichesWithoutQueryingPerParameter() {
         // GIVEN

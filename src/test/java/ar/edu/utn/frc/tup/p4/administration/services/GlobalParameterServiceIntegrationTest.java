@@ -94,21 +94,40 @@ class GlobalParameterServiceIntegrationTest {
 
     /**
      * GET catalog: the seed must expose the 23 parameters of the Skill Hub alignment (V24),
-     * including the ones that were once considered external (PAR-03/06/07/12/24), plus PAR-26 (V34)
-     * and PAR-27 (V43).
+     * including the ones that were once considered external (PAR-03/06/07/12/24), plus PAR-27 (V43).
+     * PAR-26 (V34) is seeded too, but the catalog leaves it out: SYS-06 edits it.
      */
     @Test
-    @DisplayName("The seeded catalog exposes 25 parameters including the Skill Hub PARs, PAR-26 and PAR-27")
-    void findAll_seededCatalog_returnsTwentyFiveParameters() {
+    @DisplayName("The seeded catalog exposes 24 parameters and leaves out PAR-26, which SYS-06 edits")
+    void findAll_seededCatalog_returnsTwentyFourParametersWithoutPar26() {
         // GIVEN the Flyway seed ran on the PostgreSQL container
 
         // WHEN
         List<ParameterResponseDto> catalog = parameterService.findAll();
 
         // THEN
-        assertThat(catalog).hasSize(25);
+        assertThat(catalog).hasSize(24);
         assertThat(catalog).extracting(ParameterResponseDto::getKey)
-                .contains("PAR-01", "PAR-13", "PAR-03", "PAR-06", "PAR-07", "PAR-12", "PAR-24", "PAR-26", "PAR-27");
+                .contains("PAR-01", "PAR-13", "PAR-03", "PAR-06", "PAR-07", "PAR-12", "PAR-24", "PAR-27")
+                .doesNotContain("PAR-26");
+    }
+
+    /**
+     * PAR-26 is hidden from the catalog but still served by key: users-service reads it
+     * there and SYS-06 saves it through the same service.
+     */
+    @Test
+    @DisplayName("PAR-26 stays readable by key although the catalog leaves it out")
+    void findByKey_institutionalDomains_returnsSeededValue() {
+        // GIVEN the migrated seed
+
+        // WHEN
+        ParameterResponseDto result = parameterService.findByKey("PAR-26");
+
+        // THEN
+        assertThat(result.getKey()).isEqualTo("PAR-26");
+        assertThat(result.getValue()).isNotNull();
+        assertThat(result.getVersion()).isPositive();
     }
 
     /**
