@@ -71,7 +71,7 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
     private static final String TOKEN_URL = "/api/users/public/auth/token";
     private static final String CONFIG_URL = "/api/course/course-cohorts/" + COHORT + "/configuration"
             + "?organization_id=" + OrganizationContext.TUP_ORGANIZATION_ID;
-    private static final String COHORT_SCOPE = "course.cohort-configuration.read";
+    private static final String COHORT_SCOPE = "course.parameters.read";
     private static final String T02_AUDIENCE = "course-service";
     private static final String SERVICE_TOKEN = "it-service-token";
     private static final String ADMIN = "3f2c1a9e-7b4d-4e8a-9c21-5d6f0a1b2c3d";
