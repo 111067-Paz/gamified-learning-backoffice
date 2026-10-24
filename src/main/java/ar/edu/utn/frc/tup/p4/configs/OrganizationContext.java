@@ -63,16 +63,21 @@ public final class OrganizationContext {
 
     /**
      * Resolves the organization of a catalogue read; a service credential without
-     * organization (a background refresh) reads the global catalogue instead.
+     * organization (a background refresh) and a thread outside any request
+     * (a scheduled job) read the global catalogue instead.
      *
-     * @return the organization, or empty when a service reads the global catalogue
+     * @return the organization, or empty for a service or a job reading the globals
      */
     public static Optional<UUID> organizationOrGlobalForService() {
         Optional<UUID> organizationId = currentOrganizationId();
-        if (organizationId.isPresent() || isServiceRequest()) {
+        if (organizationId.isPresent() || isServiceRequest() || !isRequestThread()) {
             return organizationId;
         }
         throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
+    }
+
+    private static boolean isRequestThread() {
+        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes;
     }
 
     private static boolean isServiceRequest() {

@@ -253,6 +253,21 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("findByKey gives a scheduled job outside any request the global value")
+    void findByKey_nonRequestThread_returnsGlobalValue() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKey("PAR-13");
+
+        // THEN
+        assertEquals(3, result.getValue());
+        verify(organizationParameterRepository, never()).findByOrganizationIdAndParamKey(any(), anyString());
+    }
+
+    @Test
     @DisplayName("findAll still hides the catalogue from a person without organization")
     void findAll_personWithoutOrganization_isNotFound() {
         // GIVEN
