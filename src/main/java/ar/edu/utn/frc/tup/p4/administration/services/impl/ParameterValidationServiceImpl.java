@@ -106,7 +106,7 @@ public class ParameterValidationServiceImpl implements ParameterValidationServic
             params.put("field", first.getField());
         }
         List<Map<String, Object>> errorList = result.getErrors().stream()
-                .map(ParameterValidationServiceImpl::toErrorMap)
+                .map(err -> toErrorMap(err))
                 .toList();
 
         if (ValidationErrorCode.BUSINESS_RULE_VIOLATION.equals(first.getCode())

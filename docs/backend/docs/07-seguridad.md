@@ -1,43 +1,144 @@
 # 07 — Seguridad
 
-## Autenticación
+> Modelo real: **el Gateway autentica, el Backoffice autoriza**. El servicio no valida JWT ni
+> maneja contraseñas, 2FA ni cuentas: todo eso es del Tema 01.
 
-- Usuario + contraseña + **2FA** para los roles administrativos. El 2FA actual de T01 es **OTP por email (6 dígitos)**; están evaluando TOTP/teléfono/GitHub (sin decisión ni fecha) → el front no debe asumir cómo se ve el estado 2FA.
-- JWT en cookie httpOnly + Secure + SameSite (contrato definido por Identity/T01).
-- **Contrato T01:** el gateway valida el JWT (RS256, JWKS `/.well-known/jwks.json`, access ~10 min); el Backoffice **nunca valida firma/exp**. Claims de persona: `sub`, `roles[]`, `type:"user"`, `jti`, `sid`, `est`, `pwd`, `onb`, `iat`, `exp`. No hay claims `permissions[]` ni `courseScope`.
+## Frontera de confianza
 
-## Autorización
+```text
+Cliente → API Gateway (T01)
+            · valida firma, vigencia y exp del JWT
+            · descarta los headers de identidad que mande el cliente
+            · inyecta los headers derivados del token
+         → backoffice-service (red interna)
+            · GatewayAuthenticationFilter traduce headers a SecurityContext
+            · @PreAuthorize autoriza el caso de uso
+```
 
-- **Dos niveles:** Gateway (valida JWT y propaga contexto) + microservicio propietario (**autoriza localmente** con `@PreAuthorize` sobre el rol propagado). **No existe** endpoint REST de autorización en T01.
-- **Contexto propagado (headers, anti-spoofing):** `X-Principal-Type`, `X-User-Id`, `X-Service-Id`, `X-User-Roles`, `X-Service-Scopes`, `traceparent` (W3C), `X-Request-Id`.
-- **Roles reales:** `ADMIN` / `PROFESOR` / `ALUMNO` (+ `MS` solo service-to-service). **No existe `AUDITOR`** (lectura de auditoría = `ADMIN`). Roles propuestos por el profe: **GESTOR** y **"PROFESOR con permiso de vista"** → **a coordinar con T01** (¿rol nuevo o permiso?). El Backoffice define la **matriz de acciones por rol** en su panel.
-- El alcance `course_id` **nunca** se acepta ciegamente: se valida contra la membresía real (T02). El alcance global `ALL` se **deriva server-side** del rol `ADMIN` (no viaja en token ni headers).
+- El Backoffice **no descarga JWKS ni valida firmas**.
+- El puerto del servicio **no debe ser alcanzable desde fuera** de la red de plataforma (Docker
+  networks + ACL de Tailscale).
+- Defensa en profundidad opcional: `app.security.gateway.shared-secret`. Vacío (decisión de T01 al
+  06/10) ⇒ la confianza es el aislamiento de red; con valor, se exige el header
+  `X-Gateway-Auth` y se comparan los secretos en tiempo constante.
 
-## Vault (secretos — T01)
+## Headers de identidad
 
-- **T01 implementa y administra el Vault.** El Backoffice **solo envía los secretos** (API Keys LLM) a T01/Vault y guarda en su BD una **referencia enmascarada** (path/id). **No** se persiste la clave en la BD del Backoffice (reemplaza el diseño previo de "cifrado simétrico en BD").
-- **Pendiente:** API de envío de T01, formato de referencia, rotación (¿la hace T01?).
+| Header | Contenido | Se usa para |
+|---|---|---|
+| `X-Principal-Type` | `user` o `service` | Elegir cómo autenticar |
+| `X-User-Id` | ID del usuario | Principal y auditoría |
+| `X-User-Roles` | Roles de persona separados por coma | Autoridades `ROLE_*` |
+| `X-Service-Id` | ID del microservicio llamador | Principal del servicio |
+| `X-Service-Scopes` | Roles y scopes del servicio | `ROLE_MS` + authorities de scope |
+| `traceparent` | Traza W3C | MDC `traceparent` |
+| `X-Request-Id` | Correlación | MDC `requestId`, outbox y llamadas salientes |
 
-## Reglas de ADMIN
+`X-Request-Id` solo se acepta si cumple `[A-Za-z0-9._-]{1,64}`; si no, se descarta (no se refleja
+en logs).
 
-- Todos los ADMIN tienen los mismos permisos.
-- No auto-eliminación; baja reforzada (contraseña + 2FA + confirmación escrita) — **100% validada server-side en users-service**; el Backoffice no implementa esas validaciones.
-- **Protección del último ADMIN:** bloqueo incondicional (validado en T01); el Backoffice solo depende de la garantía, no la reimplementa.
-- **Break-glass:** recuperación server-only (CLI, secreto de instalación, cambio de contraseña forzado, auditoría, alerta). No es un endpoint HTTP.
+## Roles y autoridades
 
-## Rate limiting y 429
+Roles de persona reconocidos: **`ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`**.
 
-- Rate limiting en el **Gateway** (Bucket4j in-memory o Redis RequestRateLimiter).
-- Umbrales por endpoint/rol; foco en `/login`, `/api/auth/*`, `/api/users/audit`.
-- Respuesta 429 con `Retry-After` + **Idempotency Keys** en operaciones críticas.
+- `PROFESOR` y `ALUMNO` **no** son válidos: el contrato v3 usa `PROFESSOR` y `STUDENT`.
+- Un rol desconocido se descarta con warning y no llega al `SecurityContext`.
+- No existe el rol `AUDITOR`: la auditoría es potestad de `ADMIN`.
+- No hay sub-niveles de ADMIN.
+
+Rol de servicio: **`MS`**, que viaja **dentro de `X-Service-Scopes`** (junto con los scopes), nunca
+en `X-User-Roles`. Un token de servicio sin `MS` queda autenticado con sus scopes pero sin
+`ROLE_MS`.
+
+### Scopes aceptados
+
+| Scope | Autoridad resultante |
+|---|---|
+| `backoffice.parameters.read` | bare authority `backoffice.parameters.read` |
+| `backoffice.git.global-repository.read` | bare authority `backoffice.git.global-repository.read` |
+| `READ_PARAMS` (legacy) | `SCOPE_READ_PARAMS` |
+
+Los scopes de otros servicios que viajan en el mismo token se descartan en silencio (nivel debug):
+no son un error, simplemente no aplican acá.
+
+## Expresiones de autorización
+
+`configs.security.SecurityExpressions` centraliza las reglas:
+
+| Constante | Regla |
+|---|---|
+| `ADMIN` | `hasRole('ADMIN')` |
+| `ADMIN_OR_PROFESSOR` | `hasAnyRole('ADMIN','PROFESSOR')` |
+| `PARAMETER_READERS` | ADMIN/PROFESSOR, o `MS` con `backoffice.parameters.read` o `SCOPE_READ_PARAMS` |
+| `GIT_GLOBAL_REPOSITORY_READER` | ADMIN, o `MS` con `backoffice.git.global-repository.read` |
+
+No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega a
+`SecurityExpressions`.
+
+## Matriz de acceso
+
+| Recurso | ADMIN | PROFESSOR | MS con scope |
+|---|---|---|---|
+| Parámetros (lectura, definiciones, capabilities, defaults, validate) | ✅ | ✅ | ✅ (`parameters.read`) |
+| Parámetros (escritura, historial) | ✅ | ❌ | ❌ |
+| Definiciones de parámetros (alta) | ✅ | ❌ | ❌ |
+| System settings (lectura) | ✅ | ✅ | ✅ |
+| System settings (escritura) | ✅ | ❌ | ❌ |
+| Git global (gestión) | ✅ | ❌ | ❌ |
+| Git global (`/resolved`) | ✅ | ❌ | ✅ (`git.global-repository.read`) |
+| Auditoría | ✅ | ❌ | ❌ |
+| LLM (todo) | ✅ | ❌ | ❌ |
+| Contratos, frescura, ingesta | ✅ | ❌ | ❌ |
+| Reportes, plantillas, panel, CSAT, exportaciones | ✅ | ✅ | ❌ |
+| `GET /reports/platform` y su export | ✅ | ❌ | ❌ |
+| Alertas (consulta, notificar, manuales) | ✅ | ✅ | ❌ |
+| Umbrales de alerta | ✅ | ❌ | ❌ |
+
+## RLS para reportes
+
+- `reporting` aplica **Row Level Security** con `ENABLE` + `FORCE` en las tablas de reportes.
+- El alcance se resuelve en el servidor: ADMIN ⇒ `ALL`; PROFESSOR ⇒ los cursos donde T02 confirma
+  pertenencia docente.
+- El parámetro de sesión `app.current_course` se fija por transacción; no viaja en headers.
+- Si la verificación de pertenencia está habilitada y T02 falla, la respuesta es **403**, no una
+  lectura sin filtro.
+- La app debe usar un rol de base **sin `SUPERUSER` ni `BYPASSRLS`** (`backoffice_rls` por defecto).
 
 ## Secretos
 
-- Nunca en el repositorio; variables de entorno / secret manager.
-- Contraseñas con bcrypt; JWT firmado RS256 (claves por entorno).
+- **Nada de secretos versionados.** `application.properties` solo contiene placeholders.
+- `spring.config.import=optional:file:/run/secrets/app.env[.properties]` permite que Vault Agent
+  renderice los secretos en despliegue; en local es opcional.
+- Variables sensibles: `SPRING_DATASOURCE_PASSWORD`/`DB_PASSWORD`, `SERVICE_CLIENT_SECRET`
+  (`APP_CLIENT_SECRET`), `GATEWAY_SHARED_SECRET`, `GIT_APP_SLUG` y la clave privada de la GitHub App
+  (vive en Vault de Prácticos, no en este repo).
+- Las credenciales de proveedores LLM se envían a T07; la API local solo devuelve identificador,
+  nombre y estado. Nunca se loguea una API key ni un token.
+- El token de servicio se pide por `client_credentials` a T01
+  (`/api/users/public/auth/token`) y se cachea por scope con skew de expiración.
 
-## Qué NO exponer
+## Qué no se expone
 
-- Stack traces, secretos, SQL, prompts internos, claves API, información de otros tenants.
+- Stack traces, SQL, prompts internos, claves, tokens, contraseñas ni PII.
+- Detalles de health (`management.endpoint.health.show-details=never`).
+- El cuerpo de excepciones inesperadas se reemplaza por `INTERNAL_ERROR` genérico; el detalle queda
+  en el log del servidor.
 
-> Fuente: `backoffice_backend_requerimientos_arquitectura.md` (§18, RNF-01..03, §9).
+## Errores de seguridad
+
+- **401** `UNAUTHENTICATED`: falta identidad o es inválida.
+- **403** `FORBIDDEN`: identidad válida sin permiso.
+- Ambos se emiten como `application/problem+json` desde `ErrorApiSecurityHandler` (ocurren en la
+  cadena de filtros, antes del `DispatcherServlet`).
+
+## Rate limiting
+
+El rate limiting y el `429` con `Retry-After` son responsabilidad del **Gateway**. El Backoffice no
+implementa un limitador propio; sí usa `Idempotency-Key` para que un reintento no duplique
+operaciones.
+
+## CSRF, sesiones y CORS
+
+- `csrf` deshabilitado y sesiones `STATELESS`: no hay cookies de sesión en este servicio.
+- CORS no se configura acá: el navegador habla con el Gateway/Frontend, no directo con el
+  Backoffice.

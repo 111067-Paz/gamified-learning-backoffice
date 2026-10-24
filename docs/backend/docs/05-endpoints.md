@@ -1,98 +1,270 @@
 # 05 — Endpoints y autorización
 
-Convención REST, APIs versionadas (`/api/v1/...`), documentadas con springdoc/OpenAPI. La autorización se valida **siempre** en el microservicio (validar ≠ autorizar): el gateway (Tema 01) valida el token y propaga contexto (`X-User-Id`, `X-User-Roles`, `traceparent`, `X-Request-Id`); cada servicio autoriza **localmente** con `@PreAuthorize` sobre el rol propagado.
+> Inventario real al 23/10/2026: **25 controladores** y **65 operaciones** (cada una puede responder
+> además por sus alias legacy). La fuente siempre actualizada es `/v3/api-docs` y
+> `/swagger-ui.html`.
 
-> **Auth y gestión de cuentas ADMIN pertenecen al Tema 01** (`/api/auth/*`, `/api/admin/accounts/*`): el Backoffice los **consume** a través del gateway, no los implementa.
+## Prefijos y alias
 
-## Convención de rutas (contrato con T01)
+| Prefijo | Uso |
+|---|---|
+| `/api/backoffice/**` | Prefijo canónico (`app.api.private-path`) |
+| `/api/backoffice/public/**` | Prefijo anónimo (`app.api.public-path`) |
+| `/api/administration/parameters/**` | Alias legacy de parámetros (se mantiene mientras el front migra) |
+| `/api/reports/**` | Alias legacy de reportes |
 
-Toda API pública vive bajo `/api/{servicio}/**` (prefijo definido en el gateway; sin él → 404). Nuestros endpoints propios están bajo `/api/administration/**` o `/api/reports/**`. Los servicios de otros temas se consumen bajo su prefijo (ej. T01 = `/api/users/**`).
+El Gateway de T01 rutea `/api/backoffice/**` **sin reescribir el path**. Los alias apuntan al mismo
+controlador; no son endpoints nuevos.
 
-## Endpoints propios
+## Autenticación y autorización
 
-**Administration & Configuration** → `/api/administration/**`
+Todas las rutas privadas exigen identidad inyectada por el Gateway (`X-User-Id` y
+`X-User-Roles`, o `X-Principal-Type: service` + `X-Service-Scopes`). El servicio **no valida JWT**:
+autoriza localmente con `@PreAuthorize`.
 
-```http
-GET    /api/administration/parameters
-GET    /api/administration/parameters/{key}
-PUT    /api/administration/parameters/{key}
+| Expresión | Quién pasa |
+|---|---|
+| `ADMIN` | `hasRole('ADMIN')` |
+| `ADMIN_OR_PROFESSOR` | `hasAnyRole('ADMIN','PROFESSOR')` |
+| `PARAMETER_READERS` | ADMIN/PROFESSOR, o `MS` con `backoffice.parameters.read` (o el legacy `SCOPE_READ_PARAMS`) |
+| `GIT_GLOBAL_REPOSITORY_READER` | ADMIN, o `MS` con `backoffice.git.global-repository.read` |
+| `SETTINGS_READERS` | ADMIN/PROFESSOR, o `MS` con el scope de lectura de sistema |
 
-GET    /api/administration/model-providers
-POST   /api/administration/model-providers
-PUT    /api/administration/model-providers/{id}
-DELETE /api/administration/model-providers/{id}
+Roles reconocidos por el filtro: `ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`; `MS` solo para tokens
+de servicio. `PROFESOR` y `ALUMNO` **no** son roles válidos: el contrato es `PROFESSOR`/`STUDENT`.
 
-GET  /api/administration/model-functions
-PUT  /api/administration/model-functions/{function}
+Rutas anónimas: `/ping`, `/api/backoffice/public/**`, `/actuator/health*`,
+`/actuator/info`, `/v3/api-docs*` y `/swagger-ui*`.
 
-POST /api/administration/evaluator/activate
-GET  /api/administration/evaluator/calibration
-```
+## Resumen por grupo
 
-**Reporting & Analytics (reportes, métricas, export, alertas)** → `/api/reports/**`
+| Grupo | Base | Operaciones | Rol mínimo |
+|---|---|---:|---|
+| Parámetros | `/parameters` | 10 | Lectura: `PARAMETER_READERS`; escritura: `ADMIN` |
+| Sistema | `/system-settings` | 2 | Lectura: ADMIN/PROFESSOR/MS; escritura: `ADMIN` |
+| Git global | `/git-integrations/global-repository` | 4 + callback | `ADMIN`; resolución con scope |
+| Auditoría | `/audit` | 1 | `ADMIN` |
+| LLM | `/llm/**` | 15 | `ADMIN` |
+| Contratos y frescura | `/reports/contracts`, `/reports/health/freshness`, `/reports/ingestion/events` | 3 | `ADMIN` |
+| Reportes dinámicos | `/reports/metrics`, `/reports/run`, `/reports/templates` | 7 | `ADMIN_OR_PROFESSOR` |
+| Exportaciones | `/reports/exports` | 3 | `ADMIN_OR_PROFESSOR` |
+| Panel y KPIs | `/reports/courses/{courseId}/teacher`, `/reports/courses/{courseId}/kpis`, `/reports/platform` | 3 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
+| Exportación de KPIs | `/reports/courses/{courseId}/kpis/export`, `/reports/platform/kpis/export` | 2 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
+| Alertas | `/reports/alerts`, `/reports/alerts/manual`, `/reports/alert-thresholds` | 10 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 
-```http
-GET /api/reports/platform
-GET /api/reports/courses/{courseId}
-GET /api/reports/courses/{courseId}/metrics
-GET /api/reports/courses/{courseId}/teacher         ← panel del profesor
-GET /api/reports/courses/{courseId}/teacher/risk    ← alumno en riesgo
-GET /api/reports/export/courses/{courseId}          ← CSV/PDF
-GET /api/reports/export/platform
-GET /api/reports/alerts                             ← alertas configurables
+## Parámetros
 
-GET    /api/reports/courses/{courseId}/templates    ← plantillas de reporte dinámico (PROFESOR: propias)
-POST   /api/reports/courses/{courseId}/templates    ← guardar configuración
-PUT    /api/reports/courses/{courseId}/templates/{templateId}
-DELETE /api/reports/courses/{courseId}/templates/{templateId}
-POST   /api/reports/courses/{courseId}/reports/run  ← ejecutar reporte dinámico (config o templateId)
-```
+Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 
-## Endpoints consumidos del Tema 01
+| Método | Path | Rol | Request | Response | Éxito |
+|---|---|---|---|---|---|
+| GET | `/parameters` | `PARAMETER_READERS` | — | `List<ParameterResponseDto>` | 200 |
+| GET | `/parameters/{key}` | `PARAMETER_READERS` | `key` (ej. `PAR-13`) | `ParameterResponseDto` | 200 / 404 |
+| PUT | `/parameters/{key}` | `ADMIN` | `UpdateParameterRequestDto` + `Idempotency-Key` | `ParameterResponseDto` | 200 / 400 / 404 / 409 / 422 |
+| GET | `/parameters/{key}/history` | `ADMIN` | — | `List<ParameterHistoryResponseDto>` | 200 |
+| POST | `/parameters` | `ADMIN` | `ParameterDefinitionRequestDto` | `ParameterDefinitionResponseDto` | 201 / 400 / 409 |
+| GET | `/parameters/definitions` | `PARAMETER_READERS` | — | `List<ParameterDefinitionResponseDto>` | 200 |
+| GET | `/parameters/definitions/{key}` | `PARAMETER_READERS` | — | `ParameterDefinitionResponseDto` | 200 / 404 |
+| GET | `/parameters/capabilities?owner=T0X` | `PARAMETER_READERS` | `owner` obligatorio | `ParameterCatalogResponseDto` | 200 / 400 |
+| GET | `/parameters/course-defaults` | `PARAMETER_READERS` | — | `List<CourseParameterDefaultDto>` | 200 |
+| GET | `/parameters/course-defaults/{key}` | `PARAMETER_READERS` | — | `CourseParameterDefaultDto` | 200 / 404 |
+| POST | `/parameters/{key}/validate` | `PARAMETER_READERS` | `ValidateParameterRequestDto` (body opcional) | `ValidationResult` | 200 |
 
-```http
-GET /api/users/audit        ← contrato de lectura de auditoría (ADMIN, paginado)
-GET /api/users/audit/{id}
-GET /api/users/retention/policy          ← opcional (postergado)
-GET /api/users/retention/records         ← opcional (postergado)
-```
+**`UpdateParameterRequestDto`**: `value` (obligatorio, JSON libre) y `reason` (opcional, ≤ 500).
+**`ParameterResponseDto`**: `key`, `name`, `description`, `value`, `version`, `status`, `value_type`,
+`consumers`, `parameter_type`, `updated_at`, `owner_microservice`, `origin`, `readiness`,
+`dynamic`, `drift`.
+**`ParameterDefinitionRequestDto`**: `param_key`, `name`, `description`, `owner_microservice`
+(`T01_USERS`…`T12_BACKOFFICE`), `parameter_type` (`COURSE`/`SYSTEM`), `value_type`
+(`INTEGER`/`DECIMAL`/`BOOLEAN`/`STRING`/`OBJECT`/`ARRAY`), `validation_rules`, `default_value`.
+**`ValidationResult`**: `valid`, `errors[]` (`field`, `code`, `params`, `message`), `global_version`.
 
-## Matriz endpoint → rol → alcance (resumen)
+## Sistema
 
-| Endpoint | Roles | Alcance |
+| Método | Path | Rol | Request | Response |
+|---|---|---|---|---|
+| GET | `/system-settings` | ADMIN/PROFESSOR/MS con scope | — | `List<SystemSettingResponseDto>` (`key`, `value`, `version`) |
+| PUT | `/system-settings/{key}` | `ADMIN` | `UpdateSystemSettingRequestDto` (`value` libre) | `SystemSettingResponseDto` |
+
+`SYS-07` acepta `null` para borrar el logo; el resto valida contra `SystemSettingRules`.
+
+## Git global
+
+| Método | Path | Rol | Request | Response | Éxito |
+|---|---|---|---|---|---|
+| POST | `/git-integrations/global-repository/installations` | `ADMIN` | `StartInstallationRequestDto` (`organization`) | `StartInstallationResponseDto` (`authorization_url`, `expires_at`) | 201 |
+| GET | `/git-integrations/global-repository` | `ADMIN` | — | `GitIntegrationResponseDto` | 200 / 404 |
+| PUT | `/git-integrations/global-repository` | `ADMIN` | `UpdateGitIntegrationRequestDto` (`enabled`) + `Idempotency-Key` | `GitIntegrationResponseDto` | 200 / 409 |
+| GET | `/git-integrations/global-repository/resolved` | `GIT_GLOBAL_REPOSITORY_READER` | — | `ResolvedGitIntegrationDto` | 200 / 404 |
+| GET | `/api/backoffice/public/git-integrations/github/callback` | público | `installation_id`, `setup_action`, `state` | redirect `302` a `frontend-return-url`, o `200` | 302 / 200 / 400 |
+
+## Auditoría
+
+| Método | Path | Rol | Query | Response |
+|---|---|---|---|---|
+| GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible), `from`, `to`, `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`) |
+
+Cada `AuditEntryDto`: `event_id`, `event_type`, `occurred_at`, `correlation_id`, `actor_id`, `role`,
+`source`, `payload`, `entity_type`, `entity_key`, `summary_label`, `old_value`, `new_value`.
+
+## Gobernanza LLM
+
+Base: `/api/backoffice/llm`, todo `ADMIN`.
+
+### Proveedores y credenciales
+
+| Método | Path | Request | Response | Éxito |
+|---|---|---|---|---|
+| GET | `/llm/providers` | — | `List<ProviderSummaryDto>` | 200 |
+| GET | `/llm/provider-credentials` | — | `List<ProviderCredentialSummaryDto>` | 200 |
+| POST | `/llm/provider-credentials` | `CreateProviderCredentialRequestDto` (`provider_key`, `display_name`, `configuration`, `secrets`) | `ProviderCredentialSummaryDto` + `Location` | 201 |
+| DELETE | `/llm/provider-credentials/{credentialId}` | — | — | 204 |
+| POST | `/llm/provider-credentials/{credentialId}/discover-models` | — | `List<DiscoveredModelDto>` | 200 |
+| POST | `/llm/provider-credentials/{credentialId}/test-model` | `TestModelRequestDto` (`model_id`, `slot`) | `TestModelResponseDto` | 200 |
+
+### Modelos
+
+| Método | Path | Request | Response | Éxito |
+|---|---|---|---|---|
+| GET | `/llm/models` | — | `List<LlmModelDto>` | 200 |
+| GET | `/llm/models/active` | — | `LlmModelDto` | 200 / 204 |
+| POST | `/llm/models` | `DeployModelRequestDto` (`credential_id`, `model_name`, `model_version`, `function`, `temperature`, `max_tokens`) | `LlmModelDto` | 201 |
+| POST | `/llm/models/{id}/activate` | — | `LlmModelDto` | 200 |
+| DELETE | `/llm/models/{id}` | — | — | 204 |
+| GET | `/llm/models/active/calibration` | — | `ActiveModelCalibrationDto` (`model_id`, `run`, `tolerance`) | 200 / 204 |
+
+`LlmFunction`: `TUTOR`, `EVALUATOR`, `GENERATOR`, `MODERATOR`.
+`LlmModelStatus`: `PENDING_REVIEW`, `APPROVED`, `REJECTED`, `ACTIVE`, `RESERVE`, `RETIRED`.
+
+### Golden set y calibración (fachada T07)
+
+| Método | Path | Request | Response | Éxito |
+|---|---|---|---|---|
+| GET | `/llm/golden-set/profile` | — | objeto de T07 | 200 / 204 |
+| GET | `/llm/golden-set/runs` | — | `List<objeto>` de T07 | 200 |
+| POST | `/llm/golden-set/runs` | `Idempotency-Key` opcional | objeto de T07 | 202 |
+| GET | `/llm/golden-set/runs/{runId}` | `runId` UUID | objeto de T07 | 200 / 404 |
+
+Los cuerpos se retransmiten tal como los devuelve T07: sus claves **no** se normalizan a
+`snake_case` porque no hay DTO local.
+
+## Contratos, frescura e ingesta
+
+| Método | Path | Rol | Query | Response |
+|---|---|---|---|---|
+| GET | `/reports/contracts` | `ADMIN` | — | `List<ReadContractResponseDto>` |
+| GET | `/reports/health/freshness` | `ADMIN` | — | `List<SourceIngestionStatsDto>` |
+| GET | `/reports/ingestion/events` | `ADMIN` | `sourceTeam`, `limit` (1..200, 50) | `List<IngestedEventDto>` |
+
+`SourceIngestionStatsDto`: `source_team`, `last_event_at`, `events_processed`,
+`duplicates_discarded`, `dead_lettered`, `stale`, `minutes_since_last_event`,
+`threshold_minutes`, `events_last_hour`, `error_ratio`, `health_status`
+(`HEALTHY`/`DEGRADED`/`STALE`).
+
+`ReadContractResponseDto`: `source_team`, `source_name`, `topic`, `mechanism`, `event_types`,
+`contract_status`, `contract_version`, `freshness`, `last_event_at`, `events_processed`,
+`duplicates_discarded`, `dead_lettered`, `minutes_since_last_event`, `threshold_minutes`.
+
+## Reportes dinámicos
+
+| Método | Path | Rol | Request | Response | Éxito |
+|---|---|---|---|---|---|
+| GET | `/reports/metrics` | `ADMIN_OR_PROFESSOR` | — | `List<ReportMetricInfoDto>` | 200 |
+| POST | `/reports/run` | `ADMIN_OR_PROFESSOR` | `ReportRunRequestDto` | `ReportRunResponseDto` | 200 / 400 |
+| GET | `/reports/templates` | `ADMIN_OR_PROFESSOR` | — | `List<ReportTemplateDto>` | 200 |
+| POST | `/reports/templates` | `ADMIN_OR_PROFESSOR` | `ReportTemplateDto` | `ReportTemplateDto` + `Location` | 201 |
+| PUT | `/reports/templates/{id}` | `ADMIN_OR_PROFESSOR` | `ReportTemplateDto` | `ReportTemplateDto` | 200 |
+| DELETE | `/reports/templates/{id}` | `ADMIN_OR_PROFESSOR` | — | — | 204 |
+| PATCH | `/reports/templates/{id}/favorite` | `ADMIN_OR_PROFESSOR` | `ReportTemplateFavoriteRequestDto` (`favorite`) | `ReportTemplateDto` | 200 |
+
+**`ReportRunRequestDto`**: `template_id`, `config` (`ReportConfigDto`), `page` (≥ 0), `size` (1..100,
+50).
+**`ReportConfigDto`**: `course_id`, `metrics[]`, `group_by[]`, `risk_levels[]`, `from`, `to`.
+**`ReportRunResponseDto`**: `metrics`, `group_by`, `rows[]`, `unavailable_metrics`, `page`, `size`,
+`total_elements`, `freshness`.
+
+Catálogo cerrado de métricas: `ACTIVE_STUDENTS`, `WEEKLY_ACTIVITY`, `RESOLUTION_PACE`,
+`APPROVAL_RATE`, `FAILURE_RATE`, `AVG_RESOLUTION_TIME`, `AI_TUTOR_USAGE`, `XP_EARNED`,
+`RISK_DISTRIBUTION`, `CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
+`SURVEY_ABSTENTIONS`, `PROMOTION_RATE`, `DROPOUT_RATE`, `LATE_SUBMISSIONS`.
+Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDED`.
+
+## Exportaciones
+
+| Método | Path | Rol | Request | Response | Éxito |
+|---|---|---|---|---|---|
+| POST | `/reports/exports` | `ADMIN_OR_PROFESSOR` | `ExportRequestDto` | `ExportJobResponseDto` | 202 |
+| GET | `/reports/exports/{id}` | `ADMIN_OR_PROFESSOR` | — | `ExportJobResponseDto` | 200 / 404 |
+| GET | `/reports/exports/{id}/download` | `ADMIN_OR_PROFESSOR` | — | bytes + `Content-Disposition` | 200 / 404 / 409 / 410 |
+
+**`ExportRequestDto`**: `export_type`, `format`, `course_id`, `filters` (`AuditExportFiltersDto`).
+**`ExportType`**: `COHORT_SUMMARY`, `TEACHER_PANEL`, `DYNAMIC_METRICS`, `PARAMETERS_AUDIT`,
+`AI_CONSUMPTION_METRICS`, `STUDENTS_AT_RISK`.
+**`ExportFormat`**: `CSV`, `PDF`, `XLSX`.
+**`ExportStatus`**: `PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`, `EXPIRED`.
+
+## Panel y KPIs
+
+| Método | Path | Rol | Query | Response |
+|---|---|---|---|---|
+| GET | `/reports/courses/{courseId}/teacher` | `ADMIN_OR_PROFESSOR` | — | `TeacherPanelResponseDto` |
+| GET | `/reports/courses/{courseId}/kpis` | `ADMIN_OR_PROFESSOR` | — | `CsatKpiDto` |
+| GET | `/reports/platform` | `ADMIN` | — | `List<CsatKpiDto>` |
+| GET | `/reports/courses/{courseId}/kpis/export` | `ADMIN_OR_PROFESSOR` | `format` (`csv` por defecto, `pdf`, `xlsx`) | archivo |
+| GET | `/reports/platform/kpis/export` | `ADMIN` | `format` | archivo |
+
+`TeacherPanelResponseDto`: `course_id`, `students[]`, `risk_distribution`, `course_approval_rate`,
+`freshness`, `lives_config` (`initial_lives`, `max_lives`, `source`).
+`CsatKpiDto`: `course_id`, `distribution`, `responses`, `abstentions`, `satisfied_pct`,
+`detractor_pct`, `insufficient_sample`, `available_after_course_close`, `freshness`.
+
+## Alertas
+
+| Método | Path | Rol | Request / Query | Response | Éxito |
+|---|---|---|---|---|---|
+| GET | `/reports/alerts` | `ADMIN_OR_PROFESSOR` | `status` (`ACTIVE`/`RESOLVED`), `courseId` | `List<AlertResponseDto>` | 200 |
+| POST | `/reports/alerts/evaluate` | `ADMIN` | — | `List<AlertResponseDto>` | 200 |
+| POST | `/reports/alerts/{id}/resolve` | `ADMIN` | — | `AlertResponseDto` | 200 |
+| POST | `/reports/alerts/{id}/notify` | `ADMIN_OR_PROFESSOR` | `AlertNotificationRequestDto` (`student_ids[]`, `reason` ≤ 450) | `AlertResponseDto` | 200 |
+| POST | `/reports/alerts/manual` | `ADMIN_OR_PROFESSOR` | `ManualAlertRequestDto` + `Idempotency-Key` | `ManualAlertResponseDto` | 201 (200 si replay) |
+| GET | `/reports/alerts/manual` | `ADMIN_OR_PROFESSOR` | `courseId` | `List<ManualAlertResponseDto>` | 200 |
+| POST | `/reports/alert-thresholds` | `ADMIN` | `AlertThresholdRequestDto` | `AlertThresholdResponseDto` | 201 |
+| GET | `/reports/alert-thresholds` | `ADMIN` | `courseId` | `List<AlertThresholdResponseDto>` | 200 |
+| GET | `/reports/alert-thresholds/{id}` | `ADMIN` | — | `AlertThresholdResponseDto` | 200 / 404 |
+| PUT | `/reports/alert-thresholds/{id}` | `ADMIN` | `AlertThresholdRequestDto` | `AlertThresholdResponseDto` | 200 |
+| DELETE | `/reports/alert-thresholds/{id}` | `ADMIN` | — | — | 204 |
+
+**`AlertThresholdRequestDto`**: `indicator`, `course_id` (null = global), `min_value`, `max_value`,
+`enabled`, `duration_minutes`.
+**`AlertIndicator`**: `FAILURE_RATE`, `INACTIVITY_DAYS`, `HIGH_RISK_STUDENTS_RATE`, `DROPOUT_RATE`,
+`CSAT_SATISFACTION`, `CSAT_DETRACTORS`.
+**`ManualAlertRequestDto`**: `course_id`, `title` (≤ 120), `message` (≤ 450), `recipients`
+(`ALL_COURSE`/`SELECTED`), `student_ids[]` (solo con `SELECTED`).
+
+## Headers relevantes
+
+| Header | Cuándo | Quién lo manda |
 |---|---|---|
-| `/api/auth/*`, `/api/admin/accounts*` | Tema 01 | consumidos, no implementados |
-| `/api/administration/parameters` GET | ADMIN, PROFESOR | PROFESOR: solo lectura |
-| `/api/administration/parameters/{key}` PUT | ADMIN | exclusivo ADMIN |
-| `/api/administration/model-providers*` | ADMIN | exclusivo ADMIN (RF-IA-35) |
-| `/api/administration/model-functions*` | ADMIN | exclusivo ADMIN |
-| `/api/administration/evaluator/*` | ADMIN | exclusivo ADMIN |
-| `/api/users/audit` | ADMIN | global (lectura T01) |
-| `/api/reports/platform` | ADMIN | global (alcance `ALL` server-side) |
-| `/api/reports/courses/{courseId}*` | ADMIN, PROFESOR | PROFESOR: solo su cohorte (matrícula T02) |
-| `/api/reports/courses/{courseId}/teacher*` | PROFESOR, ADMIN | **sin comparación entre docentes** |
-| `/api/reports/export/*` | ADMIN / PROFESOR | según recurso |
-| `/api/reports/alerts` | ADMIN, PROFESOR | según recurso |
+| `Idempotency-Key` | `PUT /parameters/{key}`, `PUT /git-integrations/...`, `POST /alerts/manual`, `POST /llm/golden-set/runs` (opcional) | Cliente |
+| `X-User-Id` | Todas las rutas privadas | Gateway (el servicio lo lee para auditoría) |
+| `traceparent`, `X-Request-Id` | Todas | Gateway |
 
-> **Roles reales (contrato T01):** `ADMIN`, `PROFESOR`, `ALUMNO` (+ `MS` solo service-to-service). **No existe `AUDITOR`**: la lectura de auditoría es `ADMIN`.
+## Contrato de error
 
-## Manejo de errores
+Formato único `application/problem+json` (RFC 9457) con `type`, `title`, `status`, `detail`,
+`instance`, `code`, `params`, `errors[]`, `timestamp`, `error` y `message`.
 
-Formato uniforme:
+Códigos HTTP usados: `400`, `401`, `403`, `404`, `405`, `406`, `409`, `410`, `413`, `415`, `422`,
+`429`, `500`, `502`, `503`, `504`.
 
-```json
-{ "code": "PARAMETER_FORBIDDEN_FOR_ROLE", "message": "...", "requestId": "..." }
-```
+Los códigos de dominio (`code`) salen de `BackofficeErrorCode`:
+`BACKOFFICE_PARAMETER_NOT_FOUND`, `BACKOFFICE_PARAMETER_VALUE_OUT_OF_RANGE`,
+`BACKOFFICE_ALERT_THRESHOLD_DUPLICATE`, `BACKOFFICE_EXPORT_EXPIRED`, `CAPABILITY_MISMATCH`, etc.
+El catálogo completo está en
+`src/main/java/ar/edu/utn/frc/tup/p4/common/exceptions/BackofficeErrorCode.java`.
 
-| Código HTTP | Uso |
-|---|---:|
-| 200/201/204 | Éxito |
-| 400 / 401 / 403 / 404 | Datos / auth / permisos / no existe |
-| 409 | Regla de negocio |
-| **429** | **Rate limiting (con `Retry-After`)** |
-| 422 | Validación semántica |
-| 500 / 503 | Error / dependencia no disponible |
+## OpenAPI
 
-Códigos de negocio destacados: `PARAMETER_FORBIDDEN_FOR_ROLE`, `MODEL_PROVIDER_FORBIDDEN_FOR_ROLE`, `MODEL_EVALUATOR_CALIBRATION_REQUIRED`, `COURSE_NOT_ACCESSIBLE` (cross-team), `REPORT_ANONYMITY_VIOLATION`, `RATE_LIMIT_EXCEEDED`.
-
-> Fuente: `backoffice_backend_requerimientos_arquitectura.md` (§28-§29).
+- UI: `/swagger-ui.html`
+- JSON: `/v3/api-docs`
+- Escaneo: `ar.edu.utn.frc.tup.p4`; actuator oculto; sin server por defecto en prod.

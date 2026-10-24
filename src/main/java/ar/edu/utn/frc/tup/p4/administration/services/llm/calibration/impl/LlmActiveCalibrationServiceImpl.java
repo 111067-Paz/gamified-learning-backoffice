@@ -57,7 +57,7 @@ public class LlmActiveCalibrationServiceImpl implements LlmActiveCalibrationServ
     @Override
     public Optional<ActiveModelCalibrationDto> getActiveModelCalibration() {
         // No active model is a valid state: neither runs nor PAR-14 are read.
-        return client.findActiveEvaluatorModel().map(this::calibrationOf);
+        return client.findActiveEvaluatorModel().map(active -> calibrationOf(active));
     }
 
     /**
