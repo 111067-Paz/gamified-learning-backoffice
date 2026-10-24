@@ -8,6 +8,7 @@ import org.junit.jupiter.api.function.Executable;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * courses the breakdown shows, so subtracting them reveals nothing, and the
  * breakdown is never ordered by a metric (no ranking).
  */
+@Tag("unit")
 class PlatformCsatAggregatorTest {
 
     /** PAR-18 value used by the BDD scenarios of HU13. */
