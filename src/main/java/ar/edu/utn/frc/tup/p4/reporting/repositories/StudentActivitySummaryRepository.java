@@ -5,8 +5,10 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.entities.StudentActivitySummary;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -76,4 +78,50 @@ public interface StudentActivitySummaryRepository extends JpaRepository<StudentA
      */
     @Query("select distinct e.organizationId from StudentActivitySummary e where e.courseId = :courseId")
     List<UUID> findDistinctOrganizationIdsByCourseId(String courseId);
+
+    // The four aggregates below feed the platform overview (B3): they read
+    // only the rows the RLS scope of the transaction lets through.
+    /**
+     * Enrollments per risk level.
+     *
+     * @return one row per level with enrollments, empty when none
+     */
+    @Query("""
+            select e.riskLevel as riskLevel, count(e) as enrollments
+            from StudentActivitySummary e
+            group by e.riskLevel
+            """)
+    List<RiskLevelCount> countEnrollmentsByRiskLevel();
+
+    /**
+     * Distinct students with at least one enrollment.
+     *
+     * @return the number of students
+     */
+    @Query("select count(distinct e.studentId) from StudentActivitySummary e")
+    long countDistinctStudents();
+
+    /**
+     * Distinct students whose last activity is at or after an instant.
+     *
+     * @param since start of the window, inclusive
+     * @return the number of students active in the window
+     */
+    @Query("""
+            select count(distinct e.studentId)
+            from StudentActivitySummary e
+            where e.lastActivityAt >= :since
+            """)
+    long countDistinctStudentsActiveSince(@Param("since") OffsetDateTime since);
+
+    /**
+     * Challenges passed and failed over every enrollment.
+     *
+     * @return the totals, null inside when there are no enrollments
+     */
+    @Query("""
+            select sum(e.challengesPassed) as passed, sum(e.challengesFailed) as failed
+            from StudentActivitySummary e
+            """)
+    ChallengeOutcomeTotals sumChallengeOutcomes();
 }

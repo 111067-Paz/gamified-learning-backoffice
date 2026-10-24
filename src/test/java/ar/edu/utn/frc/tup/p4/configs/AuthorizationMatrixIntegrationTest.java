@@ -20,10 +20,12 @@ import ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic.ReportMetricControlle
 import ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic.ReportTemplateController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiExportController;
+import ar.edu.utn.frc.tup.p4.reporting.controllers.overview.PlatformOverviewController;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiExportService;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
+import ar.edu.utn.frc.tup.p4.reporting.services.PlatformOverviewService;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportMetricCatalogService;
@@ -140,6 +142,9 @@ class AuthorizationMatrixIntegrationTest {
                 200, 403, 200, 403, 403, 403, 403, 401),
         REPORTS_PLATFORM_KPIS(HttpMethod.GET, CsatKpiController.class, "/platform", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
+        // Platform overview (B3): the same door as the platform KPIs, ADMIN only.
+        REPORTS_PLATFORM_OVERVIEW(HttpMethod.GET, PlatformOverviewController.class, "/platform/overview", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
         // KPI downloads (HU22): the same doors as the JSON views above.
         REPORTS_COURSE_KPIS_EXPORT(HttpMethod.GET, CsatKpiExportController.class, "/courses/C-1/kpis/export",
                 null, 200, 403, 200, 403, 403, 403, 403, 401),
@@ -248,6 +253,9 @@ class AuthorizationMatrixIntegrationTest {
 
     @MockitoBean
     private CsatKpiExportService csatKpiExportService;
+
+    @MockitoBean
+    private PlatformOverviewService platformOverviewService;
 
     @MockitoBean
     private ReportMetricCatalogService reportMetricCatalogService;

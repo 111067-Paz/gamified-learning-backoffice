@@ -26,6 +26,7 @@ import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -104,7 +105,8 @@ class TeacherPanelAccessIntegrationTest {
         mockMvc.perform(panelAs("c0c5941e-b886-5f54-944d-cad965f6909f", "ADMIN", COURSE))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.course_id").value(COURSE));
-        verify(tenantContext).apply(ReportScope.forCourse(COURSE, OrganizationContext.TUP_ORGANIZATION_ID));
+        // At least once: the report applies it, and so does the lives read when the course has students.
+        verify(tenantContext, atLeastOnce()).apply(ReportScope.forCourse(COURSE, OrganizationContext.TUP_ORGANIZATION_ID));
     }
 
     @Test
@@ -117,7 +119,7 @@ class TeacherPanelAccessIntegrationTest {
         // WHEN / THEN
         mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE))
                 .andExpect(status().isOk());
-        verify(tenantContext).apply(ReportScope.forCourse(COURSE, OrganizationContext.TUP_ORGANIZATION_ID));
+        verify(tenantContext, atLeastOnce()).apply(ReportScope.forCourse(COURSE, OrganizationContext.TUP_ORGANIZATION_ID));
     }
 
     @Test

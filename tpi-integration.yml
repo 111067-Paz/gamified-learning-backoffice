@@ -8,3 +8,4 @@ backoffice-service:
   - llm.institutional-calibration.manage
   - course.teaching-membership.read
   - course.parameters.read
+  - accounting.account.read
