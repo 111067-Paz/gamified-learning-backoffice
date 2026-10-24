@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import ar.edu.utn.frc.tup.p4.reporting.configs.LivesSeedExecutorConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -118,7 +119,7 @@ class SchedulingConfigTest {
     }
 
     @Test
-    @DisplayName("Connections: scheduled tasks + export workers + Kafka listeners + 10 for HTTP, same in prod")
+    @DisplayName("Connections: scheduled tasks + export and lives seed workers + Kafka listeners + 10 for HTTP, same in prod")
     void connectionPool_productionDefaults_leavesTenConnectionsForRequests() throws IOException {
         // GIVEN
         String basePool = property(basePropertiesFile(), CONNECTION_POOL_SIZE);
@@ -126,8 +127,8 @@ class SchedulingConfigTest {
         BackgroundUsers background = backgroundUsers();
 
         // WHEN
-        int needed = background.scheduledTasks() + exportWorkers() + background.listenerThreads()
-                + HTTP_CONNECTION_MARGIN;
+        int needed = background.scheduledTasks() + exportWorkers() + livesSeedWorkers()
+                + background.listenerThreads() + HTTP_CONNECTION_MARGIN;
 
         // THEN
         assertThat(prodPool).isEqualTo(basePool);
@@ -178,6 +179,11 @@ class SchedulingConfigTest {
         } finally {
             executor.shutdown();
         }
+    }
+
+    // The bean is built but not initialized: no thread is started.
+    private static int livesSeedWorkers() {
+        return new LivesSeedExecutorConfig().livesSeedTaskExecutor().getMaxPoolSize();
     }
 
     // The value a ${VARIABLE:default} placeholder takes without the variable.
