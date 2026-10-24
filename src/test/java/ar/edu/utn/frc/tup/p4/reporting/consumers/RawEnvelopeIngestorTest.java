@@ -251,7 +251,7 @@ class RawEnvelopeIngestorTest {
     @DisplayName("A new event of a projected type is projected and recorded as processed")
     void ingest_projectedTypeUsable_projectsAndRecordsProcessed() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         when(projection.handles("BALANCE_CHANGED")).thenReturn(true);
         when(projection.isUsable(any())).thenReturn(true);
 
@@ -286,7 +286,7 @@ class RawEnvelopeIngestorTest {
     @DisplayName("A type the projection does not read is stored raw without projecting it")
     void ingest_typeNotProjected_recordsProcessedWithoutProjecting() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         when(projection.handles("BALANCE_CHANGED")).thenReturn(false);
 
         // WHEN
@@ -302,7 +302,7 @@ class RawEnvelopeIngestorTest {
     @DisplayName("A duplicate of a projected type is never projected twice")
     void ingest_projectedTypeDuplicate_isNotProjected() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(false);
         when(projection.handles("BALANCE_CHANGED")).thenReturn(true);
         when(projection.isUsable(any())).thenReturn(true);
 
