@@ -81,6 +81,20 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
     List<Alert> findByThresholdIdAndStatus(UUID thresholdId, AlertStatus status);
 
     /**
+     * Alerts of one status per indicator, for the platform overview (B3).
+     *
+     * @param status alert status
+     * @return one row per indicator with alerts, empty when none
+     */
+    @Query("""
+            select a.indicator as indicator, count(a) as alerts
+            from Alert a
+            where a.status = :status
+            group by a.indicator
+            """)
+    List<AlertIndicatorCount> countByIndicatorWithStatus(@Param("status") AlertStatus status);
+
+    /**
      * Atomically marks an active, not yet notified alert as notified (S3-28).
      *
      * @param id alert identifier
