@@ -192,8 +192,11 @@ class SurveySummaryClosedParserTest {
                 + "}";
         JsonNode payload = OBJECT_MAPPER.readTree(json);
 
-        // WHEN / THEN
-        assertThat(parser.parse(payload)).isEmpty();
+        // WHEN
+        Optional<SurveySummaryClosed> parsed = parser.parse(payload);
+
+        // THEN
+        assertThat(parsed).isEmpty();
     }
 
     @Test
@@ -208,14 +211,25 @@ class SurveySummaryClosedParserTest {
                 + "}";
         JsonNode payload = OBJECT_MAPPER.readTree(json);
 
-        // WHEN / THEN
-        assertThat(parser.parse(payload)).isEmpty();
+        // WHEN
+        Optional<SurveySummaryClosed> parsed = parser.parse(payload);
+
+        // THEN
+        assertThat(parsed).isEmpty();
     }
 
     @Test
     @DisplayName("Null or null-node payload returns empty")
     void parse_nullPayload_returnsEmpty() {
-        assertThat(parser.parse(null)).isEmpty();
-        assertThat(parser.parse(OBJECT_MAPPER.nullNode())).isEmpty();
+        // GIVEN
+        JsonNode nullNode = OBJECT_MAPPER.nullNode();
+
+        // WHEN
+        Optional<SurveySummaryClosed> fromNull = parser.parse(null);
+        Optional<SurveySummaryClosed> fromNullNode = parser.parse(nullNode);
+
+        // THEN
+        assertThat(fromNull).isEmpty();
+        assertThat(fromNullNode).isEmpty();
     }
 }

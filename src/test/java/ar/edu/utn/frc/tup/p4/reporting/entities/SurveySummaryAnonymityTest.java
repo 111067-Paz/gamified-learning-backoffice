@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.entities;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
+import jakarta.persistence.Id;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
@@ -20,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * not even the moment of the last update, because comparing two readings would
  * rebuild the precise timestamp of an answer.
  */
+@Tag("unit")
 @Tag("anonymity")
 class SurveySummaryAnonymityTest {
 
@@ -104,7 +106,7 @@ class SurveySummaryAnonymityTest {
 
         // WHEN
         List<String> idFields = Arrays.stream(declared)
-                .filter(field -> field.isAnnotationPresent(jakarta.persistence.Id.class))
+                .filter(field -> field.isAnnotationPresent(Id.class))
                 .map(Field::getName)
                 .toList();
 

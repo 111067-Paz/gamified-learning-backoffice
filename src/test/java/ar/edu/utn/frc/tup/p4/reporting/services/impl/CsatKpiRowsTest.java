@@ -238,8 +238,16 @@ class CsatKpiRowsTest {
     @Test
     @DisplayName("stateOf reads an available status without a satisfaction share as available, not as no data")
     void stateOf_availableStatusWithoutSatisfaction_isAvailable() {
-        // GIVEN / WHEN / THEN
-        assertEquals("Disponible", CsatKpiRows.stateOf(CsatKpiDto.builder().status("AVAILABLE").build()));
-        assertEquals("Sin datos", CsatKpiRows.stateOf(CsatKpiDto.builder().status("NO_DATA").build()));
+        // GIVEN
+        CsatKpiDto availableKpi = CsatKpiDto.builder().status("AVAILABLE").build();
+        CsatKpiDto noDataKpi = CsatKpiDto.builder().status("NO_DATA").build();
+
+        // WHEN
+        String availableState = CsatKpiRows.stateOf(availableKpi);
+        String noDataState = CsatKpiRows.stateOf(noDataKpi);
+
+        // THEN
+        assertEquals("Disponible", availableState);
+        assertEquals("Sin datos", noDataState);
     }
 }

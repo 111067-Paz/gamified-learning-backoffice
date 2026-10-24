@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.kpi;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -257,7 +258,6 @@ class PlatformCsatAggregatorTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Tag("kpi")
     @DisplayName("A closed course with NPS and no CSAT answers does not break the platform view")
     void aggregate_courseWithNpsOnly_isAvailableAndConsolidates() {
         // GIVEN: C-1 had no CSAT scale (every star is zero) but 31 people submitted
@@ -279,7 +279,6 @@ class PlatformCsatAggregatorTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Tag("kpi")
     @DisplayName("R4 / A5: Consolidated sums NPS and participation only from visible courses")
     void aggregate_visibleAndHiddenCourses_consolidatesOnlyVisible() {
         // GIVEN: C-1 is visible (closed, 20 submissions >= 5); C-2 is hidden (closed, but only 3 submissions < 5)
@@ -307,12 +306,12 @@ class PlatformCsatAggregatorTest {
         assertEquals(2, consolidated.abstentions());
 
         // Participation in consolidated matches C-1 only
-        org.junit.jupiter.api.Assertions.assertNotNull(consolidated.participation());
+        assertNotNull(consolidated.participation());
         assertEquals(40, consolidated.participation().eligible());
         assertEquals(20, consolidated.participation().submissions());
 
         // NPS in consolidated matches C-1 only
-        org.junit.jupiter.api.Assertions.assertNotNull(consolidated.nps());
+        assertNotNull(consolidated.nps());
         assertEquals(20, consolidated.nps().responses());
         assertEquals("40.0", consolidated.nps().score().toPlainString());
     }

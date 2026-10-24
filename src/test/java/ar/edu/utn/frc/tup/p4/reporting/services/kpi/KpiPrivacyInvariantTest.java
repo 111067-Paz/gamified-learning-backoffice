@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * KPI types can only carry aggregates. If someone later adds an author, a
  * teacher or a precise timestamp to them, this test fails.
  */
+@Tag("unit")
 @Tag("anonymity")
 class KpiPrivacyInvariantTest {
 

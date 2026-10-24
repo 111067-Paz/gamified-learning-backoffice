@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.kpi;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -13,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@Tag("unit")
 /**
  * Specification of the CSAT KPIs of HU13. The same rules apply to every role
  * (RF-ENC-13, CA2): a course shows its values only with the PAR-18 minimum
@@ -336,7 +338,6 @@ class CsatKpiCalculatorTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Tag("kpi")
     @DisplayName("R3 / A2: With 3 submissions (people) and 9 answers, PAR-18 = 5 hides values due to insufficient sample")
     void calculate_threeSubmissionsNineResponses_isInsufficientSample() {
         // GIVEN: 3 people answered 3 questions each = 9 responses, but submissions = 3 (< PAR-18 = 5)
@@ -357,7 +358,6 @@ class CsatKpiCalculatorTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Tag("kpi")
     @DisplayName("R3 / A4: With 20 submissions and closed survey, status is AVAILABLE and participation/NPS are calculated")
     void calculate_twentySubmissionsClosed_isAvailableWithParticipationAndNps() {
         // GIVEN: 40 eligible, 20 submissions, closed survey
@@ -395,7 +395,6 @@ class CsatKpiCalculatorTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Tag("kpi")
     @DisplayName("A closed survey with NPS and no CSAT answers is AVAILABLE: no CSAT shares, and no division by zero")
     void calculate_closedSurveyWithoutStarAnswers_isAvailableWithoutCsatShares() {
         // GIVEN: 31 people submitted, but the template had no UTN scale, so every star count is zero
@@ -419,7 +418,6 @@ class CsatKpiCalculatorTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Tag("kpi")
     @DisplayName("A closed survey where everyone abstained keeps the abstentions and shows no CSAT shares")
     void calculate_closedSurveyOnlyAbstentions_keepsTheAbstentionsWithoutShares() {
         // GIVEN: 6 people submitted and all of them abstained
@@ -437,7 +435,6 @@ class CsatKpiCalculatorTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Tag("kpi")
     @DisplayName("Without NPS block, nps is null even when status is AVAILABLE")
     void calculate_withoutNpsBlock_npsIsNullWhenAvailable() {
         // GIVEN

@@ -33,6 +33,9 @@ public class CsatKpiMapper {
      * @return the DTO
      */
     public CsatKpiDto toDto(String courseId, CsatKpiResult result, DataFreshnessDto freshness) {
+        if (result == null) {
+            return null;
+        }
         ParticipationKpiDto participationDto = toParticipationDto(result.participation());
         NpsKpiDto npsDto = toNpsDto(result.nps());
         CsatTargetsDto targetsDto = toTargetsDto(result.targets());
@@ -96,6 +99,9 @@ public class CsatKpiMapper {
      * @return the answers per star, empty while hidden
      */
     private static Map<Integer, Long> distributionByStar(List<Integer> counts) {
+        if (counts == null) {
+            return Map.of();
+        }
         Map<Integer, Long> distribution = new LinkedHashMap<>();
         for (int index = 0; index < counts.size(); index++) {
             distribution.put(index + 1, counts.get(index).longValue());

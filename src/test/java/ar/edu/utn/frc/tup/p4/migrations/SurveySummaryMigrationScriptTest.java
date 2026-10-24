@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * (RF-ENC-04, RF-ENC-12) are checked on every run, with or without Docker.
  * The real PostgreSQL behavior is covered in SurveySummaryMigrationIntegrationTest.
  */
+@Tag("unit")
 @Tag("migrations")
 class SurveySummaryMigrationScriptTest {
 
@@ -195,6 +196,10 @@ class SurveySummaryMigrationScriptTest {
     @DisplayName("V151 adds eligible_students and submissions to survey_summary")
     void script_v151_addsEligibleStudentsAndSubmissions() {
         // GIVEN: the normalized V151 script
+
+        // WHEN: checking table alterations
+
+        // THEN: V151 adds eligible_students and submissions with checks
         assertTrue(sqlV151.contains("eligible_students"), "V151 must add eligible_students");
         assertTrue(sqlV151.contains("submissions"), "V151 must add submissions");
         assertTrue(sqlV151.contains("check (eligible_students is null or eligible_students >= 0)")
@@ -223,14 +228,17 @@ class SurveySummaryMigrationScriptTest {
     @DisplayName("V151 declares all 10 NPS score columns with non-negative checks")
     void script_v151_declaresNpsScoreColumnsAndChecks() {
         // GIVEN: 10 score columns
+
+        // WHEN: checking column definitions and check constraints
         List<String> missingColumns = NPS_SCORE_COLUMNS.stream()
                 .filter(col -> !sqlV151.contains(" " + col + " "))
                 .toList();
-        assertTrue(missingColumns.isEmpty(), "Missing NPS score columns: " + missingColumns);
-
         List<String> unchecked = NPS_SCORE_COLUMNS.stream()
                 .filter(col -> !sqlV151.contains("check (" + col + " >= 0)"))
                 .toList();
+
+        // THEN
+        assertTrue(missingColumns.isEmpty(), "Missing NPS score columns: " + missingColumns);
         assertTrue(unchecked.isEmpty(), "Missing non-negative checks on NPS scores: " + unchecked);
     }
 
@@ -272,6 +280,10 @@ class SurveySummaryMigrationScriptTest {
     @DisplayName("V151 enables and forces row level security on survey_nps_summary")
     void script_v151_enforcesRowLevelSecurity() {
         // GIVEN: normalized V151 script
+
+        // WHEN: checking row level security commands
+
+        // THEN: RLS is enabled, forced and policy is created
         assertTrue(sqlV151.contains("alter table reporting.survey_nps_summary enable row level security;"),
                 "V151 must enable RLS on survey_nps_summary");
         assertTrue(sqlV151.contains("alter table reporting.survey_nps_summary force row level security;"),

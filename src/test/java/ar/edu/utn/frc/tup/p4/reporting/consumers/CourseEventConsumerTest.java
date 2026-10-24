@@ -497,8 +497,11 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("SURVEY_SUMMARY_CLOSED without Kafka key routes to DLT (rule A11)")
     void onCourseEvent_surveySummaryClosed_withoutKey_routesToDlt() {
-        // GIVEN / WHEN
-        courseEventConsumer.onCourseEvent(record(null, SURVEY_SUMMARY_CLOSED_ENVELOPE));
+        // GIVEN
+        ConsumerRecord<String, String> consumerRecord = record(null, SURVEY_SUMMARY_CLOSED_ENVELOPE);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(consumerRecord);
 
         // THEN
         verify(deadLetterPublisher).publish(eq(TOPIC), isNull(), eq(SURVEY_SUMMARY_CLOSED_ENVELOPE), anyString());

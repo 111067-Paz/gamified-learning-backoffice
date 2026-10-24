@@ -3,12 +3,14 @@ package ar.edu.utn.frc.tup.p4.reporting.entities;
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.SurveyCounts;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@Tag("unit")
 /**
  * The survey summary entity is the stored side of {@link SurveyCounts}: the
  * same counts, plus the course and the dimension they belong to.
