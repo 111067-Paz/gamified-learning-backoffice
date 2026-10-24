@@ -13,15 +13,16 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Rules of the level curve (PAR-09): exactly 10 levels, with XP that
+ * Rules of the level curve (PAR-09): between 2 and 10 levels, with XP that
  * increases with each level. The PRD defines the curve of the 10 predefined
- * levels (Tabla 4) and caps a course at 10 levels (RF-NIV-04); T10 reads at
- * most 10.
+ * levels (Tabla 4) and only caps a course at 10 levels (RF-NIV-04), so fewer
+ * levels are allowed. T10 reads 1 to 200 levels; a curve of one level gives
+ * no progression, so two is the least kept here.
  */
 final class LevelCurveRules {
 
-    /** Lowest number of levels the level curve must keep. */
-    static final int MIN_LEVELS = 10;
+    /** Lowest number of levels the level curve must keep: one level gives no progression. */
+    static final int MIN_LEVELS = 2;
 
     /** Highest number of levels in the level curve (RF-NIV-04). */
     static final int MAX_LEVELS = 10;
