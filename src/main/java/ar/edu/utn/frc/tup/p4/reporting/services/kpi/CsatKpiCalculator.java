@@ -87,14 +87,24 @@ public final class CsatKpiCalculator {
      *
      * @param counts survey aggregate
      * @param npsCounts NPS aggregate, or null
-     * @param responses emitted answers, at least the minimum so never zero
+     * @param responses emitted star answers; zero when the survey has no CSAT block or everyone abstained
      * @return the visible KPIs
      */
     private static CsatKpiResult available(SurveyCounts counts, NpsCounts npsCounts, int responses) {
-        List<Integer> distribution = List.of(counts.oneStar(), counts.twoStars(), counts.threeStars(),
-                counts.fourStars(), counts.fiveStars());
-        BigDecimal satisfaction = percent(counts.fourStars() + counts.fiveStars(), responses);
-        BigDecimal detractors = percent(counts.oneStar() + counts.twoStars(), responses);
+        // The sample is measured on people (R3), so a closed survey can pass the minimum with no star
+        // answer: its template had no CSAT scale, or everyone abstained. There is no share to compute
+        // and no distribution to show, as in contract §7.3, and dividing by zero would fail.
+        boolean hasStarAnswers = responses > 0;
+        List<Integer> distribution = hasStarAnswers
+                ? List.of(counts.oneStar(), counts.twoStars(), counts.threeStars(),
+                        counts.fourStars(), counts.fiveStars())
+                : List.of();
+        BigDecimal satisfaction = hasStarAnswers
+                ? percent(counts.fourStars() + counts.fiveStars(), responses)
+                : null;
+        BigDecimal detractors = hasStarAnswers
+                ? percent(counts.oneStar() + counts.twoStars(), responses)
+                : null;
 
         ParticipationKpi participation = buildParticipation(counts.eligibleStudents(), counts.submissions());
         NpsKpi nps = buildNps(npsCounts);

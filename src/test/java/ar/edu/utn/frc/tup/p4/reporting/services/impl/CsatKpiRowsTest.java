@@ -99,6 +99,27 @@ class CsatKpiRowsTest {
     }
 
     @Test
+    @DisplayName("forCourse shows the participation and the NPS of an available course without CSAT answers")
+    void forCourse_availableWithoutCsat_keepsParticipationAndNpsWithEmptyStars() {
+        // GIVEN: status AVAILABLE, but the template had no CSAT scale
+        CsatKpiDto kpi = available("C-1");
+        kpi.setStatus("AVAILABLE");
+        kpi.setSatisfiedPct(null);
+        kpi.setDetractorPct(null);
+        kpi.setDistribution(Map.of());
+
+        // WHEN
+        List<String> row = CsatKpiRows.forCourse(kpi, "Curso A").get(0);
+
+        // THEN: the state is available, the CSAT shares and the stars are empty (never 0), the rest is kept
+        assertEquals("Disponible", row.get(1));
+        assertEquals(List.of("", ""), row.subList(2, 4));
+        assertEquals(List.of("", "", "", "", ""), row.subList(6, 11));
+        assertEquals(List.of("40", "31", "77.5"), row.subList(11, 14));
+        assertEquals(List.of("32.3", "48.4", "32.3", "19.4", "31"), row.subList(14, 19));
+    }
+
+    @Test
     @DisplayName("forCourse leaves the values empty, never 0, for an insufficient sample, and keeps the answers")
     void forCourse_insufficientSample_hidesValuesAndKeepsAnswers() {
         // GIVEN
@@ -212,5 +233,13 @@ class CsatKpiRowsTest {
         assertEquals("Disponible al cierre del curso", CsatKpiRows.stateOf(hidden("C-1", false)));
         assertEquals("Sin datos", CsatKpiRows.stateOf(CsatKpiDto.builder().build()));
         assertEquals("Disponible", CsatKpiRows.stateOf(available("C-1")));
+    }
+
+    @Test
+    @DisplayName("stateOf reads an available status without a satisfaction share as available, not as no data")
+    void stateOf_availableStatusWithoutSatisfaction_isAvailable() {
+        // GIVEN / WHEN / THEN
+        assertEquals("Disponible", CsatKpiRows.stateOf(CsatKpiDto.builder().status("AVAILABLE").build()));
+        assertEquals("Sin datos", CsatKpiRows.stateOf(CsatKpiDto.builder().status("NO_DATA").build()));
     }
 }

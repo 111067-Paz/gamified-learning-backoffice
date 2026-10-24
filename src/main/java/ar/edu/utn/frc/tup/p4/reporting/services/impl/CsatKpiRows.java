@@ -48,6 +48,9 @@ final class CsatKpiRows {
     /** State without answers. */
     static final String NO_DATA = "Sin datos";
 
+    /** Status the KPI carries when its values can be shown, even if the CSAT has no answers. */
+    private static final String AVAILABLE_STATUS = "AVAILABLE";
+
     /** Lowest star of the distribution. */
     private static final int FIRST_STAR = 1;
 
@@ -112,7 +115,9 @@ final class CsatKpiRows {
         if (kpi.isAvailableAfterCourseClose()) {
             return AFTER_COURSE_CLOSE;
         }
-        return kpi.getSatisfiedPct() == null ? NO_DATA : AVAILABLE;
+        // An available KPI without a CSAT (NPS only, or everyone abstained) has no satisfaction share
+        // but still shows its participation and NPS.
+        return kpi.getSatisfiedPct() == null && !AVAILABLE_STATUS.equals(kpi.getStatus()) ? NO_DATA : AVAILABLE;
     }
 
     // Only an available state fills the values; any other state leaves them
@@ -129,7 +134,7 @@ final class CsatKpiRows {
         cells.add(shown && kpi.getAbstentions() != null ? String.valueOf(kpi.getAbstentions()) : EMPTY);
         final Map<Integer, Long> distribution = kpi.getDistribution() == null ? Map.of() : kpi.getDistribution();
         for (int star = FIRST_STAR; star <= LAST_STAR; star++) {
-            cells.add(shown ? String.valueOf(distribution.getOrDefault(star, 0L)) : EMPTY);
+            cells.add(shown && !distribution.isEmpty() ? String.valueOf(distribution.getOrDefault(star, 0L)) : EMPTY);
         }
 
         appendParticipation(cells, kpi, shown);

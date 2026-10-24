@@ -396,6 +396,48 @@ class CsatKpiCalculatorTest {
 
     @Test
     @org.junit.jupiter.api.Tag("kpi")
+    @DisplayName("A closed survey with NPS and no CSAT answers is AVAILABLE: no CSAT shares, and no division by zero")
+    void calculate_closedSurveyWithoutStarAnswers_isAvailableWithoutCsatShares() {
+        // GIVEN: 31 people submitted, but the template had no UTN scale, so every star count is zero
+        SurveyCounts survey = new SurveyCounts(0, 0, 0, 0, 0, 0, true, 40, 31);
+        NpsCounts nps = new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7);
+
+        // WHEN
+        CsatKpiResult result = CsatKpiCalculator.calculate(survey, nps, MIN_RESPONSES);
+
+        // THEN: the CSAT is empty, the participation and the NPS are shown
+        assertEquals(KpiStatus.AVAILABLE, result.status());
+        assertEquals(0, result.responses());
+        assertNull(result.satisfactionPercent());
+        assertNull(result.detractorsPercent());
+        assertTrue(result.distribution().isEmpty());
+        assertNotNull(result.participation());
+        assertPercent("77.5", result.participation().ratePercent());
+        assertNotNull(result.nps());
+        assertEquals(31, result.nps().responses());
+        assertPercent("29.0", result.nps().score());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Tag("kpi")
+    @DisplayName("A closed survey where everyone abstained keeps the abstentions and shows no CSAT shares")
+    void calculate_closedSurveyOnlyAbstentions_keepsTheAbstentionsWithoutShares() {
+        // GIVEN: 6 people submitted and all of them abstained
+        SurveyCounts survey = new SurveyCounts(0, 0, 0, 0, 0, 6, true, 10, 6);
+
+        // WHEN
+        CsatKpiResult result = CsatKpiCalculator.calculate(survey, null, MIN_RESPONSES);
+
+        // THEN
+        assertEquals(KpiStatus.AVAILABLE, result.status());
+        assertEquals(6, result.abstentions());
+        assertNull(result.satisfactionPercent());
+        assertNull(result.detractorsPercent());
+        assertTrue(result.distribution().isEmpty());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Tag("kpi")
     @DisplayName("Without NPS block, nps is null even when status is AVAILABLE")
     void calculate_withoutNpsBlock_npsIsNullWhenAvailable() {
         // GIVEN

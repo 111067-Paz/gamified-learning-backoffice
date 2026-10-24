@@ -258,6 +258,28 @@ class PlatformCsatAggregatorTest {
 
     @Test
     @org.junit.jupiter.api.Tag("kpi")
+    @DisplayName("A closed course with NPS and no CSAT answers does not break the platform view")
+    void aggregate_courseWithNpsOnly_isAvailableAndConsolidates() {
+        // GIVEN: C-1 had no CSAT scale (every star is zero) but 31 people submitted
+        SurveyCounts counts = new SurveyCounts(0, 0, 0, 0, 0, 0, true, 40, 31);
+        NpsCounts nps = new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7);
+        List<CourseSurveyCounts> courses = List.of(new CourseSurveyCounts("C-1", counts, nps));
+
+        // WHEN
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
+
+        // THEN: the course and the consolidated show their NPS and no CSAT shares
+        CsatKpiResult course = breakdownOf(result, "C-1").kpi();
+        assertEquals(KpiStatus.AVAILABLE, course.status());
+        assertNull(course.satisfactionPercent());
+        assertEquals(31, course.nps().responses());
+        assertEquals(KpiStatus.AVAILABLE, result.consolidated().status());
+        assertNull(result.consolidated().satisfactionPercent());
+        assertEquals(31, result.consolidated().nps().responses());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Tag("kpi")
     @DisplayName("R4 / A5: Consolidated sums NPS and participation only from visible courses")
     void aggregate_visibleAndHiddenCourses_consolidatesOnlyVisible() {
         // GIVEN: C-1 is visible (closed, 20 submissions >= 5); C-2 is hidden (closed, but only 3 submissions < 5)

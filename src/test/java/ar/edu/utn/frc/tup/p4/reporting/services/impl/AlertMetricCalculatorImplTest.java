@@ -230,6 +230,23 @@ class AlertMetricCalculatorImplTest {
     }
 
     @Test
+    @DisplayName("computeMetric: CSAT returns null, without failing, for a closed survey with no star answers")
+    void computeMetric_csatWithoutStarAnswers_returnsNull() {
+        // GIVEN: 31 people submitted, but the template had no CSAT scale (every star is zero)
+        when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
+        final SurveySummary summary = new SurveySummary(
+                COURSE_ID, SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID, 0, 0, 0, 0, 0, 0, true, 40, 31);
+        when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
+                .thenReturn(Optional.of(summary));
+
+        // WHEN
+        final BigDecimal csat = calculator.computeMetric(AlertIndicator.CSAT_SATISFACTION, COURSE_ID);
+
+        // THEN
+        assertNull(csat);
+    }
+
+    @Test
     @DisplayName("computeMetric: CSAT_DETRACTORS calculates correctly from COURSE dimension")
     void computeMetric_csatDetractors_calculatesFromCourseDimension() {
         // GIVEN
