@@ -25,7 +25,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -73,25 +72,44 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
-    @DisplayName("Organization users cannot read platform ingestion counters")
-    void findAllSourceStats_organizationContext_isDenied() {
+    @DisplayName("Organization users read the shared source team counters")
+    void findAllSourceStats_organizationContext_returnsTheSharedCounters() {
         // GIVEN
         setOrganizationContext();
+        when(globalParameterService.findByKey(IngestionReportServiceImpl.FRESHNESS_PARAMETER_KEY))
+                .thenThrow(new ParameterNotFoundException(IngestionReportServiceImpl.FRESHNESS_PARAMETER_KEY));
+        when(ingestionCounterRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(counter("T03", OffsetDateTime.now(ZoneOffset.UTC))));
+        when(ingestedEventRepository.countBySourceTeamReceivedSince(any())).thenReturn(List.of());
 
-        // WHEN / THEN
-        assertThrows(ResponseStatusException.class, () -> service.findAllSourceStats());
-        verifyNoInteractions(ingestionCounterRepository, globalParameterService);
+        // WHEN
+        List<SourceIngestionStatsDto> stats = service.findAllSourceStats();
+
+        // THEN
+        assertEquals(List.of("T03"), stats.stream().map(SourceIngestionStatsDto::getSourceTeam).toList());
     }
 
     @Test
-    @DisplayName("Organization users cannot read platform ingestion events")
-    void findLatestEvents_organizationContext_isDenied() {
+    @DisplayName("Organization users only read the events of their organization")
+    void findLatestEvents_organizationContext_readsOnlyItsOrganization() {
         // GIVEN
         setOrganizationContext();
+        when(ingestedEventRepository.findByOrganizationIdOrderByReceivedAtDesc(
+                OrganizationContext.TUP_ORGANIZATION_ID, PageRequest.of(0, 50))).thenReturn(List.of());
+        when(ingestedEventRepository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+                OrganizationContext.TUP_ORGANIZATION_ID, "T03", PageRequest.of(0, 50))).thenReturn(List.of());
 
-        // WHEN / THEN
-        assertThrows(ResponseStatusException.class, () -> service.findLatestEvents(null, 50));
-        verifyNoInteractions(ingestedEventRepository);
+        // WHEN
+        service.findLatestEvents(null, 50);
+        service.findLatestEvents(" T03 ", 50);
+
+        // THEN
+        verify(ingestedEventRepository).findByOrganizationIdOrderByReceivedAtDesc(
+                OrganizationContext.TUP_ORGANIZATION_ID, PageRequest.of(0, 50));
+        verify(ingestedEventRepository).findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+                OrganizationContext.TUP_ORGANIZATION_ID, "T03", PageRequest.of(0, 50));
+        verify(ingestedEventRepository, never()).findAllByOrderByReceivedAtDesc(any());
+        verify(ingestedEventRepository, never()).findBySourceTeamOrderByReceivedAtDesc(anyString(), any());
     }
 
     private static void setOrganizationContext() {

@@ -51,7 +51,8 @@ public class IngestionReportController {
             description = "Returns each source team's latest event, processed, duplicate, and DLT counts, "
                     + "accepted-event totals for the last hour, the DLT error ratio (excluding duplicates), and "
                     + "health_status: STALE when overdue, DEGRADED when error_ratio exceeds 0.05, otherwise "
-                    + "HEALTHY. PAR-23 defaults to 15 minutes. Platform ADMIN without organization context only.")
+                    + "HEALTHY. PAR-23 defaults to 15 minutes. "
+                    + "The counters are platform-wide: every organization sees the same source team health.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
@@ -82,7 +83,7 @@ public class IngestionReportController {
     @Operation(
             summary = "Latest ingested events",
             description = "Returns the latest accepted events, newest first, optionally filtered by source team. "
-                    + "Platform ADMIN without organization context only.")
+                    + "An organization caller only receives the events of its organization.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Latest accepted events"),
             @ApiResponse(
