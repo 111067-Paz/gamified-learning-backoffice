@@ -26,6 +26,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -81,6 +82,8 @@ class IngestionFreshnessScenariosTest {
 
     @BeforeEach
     void setUp() {
+        // Platform-only read: a request left bound by an earlier test would carry an organization.
+        RequestContextHolder.resetRequestAttributes();
         when(globalParameterService.findByKey(IngestionReportServiceImpl.FRESHNESS_PARAMETER_KEY))
                 .thenReturn(ParameterResponseDto.builder()
                         .key(IngestionReportServiceImpl.FRESHNESS_PARAMETER_KEY)
