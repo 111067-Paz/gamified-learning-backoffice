@@ -721,6 +721,34 @@ class ParameterDefinitionCatalogIntegrationTest {
         assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("GET /parameters/PAR-18 answers 200 with value 5 and consumer T02 to a service with MS and backoffice.parameters.read")
+    void getParameter_par18AsServiceWithReadScope_answers200() throws Exception {
+        // GIVEN a service that holds MS and backoffice.parameters.read
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(get(BASE_URL + "/PAR-18"), READ_SCOPE));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("PAR-18"))
+                .andExpect(jsonPath("$.value").value(5))
+                .andExpect(jsonPath("$.consumers[0]").value("T02"));
+    }
+
+    @Test
+    @DisplayName("GET /api/administration/parameters/PAR-18 answers 200 with value 5 and consumer T02 to a service with MS and backoffice.parameters.read")
+    void getParameter_legacyRoutePar18AsServiceWithReadScope_answers200() throws Exception {
+        // GIVEN a service that holds MS and backoffice.parameters.read
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(get("/api/administration/parameters/PAR-18"), READ_SCOPE));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("PAR-18"))
+                .andExpect(jsonPath("$.value").value(5))
+                .andExpect(jsonPath("$.consumers[0]").value("T02"));
+    }
+
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------

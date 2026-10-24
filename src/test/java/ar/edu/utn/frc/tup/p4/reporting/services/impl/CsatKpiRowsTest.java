@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.NpsKpiDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.ParticipationKpiDto;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,18 @@ class CsatKpiRowsTest {
                 .abstentions(2L)
                 .satisfiedPct(new BigDecimal("60.04"))
                 .detractorPct(new BigDecimal("20.05"))
+                .participation(ParticipationKpiDto.builder()
+                        .eligible(40)
+                        .submissions(31)
+                        .ratePct(new BigDecimal("77.5"))
+                        .build())
+                .nps(NpsKpiDto.builder()
+                        .score(new BigDecimal("32.3"))
+                        .promotersPct(new BigDecimal("48.4"))
+                        .passivesPct(new BigDecimal("32.3"))
+                        .detractorsPct(new BigDecimal("19.4"))
+                        .responses(31)
+                        .build())
                 .build();
     }
 
@@ -41,16 +55,19 @@ class CsatKpiRowsTest {
                 .detractorPct(new BigDecimal("4.7"))
                 .insufficientSample(insufficient)
                 .availableAfterCourseClose(!insufficient)
+                .participation(ParticipationKpiDto.builder().submissions(3).build())
                 .build();
     }
 
     @Test
-    @DisplayName("HEADERS are the eleven columns in order, and the numeric ones are 2 to 10")
-    void headers_always_areElevenColumnsInOrder() {
+    @DisplayName("HEADERS are the nineteen columns in order, and the numeric ones are 2 to 18")
+    void headers_always_areNineteenColumnsInOrder() {
         // GIVEN / WHEN / THEN
         assertEquals(List.of("Curso", "Estado", "Satisfacción (%)", "Detractores (%)", "Respuestas", "Abstenciones",
-                "1 estrella", "2 estrellas", "3 estrellas", "4 estrellas", "5 estrellas"), CsatKpiRows.HEADERS);
-        assertEquals(Set.of(2, 3, 4, 5, 6, 7, 8, 9, 10), CsatKpiRows.NUMERIC_COLUMNS);
+                "1 estrella", "2 estrellas", "3 estrellas", "4 estrellas", "5 estrellas",
+                "Alumnos habilitados", "Envíos", "Participación (%)",
+                "NPS", "Promotores (%)", "Pasivos (%)", "Detractores NPS (%)", "Respuestas NPS"), CsatKpiRows.HEADERS);
+        assertEquals(Set.of(2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18), CsatKpiRows.NUMERIC_COLUMNS);
     }
 
     @Test
@@ -64,7 +81,7 @@ class CsatKpiRowsTest {
 
         // THEN
         assertEquals(List.of(List.of("Programación IV", "Disponible", "60.0", "20.1", "15", "2",
-                "1", "2", "3", "4", "5")), rows);
+                "1", "2", "3", "4", "5", "40", "31", "77.5", "32.3", "48.4", "32.3", "19.4", "31")), rows);
     }
 
     @Test
@@ -91,7 +108,7 @@ class CsatKpiRowsTest {
         List<String> row = CsatKpiRows.forCourse(kpi, "Curso A").get(0);
 
         // THEN
-        assertEquals(List.of("Curso A", "Muestra insuficiente", "", "", "3", "", "", "", "", "", ""), row);
+        assertEquals(List.of("Curso A", "Muestra insuficiente", "", "", "3", "", "", "", "", "", "", "", "3", "", "", "", "", "", ""), row);
     }
 
     @Test
@@ -104,7 +121,7 @@ class CsatKpiRowsTest {
         List<String> row = CsatKpiRows.forCourse(kpi, "Curso A").get(0);
 
         // THEN
-        assertEquals(List.of("Curso A", "Disponible al cierre del curso", "", "", "3", "", "", "", "", "", ""), row);
+        assertEquals(List.of("Curso A", "Disponible al cierre del curso", "", "", "3", "", "", "", "", "", "", "", "3", "", "", "", "", "", ""), row);
     }
 
     @Test
@@ -117,7 +134,7 @@ class CsatKpiRowsTest {
         List<String> row = CsatKpiRows.forCourse(kpi, "Curso A").get(0);
 
         // THEN
-        assertEquals(List.of("Curso A", "Sin datos", "", "", "0", "", "", "", "", "", ""), row);
+        assertEquals(List.of("Curso A", "Sin datos", "", "", "0", "", "", "", "", "", "", "", "", "", "", "", "", "", ""), row);
     }
 
     @Test

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.mappers;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CsatKpiResult;
+import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CsatTargets;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.KpiStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,10 +40,12 @@ class CsatKpiMapperTest {
 
     private static CsatKpiResult result(KpiStatus status, int responses, Integer abstentions,
                                         List<Integer> distribution, String satisfaction, String detractors) {
+        final BigDecimal satTarget = BigDecimal.valueOf(80);
+        final BigDecimal detTarget = BigDecimal.TEN;
         return new CsatKpiResult(status, responses, abstentions, distribution,
                 satisfaction == null ? null : new BigDecimal(satisfaction),
                 detractors == null ? null : new BigDecimal(detractors),
-                BigDecimal.valueOf(80), BigDecimal.TEN);
+                satTarget, detTarget, null, null, new CsatTargets(satTarget, detTarget));
     }
 
     private static DataFreshnessDto freshness() {

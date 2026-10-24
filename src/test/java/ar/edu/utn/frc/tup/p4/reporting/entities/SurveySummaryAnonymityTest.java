@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
@@ -19,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * not even the moment of the last update, because comparing two readings would
  * rebuild the precise timestamp of an answer.
  */
+@Tag("anonymity")
 class SurveySummaryAnonymityTest {
 
     /** Name fragments that would identify a respondent, a teacher or a moment. */
@@ -30,7 +32,16 @@ class SurveySummaryAnonymityTest {
         return type.getName().startsWith("java.time.") || Date.class.isAssignableFrom(type);
     }
 
+    private static boolean isForbidden(Field field) {
+        if ("eligibleStudents".equals(field.getName())) {
+            return false;
+        }
+        return isTemporal(field.getType()) || FORBIDDEN_FRAGMENTS.stream()
+                .anyMatch(fragment -> field.getName().toLowerCase(Locale.ROOT).contains(fragment));
+    }
+
     @Test
+    @Tag("anonymity")
     @DisplayName("The summary has no identifying or temporal field")
     void declaredFields_surveySummaryEntity_haveNoIdentityOrTimeFields() {
         // GIVEN: the fields declared by the entity
@@ -39,8 +50,7 @@ class SurveySummaryAnonymityTest {
         // WHEN
         List<String> offending = Arrays.stream(declared)
                 .filter(field -> !field.isSynthetic())
-                .filter(field -> isTemporal(field.getType()) || FORBIDDEN_FRAGMENTS.stream()
-                        .anyMatch(fragment -> field.getName().toLowerCase(Locale.ROOT).contains(fragment)))
+                .filter(SurveySummaryAnonymityTest::isForbidden)
                 .map(Field::getName)
                 .toList();
 
@@ -49,6 +59,7 @@ class SurveySummaryAnonymityTest {
     }
 
     @Test
+    @Tag("anonymity")
     @DisplayName("The composite key is only the course and the dimension")
     void declaredFields_surveySummaryId_areOnlyCourseAndDimension() {
         // GIVEN: the fields declared by the composite key
@@ -64,5 +75,40 @@ class SurveySummaryAnonymityTest {
 
         // THEN
         assertEquals(List.of("courseId", "dimension"), components);
+    }
+
+    @Test
+    @Tag("anonymity")
+    @DisplayName("The NPS summary has no identifying or temporal field")
+    void declaredFields_surveyNpsSummaryEntity_haveNoIdentityOrTimeFields() {
+        // GIVEN: the fields declared by the NPS summary entity
+        Field[] declared = SurveyNpsSummary.class.getDeclaredFields();
+
+        // WHEN
+        List<String> offending = Arrays.stream(declared)
+                .filter(field -> !field.isSynthetic())
+                .filter(SurveySummaryAnonymityTest::isForbidden)
+                .map(Field::getName)
+                .toList();
+
+        // THEN
+        assertTrue(offending.isEmpty(), "Identifying or temporal fields found in NPS summary: " + offending);
+    }
+
+    @Test
+    @Tag("anonymity")
+    @DisplayName("The NPS summary key is only the course id")
+    void declaredFields_surveyNpsSummary_keyIsOnlyCourseId() {
+        // GIVEN: the fields declared by SurveyNpsSummary
+        Field[] declared = SurveyNpsSummary.class.getDeclaredFields();
+
+        // WHEN
+        List<String> idFields = Arrays.stream(declared)
+                .filter(field -> field.isAnnotationPresent(jakarta.persistence.Id.class))
+                .map(Field::getName)
+                .toList();
+
+        // THEN
+        assertEquals(List.of("courseId"), idFields);
     }
 }

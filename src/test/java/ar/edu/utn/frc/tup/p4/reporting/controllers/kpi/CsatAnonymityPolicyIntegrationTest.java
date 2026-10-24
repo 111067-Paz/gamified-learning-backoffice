@@ -97,7 +97,9 @@ class CsatAnonymityPolicyIntegrationTest {
                 fourStars,
                 fiveStars,
                 abstentions,
-                closed);
+                closed,
+                null,
+                null);
         surveySummaryRepository.save(survey);
     }
 

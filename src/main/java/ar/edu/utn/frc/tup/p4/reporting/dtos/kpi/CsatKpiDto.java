@@ -12,8 +12,8 @@ import java.math.BigDecimal;
 import java.util.Map;
 
 /**
- * CSAT KPIs of a course (HU13). Built from aggregated survey counts only:
- * it never carries who answered or when.
+ * CSAT, NPS and participation KPIs of a course or platform (HU13, contract §7.3).
+ * Built from aggregated survey counts only: it never carries who answered or when.
  */
 @Getter
 @Setter
@@ -58,6 +58,15 @@ public class CsatKpiDto {
     /** True when scores are only visible once the survey closes. */
     @JsonProperty("available_after_course_close")
     private boolean availableAfterCourseClose;
+
+    /** Participation metrics, or null if hidden/not present. */
+    private ParticipationKpiDto participation;
+
+    /** Net Promoter Score metrics, or null if hidden/not present. */
+    private NpsKpiDto nps;
+
+    /** Reference targets for the KPIs. */
+    private CsatTargetsDto targets;
 
     /** Freshness of the data behind this report (HU10), computed at read time. */
     private DataFreshnessDto freshness;

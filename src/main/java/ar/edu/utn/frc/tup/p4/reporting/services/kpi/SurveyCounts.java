@@ -1,8 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.kpi;
 
-// Checkstyle JavadocType requires one @param per record component (seven
-// here), which cannot fit PMD CommentSize's six-line limit, so that single
-// rule is suppressed here, as in EventEnvelope.
+// Checkstyle JavadocType requires one @param per record component, which cannot fit
+// PMD CommentSize's six-line limit, so that single rule is suppressed here.
 /**
  * Survey aggregate of one course as T02 delivers it: counts only, never an
  * individual answer, an author or a precise timestamp (RF-ENC-04).
@@ -14,10 +13,21 @@ package ar.edu.utn.frc.tup.p4.reporting.services.kpi;
  * @param fiveStars answers with 5 stars
  * @param abstentions students who chose not to answer
  * @param surveyClosed whether the survey ended and no more answers come
+ * @param eligibleStudents total eligible students, or null if unknown
+ * @param submissions students who submitted a response, or null if unknown
  */
 @SuppressWarnings("PMD.CommentSize")
 public record SurveyCounts(int oneStar, int twoStars, int threeStars, int fourStars, int fiveStars,
-                           int abstentions, boolean surveyClosed) {
+                           int abstentions, boolean surveyClosed, Integer eligibleStudents,
+                           Integer submissions) {
+
+    /**
+     * Backward-compatible constructor without participation metrics.
+     */
+    public SurveyCounts(int pOneStar, int pTwoStars, int pThreeStars, int pFourStars, int pFiveStars,
+                        int pAbstentions, boolean pSurveyClosed) {
+        this(pOneStar, pTwoStars, pThreeStars, pFourStars, pFiveStars, pAbstentions, pSurveyClosed, null, null);
+    }
 
     /**
      * Validates that no count is negative.
@@ -29,6 +39,12 @@ public record SurveyCounts(int oneStar, int twoStars, int threeStars, int fourSt
                 || abstentions < 0) {
             throw new IllegalArgumentException("Survey counts cannot be negative");
         }
+        if (eligibleStudents != null && eligibleStudents < 0) {
+            throw new IllegalArgumentException("Eligible students cannot be negative");
+        }
+        if (submissions != null && submissions < 0) {
+            throw new IllegalArgumentException("Submissions cannot be negative");
+        }
     }
 
     /**
@@ -38,5 +54,15 @@ public record SurveyCounts(int oneStar, int twoStars, int threeStars, int fourSt
      */
     public int responses() {
         return oneStar + twoStars + threeStars + fourStars + fiveStars;
+    }
+
+    /**
+     * Sample size evaluated against PAR-18 (R3): measured on submissions (people) when known.
+     * Falls back to responses count for legacy data.
+     *
+     * @return sample size for threshold evaluation
+     */
+    public int sampleSize() {
+        return submissions != null ? submissions : responses();
     }
 }

@@ -11,8 +11,11 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureReport;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySummaryClosed;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySummaryClosedParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -28,10 +31,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Consumer of {@code courses.events} (T02), US-08 T2a/T3/T4 and S7 7.1.
- *
- * <p>T02's contract is unconfirmed (see CONTRATOS_LECTURA_US08.md §2):
- * only envelope-level fields are read until a schema is agreed.</p>
+ * Consumer of {@code courses.events} (T02), US-08 T2a/T3/T4 and contract §7.1.
  */
 @Slf4j
 @Component
@@ -40,6 +40,9 @@ public class CourseEventConsumer {
 
     /** Event type for survey submission. */
     private static final String SURVEY_SUBMITTED_EVENT_TYPE = "SURVEY_SUBMITTED";
+
+    /** Event type for survey summary closed upon cohort closure (contract §7.1). */
+    private static final String SURVEY_SUMMARY_CLOSED_EVENT_TYPE = "SURVEY_SUMMARY_CLOSED";
 
     /** Logical consumer name recorded in the idempotency registry. */
     static final String CONSUMER_NAME = "courses-lifecycle-consumer";
@@ -74,6 +77,9 @@ public class CourseEventConsumer {
 
     /** Parser of proposed survey payload. */
     private final SurveySubmittedParser surveyParser;
+
+    /** Parser of closed survey summary payload. */
+    private final SurveySummaryClosedParser surveySummaryClosedParser;
 
     /** Ingestion service for survey aggregate. */
     private final SurveyIngestionService surveyIngestion;
@@ -160,11 +166,12 @@ public class CourseEventConsumer {
             return;
         }
 
-        log.info("Received courses.events eventType={} eventId={} eventVersion={} "
-                        + "(schema pending T02 confirmation, see docs/Contracts/CONTRATOS_LECTURA_US08.md)",
+        log.info("Received courses.events eventType={} eventId={} eventVersion={}",
                 eventType, eventId, envelope.eventVersion());
 
-        if (SURVEY_SUBMITTED_EVENT_TYPE.equals(eventType)) {
+        if (SURVEY_SUMMARY_CLOSED_EVENT_TYPE.equals(eventType)) {
+            handleSurveySummaryClosed(record, envelope, eventId);
+        } else if (SURVEY_SUBMITTED_EVENT_TYPE.equals(eventType)) {
             handleSurvey(record, envelope, eventId);
         } else {
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
@@ -207,6 +214,28 @@ public class CourseEventConsumer {
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
                     SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
                     IngestionFailureReason.INVALID_PAYLOAD, "unparseable SURVEY_SUBMITTED payload"));
+        }
+    }
+
+    /**
+     * Ingests survey summary closed payload upon cohort survey close.
+     *
+     * @param record Kafka consumer record
+     * @param envelope parsed envelope
+     * @param eventId the event identifier for tracing
+     */
+    private void handleSurveySummaryClosed(ConsumerRecord<String, String> record,
+                                          EventEnvelope<JsonNode> envelope,
+                                          String eventId) {
+        Optional<SurveySummaryClosed> parsed = surveySummaryClosedParser.parse(envelope.payload());
+        if (parsed.isPresent()) {
+            surveyIngestion.recordClosed(parsed.get().withOrganizationId(envelope.organizationId()));
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+        } else {
+            log.warn("Discarded unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload for eventId={}", eventId);
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
         }
     }
 }

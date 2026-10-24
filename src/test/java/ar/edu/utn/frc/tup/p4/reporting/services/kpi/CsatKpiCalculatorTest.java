@@ -334,4 +334,78 @@ class CsatKpiCalculatorTest {
         assertThrows(IllegalArgumentException.class, zeroMinimum);
         assertThrows(IllegalArgumentException.class, negativeMinimum);
     }
+
+    @Test
+    @org.junit.jupiter.api.Tag("kpi")
+    @DisplayName("R3 / A2: With 3 submissions (people) and 9 answers, PAR-18 = 5 hides values due to insufficient sample")
+    void calculate_threeSubmissionsNineResponses_isInsufficientSample() {
+        // GIVEN: 3 people answered 3 questions each = 9 responses, but submissions = 3 (< PAR-18 = 5)
+        SurveyCounts survey = new SurveyCounts(1, 1, 2, 2, 3, 0, true, 40, 3);
+
+        // WHEN
+        CsatKpiResult result = CsatKpiCalculator.calculate(survey, MIN_RESPONSES);
+
+        // THEN
+        assertEquals(KpiStatus.INSUFFICIENT_SAMPLE, result.status());
+        assertEquals(9, result.responses());
+        assertValuesHidden(result);
+        assertNotNull(result.participation());
+        assertEquals(3, result.participation().submissions());
+        assertNull(result.participation().eligible());
+        assertNull(result.participation().ratePercent());
+        assertNull(result.nps());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Tag("kpi")
+    @DisplayName("R3 / A4: With 20 submissions and closed survey, status is AVAILABLE and participation/NPS are calculated")
+    void calculate_twentySubmissionsClosed_isAvailableWithParticipationAndNps() {
+        // GIVEN: 40 eligible, 20 submissions, closed survey
+        SurveyCounts survey = new SurveyCounts(1, 2, 5, 12, 8, 3, true, 40, 20);
+        NpsCounts nps = new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7);
+
+        // WHEN
+        CsatKpiResult result = CsatKpiCalculator.calculate(survey, nps, MIN_RESPONSES);
+
+        // THEN
+        assertEquals(KpiStatus.AVAILABLE, result.status());
+        assertEquals(28, result.responses());
+        assertEquals(3, result.abstentions());
+        assertPercent("71.4", result.satisfactionPercent());
+        assertPercent("10.7", result.detractorsPercent());
+
+        // Participation
+        assertNotNull(result.participation());
+        assertEquals(40, result.participation().eligible());
+        assertEquals(20, result.participation().submissions());
+        assertPercent("50.0", result.participation().ratePercent());
+
+        // NPS
+        assertNotNull(result.nps());
+        assertEquals(31, result.nps().responses());
+        assertPercent("48.4", result.nps().promotersPercent());
+        assertPercent("32.3", result.nps().passivesPercent());
+        assertPercent("19.4", result.nps().detractorsPercent());
+        assertPercent("29.0", result.nps().score());
+
+        // Targets
+        assertNotNull(result.targets());
+        assertPercent("80", result.targets().satisfiedPercent());
+        assertPercent("10", result.targets().detractorPercent());
+    }
+
+    @Test
+    @org.junit.jupiter.api.Tag("kpi")
+    @DisplayName("Without NPS block, nps is null even when status is AVAILABLE")
+    void calculate_withoutNpsBlock_npsIsNullWhenAvailable() {
+        // GIVEN
+        SurveyCounts survey = new SurveyCounts(1, 2, 5, 12, 8, 3, true, 40, 20);
+
+        // WHEN
+        CsatKpiResult result = CsatKpiCalculator.calculate(survey, null, MIN_RESPONSES);
+
+        // THEN
+        assertEquals(KpiStatus.AVAILABLE, result.status());
+        assertNull(result.nps());
+    }
 }

@@ -200,7 +200,7 @@ class AlertMetricCalculatorImplTest {
         // GIVEN
         when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, 8, 12, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, 8, 12, 0, true, null, null);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 
@@ -218,7 +218,7 @@ class AlertMetricCalculatorImplTest {
         // GIVEN
         when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, 1, 2, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, 1, 2, 0, true, null, null);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 
@@ -235,7 +235,7 @@ class AlertMetricCalculatorImplTest {
         // GIVEN
         when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 5, 5, 0, 0, 10, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 5, 5, 0, 0, 10, 0, true, null, null);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 
@@ -267,7 +267,7 @@ class AlertMetricCalculatorImplTest {
     void computeMetric_withExplicitMinimumSample_computesCorrectly() {
         // GIVEN
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 2, 1, 0, 3, 4, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 2, 1, 0, 3, 4, 0, true, null, null);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 

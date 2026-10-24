@@ -115,7 +115,7 @@ class CsatKpiEndpointsIntegrationTest {
 
     private void givenSurvey(String courseId, int fourStars, int fiveStars, int abstentions, boolean closed) {
         surveySummaryRepository.save(new SurveySummary(courseId, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID,
-                0, 0, 0, fourStars, fiveStars, abstentions, closed));
+                0, 0, 0, fourStars, fiveStars, abstentions, closed, null, null));
     }
 
     @Test

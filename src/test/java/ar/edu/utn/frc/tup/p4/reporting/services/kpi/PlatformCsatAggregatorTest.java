@@ -255,4 +255,43 @@ class PlatformCsatAggregatorTest {
         assertEquals(KpiStatus.AVAILABLE, result.consolidated().status());
         assertEquals(1, result.consolidated().responses());
     }
+
+    @Test
+    @org.junit.jupiter.api.Tag("kpi")
+    @DisplayName("R4 / A5: Consolidated sums NPS and participation only from visible courses")
+    void aggregate_visibleAndHiddenCourses_consolidatesOnlyVisible() {
+        // GIVEN: C-1 is visible (closed, 20 submissions >= 5); C-2 is hidden (closed, but only 3 submissions < 5)
+        SurveyCounts counts1 = new SurveyCounts(0, 0, 0, 10, 10, 2, true, 40, 20);
+        NpsCounts nps1 = new NpsCounts(0, 0, 0, 0, 0, 2, 2, 6, 5, 5);
+
+        SurveyCounts counts2 = new SurveyCounts(0, 0, 0, 3, 0, 1, true, 30, 3);
+        NpsCounts nps2 = new NpsCounts(1, 1, 1, 0, 0, 0, 0, 0, 0, 0);
+
+        List<CourseSurveyCounts> courses = List.of(
+                new CourseSurveyCounts("C-1", counts1, nps1),
+                new CourseSurveyCounts("C-2", counts2, nps2));
+
+        // WHEN
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
+
+        // THEN: C-1 is AVAILABLE, C-2 is INSUFFICIENT_SAMPLE
+        assertEquals(KpiStatus.AVAILABLE, breakdownOf(result, "C-1").kpi().status());
+        assertEquals(KpiStatus.INSUFFICIENT_SAMPLE, breakdownOf(result, "C-2").kpi().status());
+
+        // Consolidated sums ONLY C-1 (subtracting does not reveal C-2)
+        CsatKpiResult consolidated = result.consolidated();
+        assertEquals(KpiStatus.AVAILABLE, consolidated.status());
+        assertEquals(20, consolidated.responses());
+        assertEquals(2, consolidated.abstentions());
+
+        // Participation in consolidated matches C-1 only
+        org.junit.jupiter.api.Assertions.assertNotNull(consolidated.participation());
+        assertEquals(40, consolidated.participation().eligible());
+        assertEquals(20, consolidated.participation().submissions());
+
+        // NPS in consolidated matches C-1 only
+        org.junit.jupiter.api.Assertions.assertNotNull(consolidated.nps());
+        assertEquals(20, consolidated.nps().responses());
+        assertEquals("40.0", consolidated.nps().score().toPlainString());
+    }
 }

@@ -477,6 +477,57 @@ components:
         size: { type: integer }
         total_elements: { type: integer, format: int64 }
         freshness: { $ref: '#/components/schemas/DataFreshness' }
+        participation:
+          $ref: '#/components/schemas/ParticipationKpi'
+        nps:
+          $ref: '#/components/schemas/NpsKpi'
+        targets:
+          $ref: '#/components/schemas/CsatTargets'
+    ParticipationKpi:
+      type: object
+      nullable: true
+      properties:
+        eligible:
+          type: integer
+          nullable: true
+        submissions:
+          type: integer
+          nullable: true
+        rate_pct:
+          type: number
+          nullable: true
+    NpsKpi:
+      type: object
+      nullable: true
+      properties:
+        score:
+          type: number
+          nullable: true
+        promoters_pct:
+          type: number
+          nullable: true
+        passives_pct:
+          type: number
+          nullable: true
+        detractors_pct:
+          type: number
+          nullable: true
+        responses:
+          type: integer
+          format: int64
+        distribution:
+          type: object
+          additionalProperties: { type: integer, format: int64 }
+    CsatTargets:
+      type: object
+      nullable: true
+      properties:
+        satisfied_pct:
+          type: number
+          nullable: true
+        detractor_pct:
+          type: number
+          nullable: true
     StudentActivitySummary:
       type: object
       properties:

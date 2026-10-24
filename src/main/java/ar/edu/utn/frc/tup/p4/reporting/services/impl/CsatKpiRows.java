@@ -19,10 +19,13 @@ final class CsatKpiRows {
     /** Column headers, in the order of the file. */
     static final List<String> HEADERS = List.of(
             "Curso", "Estado", "Satisfacción (%)", "Detractores (%)", "Respuestas", "Abstenciones",
-            "1 estrella", "2 estrellas", "3 estrellas", "4 estrellas", "5 estrellas");
+            "1 estrella", "2 estrellas", "3 estrellas", "4 estrellas", "5 estrellas",
+            "Alumnos habilitados", "Envíos", "Participación (%)",
+            "NPS", "Promotores (%)", "Pasivos (%)", "Detractores NPS (%)", "Respuestas NPS");
 
-    /** Zero-based columns a spreadsheet stores as numbers: from 2 to 10. */
-    static final Set<Integer> NUMERIC_COLUMNS = Set.of(2, 3, 4, 5, 6, 7, 8, 9, 10);
+    /** Zero-based columns a spreadsheet stores as numbers: from 2 to 18. */
+    static final Set<Integer> NUMERIC_COLUMNS = Set.of(
+            2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18);
 
     /** Label of the consolidated row. */
     static final String PLATFORM_LABEL = "Toda la plataforma";
@@ -128,7 +131,31 @@ final class CsatKpiRows {
         for (int star = FIRST_STAR; star <= LAST_STAR; star++) {
             cells.add(shown ? String.valueOf(distribution.getOrDefault(star, 0L)) : EMPTY);
         }
+
+        appendParticipation(cells, kpi, shown);
+        appendNps(cells, kpi, shown);
         return cells;
+    }
+
+    private static void appendParticipation(final List<String> cells, final CsatKpiDto kpi, final boolean shown) {
+        cells.add(shown && kpi.getParticipation() != null && kpi.getParticipation().getEligible() != null
+                ? String.valueOf(kpi.getParticipation().getEligible()) : EMPTY);
+        cells.add(kpi.getParticipation() != null && kpi.getParticipation().getSubmissions() != null
+                ? String.valueOf(kpi.getParticipation().getSubmissions()) : EMPTY);
+        cells.add(shown && kpi.getParticipation() != null && kpi.getParticipation().getRatePct() != null
+                ? percent(kpi.getParticipation().getRatePct()) : EMPTY);
+    }
+
+    private static void appendNps(final List<String> cells, final CsatKpiDto kpi, final boolean shown) {
+        cells.add(shown && kpi.getNps() != null && kpi.getNps().getScore() != null
+                ? percent(kpi.getNps().getScore()) : EMPTY);
+        cells.add(shown && kpi.getNps() != null && kpi.getNps().getPromotersPct() != null
+                ? percent(kpi.getNps().getPromotersPct()) : EMPTY);
+        cells.add(shown && kpi.getNps() != null && kpi.getNps().getPassivesPct() != null
+                ? percent(kpi.getNps().getPassivesPct()) : EMPTY);
+        cells.add(shown && kpi.getNps() != null && kpi.getNps().getDetractorsPct() != null
+                ? percent(kpi.getNps().getDetractorsPct()) : EMPTY);
+        cells.add(shown && kpi.getNps() != null ? String.valueOf(kpi.getNps().getResponses()) : EMPTY);
     }
 
     private static String percent(final BigDecimal value) {
