@@ -14,7 +14,7 @@
   (`administration` y `reporting`) sobre una sola base. **No** hay database-per-service ni Config
   Server.
 - **Consume:** identidad y roles del **T01** (Gateway) · cohorte/pertenencia de **T02** ·
-  eventos de T02/T03/T05/T06/T07/T08/T10 · topics de **T11**.
+  eventos de T02/T03/T05/T07/T08/T10 · topics de **T11**.
 - **Prefijos:** `/api/backoffice` (canónico), `/api/backoffice/public` (anónimo), alias legacy
   `/api/administration/parameters/**` y `/api/reports/**`.
 - **Regla clave:** el Gateway autentica; el Backoffice autoriza. No se llama a otros micros

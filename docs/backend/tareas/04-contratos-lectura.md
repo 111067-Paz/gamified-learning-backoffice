@@ -5,7 +5,7 @@
 >
 > **Qué cambió:** los contratos se cerraron por topic y quedaron registrados en
 > `reporting.source_contract`. La ingesta consume `challenges.events`, `courses.events`,
-> `accounting.events`, `roadmap.events`, `llm.events` y `sandbox.events`, con flags por fuente y
+> `accounting.events`, `roadmap.events` y `llm.events`, con flags por fuente y
 > deduplicación en `processed_event`. El padrón de T02 y varios eventos siguen detrás de flags
 > hasta que cierren sus contratos.
 

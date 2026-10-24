@@ -113,7 +113,6 @@
 | `EconomyTransactionConsumer` | `accounting.events` | Transacciones económicas (flag T08) |
 | `LlmEventConsumer` | `llm.events` | Solo `SCORE_CALCULATED` y `SCORE_DEFERRED` |
 | `RoadmapEventConsumer` | `roadmap.events` | Progreso, promoción y abandono (flag T10) |
-| `SandboxEventConsumer` | `sandbox.events` | Actividad de sandbox (flag) |
 | `ParameterCatalogConsumer` | topics de dominio | Catálogo `PARAMETER_CATALOG_DECLARED` |
 | `ReferenceConfigConsumer` | `administration.events` | Invalidación de caché local de configuración |
 

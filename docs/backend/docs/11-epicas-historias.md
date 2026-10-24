@@ -110,8 +110,8 @@ antes de habilitarse. **El Backoffice nunca invoca un LLM.**
 **Implementado.**
 
 - Un consumidor por fuente: `challenges.events`, `courses.events`, `accounting.events`,
-  `roadmap.events`, `llm.events` y `sandbox.events`, más el catálogo declarado en los topics de
-  dominio (`PARAMETER_CATALOG_DECLARED`, contratos-kafka v11).
+  `roadmap.events` y `llm.events`, más el catálogo declarado en los topics de dominio
+  (`PARAMETER_CATALOG_DECLARED`, contratos-kafka v11).
 - Deduplicación por `(event_id, consumer)` en `reporting.processed_event`.
 - Sobre crudo en `reporting.ingested_event` + contadores en `reporting.ingestion_counter`.
 - `reporting.source_contract`: estado y mecanismo por tema, expuesto en
@@ -127,7 +127,7 @@ antes de habilitarse. **El Backoffice nunca invoca un LLM.**
 
 **Contratos.** Topics por tema y esquema de eventos · contrato C3 con T02 · contrato C5 con T05.
 
-**Dependencias.** T02/T03/T05/T06/T07/T08/T10 (productores) · T11 (topics y DLT).
+**Dependencias.** T02/T03/T05/T07/T08/T10 (productores) · T11 (topics y DLT).
 
 > La ingesta **no ordena por versión**: cada evento es un hecho independiente. El orden por
 > versión solo aplica a los parámetros.

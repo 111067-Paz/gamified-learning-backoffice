@@ -68,7 +68,7 @@ reporting/
 ├── mappers/
 ├── consumers/     → ChallengeEventConsumer, CourseEventConsumer,
 │                    EconomyTransactionConsumer, LlmEventConsumer,
-│                    RoadmapEventConsumer, SandboxEventConsumer
+│                    RoadmapEventConsumer
 
 common/
 ├── ErrorApi.java            → DTO de cátedra (compatibilidad)

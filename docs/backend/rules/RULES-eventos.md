@@ -19,8 +19,8 @@
      `MANUAL_STUDENT_NOTICE_REQUESTED`
 
    **Consume** `challenges.events`, `courses.events`, `accounting.events`, `roadmap.events`,
-   `llm.events`, `sandbox.events` y el catálogo declarado en los topics de dominio. Los topics y sus
-   `.DLT` los provee **T11**; ningún grupo crea topics.
+   `llm.events` y el catálogo declarado en los topics de dominio. Los topics y sus `.DLT` los
+   provee **T11**; ningún grupo crea topics.
 6. **Grupos fijos:** `tema-12-backoffice-group` para la ingesta y
    `tema-12-backoffice-catalog-group` para el catálogo. No los cambies sin coordinar offsets.
 7. **Idempotencia en consumo:** registrar `(event_id, consumer)` en `reporting.processed_event` y
