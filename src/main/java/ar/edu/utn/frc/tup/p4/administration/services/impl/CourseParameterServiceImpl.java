@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.UUID;
@@ -62,7 +63,8 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     @Override
     @Transactional(readOnly = true)
     public List<CourseParameterDefaultDto> getCourseDefaults() {
-        UUID organizationId = OrganizationContext.requireOrganizationId();
+        // The Courses cache refresh (a service without organization) reads globals.
+        Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
         List<ParameterDefinition> definitions = parameterDefinitionRepository
                 .findByParameterTypeAndStatusOrderByParamKeyAsc(COURSE_TYPE, STATUS_ACTIVE);
         if (definitions.isEmpty()) {
@@ -71,8 +73,9 @@ public class CourseParameterServiceImpl implements CourseParameterService {
         List<String> keys = definitions.stream().map(ParameterDefinition::getParamKey).toList();
         Map<String, GlobalParameter> globalsByKey = globalParameterRepository.findByParamKeyIn(keys).stream()
                 .collect(Collectors.toMap(GlobalParameter::getParamKey, Function.identity()));
-        Map<String, OrganizationParameter> overrides = organizationParameterRepository
-                .findAllByOrganizationId(organizationId).stream()
+        Map<String, OrganizationParameter> overrides = organizationId
+                .map(organizationParameterRepository::findAllByOrganizationId)
+                .orElseGet(List::of).stream()
                 .collect(Collectors.toMap(OrganizationParameter::getParamKey, Function.identity()));
 
         return definitions.stream()
@@ -95,12 +98,12 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     @Override
     @Transactional(readOnly = true)
     public CourseParameterDefaultDto getCourseDefault(String paramKey) {
-        UUID organizationId = OrganizationContext.requireOrganizationId();
+        Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
         ParameterDefinition definition = findCourseDefinition(paramKey);
         GlobalParameter global = globalParameterRepository.findByParamKey(paramKey)
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
-        OrganizationParameter override = organizationParameterRepository
-                .findByOrganizationIdAndParamKey(organizationId, paramKey).orElse(null);
+        OrganizationParameter override = organizationId.flatMap(id -> organizationParameterRepository
+                .findByOrganizationIdAndParamKey(id, paramKey)).orElse(null);
         return toCourseDefault(definition, global, override);
     }
 

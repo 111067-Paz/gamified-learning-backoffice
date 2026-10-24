@@ -157,6 +157,40 @@ class CourseParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("getCourseDefaults gives a service without organization the global defaults")
+    void getCourseDefaults_serviceWithoutOrganization_returnsGlobalDefaults() {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "service");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        GlobalParameter global = global(KEY, 4);
+        when(parameterDefinitionRepository.findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "ACTIVE"))
+                .thenReturn(List.of(definition(KEY, "COURSE")));
+        when(globalParameterRepository.findByParamKeyIn(List.of(KEY))).thenReturn(List.of(global));
+        when(parameterMapper.toDto(global)).thenReturn(ParameterResponseDto.builder().key(KEY).version(4).build());
+
+        // WHEN
+        List<CourseParameterDefaultDto> result = service.getCourseDefaults();
+
+        // THEN
+        assertEquals(1, result.size());
+        assertEquals(4, result.get(0).getVersion());
+        verify(organizationParameterRepository, never()).findAllByOrganizationId(any());
+    }
+
+    @Test
+    @DisplayName("getCourseDefaults still hides the defaults from a person without organization")
+    void getCourseDefaults_personWithoutOrganization_isNotFound() {
+        // GIVEN
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+
+        // WHEN / THEN
+        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> service.getCourseDefaults());
+        verifyNoInteractions(parameterDefinitionRepository);
+    }
+
+    @Test
     @DisplayName("getCourseDefault returns the COURSE parameter with type and constraints")
     void getCourseDefault_courseKey_returnsMapped() {
         // GIVEN
