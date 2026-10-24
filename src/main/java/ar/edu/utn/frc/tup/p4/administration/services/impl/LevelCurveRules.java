@@ -16,7 +16,9 @@ import java.util.Set;
  * Rules of the level curve (PAR-09): between 1 and 10 levels, with XP that
  * increases with each level. The PRD defines the curve of the 10 predefined
  * levels (Tabla 4) and only caps a course at 10 levels (RF-NIV-04), so fewer
- * levels are allowed. T10 reads 1 to 200 levels. The curve cannot be empty.
+ * levels are allowed. The curve cannot be empty. Roadmap (T10) reads the
+ * curve only if the first level starts at 0 XP and the levels are numbered
+ * 1, 2, 3... without gaps, so both are required here too.
  */
 final class LevelCurveRules {
 
@@ -59,6 +61,7 @@ final class LevelCurveRules {
                     ValueRulesSupport.LEVEL_CURVE + key + ") allows at most " + MAX_LEVELS + " levels");
         }
         requireStrictlyIncreasing(key, xpInOrder);
+        requireFirstLevelAtZero(key, xpInOrder);
     }
 
     /**
@@ -104,6 +107,7 @@ final class LevelCurveRules {
             levels.add(new AbstractMap.SimpleEntry<>(number, entry.getValue()));
         }
         levels.sort(Comparator.comparingInt(Map.Entry::getKey));
+        requireConsecutiveNumbers(key, levels);
         List<Long> xp = new ArrayList<>();
         for (Map.Entry<Integer, Object> level : levels) {
             xp.add(XpValueRules.requireWholeXp(key, level.getValue(), MAX_LEVEL_XP));
@@ -141,6 +145,38 @@ final class LevelCurveRules {
                         Map.of(KEY_PARAM, key),
                         ValueRulesSupport.LEVEL_CURVE + key
                         + ") XP must increase strictly from one level to the next");
+            }
+        }
+    }
+
+    /**
+     * Requires the first level to start at 0 XP, as Roadmap reads the curve.
+     *
+     * @param key parameter key
+     * @param xpInOrder the XP of each level, in order
+     */
+    private static void requireFirstLevelAtZero(String key, List<Long> xpInOrder) {
+        if (xpInOrder.get(0) != 0L) {
+            throw new BusinessRuleViolationException(
+                    BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID,
+                    Map.of(KEY_PARAM, key),
+                    ValueRulesSupport.LEVEL_CURVE + key + ") first level must start at 0 XP");
+        }
+    }
+
+    /**
+     * Requires the level numbers of a map to be 1, 2, 3... without gaps.
+     *
+     * @param key parameter key
+     * @param levels the levels sorted by number
+     */
+    private static void requireConsecutiveNumbers(String key, List<Map.Entry<Integer, Object>> levels) {
+        for (int i = 0; i < levels.size(); i++) {
+            if (levels.get(i).getKey() != i + 1) {
+                throw new BusinessRuleViolationException(
+                        BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID,
+                        Map.of(KEY_PARAM, key),
+                        ValueRulesSupport.LEVEL_CURVE + key + ") levels must be numbered 1, 2, 3... without gaps");
             }
         }
     }

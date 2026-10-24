@@ -247,6 +247,9 @@ class ParameterValidationIntegrationTest {
                                 + "\"level_6\":2800,\"level_7\":4200,\"level_8\":6000,\"level_9\":8500,"
                                 + "\"level_10\":12000,\"level_11\":15000}",
                         "BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID"),
+                Arguments.of("PAR-09 whose first level is not 0", "PAR-09",
+                        "{\"level_1\":100,\"level_2\":250,\"level_3\":600}",
+                        "BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID"),
                 Arguments.of("PAR-09 with a level that does not grow", "PAR-09",
                         "{\"level_1\":0,\"level_2\":250,\"level_3\":600,\"level_4\":1100,\"level_5\":1100,"
                                 + "\"level_6\":2800,\"level_7\":4200,\"level_8\":6000,\"level_9\":8500,"

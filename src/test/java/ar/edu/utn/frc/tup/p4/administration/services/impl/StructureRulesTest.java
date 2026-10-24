@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class StructureRulesTest {
 
     /**
-     * Builds a level curve map level_1..level_count, with XP 100, 200, 300...
+     * Builds a level curve map level_1..level_count, with XP 0, 100, 200...
      *
      * @param count number of levels
      * @return the map, in insertion order
@@ -36,7 +36,7 @@ class StructureRulesTest {
     private static Map<String, Integer> levelMap(int count) {
         Map<String, Integer> levels = new LinkedHashMap<>();
         for (int level = 1; level <= count; level++) {
-            levels.put("level_" + level, level * 100);
+            levels.put("level_" + level, (level - 1) * 100);
         }
         return levels;
     }
@@ -300,6 +300,26 @@ class StructureRulesTest {
     }
 
     @Test
+    @DisplayName("A level curve whose first level is not 0 XP is rejected, as a map or a list")
+    void validate_firstLevelNotZero_rejected() {
+        // WHEN / THEN: Roadmap reads the curve only if it starts at 0
+        assertRuleBroken("first level must start at 0 XP",
+                () -> ParameterRulesByKey.validate("PAR-09", Map.of("level_1", 100, "level_2", 200)));
+        assertRuleBroken("first level must start at 0 XP",
+                () -> ParameterRulesByKey.validate("PAR-09", List.of(100, 200)));
+    }
+
+    @Test
+    @DisplayName("A level curve with a gap in the level numbers is rejected")
+    void validate_levelNumberGap_rejected() {
+        // WHEN / THEN: level_3 is missing
+        assertRuleBroken("levels must be numbered 1, 2, 3... without gaps",
+                () -> ParameterRulesByKey.validate("PAR-09", Map.of("level_1", 0, "level_2", 100, "level_4", 400)));
+        assertRuleBroken("levels must be numbered 1, 2, 3... without gaps",
+                () -> ParameterRulesByKey.validate("PAR-09", Map.of("level_2", 0, "level_3", 100)));
+    }
+
+    @Test
     @DisplayName("A level curve accepts from one up to ten levels, so levels can be deleted")
     void validate_betweenOneAndTenLevels_accepted() {
         // WHEN / THEN
@@ -332,7 +352,7 @@ class StructureRulesTest {
         // GIVEN
         List<Map<String, Object>> levels = new ArrayList<>();
         for (int level = 1; level <= 10; level++) {
-            levels.add(Map.of("nivel", level, "xpRequerida", level * 500));
+            levels.add(Map.of("nivel", level, "xpRequerida", (level - 1) * 500));
         }
 
         // WHEN / THEN
