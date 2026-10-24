@@ -2,9 +2,14 @@
 
 > Tarea: **#286** (documentación) · Historia: **HU07 #29** · Autor: Team Member 07 (Grupo 06, Tema 12).
 > **Cómo se verificó:** lectura del código de T07 (`tpi-llm`, rama `develop` @ `df0acd9`) y de este
-> repo (`develop`), el 06/10/2026 y revisado el 07/10/2026. **No se ejecutó nada contra un T07
+> repo, el 06/10/2026 y revisado el 07/10/2026. **No se ejecutó nada contra un T07
 > levantado**: lo que sigue describe lo que dice el código, no un comportamiento observado en
 > ejecución.
+>
+> **Vigencia (23/10/2026).** El análisis de T07 sigue anclado en `df0acd9`: si T07 avanzó, los
+> puntos abiertos del §7 pueden estar resueltos. Del lado del Backoffice sí se actualizó esta
+> revisión a `develop` (motor dinámico de parámetros y contrato RFC 9457). Las brechas marcadas
+> como abiertas siguen abiertas salvo que se indique lo contrario.
 
 ## Resumen
 
@@ -98,7 +103,7 @@ de código, sin reproducir (§7).
 |---|---|
 | Forma | `{"average": 5, "dimension": 10}` (objeto JSON) |
 | Seed | V2 lo sembró como `{"promedio": 5, "dimension": 10}`; **V24 renombró `promedio` → `average`** y subió la versión |
-| Validación al editar | Objeto con `average` y `dimension` numéricos y `0 < average <= dimension <= 100`. Si no cumple: `400` con `ErrorApi` |
+| Validación al editar | Objeto con `average` y `dimension` numéricos y `0 < average <= dimension <= 100`. Si no cumple: `400` con `ProblemDetail` (`application/problem+json`, `code` de validación) |
 | Quién lo cambia | Solo `ADMIN` (`PUT /api/backoffice/parameters/PAR-14`, con `Idempotency-Key`) |
 | Quién lo lee | `ADMIN`, `PROFESSOR`, o un servicio (`MS`) con el scope `backoffice.parameters.read` |
 | Evento al cambiar | `GLOBAL_CONFIGURATION_CHANGED` en `administration.events`, por Outbox en la misma transacción; payload con `param_key`, `value`, `version`, `old_value`, `new_value`, `changed_by` y `changed_at` (detalle en `docs/Contracts/CONTRATOS_JSON.md` §2.1) |
@@ -239,10 +244,10 @@ Todas son ADMIN y cuelgan de `/api/backoffice/llm`:
 | Seed original (`promedio`) | `src/main/resources/db/migration/V2__global_parameter.sql:33` |
 | Tipo `OBJECT`, consumidor T07 | `src/main/resources/db/migration/V8__global_parameter_registry_metadata.sql:21` |
 | Renombre a `average` | `src/main/resources/db/migration/V24__global_parameter_skillhub_alignment.sql:7-18` |
-| Regla de validación | `administration/services/impl/Par14ToleranceRules.java:22-33` (tope 100: `ValueRulesSupport.java:20`) |
-| Despacho de la regla | `administration/services/impl/ParameterValueRules.java:30`; se aplica en `GlobalParameterServiceImpl.java:113` |
-| Escritura solo ADMIN / lectores | `administration/controllers/ParameterController.java:152-153`; `configs/security/SecurityExpressions.java:11` y `:21-22` |
-| Evento y Outbox | `administration/services/impl/ParameterChangeRecorderImpl.java:45` y `:85-114`; se invoca en `GlobalParameterServiceImpl.java:137` |
+| Regla de validación | `administration/services/impl/Par14ToleranceRules.java` (tope 100: `ValueRulesSupport.java`) |
+| Despacho de la regla | `administration/services/impl/ParameterValueRules.java`; se aplica en `GlobalParameterServiceImpl` y, desde el motor dinámico, en `ParameterValidationServiceImpl` con las estrategias por tipo |
+| Escritura solo ADMIN / lectores | `administration/controllers/ParameterController.java`; `configs/security/SecurityExpressions.java` |
+| Evento y Outbox | `administration/services/impl/ParameterChangeRecorderImpl.java`, invocado desde `GlobalParameterServiceImpl` |
 | Fachada del perfil | `administration/controllers/llm/calibration/LlmCalibrationProfileController.java:33-34` |
 | Fachada de corridas | `administration/controllers/llm/calibration/LlmCalibrationRunController.java:41-42`, `:54-55` y `:67-68` |
 | Fachada del modelo activo | `administration/controllers/llm/calibration/LlmActiveCalibrationController.java:32-33` |

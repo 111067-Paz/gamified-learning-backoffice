@@ -2,23 +2,103 @@
 
 ## Publicar (productor)
 
-1. En el **dominio**: definí el evento (ej. `GlobalConfigurationChanged`) en `domain/events` con los campos del envelope.
-2. En el **caso de uso**: tras persistir el cambio, creá el `OutboxMessage` (`eventType`, `payload` como JSON) **dentro de la misma transacción**.
-3. En **infraestructura**: el publisher lee los `OutboxMessage` pendientes y los envía al topic correcto (`administration.events`), marcándolos como publicados.
-4. El topic debe existir (naming por dominio y partición por `key` — ver `docs/08-eventos-kafka.md`).
+### 1. Armá el payload
+
+- DTO en `<contexto>/dtos/events/` con `@JsonProperty("snake_case")` en cada campo de más de una
+  palabra.
+- Nunca metas entidades ni credenciales. Solo IDs, valores de negocio y metadatos.
+
+### 2. Encolá el evento en la misma transacción
+
+```java
+@Transactional(propagation = Propagation.MANDATORY)
+void publicar() {
+    // ... cambio de negocio ya persistido ...
+    domainEventOutbox.append(OutboxEventRequestDto.builder()
+            .aggregateType("ReportExport")
+            .aggregateId(job.getId().toString())
+            .partitionKey(courseId != null ? courseId : job.getId().toString())
+            .eventType("EXPORT_READY")
+            .payload(payload)
+            .topic(notificationProperties.getTopic())
+            .build());
+}
+```
+
+- `DomainEventOutbox.append` exige una transacción de **escritura** en curso
+  (`Propagation.MANDATORY`). Si la transacción es read-only, lanza `IllegalStateException`.
+- El envelope de seis campos lo arma el outbox: no lo dupliques en el payload.
+- Si el `append` falla, la transacción de negocio se revierte. No hay evento sin cambio ni cambio
+  sin evento.
+
+### 3. Dejá que el publisher lo saque
+
+- `OutboxPublisherServiceImpl` toma hasta 100 filas `READY` por `createdAt ASC, id ASC`.
+- Respeta el orden por `partitionKey`; una fila en backoff bloquea a las siguientes de su key.
+- Reintenta 5 veces con backoff exponencial (2 s → 120 s) y al agotar publica en `<topic>.DLT` y
+  marca `DEAD_LETTER`.
+- No escribas un `KafkaTemplate.send` directo en el servicio de negocio.
+
+### 4. Elegí bien la key
+
+| Evento | Key |
+|---|---|
+| Parámetros | `param_key` |
+| Auditoría | `actor_id` |
+| Exportación | `course_id` o `export_id` |
+| Riesgo | `course_id` |
+| Aviso manual | `student_id` |
 
 ## Consumir
 
-1. Anotá el listener con el consumer group del servicio (ej. `reporting`).
-2. **Idempotencia:** antes de procesar, verificá `ProcessedEvent`; si ya se procesó el `event_id`, ignorá.
-3. Convertí el payload a DTO y actualizá tu read model (Reporting) o registrá auditoría (Audit).
-4. Para consumir dominios ajenos (`course.events`, `gamification.events`, `ranking.events`, `survey.events`), usá el topic **sin** escribir en sus bases.
+### 1. Listener por fuente
 
-## Reglas
+- Un consumidor por topic/familia en `<contexto>/consumers/`.
+- `@KafkaListener` con el grupo que corresponda (`tema-12-backoffice-group` para ingesta).
+- El listener recibe el **string crudo** y delega en un ingestor; no deserialices directo a una
+  entidad.
 
-- Nunca publiques a Kafka directo sin Outbox.
-- El envelope y el `eventType` son contrato: no los cambies sin coordinar consumidores.
-- El BackOffice **no publica** eventos de cursos/desafíos/usuarios (esos dominios son de otros equipos).
-- Probá el flujo completo con Testcontainers Kafka.
+### 2. Validá el sobre antes de procesar
 
-> Ver `rules/RULES-eventos.md` y `docs/08-eventos-kafka.md`.
+Rechazá y derivá al DLT si:
+
+- el JSON es inválido;
+- falta `event_id`;
+- `event_version` no es `1`;
+- el payload no tiene los campos obligatorios.
+
+### 3. Deduplicá
+
+- Registrá `(event_id, consumer)` en `reporting.processed_event`.
+- Si ya existe, **ignorá** el evento y no incrementes contadores.
+- La entrega es at-least-once: el test tiene que cubrir el duplicado.
+
+### 4. Guardá crudo y proyectá después
+
+- Guardá el sobre en `reporting.ingested_event`, incrementá `ingestion_counter` y dejá que la
+  proyección (`ReadModelProjector`, cada 60 s) actualice el read model.
+- **No** actualices tablas de lectura directamente desde el listener salvo que la tarea lo pida.
+- No ordenes por versión: cada evento es un hecho independiente.
+
+### 5. DLT
+
+- Un evento inválido va al DLT del topic de origen con el motivo, vía `DeadLetterPublisher`.
+- No bloquees la partición reintentando un veneno.
+
+### 6. Flags
+
+- Si la fuente está detrás de un flag (`ingestion.sources.t0X.enabled`), el listener no se registra
+  cuando está apagado. No fuerces el flag en código ni en un test de integración sin dejarlo
+  explícito.
+
+## Checklist de la tarea
+
+- [ ] Payload en `snake_case` y sin PII innecesaria.
+- [ ] Evento encolado en la misma transacción (`MANDATORY`).
+- [ ] Topic y grupo existentes, no inventados.
+- [ ] Key de partición correcta.
+- [ ] Consumidor idempotente y con DLT.
+- [ ] Test de publicación (outbox) y de consumo (incluido el duplicado).
+- [ ] `docs/backend/docs/08-eventos-kafka.md` actualizado.
+
+> Ver `rules/RULES-eventos.md`.
