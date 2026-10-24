@@ -50,8 +50,8 @@ class SystemSettingsMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V36, V41 and V44 seed SYS-01..07 in version 1 with their default values")
-    void migrate_v36V41AndV44_seedsTheSevenSystemSettings() throws SQLException {
+    @DisplayName("V36, V41, V44 and V52 seed SYS-01..08 in version 1 with their default values")
+    void migrate_v36V41V44AndV52_seedsTheEightSystemSettings() throws SQLException {
         // GIVEN
         String sql = "SELECT setting_key, value, value_type, version, updated_by "
                 + "FROM administration.system_setting ORDER BY setting_key";
@@ -69,7 +69,8 @@ class SystemSettingsMigrationIntegrationTest {
             assertRow(resultSet, "SYS-05", "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}", "JSON");
             assertRow(resultSet, "SYS-06", "[\"institucion.edu\"]", "JSON");
             assertRow(resultSet, "SYS-07", "null", "JSON");
-            assertFalse(resultSet.next(), "V36, V41, V42 and V44 configure exactly seven settings");
+            assertRow(resultSet, "SYS-08", "null", "JSON");
+            assertFalse(resultSet.next(), "V36, V41, V42, V44 and V52 configure exactly eight settings");
         }
     }
 
@@ -119,12 +120,13 @@ class SystemSettingsMigrationIntegrationTest {
     @ValueSource(strings = {
         "('PAR-01', 'n', 'v', 'TEXT', 1)",
         "('SYS-7', 'n', 'v', 'TEXT', 1)",
-        "('SYS-08', 'n', 'v', 'XML', 1)",
-        "('SYS-08', 'n', '   ', 'TEXT', 1)",
-        "('SYS-08', 'n', 'v', 'TEXT', 0)",
+        "('SYS-99', 'n', 'v', 'XML', 1)",
+        "('SYS-99', 'n', '   ', 'TEXT', 1)",
+        "('SYS-99', 'n', 'v', 'TEXT', 0)",
         "('SYS-01', 'n', 'v', 'TEXT', 1)",
         "('SYS-06', 'n', 'v', 'TEXT', 1)",
-        "('SYS-07', 'n', 'v', 'TEXT', 1)"
+        "('SYS-07', 'n', 'v', 'TEXT', 1)",
+        "('SYS-08', 'n', 'v', 'TEXT', 1)"
     })
     @DisplayName("The table rejects a bad key, value type, blank value, version below 1 or a repeated key")
     void insert_rowBreakingAConstraint_isRejected(String row) throws SQLException {

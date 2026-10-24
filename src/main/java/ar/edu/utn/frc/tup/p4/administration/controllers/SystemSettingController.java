@@ -59,7 +59,7 @@ public class SystemSettingController {
      */
     @Operation(
             summary = "System settings",
-            description = "Returns SYS-01..07 with their current value and version. Any authenticated caller.")
+            description = "Returns SYS-01..08 with their current value and version. Any authenticated caller.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = HTTP_OK, description = "Current settings"),
             @ApiResponse(
