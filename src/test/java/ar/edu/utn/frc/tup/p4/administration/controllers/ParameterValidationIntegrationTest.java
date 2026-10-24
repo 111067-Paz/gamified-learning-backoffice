@@ -242,8 +242,10 @@ class ParameterValidationIntegrationTest {
 
     static Stream<Arguments> businessRuleCases() {
         return Stream.of(
-                Arguments.of("PAR-09 with a single level", "PAR-09",
-                        "{\"level_1\":0}",
+                Arguments.of("PAR-09 with 11 levels", "PAR-09",
+                        "{\"level_1\":0,\"level_2\":250,\"level_3\":600,\"level_4\":1100,\"level_5\":1800,"
+                                + "\"level_6\":2800,\"level_7\":4200,\"level_8\":6000,\"level_9\":8500,"
+                                + "\"level_10\":12000,\"level_11\":15000}",
                         "BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID"),
                 Arguments.of("PAR-09 with a level that does not grow", "PAR-09",
                         "{\"level_1\":0,\"level_2\":250,\"level_3\":600,\"level_4\":1100,\"level_5\":1100,"

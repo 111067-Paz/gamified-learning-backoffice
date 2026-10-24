@@ -300,19 +300,11 @@ class StructureRulesTest {
     }
 
     @Test
-    @DisplayName("A level curve with a single level is rejected, as a map or a list")
-    void validate_singleLevel_rejected() {
+    @DisplayName("A level curve accepts from one up to ten levels, so levels can be deleted")
+    void validate_betweenOneAndTenLevels_accepted() {
         // WHEN / THEN
-        assertRuleBroken("requires at least 2 levels",
-                () -> ParameterRulesByKey.validate("PAR-09", levelMap(1)));
-        assertRuleBroken("requires at least 2 levels",
-                () -> ParameterRulesByKey.validate("PAR-09", List.of(0)));
-    }
-
-    @Test
-    @DisplayName("A level curve accepts from two up to ten levels, so levels can be deleted")
-    void validate_betweenTwoAndTenLevels_accepted() {
-        // WHEN / THEN
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-09", levelMap(1)));
+        assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-09", List.of(0)));
         assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-09", levelMap(2)));
         assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-09", levelMap(9)));
         assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-09", List.of(0, 100, 200, 300, 400)));

@@ -13,16 +13,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Rules of the level curve (PAR-09): between 2 and 10 levels, with XP that
+ * Rules of the level curve (PAR-09): between 1 and 10 levels, with XP that
  * increases with each level. The PRD defines the curve of the 10 predefined
  * levels (Tabla 4) and only caps a course at 10 levels (RF-NIV-04), so fewer
- * levels are allowed. T10 reads 1 to 200 levels; a curve of one level gives
- * no progression, so two is the least kept here.
+ * levels are allowed. T10 reads 1 to 200 levels. The curve cannot be empty.
  */
 final class LevelCurveRules {
-
-    /** Lowest number of levels the level curve must keep: one level gives no progression. */
-    static final int MIN_LEVELS = 2;
 
     /** Highest number of levels in the level curve (RF-NIV-04). */
     static final int MAX_LEVELS = 10;
@@ -38,7 +34,7 @@ final class LevelCurveRules {
     }
 
     /**
-     * Requires a list or map of exactly 10 levels whose XP increases
+     * Requires a list or map of 1 to 10 levels whose XP increases
      * strictly from one level to the next.
      *
      * @param key parameter key
@@ -63,12 +59,6 @@ final class LevelCurveRules {
                     ValueRulesSupport.LEVEL_CURVE + key + ") allows at most " + MAX_LEVELS + " levels");
         }
         requireStrictlyIncreasing(key, xpInOrder);
-        if (xpInOrder.size() < MIN_LEVELS) {
-            throw new BusinessRuleViolationException(
-                    BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID,
-                    Map.of(KEY_PARAM, key, "min", MIN_LEVELS),
-                    ValueRulesSupport.LEVEL_CURVE + key + ") requires at least " + MIN_LEVELS + " levels");
-        }
     }
 
     /**
