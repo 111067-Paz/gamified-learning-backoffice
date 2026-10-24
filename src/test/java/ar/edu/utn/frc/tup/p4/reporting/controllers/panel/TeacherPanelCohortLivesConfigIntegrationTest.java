@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -68,7 +69,8 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
     private static final String NOT_A_UUID = "CURS-A";
     private static final String PANEL_PATH = "/api/backoffice/reports/courses/{courseId}/teacher";
     private static final String TOKEN_URL = "/api/users/public/auth/token";
-    private static final String CONFIG_URL = "/api/course/course-cohorts/" + COHORT + "/configuration";
+    private static final String CONFIG_URL = "/api/course/course-cohorts/" + COHORT + "/configuration"
+            + "?organization_id=" + OrganizationContext.TUP_ORGANIZATION_ID;
     private static final String COHORT_SCOPE = "course.cohort-configuration.read";
     private static final String T02_AUDIENCE = "course-service";
     private static final String SERVICE_TOKEN = "it-service-token";
@@ -330,6 +332,9 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
     }
 
     private void insertStudent(String courseId, String studentId) {
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                        + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING",
+                courseId, OrganizationContext.TUP_ORGANIZATION_ID);
         jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
                 courseId, studentId);
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (course_id, student_id, attempts, "
@@ -342,6 +347,7 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
         return MockMvcRequestBuilders.get(PANEL_PATH, courseId)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
-                .header("X-User-Roles", roles);
+                .header("X-User-Roles", roles)
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
     }
 }

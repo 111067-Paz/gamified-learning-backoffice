@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.courseconfig.impl;
 
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02RestClientFactory;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.CohortLivesConfigDto;
@@ -23,7 +24,10 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
@@ -31,6 +35,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,6 +62,7 @@ class T02CohortLivesConfigAdapterTest {
     private static final String SCOPE = "course.cohort-configuration.read";
     private static final String COHORT_ID = "11111111-1111-4111-8111-111111111111";
     private static final String CONFIG_URL = "/api/course/course-cohorts/" + COHORT_ID + "/configuration";
+    private static final String ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
     private static final String JSON = "application/json";
 
     private WireMockServer gateway;
@@ -70,6 +76,7 @@ class T02CohortLivesConfigAdapterTest {
 
     @BeforeEach
     void setUp() {
+        bindRequestWithOrganization(ORGANIZATION_ID);
         gateway = new WireMockServer(options().dynamicPort());
         gateway.start();
         tokenProvider = mock(ServiceTokenProvider.class);
@@ -89,9 +96,18 @@ class T02CohortLivesConfigAdapterTest {
 
     @AfterEach
     void tearDown() {
+        RequestContextHolder.resetRequestAttributes();
         adapterLogger.detachAppender(logs);
         adapterLogger.setLevel(previousLevel);
         gateway.stop();
+    }
+
+    private static void bindRequestWithOrganization(String organizationId) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        if (organizationId != null) {
+            request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId);
+        }
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
     private T02CohortLivesConfigAdapter newAdapter() {
@@ -139,6 +155,51 @@ class T02CohortLivesConfigAdapterTest {
         gateway.verify(1, getRequestedFor(urlPathEqualTo(CONFIG_URL))
                 .withHeader("Authorization", equalTo("Bearer tok-1")));
         verify(globalReader, never()).read();
+    }
+
+    @Test
+    @DisplayName("The organization of the request is sent as organization_id, since a service token has no org header")
+    void resolve_withOrganizationContext_sendsOrganizationIdQueryParam() {
+        // GIVEN
+        stubConfiguration(configuration("{\"mode\":\"DEFAULT\",\"value\":{\"initial_lives\":3,\"max_lives\":3}}"));
+
+        // WHEN
+        CohortLivesConfigDto lives = newAdapter().resolve(COHORT_ID);
+
+        // THEN
+        assertEquals(LivesConfigSource.COHORT, lives.getSource());
+        gateway.verify(1, getRequestedFor(urlEqualTo(CONFIG_URL + "?organization_id=" + ORGANIZATION_ID)));
+    }
+
+    @ParameterizedTest(name = "organization header [{0}] never reaches T02")
+    @NullAndEmptySource
+    @ValueSource(strings = {"not-a-uuid"})
+    @DisplayName("Without a valid organization context T02 is not called and the global PAR-12 is used")
+    void resolve_withoutOrganizationContext_returnsGlobalWithoutCallingT02(String organizationId) {
+        // GIVEN
+        bindRequestWithOrganization(organizationId);
+
+        // WHEN
+        CohortLivesConfigDto lives = newAdapter().resolve(COHORT_ID);
+
+        // THEN
+        assertGlobalFallbackWithWarning(lives);
+        gateway.verify(0, anyRequestedFor(anyUrl()));
+        verify(tokenProvider, never()).tokenFor(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Outside a request (no bound request) T02 is not called and the global PAR-12 is used")
+    void resolve_outsideRequest_returnsGlobalWithoutCallingT02() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+
+        // WHEN
+        CohortLivesConfigDto lives = newAdapter().resolve(COHORT_ID);
+
+        // THEN
+        assertGlobalFallbackWithWarning(lives);
+        gateway.verify(0, anyRequestedFor(anyUrl()));
     }
 
     @Test

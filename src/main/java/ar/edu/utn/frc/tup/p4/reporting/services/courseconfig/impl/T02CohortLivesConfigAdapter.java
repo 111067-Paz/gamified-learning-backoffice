@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.courseconfig.impl;
 
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.courseconfig.T02CohortConfigurationDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.courseconfig.T02CohortParameterDto;
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -24,8 +26,12 @@ import java.util.UUID;
 // report transaction (see GlobalLivesConfigReader).
 /**
  * Effective PAR-12 of a cohort read from course-service (T02) through the
- * Gateway with GET {course-config-path}. Any failure (4xx, 5xx, timeout,
- * unreadable body, PAR-12 missing or invalid) falls back to the global PAR-12.
+ * Gateway with GET {course-config-path}?organization_id={org}. The Gateway
+ * does not forward X-Organization-Id for a service token, so the organization
+ * of the request travels as a query parameter; without it T02 cannot scope the
+ * cohort and the call is not made. Any failure (no organization, 4xx, 5xx,
+ * timeout, unreadable body, PAR-12 missing or invalid) falls back to the
+ * global PAR-12.
  */
 @Slf4j
 @Component
@@ -62,10 +68,18 @@ public class T02CohortLivesConfigAdapter implements CohortLivesConfigPort {
             log.warn("Cohort PAR-12 not asked to T02: the cohort id is not a UUID; using the global PAR-12");
             return Optional.empty();
         }
+        Optional<UUID> organizationId = currentOrganizationId();
+        if (organizationId.isEmpty()) {
+            log.warn("Cohort PAR-12 not asked to T02: the request has no organization context; using the global"
+                    + " PAR-12 for cohort {}", cohortId);
+            return Optional.empty();
+        }
         T02CohortConfigurationDto configuration;
         try {
             configuration = t02CourseConfigRestClient.get()
-                    .uri(properties.getCourseConfigPath(), cohortId)
+                    .uri(builder -> builder.path(properties.getCourseConfigPath())
+                            .queryParam("organization_id", organizationId.get())
+                            .build(cohortId))
                     .retrieve()
                     .body(T02CohortConfigurationDto.class);
         } catch (HttpClientErrorException rejected) {
@@ -88,6 +102,19 @@ public class T02CohortLivesConfigAdapter implements CohortLivesConfigPort {
                     LivesConfigValues.LIVES_PARAMETER_KEY);
         }
         return lives;
+    }
+
+    /**
+     * Organization of the current request, as the Gateway verified it.
+     *
+     * @return the organization, or empty when there is none or it is invalid
+     */
+    private static Optional<UUID> currentOrganizationId() {
+        try {
+            return OrganizationContext.currentOrganizationId();
+        } catch (ResponseStatusException invalidOrganization) {
+            return Optional.empty();
+        }
     }
 
     /**
