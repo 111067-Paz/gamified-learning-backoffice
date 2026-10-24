@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
 /**
- * Where the current lives of a student came from (V49).
+ * Where the current lives of a student came from (V51).
  */
 public enum LivesBalanceSource {
 

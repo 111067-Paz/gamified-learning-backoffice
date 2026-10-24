@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 // LIFE_CREDITED and LIFE_DEBITED also feed the current lives of the teacher
-// panel (V49) in the same transaction. Every event is stored raw as before,
+// panel (V51) in the same transaction. Every event is stored raw as before,
 // except an unusable LIFE_*: it only goes to the DLT, with its eventId free.
 /**
  * Consumer of {@code accounting.events} (T08), S7 7.5. Off unless

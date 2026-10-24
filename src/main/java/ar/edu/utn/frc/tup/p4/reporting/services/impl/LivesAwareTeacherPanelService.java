@@ -29,7 +29,7 @@ import java.util.Optional;
 // cannot be read the panel is still served with null lives (the front then
 // shows "veces agotadas").
 /**
- * Teacher panel with the current lives of each student (HU24, V49).
+ * Teacher panel with the current lives of each student (HU24, V51).
  */
 @Slf4j
 @Service

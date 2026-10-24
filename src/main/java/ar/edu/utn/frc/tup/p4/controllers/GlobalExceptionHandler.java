@@ -286,7 +286,7 @@ public class GlobalExceptionHandler {
         HttpStatus resolvedStatus = status != null ? status : HttpStatus.INTERNAL_SERVER_ERROR;
         String message = ex.getReason() != null ? ex.getReason() : resolvedStatus.getReasonPhrase();
         if (resolvedStatus.is5xxServerError()) {
-            LOG.error("Backoffice server error ({}): {}", resolvedStatus.value(), message, ex);
+            LOG.atError().setCause(ex).log("Backoffice server error ({})", resolvedStatus.value());
         } else {
             LOG.warn("Backoffice exception ({}): {}", resolvedStatus.value(), message);
         }

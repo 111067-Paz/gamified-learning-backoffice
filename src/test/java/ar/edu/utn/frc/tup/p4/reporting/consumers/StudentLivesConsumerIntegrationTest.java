@@ -30,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 /**
- * End to end of the current lives (V49) with a real Kafka and PostgreSQL with
+ * End to end of the current lives (V51) with a real Kafka and PostgreSQL with
  * row level security: LIFE_CREDITED / LIFE_DEBITED published on
  * accounting.events with the T08 flag on end up as the balance of the student,
  * a duplicate or an older event does not move it, and an unusable payload is
@@ -40,7 +40,7 @@ import static org.awaitility.Awaitility.await;
 @Testcontainers(disabledWithoutDocker = true)
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @Tag("integration")
-@DisplayName("accounting.events lives projection end to end (T08, V49)")
+@DisplayName("accounting.events lives projection end to end (T08, V51)")
 class StudentLivesConsumerIntegrationTest {
 
     private static final String ACCOUNTING_TOPIC = "accounting.events";
@@ -48,7 +48,7 @@ class StudentLivesConsumerIntegrationTest {
     private static final String COURSE = "11111111-1111-4111-8111-111111111111";
     private static final Duration ACCEPT_TIMEOUT = Duration.ofSeconds(30);
 
-    /** Real PostgreSQL instance, with Flyway and the V20/V49 policies. */
+    /** Real PostgreSQL instance, with Flyway and the V20/V51 policies. */
     @Container
     private static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));

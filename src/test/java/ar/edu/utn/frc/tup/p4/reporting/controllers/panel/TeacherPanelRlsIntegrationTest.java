@@ -188,7 +188,7 @@ class TeacherPanelRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Each student carries its current lives (V49), read by the RLS role; no row means null lives")
+    @DisplayName("Each student carries its current lives (V51), read by the RLS role; no row means null lives")
     void getTeacherPanel_professorOfTheCourse_carriesTheLivesOfItsStudents() throws Exception {
         // GIVEN: a seed in A, nothing for a-red, and lives in B that must not leak
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);

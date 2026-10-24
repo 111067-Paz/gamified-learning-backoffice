@@ -1,102 +1,200 @@
 # 08 — Eventos con Kafka
 
-Broker elegido: **Kafka** (ADR-003). **RabbitMQ** queda como alternativa. Mismos patrones de confiabilidad: **Outbox + at-least-once + idempotencia**.
+> Topics, grupos y eventos **reales** al 23/10/2026. Kafka (y su catálogo de topics) lo provee
+> **T11**; el Backoffice no crea topics.
 
-## Envelope común (`EventEnvelope<T>`)
+## Sobre canónico
 
-Todos los eventos de la plataforma se publican en el Value de Kafka serializados en JSON bajo el contrato canónico acordado con Tema 11 (Notificaciones):
+Todos los eventos viajan como JSON en el **value** del registro, con el sobre de seis campos
+acordado con T11:
 
 ```json
 {
   "event_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   "event_type": "GLOBAL_CONFIGURATION_CHANGED",
   "event_version": 1,
-  "timestamp": "2026-09-20T14:30:00Z",
+  "timestamp": "2026-10-23T16:20:00Z",
   "producer": "tema-12-backoffice-service",
   "payload": {}
 }
 ```
 
-El sobre viaja en `snake_case` (`contratos-kafka`) y `event_version` es siempre `1`. El payload de `GLOBAL_CONFIGURATION_CHANGED` está en `docs/Contracts/CONTRATOS_JSON.md` §2.1.
+- `event_version` es siempre `1` (versión del esquema, no del dato).
+- Las claves de todos los niveles van en `snake_case`.
+- La **key** del registro es la clave de partición; define el orden.
+- `traceparent` y `X-Request-Id` viajan como **headers** del registro, no en el cuerpo.
+- Los payloads de auditoría llevan `action`, `target`, `target_key`, `old_value`, `new_value`,
+  `actor_id` y `actor_role`.
 
-> **Metadatos de Transporte (Headers de Kafka):** `traceparent`, `X-Request-Id`, `actorId` y `role` no van en el body; viajan en los **headers del registro de Kafka** para separar contexto de transporte de la carga útil de negocio.
+## Topics que publica el Backoffice
 
-
-## Topics y particiones
-
-| Topic | Eventos | Rol Backoffice | Partición |
+| Topic | Evento | Partition key | Cuándo |
 |---|---|---|---|
-| `administration.events` | GlobalConfigurationChanged, ModelProviderChanged, ModelFunctionChanged | **Publica** | por `key` |
-| `audit.events` (v1) | ParameterChanged, ModelProviderChanged, EvaluatorActivated, GlobalRead (auditoría RF-AUD-*) | **Publica** (T01 persiste) | por `actorId` |
-| `identity.events` | AdminCreated/Deleted, AdminRecoveryExecuted, RoleChanged | Tema 01; payloads **pendientes de contrato** | por `actorId` |
-| `retention.events` | RetentionDecisionCreated, DataAnonymized | Tema 01; payload acordado, schema externo **pendiente** | por `courseId` |
-| `course.events` | CourseCreated/Activated/Archived, matrícula | **Consume** (lectura) | por `courseId` |
-| `challenge.events` | **IntentoDesafioFinalizado** (hecho único con XP/monedas y desglose) · **IntentoDesafioCerrado** | **Consume** (read models engagement) | por `courseId` |
-| `bank.events` | **AccountBalanceChanged** (saldo por alumno/curso) | **Consume** (frescura; REST para replay) | por `courseId` |
-| `survey.events`, `ranking.events`, `roadmap.events` | eventos de los Temas 02 (encuestas CSAT)/10 | **Consume** (lectura) | por `courseId` |
+| `administration.events` | `GLOBAL_CONFIGURATION_CHANGED` | `param_key` | Cambio de un parámetro global |
+| `administration.events` | `PARAMETER_DEFINITION_CREATED` | `param_key` | Alta de una definición dinámica |
+| `identity.audit.events` | `PARAMETER_CHANGED` | `actor_id` | Cambio de parámetro (incluye seeds) |
+| `identity.audit.events` | `SYSTEM_SETTING_CHANGED` | `actor_id` | Cambio de SYS-01..07 |
+| `notifications.events` | `EXPORT_READY` | `course_id` (o `export_id` si no hay curso) | Exportación terminada |
+| `notifications.events` | `STUDENT_AT_HIGH_RISK` | `course_id` | Transición de un alumno a RED |
+| `notifications.events` | `MANUAL_STUDENT_NOTICE_REQUESTED` | `student_id` | Aviso manual a un alumno |
 
-> **T08 (Banco):** además del **REST** (`/api/bank/**`) para replay/inicial, **nos suscribimos** al evento de actualización de saldo por alumno/curso (nombre/payload a confirmar con Banco; naming alineado con la lista de canales que publica **T11**).
-> **T03 (Desafíos):** ingesta por **eventos** (`challenge.events` — hecho único), no por endpoints de agregación (acordado con T03).
+> `PARAMETER_DEFINITION_CREATED` se publica en `administration.events` (no en el topic de
+> auditoría), pero también se puede consultar por `GET /audit`.
 
-Cada **consumer group** pertenece a un consumidor. Idempotencia por `event_id` y `version` (descarta `v <= local`). Los read models se reconstruyen vía **contratos de lectura (REST)**. **Frescura de lectura ≤ 15 min** (decisión de arquitectura).
+### Payloads destacados
 
-## Outbox
+**`EXPORT_READY`**
 
-Persistir el cambio y el `OutboxMessage` en la **misma transacción**; un publisher envía luego al topic. Evita "commit sin evento". T01 usa el mismo mecanismo (`outbox_events`).
-
-### Trazabilidad como headers de Kafka (US-02 T11)
-
-Quien crea el `OutboxMessage` guarda en la fila el `X-Request-Id` y el `traceparent` del request HTTP (columnas opcionales `request_id` y `traceparent`). En los cambios de parámetro lo hace `ParameterChangeRecorderImpl`, que toma ambos valores del MDC que completa `GatewayAuthenticationFilter` (claves `MDC_REQUEST_ID` y `MDC_TRACEPARENT`). El publisher los reenvía como **headers de Kafka** con esos mismos nombres, también cuando deriva la fila al DLT. El envelope guardado en `payload` no se modifica. Una fila escrita fuera de un request HTTP se publica sin esos headers.
-
-### Orden por clave de partición (HT06, 06B-T1)
-
-La clave de partición de Kafka es la columna `param_key` de la fila. Aunque se llame así, el outbox es genérico: también la usan la auditoría, el riesgo y el export. El publisher garantiza que **las filas de una misma clave salen en el orden en que se crearon**:
-
-- Una fila en backoff (`nextAttemptAt > now`) oculta a las más nuevas de su clave hasta que su ventana de reintento transcurre, evitando que una v2 adelante a una v1 que falló. Si múltiples filas de una misma clave están listas, se recuperan en el mismo lote en orden cronológico (`createdAt ASC, id ASC`).
-- Dentro de un mismo ciclo, si una fila falla, el publisher salta las siguientes de esa clave y las retoma en el ciclo próximo. Las demás claves siguen.
-- Una fila `PUBLISHED` o `DEAD_LETTER` no bloquea a las siguientes. Si el DLT también falla, la fila queda en backoff y sigue bloqueando su clave.
-- Si dos filas de una clave tienen el mismo instante de creación, se ordenan por `id` para que el orden sea determinista.
-
-**Qué puede asumir un consumidor:**
-
-- Dentro de una clave (una partición) los eventos llegan en orden de ocurrencia. **Entre claves distintas no hay orden.**
-- La entrega es *at-least-once*: puede haber duplicados, por eso se mantiene la idempotencia por `event_id` y `version` (ver la sección siguiente).
-- Un evento enviado al DLT deja un **hueco en las versiones** de su clave: el consumidor no debe asumir que las versiones son contiguas, solo que nunca decrecen.
-
-#### Supuestos y consideraciones de concurrencia (06B-T5)
-
-- **Instancia única del publisher:** La garantía de orden estricto asume una **única instancia activa del publisher** (o un scheduler con exclusión mutua como ShedLock). Sin reserva pesimista de filas (`SELECT ... FOR UPDATE SKIP LOCKED` a nivel de base de datos), dos réplicas paralelas del publisher podrían tomar el mismo lote, generando duplicados de red y potencial inversión en la llegada a Kafka si una réplica sufre pausas de GC. La reserva transaccional de filas queda registrada como mejora futura de infraestructura.
-- **Asignación de `createdAt`:** El timestamp se define al instanciar la entidad y no al momento de commit de la transacción. En el dominio de parámetros esto no presenta riesgo porque la versión del parámetro y el lock de base de datos serializan las mutaciones, pero debe tenerse presente para eventos de auditoría y riesgo si existieran transacciones concurrentes prolongadas sobre la misma clave.
-- **Desempate por `id`:** Cuando dos filas de una misma clave coinciden en el mismo instante de `createdAt`, el orden se resuelve determinísticamente por comparación de UUID (sin signo, idéntico a PostgreSQL). Si en el futuro se requiriera reflejar estrictamente el orden de inserción entre colisiones simultáneas, convendrá incorporar una columna secuencial (`BIGSERIAL` / secuencia).
-- **Indexación a futuro:** Ante un crecimiento sustancial de la tabla `administration.outbox_message`, se recomienda crear un índice compuesto sobre `(status, param_key, next_attempt_at, created_at)` para optimizar la subconsulta correlacionada `NOT EXISTS`.
-
-## Idempotencia
-
-Cada evento lleva `event_id`; el consumidor registra los procesados en `ProcessedEvent(event_id, consumer)` y ignora duplicados.
-
-## Retención (acuerdo con T01)
-
-Al recibir `DataAnonymized`/`RetentionDecisionCreated` (payload `entityType`/`entityId`), el Backoffice **alinea sus read models de reporting** (purga/anonimiza el dato correspondiente). **Nunca purga por su cuenta** ni inicia retención.
-
-## Flujo de ejemplo
-
-```text
-Administration & Configuration Service
-  │ GlobalConfigurationChanged / ModelProviderChanged (administration.events)
-  │ ParameterChanged / ModelProviderChanged / EvaluatorActivated / GlobalRead (audit.events)
-  ▼
-Kafka
-  ├──► Temas 03/05/07/08/10 (consumen la configuración)
-  └──► Tema 01 — persiste auditoría (audit.events)
+```json
+{
+  "export_id": "uuid",
+  "requester_id": "uuid-o-id",
+  "course_id": "COH-2026-2W2",
+  "export_type": "CSV",
+  "file_url": "/api/backoffice/reports/exports/{id}/download",
+  "expires_at": "2026-10-24T16:20:00Z"
+}
 ```
 
-```text
-Temas 02/04/05/07/08/10
-  │ eventos de cohorte, encuestas, práctica, evaluación, banco, roadmap
-  ▼
-Kafka (topics de cada tema)
-  ▼
-Reporting & Analytics Service (consumer group: reporting → read models)
+**`STUDENT_AT_HIGH_RISK`**
+
+```json
+{
+  "course_id": "COH-2026-2W2",
+  "student_id": "uuid",
+  "risk_score": 0.62,
+  "risk_level": "HIGH",
+  "inactivity_days": 12,
+  "failed_attempts_rate": 0.62,
+  "risk_factors": ["INACTIVIDAD", "TASA_REPROBACION"],
+  "recommended_action": "Intervencion docente recomendada",
+  "occurred_at": "2026-10-23T16:20:00Z"
+}
 ```
 
-> Fuente: `backoffice_backend_requerimientos_arquitectura.md` (§11-§14, §12 topics).
+- `risk_level` viaja como `HIGH` (contratos-kafka v8), no como el `RED` interno del read model.
+- `failed_attempts_rate` es una **fracción 0–1**, no un porcentaje.
+- Hoy `risk_score` lleva el mismo valor que `failed_attempts_rate` (el servicio no calcula un score
+  compuesto aparte).
+- `recommended_action` sigue leyendo el alias viejo `suggested_action` de otros productores.
+
+**`MANUAL_STUDENT_NOTICE_REQUESTED`**: `notice_id`, `course_cohort_id`, `course_id`, `student_id`,
+`reason`, `sent_by`, `source`.
+
+## Topics que consume
+
+| Consumidor | Topic | Grupo | Qué hace |
+|---|---|---|---|
+| `ChallengeEventConsumer` | `challenges.events` | `tema-12-backoffice-group` | Guarda intentos/resultados de desafíos |
+| `CourseEventConsumer` | `courses.events` | `tema-12-backoffice-group` | Padrón y encuestas (C3) |
+| `EconomyTransactionConsumer` | `accounting.events` | `tema-12-backoffice-group` | Transacciones de T08 |
+| `RoadmapEventConsumer` | `roadmap.events` | `tema-12-backoffice-group` | Progreso, promoción y abandono |
+| `LlmEventConsumer` | `llm.events` | `tema-12-backoffice-group` | Solo `SCORE_CALCULATED` y `SCORE_DEFERRED` |
+| `ReferenceConfigConsumer` | `administration.events` | `tema-12-backoffice-group` | Refresca la configuración de referencia local al cambiar un parámetro |
+| `ParameterCatalogConsumer` | `users.events`, `courses.events`, `challenges.events`, `llm.events`, `accounting.events`, `market.events`, `roadmap.events` | `tema-12-backoffice-catalog-group` | Procesa `PARAMETER_CATALOG_DECLARED` (contratos-kafka v11) |
+
+> `sandbox.events` pertenece a Sandbox (T06) y **Backoffice no lo consume**. T10 usa
+> `roadmap.events`: V27 corrigió el registro de `reporting.source_contract` que V14 había
+> sembrado con `sandbox.events` por error. Ver `RoadmapEventConsumer` y
+> `V27__reporting_source_contract_roadmap_topic.sql`.
+
+Los topics y grupos se configuran por propiedades:
+
+```properties
+ingestion.consumer.group-id=tema-12-backoffice-group
+ingestion.topics.challenges-events=challenges.events
+ingestion.topics.courses-events=courses.events
+ingestion.topics.accounting-events=accounting.events
+ingestion.topics.roadmap-events=roadmap.events
+ingestion.topics.llm-events=llm.events
+parameters.catalog.consumer.group-id=tema-12-backoffice-catalog-group
+parameters.catalog.topics=users.events,courses.events,challenges.events,llm.events,accounting.events,market.events,roadmap.events
+```
+
+## Flags de ingesta
+
+| Flag | Default | Efecto |
+|---|---|---|
+| `ingestion.sources.t08.enabled` | `false` | Habilita `accounting.events` |
+| `ingestion.sources.t07.enabled` | `false` | Habilita `llm.events` |
+| `ingestion.sources.t10.enabled` | `false` | Habilita `roadmap.events` |
+| `ingestion.sources.t05.enabled` | `false` | Habilita eventos de T05 que llegan por `challenges.events` |
+| `ingestion.sources.t05.event-types` | vacío | Lista blanca de eventos de T05 a guardar |
+| `reporting.projection.t02-roster-enabled` | `false` | Usa padrón de T02 en vez de derivarlo de T03 |
+| `reporting.ingestion.t02-survey-enabled` | `false` | Habilita `SURVEY_SUBMITTED` de T02 |
+| `parameters.catalog.consumer.enabled` | `false` | Habilita el catálogo declarado |
+
+Apagado, el consumidor no se registra; los eventos de esa fuente no se ingieren ni se cuentan.
+
+## Outbox y orden
+
+1. La entidad de negocio y la fila de `administration.outbox_message` se escriben en **la misma
+   transacción** (`Propagation.MANDATORY`).
+2. El publisher toma hasta 100 filas listas, en orden `createdAt ASC, id ASC`.
+3. La key es `param_key` (o el `partitionKey` del evento: actor, curso, alumno).
+4. Una fila en backoff **bloquea a las siguientes de su misma key**; las demás keys siguen.
+5. Reintentos: 5, con backoff exponencial de 2 s a 120 s.
+6. Al agotar intentos, la fila se publica en `<topic>.DLT` y queda `DEAD_LETTER`. Si el DLT también
+   falla, sigue en backoff y no se pierde.
+
+La garantía de orden asume **una sola instancia activa del publisher**. Con varias réplicas haría
+falta una reserva de filas (`FOR UPDATE SKIP LOCKED`) o un lock distribuido.
+
+## Idempotencia y DLT de consumo
+
+- Cada consumidor registra `(event_id, consumer)` en `reporting.processed_event`; si ya existe, se
+  ignora el evento.
+- Un evento con JSON inválido, sin `event_id`, con `event_version` distinta de `1` o con payload
+  incompleto se envía al **DLT del topic de origen** (`DeadLetterPublisher`) con el motivo.
+- Un evento salteado deja un hueco en la secuencia: los consumidores no deben asumir versiones
+  contiguas.
+- La ingesta **no ordena por versión**: cada evento es un hecho independiente. El orden por versión
+  solo aplica a los parámetros, donde se descarta un `payload.version` menor o igual al último
+  aplicado para esa key.
+
+## Contratos de lectura
+
+`reporting.source_contract` registra, por tema:
+
+| Tema | Topic actual | Mecanismo | Estado |
+|---|---|---|---|
+| T02 Cursos | `courses.events` | KAFKA | `REQUEST_READY` |
+| T03 Desafíos | `challenges.events` | KAFKA | `AGREED` v1 |
+| T04 Teóricos | — | NONE | `NO_CONTRACT` |
+| T05 Prácticos | `challenges.events` | KAFKA | `PENDING` |
+| T07 Evaluación LLM | `llm.events` | KAFKA | `IN_PROGRESS` |
+| T08 Banco | `accounting.events` | KAFKA_REST | `AGREED` v1 |
+| T10 Roadmap | `roadmap.events` | KAFKA | `IN_PROGRESS` |
+
+`GET /reports/contracts` cruza esta tabla con `ingestion_counter` para mostrar frescura y estado.
+
+## Frescura
+
+- El umbral sale de **PAR-23** (15 minutos por defecto).
+- `GET /reports/health/freshness` devuelve, por fuente: último evento, eventos procesados,
+  duplicados, derivados a DLT, minutos sin eventos, `stale` y `health_status`
+  (`HEALTHY`/`DEGRADED`/`STALE`).
+- La proyección al read model corre cada 60 s (siempre por debajo de PAR-23).
+
+## Flujo completo
+
+```text
+ADMIN cambia PAR-13
+  → GlobalParameterServiceImpl (transacción)
+      · global_parameter + versión
+      · global_parameter_history
+      · outbox: GLOBAL_CONFIGURATION_CHANGED (key PAR-13)
+      · outbox: PARAMETER_CHANGED (topic identity.audit.events, key actor)
+  → OutboxPublisher → Kafka
+      · administration.events → consumidores de T03/T05/T07/T08/T10
+      · identity.audit.events → T01 persiste auditoría
+      · ReferenceConfigConsumer refresca la configuración local
+
+T03 publica CHALLENGE_COMPLETED
+  → ChallengeEventConsumer
+      · dedupe en processed_event
+      · sobre en ingested_event + contador
+  → ReadModelProjectionJob (cada 60 s)
+      · student_challenge_outcome + student_activity_summary
+      · si pasa a RED: outbox STUDENT_AT_HIGH_RISK → notifications.events
+```

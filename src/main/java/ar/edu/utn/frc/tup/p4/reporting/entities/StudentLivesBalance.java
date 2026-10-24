@@ -17,7 +17,7 @@ import java.time.OffsetDateTime;
 // Written only through the upserts of StudentLivesBalanceRepository, which
 // keep the newest data; JPA reads it.
 /**
- * Current lives of a student in a cohort, read from accounting-service (V49).
+ * Current lives of a student in a cohort, read from accounting-service (V51).
  */
 @Entity
 @Table(name = "student_lives_balance", schema = "reporting")

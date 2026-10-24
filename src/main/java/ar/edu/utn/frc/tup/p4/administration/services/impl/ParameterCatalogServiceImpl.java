@@ -43,10 +43,10 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
     /**
      * {@inheritDoc}
      *
-     * <p>A rejected catalog does not roll back: the consumer's transaction joins this one, and a
-     * rollback would mark it rollback-only, so the consumer's commit would fail after sending the
-     * record to the DLT and Kafka would deliver it again. Every check that throws runs before the
-     * first write, so nothing is left half done.</p>
+     * <p>A rejected catalog does not roll back: a rollback would mark the
+     * consumer's shared transaction rollback-only, so its commit would fail
+     * after the record reaches the DLT and Kafka would redeliver it. Checks
+     * that throw run before the first write: nothing is left half done.</p>
      */
     @Override
     @Transactional(noRollbackFor = IllegalArgumentException.class)

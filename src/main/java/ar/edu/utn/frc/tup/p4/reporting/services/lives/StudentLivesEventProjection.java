@@ -27,7 +27,7 @@ import java.util.Set;
 // it is invalid.
 /**
  * Projects LIFE_CREDITED and LIFE_DEBITED of accounting-service (T08) into the
- * current lives of the students (V49).
+ * current lives of the students (V51).
  */
 @Slf4j
 @Component

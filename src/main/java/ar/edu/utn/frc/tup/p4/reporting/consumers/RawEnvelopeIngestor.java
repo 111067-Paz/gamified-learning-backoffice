@@ -77,7 +77,7 @@ public class RawEnvelopeIngestor {
     }
 
     // Same as the first method, also projecting the payload of the types the
-    // projection handles (T08 lives, V49). A payload it cannot use is
+    // projection handles (T08 lives, V51). A payload it cannot use is
     // dead-lettered like a malformed envelope, before its eventId is reserved;
     // the usable ones and every other type are still stored raw as before.
     /**
@@ -127,8 +127,9 @@ public class RawEnvelopeIngestor {
             return;
         }
 
-        // A catalog declaration shares the topic of its domain but is not data the Backoffice stores
-        // here: it is the catalog consumer's, so it is neither counted nor reserved.
+        // A catalog declaration shares the topic of its domain but is not data
+        // the Backoffice stores here: it is the catalog consumer's, so it is
+        // neither counted nor reserved.
         if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
             log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), eventId);
             return;

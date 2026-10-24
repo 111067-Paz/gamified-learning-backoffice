@@ -464,7 +464,7 @@ class T08StudentLivesSeederTest {
     private record Simulation(Map<String, StudentLivesBalance> known, Map<String, Integer> asked) {
     }
 
-    // A store that keeps the rows like V49 (a LOOKUP_FAILED over a SEED keeps
+    // A store that keeps the rows like V51 (a LOOKUP_FAILED over a SEED keeps
     // the lives and moves as_of) and a T08 that fails as a service for the bad
     // students; one refresh of the panel per minute.
     private Simulation simulate(List<String> roster, Set<String> bad, Map<String, StudentLivesBalance> start,

@@ -10,12 +10,12 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 
-// The upserts decide inside the statement which data wins (V49): an event
+// The upserts decide inside the statement which data wins (V51): an event
 // replaces any row that is not an event, and between events the one with the
 // later timestamp; a seed never replaces an event, and replaces other rows
 // only when it is newer. Each one answers 1 when it wrote and 0 otherwise.
 /**
- * Spring Data JPA repository of the current lives of the students (V49).
+ * Spring Data JPA repository of the current lives of the students (V51).
  */
 @Repository
 @SuppressWarnings("PMD.AvoidDuplicateLiterals")

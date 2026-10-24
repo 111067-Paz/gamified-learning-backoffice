@@ -70,7 +70,7 @@ public class StudentActivitySummaryDto {
     private RiskLevel previousRiskLevel;
 
     /**
-     * Lives the student has now in T08 (V49); null without data. May exceed
+     * Lives the student has now in T08 (V51); null without data. May exceed
      * max_lives of PAR-12. Only the teacher panel fills it.
      */
     @JsonProperty("current_lives")

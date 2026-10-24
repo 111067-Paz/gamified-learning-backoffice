@@ -1,31 +1,81 @@
-# SKILL — Agregar un endpoint (de punta a punta)
+# SKILL — Agregar un endpoint REST (de punta a punta)
 
-Ejemplo: `PUT /api/administration/parameters/PAR-01` en **administration-service**.
+Ejemplo: `GET /api/backoffice/reports/courses/{courseId}/teacher` en el contexto `reporting`.
 
-## 1. Api — Controller + DTO
+## 0. Antes de escribir
 
-- `api/controllers/ParameterController.java`: método `PUT /api/administration/parameters/{key}`.
-- DTO de request/response en `api/dto` (validaciones con Jakarta Validation).
-- Anotá la autorización mínima (`@PreAuthorize("hasRole('ADMIN')")`); el **alcance** se valida en aplicación.
+- Confirmá en `docs/Task/` o `docs/sprint03/` que la tarea es tuya.
+- Definí **quién** puede llamarlo: `ADMIN`, `ADMIN_OR_PROFESSOR`, `PROFESSOR` o un servicio (`MS`)
+  con scope.
+- Definí si lee o escribe. Si escribe y emite evento, el outbox es obligatorio.
 
-## 2. Application — Command
+## 1. Controller
 
-- `application/commands/UpdateParameterCommand.java` + `UpdateParameterCommandHandler.java`.
-- El handler orquesta: valida el rol → valida la **regla de negocio** (versión + hacia adelante, RF-CFG-06) → persiste el cambio → registra el **Outbox event** → devuelve resultado.
+- Paquete: `reporting/controllers/<área>/` o `administration/controllers/<área>/`.
+- `@RestController` + `@RequestMapping` con el prefijo canónico y, si el área tiene alias legacy, el
+  segundo path:
 
-## 3. Domain — regla
+  ```java
+  @RequestMapping({
+      "${app.api.private-path:/api/backoffice}/reports",
+      "/api/reports"
+  })
+  ```
 
-- Si la regla es compuesta (ej. cambio de proveedor con calibración), usá el patrón **Specification** (`domain/specifications`). No pongas la lógica en el controller.
+- El método recibe DTOs, valida con `@Valid` y delega en la interfaz del servicio.
+- Autorización explícita:
 
-## 4. Infrastructure — persistencia + evento
+  ```java
+  @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+  ```
 
-- Repositorio JPA para `GlobalParameter`.
-- Si el cambio debe notificar (ej. `GlobalConfigurationChanged`), escribí `OutboxMessage` en la misma transacción (ver `SKILL-evento.md`).
+  Si el endpoint es de servicio, usá la expresión de scopes (`PARAMETER_READERS` o la que
+  corresponda).
+- Documentá con `@Operation`, `@ApiResponse` (incluidos los errores con `ProblemDetail`) y los
+  esquemas de request/response.
+- **Sin lógica de negocio ni repositorios** en el controller.
 
-## 5. Documentación y tests
+## 2. DTOs
 
-- Endpoint queda documentado por springdoc/OpenAPI (anotaciones en el controller).
-- Test unitario del handler + test de integración (MockMvc + Testcontainers).
-- Actualizá `docs/05-endpoints.md` (matriz endpoint → rol → alcance).
+- En `reporting/dtos/<área>/` o `administration/dtos/<área>/`.
+- **Todo campo de más de una palabra lleva `@JsonProperty("snake_case")`**, campo por campo.
+- Validaciones de entrada con Jakarta Validation (`@NotNull`, `@Min`, `@Size`, ...).
+- No expongas entidades JPA: el DTO de respuesta se arma en el mapper o en el servicio.
 
-> **Recordá:** autorización siempre en el servicio, errores con formato uniforme, y sync de `sdd/`.
+## 3. Servicio
+
+- Interfaz en `<contexto>/services/` e implementación en `<contexto>/services/impl/`.
+- Inyección por constructor (`@RequiredArgsConstructor`, campos `private final`).
+- `@Transactional(readOnly = true)` para lecturas; `@Transactional` para escrituras.
+- Si la operación es de reportes, **el acceso a datos pasa por el `ReportScopeResolver`** para que
+  la RLS aplique `app.current_course`. No consultes tablas de `reporting` sin ese contexto.
+- Si escribe y emite evento, seguí `SKILL-evento.md` (outbox en la misma transacción).
+
+## 4. Persistencia
+
+- Entidad en `<contexto>/entities/` con `@Getter`/`@Setter`/`@NoArgsConstructor`, sin `@Data`.
+- Repositorio Spring Data en `<contexto>/repositories/`.
+- Si es una lectura nueva del read model, preferí una query de agregación antes que cargar filas y
+  agregar en Java.
+- Si necesitás una tabla o columna, creá la migración con `SKILL-migracion-flyway.md`.
+
+## 5. Errores
+
+- Recurso inexistente: `ResourceNotFoundException` con su `BackofficeErrorCode`.
+- Regla violada: `BusinessRuleViolationException` o `BusinessConflictException`.
+- Nunca `ResponseStatusException` con texto libre; el contrato es `ProblemDetail`
+  (ver `rules/RULES-errores.md`).
+
+## 6. Tests
+
+- Unitario del servicio: reglas, bordes y autorización crítica.
+- Integración: `MockMvc` + Testcontainers (Postgres; Kafka si publica/consume).
+- Cubrí al menos: happy path, 400 de validación, 401 sin headers, 403 con rol insuficiente y 404.
+- Si el endpoint toca reportes, un test de RLS con un rol sin `SUPERUSER`.
+
+## 7. Cierre
+
+- Actualizá `docs/backend/docs/05-endpoints.md` (método, ruta, rol/scope, request, response, errores).
+- Si agregaste un flag, una tabla o un topic, actualizá `04-modelo-datos.md`, `08-eventos-kafka.md`
+  y `09-despliegue.md` según corresponda.
+- `./mvnw verify` tiene que pasar.
