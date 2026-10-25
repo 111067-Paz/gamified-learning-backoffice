@@ -49,7 +49,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      * versioned by key; only the catalog listing leaves them out.
      */
     static final Set<String> SYSTEM_SETTING_PARAMETERS =
-            Set.of(SystemSettingServiceImpl.INSTITUTIONAL_DOMAINS_PARAMETER);
+            Set.of(INSTITUTIONAL_DOMAINS_PARAMETER);
 
     /**
      * Global parameter repository.

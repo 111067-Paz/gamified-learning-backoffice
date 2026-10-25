@@ -12,6 +12,9 @@ import java.util.List;
  */
 public interface GlobalParameterService {
 
+    /** Key of the parameter that stores the SYS-06 institutional email domains. */
+    String INSTITUTIONAL_DOMAINS_PARAMETER = "PAR-26";
+
     /**
      * Returns the current catalog of parameters, without PAR-26 (the storage
      * of SYS-06), which stays available by key.
