@@ -27,7 +27,7 @@ public class AlertPageDto {
     /** Current zero-based page number. */
     private int page;
 
-    /** Number of items requested per page. */
+    /** Requested page size; the actual number of items on the page is {@code items.size()}. */
     private int size;
 
     /** Total elements matching query across all pages. */

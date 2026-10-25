@@ -154,7 +154,7 @@ public class AlertEvaluationEngine {
      * @param pageable pagination parameters
      * @return page of matching alert entities
      */
-    public Page<Alert> findAlerts(final AlertStatus status, final String courseId, final Pageable pageable) {
+    public Page<Alert> findAlertsPage(final AlertStatus status, final String courseId, final Pageable pageable) {
         final String cleanCourseId = (courseId != null && !courseId.isBlank()) ? courseId.trim() : null;
         if (status != null && cleanCourseId != null) {
             return alertRepository.findByStatusAndCourseIdOrderByTriggeredAtDesc(status, cleanCourseId, pageable);

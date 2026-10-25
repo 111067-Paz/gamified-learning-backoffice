@@ -100,12 +100,8 @@ public class AlertController {
     @GetMapping("/page")
     @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
     public AlertPageDto getAlertsPage(@Valid @ParameterObject final AlertQueryDto query) {
-        final AlertQueryDto safeQuery = query != null ? query : new AlertQueryDto();
-        final int page = safeQuery.getPage() != null ? Math.max(0, safeQuery.getPage()) : 0;
-        final int rawSize = safeQuery.getSize() != null ? safeQuery.getSize() : AlertQueryDto.DEFAULT_SIZE;
-        final int size = Math.clamp(rawSize, AlertQueryDto.MIN_SIZE, AlertQueryDto.MAX_SIZE);
-        final Pageable pageable = PageRequest.of(page, size);
-        return alertEvaluatorService.getAlerts(safeQuery.getStatus(), safeQuery.getCourseId(), pageable);
+        final Pageable pageable = PageRequest.of(query.getPage(), query.getSize());
+        return alertEvaluatorService.getAlertsPage(query.getStatus(), query.getCourseId(), pageable);
     }
 
     /**

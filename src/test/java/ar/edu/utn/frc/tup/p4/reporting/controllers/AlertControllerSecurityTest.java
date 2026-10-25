@@ -124,7 +124,7 @@ class AlertControllerSecurityTest {
                 .page(0)
                 .size(10)
                 .build();
-        when(alertEvaluatorService.getAlerts(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 10)))
+        when(alertEvaluatorService.getAlertsPage(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 10)))
                 .thenReturn(pageDto);
 
         // WHEN
@@ -132,7 +132,7 @@ class AlertControllerSecurityTest {
 
         // THEN
         assertNotNull(response);
-        verify(alertEvaluatorService).getAlerts(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 10));
+        verify(alertEvaluatorService).getAlertsPage(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 10));
     }
 
     @Test
@@ -147,7 +147,7 @@ class AlertControllerSecurityTest {
                 .page(0)
                 .size(20)
                 .build();
-        when(alertEvaluatorService.getAlerts(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 20)))
+        when(alertEvaluatorService.getAlertsPage(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 20)))
                 .thenReturn(pageDto);
 
         // WHEN
@@ -155,7 +155,7 @@ class AlertControllerSecurityTest {
 
         // THEN
         assertNotNull(response);
-        verify(alertEvaluatorService).getAlerts(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 20));
+        verify(alertEvaluatorService).getAlertsPage(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 20));
     }
 
     @Test

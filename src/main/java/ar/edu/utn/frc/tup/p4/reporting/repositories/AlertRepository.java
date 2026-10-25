@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -45,6 +46,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      *
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     List<Alert> findAllByOrderByTriggeredAtDesc();
 
     /**
@@ -53,6 +55,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @param status alert status
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     List<Alert> findByStatusOrderByTriggeredAtDesc(AlertStatus status);
 
     /**
@@ -61,6 +64,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @param courseId course identifier
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     List<Alert> findByCourseIdOrderByTriggeredAtDesc(String courseId);
 
     /**
@@ -70,6 +74,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @param courseId course identifier
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     List<Alert> findByStatusAndCourseIdOrderByTriggeredAtDesc(
             AlertStatus status, String courseId);
 
@@ -79,6 +84,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @param pageable pagination parameters
      * @return page of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     Page<Alert> findAllByOrderByTriggeredAtDesc(Pageable pageable);
 
     /**
@@ -88,6 +94,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @param pageable pagination parameters
      * @return page of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     Page<Alert> findByStatusOrderByTriggeredAtDesc(AlertStatus status, Pageable pageable);
 
     /**
@@ -97,6 +104,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @param pageable pagination parameters
      * @return page of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     Page<Alert> findByCourseIdOrderByTriggeredAtDesc(String courseId, Pageable pageable);
 
     /**
@@ -107,6 +115,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @param pageable pagination parameters
      * @return page of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     Page<Alert> findByStatusAndCourseIdOrderByTriggeredAtDesc(
             AlertStatus status, String courseId, Pageable pageable);
 

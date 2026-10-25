@@ -56,7 +56,7 @@ public interface AlertEvaluatorService {
      * @param pageable pagination parameters
      * @return paginated response containing alerts
      */
-    AlertPageDto getAlerts(AlertStatus status, String courseId, Pageable pageable);
+    AlertPageDto getAlertsPage(AlertStatus status, String courseId, Pageable pageable);
 
     /**
      * Manually resolves an active alert.
