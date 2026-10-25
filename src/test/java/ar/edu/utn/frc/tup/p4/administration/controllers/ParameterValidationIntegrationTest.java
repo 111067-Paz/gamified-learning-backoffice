@@ -242,9 +242,16 @@ class ParameterValidationIntegrationTest {
 
     static Stream<Arguments> businessRuleCases() {
         return Stream.of(
-                Arguments.of("PAR-09 with 9 levels", "PAR-09",
+                Arguments.of("PAR-09 with 11 levels", "PAR-09",
                         "{\"level_1\":0,\"level_2\":250,\"level_3\":600,\"level_4\":1100,\"level_5\":1800,"
-                                + "\"level_6\":2800,\"level_7\":4200,\"level_8\":6000,\"level_9\":8500}",
+                                + "\"level_6\":2800,\"level_7\":4200,\"level_8\":6000,\"level_9\":8500,"
+                                + "\"level_10\":12000,\"level_11\":15000}",
+                        "BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID"),
+                Arguments.of("PAR-09 whose first level is not 0", "PAR-09",
+                        "{\"level_1\":100,\"level_2\":250,\"level_3\":600}",
+                        "BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID"),
+                Arguments.of("PAR-09 with a gap in the level numbers", "PAR-09",
+                        "{\"level_1\":0,\"level_2\":250,\"level_4\":600}",
                         "BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID"),
                 Arguments.of("PAR-09 with a level that does not grow", "PAR-09",
                         "{\"level_1\":0,\"level_2\":250,\"level_3\":600,\"level_4\":1100,\"level_5\":1100,"
@@ -369,6 +376,20 @@ class ParameterValidationIntegrationTest {
                 .andExpect(jsonPath("$.valid").value(true))
                 .andExpect(jsonPath("$.errors").isEmpty())
                 .andExpect(jsonPath("$.global_version").value(version));
+    }
+
+    @Test
+    @DisplayName("POST validate of a PAR-09 curve with fewer than ten levels answers 200 with valid=true")
+    void validate_levelCurveWithFewerLevels_answers200Valid() throws Exception {
+        // GIVEN PAR-09 as seeded
+        // WHEN a professor asks if a three-level curve is acceptable
+        ResultActions result = mockMvc.perform(
+                validateOf("PAR-09", "{\"level_1\":0,\"level_2\":250,\"level_3\":600}", "PROFESSOR"));
+
+        // THEN it is a 200 that says yes: a level can be deleted
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.errors").isEmpty());
     }
 
     @Test

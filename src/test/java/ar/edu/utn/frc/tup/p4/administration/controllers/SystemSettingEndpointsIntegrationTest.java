@@ -152,8 +152,8 @@ class SystemSettingEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /system-settings as ADMIN returns 200 with all seven settings in order")
-    void findAll_asAdmin_returns200WithAllFiveSettingsInOrder() throws Exception {
+    @DisplayName("GET /system-settings as ADMIN returns 200 with all eight settings in order")
+    void findAll_asAdmin_returns200WithAllEightSettingsInOrder() throws Exception {
         // GIVEN default seeded settings
         // WHEN
         ResultActions result = mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246"));
@@ -161,7 +161,7 @@ class SystemSettingEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(7))
+                .andExpect(jsonPath("$.length()").value(8))
                 .andExpect(jsonPath("$[0].key").value("SYS-01"))
                 .andExpect(jsonPath("$[0].value").value("es"))
                 .andExpect(jsonPath("$[1].key").value("SYS-02"))
@@ -180,7 +180,9 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[5].value").value(originalInstitutionalDomains))
                 .andExpect(jsonPath("$[5].version").value(institutionalDomainsParameter().getVersion()))
                 .andExpect(jsonPath("$[6].key").value("SYS-07"))
-                .andExpect(jsonPath("$[6].value").value(nullValue()));
+                .andExpect(jsonPath("$[6].value").value(nullValue()))
+                .andExpect(jsonPath("$[7].key").value("SYS-08"))
+                .andExpect(jsonPath("$[7].value").value(nullValue()));
     }
 
     @ParameterizedTest(name = "GET as {0} returns 200")
@@ -194,7 +196,7 @@ class SystemSettingEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(7));
+                .andExpect(jsonPath("$.length()").value(8));
     }
 
     @Test
@@ -207,7 +209,7 @@ class SystemSettingEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(7));
+                .andExpect(jsonPath("$.length()").value(8));
     }
 
     @Test
@@ -385,6 +387,34 @@ class SystemSettingEndpointsIntegrationTest {
         result.andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(containsString("data URL of an SVG, PNG or WebP image")));
         assertEquals("null", systemSettingRepository.findById("SYS-07").orElseThrow().getValue());
+    }
+
+    @Test
+    @DisplayName("PUT /system-settings/SYS-08 as ADMIN saves a favicon, and null removes it")
+    void update_validFaviconAndRemoveSys08_updatesDbAndAnswersSetting() throws Exception {
+        // GIVEN
+        int initialVersion = systemSettingRepository.findById("SYS-08").orElseThrow().getVersion();
+        String favicon = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        String body = "{\"value\": \"" + favicon + "\"}";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-08"), "ADMIN", "admin-it").content(body));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("SYS-08"))
+                .andExpect(jsonPath("$.value").value(favicon))
+                .andExpect(jsonPath("$.version").value(initialVersion + 1));
+
+        // WHEN the admin removes it
+        ResultActions removed = mockMvc.perform(asUser(put(BASE_URL + "/SYS-08"), "ADMIN", "admin-it")
+                .content("{\"value\": null}"));
+
+        // THEN it travels back as null, stored as JSON null
+        removed.andExpect(status().isOk())
+                .andExpect(jsonPath("$.value").value(nullValue()))
+                .andExpect(jsonPath("$.version").value(initialVersion + 2));
+        assertEquals("null", systemSettingRepository.findById("SYS-08").orElseThrow().getValue());
     }
 
     @Test
@@ -747,7 +777,8 @@ class SystemSettingEndpointsIntegrationTest {
                 setting("SYS-04", "Configuración regional numérica", "es-AR", SystemSetting.TYPE_TEXT),
                 setting("SYS-05", "Límites de rango de reportes", DEFAULT_LIMITS_JSON, SystemSetting.TYPE_JSON),
                 setting("SYS-06", "Dominio institucional", "[\"institucion.edu\"]", SystemSetting.TYPE_JSON),
-                setting("SYS-07", "Logotipo de la organizacion", "null", SystemSetting.TYPE_JSON)
+                setting("SYS-07", "Logotipo de la organizacion", "null", SystemSetting.TYPE_JSON),
+                setting("SYS-08", "Favicon de la organizacion", "null", SystemSetting.TYPE_JSON)
         ));
     }
 

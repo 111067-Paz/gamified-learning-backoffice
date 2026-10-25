@@ -60,9 +60,6 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     /** Role of the actor: only ADMIN can change a setting. */
     private static final String ACTOR_ROLE = "ADMIN";
 
-    /** Global parameter that holds the SYS-06 institutional email domains. */
-    static final String INSTITUTIONAL_DOMAINS_PARAMETER = "PAR-26";
-
     /** Reason in the PAR-26 history when SYS-06 changes it. */
     static final String SYS06_CHANGE_REASON = "Changed from system setting SYS-06";
 
@@ -163,7 +160,8 @@ public class SystemSettingServiceImpl implements SystemSettingService {
      */
     private SystemSettingResponseDto updateInstitutionalDomains(String stored, String actor) {
         List<String> domains = readDomains(stored);
-        ParameterResponseDto current = globalParameterService.findByKey(INSTITUTIONAL_DOMAINS_PARAMETER);
+        ParameterResponseDto current =
+                globalParameterService.findByKey(GlobalParameterService.INSTITUTIONAL_DOMAINS_PARAMETER);
         if (domains.equals(current.getValue())) {
             // Same domains: no new version, so a repeated save is harmless.
             return toInstitutionalDomainsDto(current);
@@ -173,7 +171,8 @@ public class SystemSettingServiceImpl implements SystemSettingService {
                 .reason(SYS06_CHANGE_REASON)
                 .build();
         return toInstitutionalDomainsDto(
-                globalParameterService.update(INSTITUTIONAL_DOMAINS_PARAMETER, request, null, actor));
+                globalParameterService.update(
+                        GlobalParameterService.INSTITUTIONAL_DOMAINS_PARAMETER, request, null, actor));
     }
 
     private List<String> readDomains(String stored) {
@@ -282,10 +281,10 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     private SystemSettingResponseDto institutionalDomainsDto(SystemSetting setting) {
         try {
             return toInstitutionalDomainsDto(
-                    globalParameterService.findByKey(INSTITUTIONAL_DOMAINS_PARAMETER));
+                    globalParameterService.findByKey(GlobalParameterService.INSTITUTIONAL_DOMAINS_PARAMETER));
         } catch (ParameterNotFoundException ex) {
             LOG.warn("Global parameter {} is missing; SYS-06 shows its stored value",
-                    INSTITUTIONAL_DOMAINS_PARAMETER);
+                    GlobalParameterService.INSTITUTIONAL_DOMAINS_PARAMETER);
             return SystemSettingResponseDto.builder()
                     .key(setting.getSettingKey())
                     .value(readValue(setting))

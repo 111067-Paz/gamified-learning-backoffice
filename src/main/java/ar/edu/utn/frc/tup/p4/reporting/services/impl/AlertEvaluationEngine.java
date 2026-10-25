@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -144,6 +146,27 @@ public class AlertEvaluationEngine {
             return alertRepository.findByCourseIdOrderByTriggeredAtDesc(cleanCourseId);
         }
         return alertRepository.findAllByOrderByTriggeredAtDesc();
+    }
+
+    /**
+     * Finds paginated alerts filtered by status and course identifier.
+     * @param status optional status filter
+     * @param courseId optional course filter
+     * @param pageable pagination parameters
+     * @return page of matching alert entities
+     */
+    public Page<Alert> findAlertsPage(final AlertStatus status, final String courseId, final Pageable pageable) {
+        final String cleanCourseId = (courseId != null && !courseId.isBlank()) ? courseId.trim() : null;
+        if (status != null && cleanCourseId != null) {
+            return alertRepository.findByStatusAndCourseIdOrderByTriggeredAtDesc(status, cleanCourseId, pageable);
+        }
+        if (status != null) {
+            return alertRepository.findByStatusOrderByTriggeredAtDesc(status, pageable);
+        }
+        if (cleanCourseId != null) {
+            return alertRepository.findByCourseIdOrderByTriggeredAtDesc(cleanCourseId, pageable);
+        }
+        return alertRepository.findAllByOrderByTriggeredAtDesc(pageable);
     }
 
     /**

@@ -64,6 +64,7 @@ public class ParameterController {
             description = "Returns current value and version of each parameter. "
                     + "Roles: ADMIN, PROFESSOR and services with MS + backoffice.parameters.read "
                     + "(legacy READ_PARAMS still accepted). "
+                    + "Leaves out PAR-26, which system setting SYS-06 edits; it stays readable by key. "
                     + "Never exposes change author nor history.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = HTTP_OK, description = "Current catalog"),
