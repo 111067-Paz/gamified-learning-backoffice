@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.ManualAlert;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -16,7 +17,7 @@ import java.util.UUID;
  * query to the course scope the request resolved.
  */
 @Repository
-public interface ManualAlertRepository extends JpaRepository<ManualAlert, UUID> {
+public interface ManualAlertRepository extends JpaRepository<ManualAlert, UUID>, JpaSpecificationExecutor<ManualAlert> {
 
     /**
      * Finds the alert an author stored with the given idempotency key.
