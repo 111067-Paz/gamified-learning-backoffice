@@ -92,6 +92,47 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
             AlertStatus status, String courseId);
 
     /**
+     * Finds page of all alerts.
+     *
+     * @param pageable pagination parameters
+     * @return page of alerts
+     */
+    @EntityGraph(attributePaths = "threshold")
+    Page<Alert> findAllByOrderByTriggeredAtDesc(Pageable pageable);
+
+    /**
+     * Finds page of alerts filtered by status.
+     *
+     * @param status alert status
+     * @param pageable pagination parameters
+     * @return page of alerts
+     */
+    @EntityGraph(attributePaths = "threshold")
+    Page<Alert> findByStatusOrderByTriggeredAtDesc(AlertStatus status, Pageable pageable);
+
+    /**
+     * Finds page of alerts filtered by course.
+     *
+     * @param courseId course identifier
+     * @param pageable pagination parameters
+     * @return page of alerts
+     */
+    @EntityGraph(attributePaths = "threshold")
+    Page<Alert> findByCourseIdOrderByTriggeredAtDesc(String courseId, Pageable pageable);
+
+    /**
+     * Finds page of alerts filtered by status and course.
+     *
+     * @param status alert status
+     * @param courseId course identifier
+     * @param pageable pagination parameters
+     * @return page of alerts
+     */
+    @EntityGraph(attributePaths = "threshold")
+    Page<Alert> findByStatusAndCourseIdOrderByTriggeredAtDesc(
+            AlertStatus status, String courseId, Pageable pageable);
+
+    /**
      * Finds alerts for a threshold matching a status.
      *
      * @param thresholdId threshold identifier

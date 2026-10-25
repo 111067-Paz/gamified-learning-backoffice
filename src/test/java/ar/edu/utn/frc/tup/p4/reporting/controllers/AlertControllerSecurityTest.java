@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
@@ -13,6 +15,7 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -107,6 +110,72 @@ class AlertControllerSecurityTest {
         // THEN
         assertNotNull(response);
         verify(alertEvaluatorService).getAlerts(AlertStatus.ACTIVE, "CS-101");
+    }
+
+    @Test
+    @DisplayName("getAlertsPage: ADMIN is authorized")
+    void getAlertsPage_admin_isAllowed() {
+        // GIVEN
+        authenticateAs("ADMIN");
+        final AlertPageDto pageDto = AlertPageDto.builder().items(List.of()).build();
+        final AlertQueryDto query = AlertQueryDto.builder()
+                .status(AlertStatus.ACTIVE)
+                .courseId("CS-101")
+                .page(0)
+                .size(10)
+                .build();
+        when(alertEvaluatorService.getAlertsPage(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 10)))
+                .thenReturn(pageDto);
+
+        // WHEN
+        final AlertPageDto response = controller.getAlertsPage(query);
+
+        // THEN
+        assertNotNull(response);
+        verify(alertEvaluatorService).getAlertsPage(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 10));
+    }
+
+    @Test
+    @DisplayName("getAlertsPage: PROFESSOR is authorized")
+    void getAlertsPage_professor_isAllowed() {
+        // GIVEN
+        authenticateAs("PROFESSOR");
+        final AlertPageDto pageDto = AlertPageDto.builder().items(List.of()).build();
+        final AlertQueryDto query = AlertQueryDto.builder()
+                .status(AlertStatus.ACTIVE)
+                .courseId("CS-101")
+                .page(0)
+                .size(20)
+                .build();
+        when(alertEvaluatorService.getAlertsPage(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 20)))
+                .thenReturn(pageDto);
+
+        // WHEN
+        final AlertPageDto response = controller.getAlertsPage(query);
+
+        // THEN
+        assertNotNull(response);
+        verify(alertEvaluatorService).getAlertsPage(AlertStatus.ACTIVE, "CS-101", PageRequest.of(0, 20));
+    }
+
+    @Test
+    @DisplayName("getAlertsPage: STUDENT is rejected with AccessDeniedException")
+    void getAlertsPage_student_isDenied() {
+        // GIVEN
+        authenticateAs("STUDENT");
+        final AlertQueryDto query = AlertQueryDto.builder()
+                .status(AlertStatus.ACTIVE)
+                .courseId("CS-101")
+                .page(0)
+                .size(10)
+                .build();
+
+        // WHEN
+        final Executable action = () -> controller.getAlertsPage(query);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verifyNoInteractions(alertEvaluatorService);
     }
 
     @Test

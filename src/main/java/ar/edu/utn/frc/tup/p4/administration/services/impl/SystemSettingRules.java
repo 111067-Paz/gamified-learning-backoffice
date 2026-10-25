@@ -48,6 +48,9 @@ final class SystemSettingRules {
     /** Organization logo shown in the shell of the front; null if none. */
     static final String ORGANIZATION_LOGO = "SYS-07";
 
+    /** Organization favicon shown in the browser tab; null if none. */
+    static final String ORGANIZATION_FAVICON = "SYS-08";
+
     /** Largest organization logo accepted, in decoded bytes (512 KiB). */
     static final int MAX_LOGO_BYTES = 512 * 1024;
 
@@ -103,11 +106,20 @@ final class SystemSettingRules {
     private static final Pattern LOGO_DATA_URL =
             Pattern.compile("^data:image/(svg\\+xml|png|webp);base64,([A-Za-z0-9+/]+={0,2})$");
 
+    /**
+     * Organization favicon: a base64 data URL of an SVG, PNG, ICO or WebP image.
+     */
+    private static final Pattern FAVICON_DATA_URL =
+            Pattern.compile("^data:image/(svg\\+xml|png|webp|x-icon|vnd\\.microsoft\\.icon);base64,([A-Za-z0-9+/]+={0,2})$");
+
     /** Longest logo data URL worth decoding: the largest logo plus prefix. */
     private static final int MAX_LOGO_DATA_URL_LENGTH = 4 * ((MAX_LOGO_BYTES + 2) / 3) + 64;
 
     /** First bytes of every PNG file. */
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+
+    /** First bytes of every ICO file. */
+    private static final byte[] ICO_SIGNATURE = {0x00, 0x00, 0x01, 0x00};
 
     /** First bytes of a WebP file: the RIFF container. */
     private static final byte[] RIFF_TAG = "RIFF".getBytes(StandardCharsets.US_ASCII);
@@ -133,7 +145,7 @@ final class SystemSettingRules {
     private static final String JSON_NULL = "null";
 
     /** Keys whose value may be null; every other key needs one. */
-    private static final Set<String> NULLABLE_KEYS = Set.of(ORGANIZATION_LOGO);
+    private static final Set<String> NULLABLE_KEYS = Set.of(ORGANIZATION_LOGO, ORGANIZATION_FAVICON);
 
     /** The rule of each key. */
     private static final Map<String, BiFunction<String, Object, String>> RULES = Map.of(
@@ -143,7 +155,8 @@ final class SystemSettingRules {
             NUMBER_LOCALE, SystemSettingRules::checkNumberLocale,
             REPORT_LIMITS, SystemSettingRules::checkReportLimits,
             INSTITUTIONAL_DOMAIN, SystemSettingRules::checkInstitutionalDomain,
-            ORGANIZATION_LOGO, SystemSettingRules::checkOrganizationLogo);
+            ORGANIZATION_LOGO, SystemSettingRules::checkOrganizationLogo,
+            ORGANIZATION_FAVICON, SystemSettingRules::checkOrganizationFavicon);
 
     /** Constants and static rules only: it must not be instantiated. */
     private SystemSettingRules() {
@@ -211,6 +224,39 @@ final class SystemSettingRules {
         return "\"" + text + "\"";
     }
 
+    /**
+     * Checks an organization favicon value: null, or a base64 data URL of an SVG, PNG,
+     * ICO or WebP image up to 512 KiB.
+     *
+     * @param key "SYS-08"
+     * @param value null, or the favicon data URL as it arrived on the wire
+     * @return JSON null, or the data URL as a JSON string
+     */
+    private static String checkOrganizationFavicon(String key, Object value) {
+        if (value == null) {
+            return JSON_NULL;
+        }
+        if (!(value instanceof String text) || text.length() > MAX_LOGO_DATA_URL_LENGTH) {
+            throw new InvalidParameterValueException(VALUE_FOR + key
+                    + " must be null or a base64 data URL of an SVG, PNG, ICO or WebP image up to 512 KB");
+        }
+        Matcher matcher = FAVICON_DATA_URL.matcher(text);
+        if (!matcher.matches()) {
+            throw new InvalidParameterValueException(VALUE_FOR + key
+                    + " must be a base64 data URL of an SVG, PNG, ICO or WebP image, e.g. data:image/png;base64,...");
+        }
+        byte[] image = decodeBase64(key, matcher.group(2));
+        if (image.length == 0 || image.length > MAX_LOGO_BYTES) {
+            throw new InvalidParameterValueException(VALUE_FOR + key
+                    + " must be an image of 1 to " + MAX_LOGO_BYTES + " bytes");
+        }
+        if (!hasDeclaredContent(matcher.group(1), image)) {
+            throw new InvalidParameterValueException(VALUE_FOR + key
+                    + " must hold a safe image of the type its data URL declares");
+        }
+        return "\"" + text + "\"";
+    }
+
     private static byte[] decodeBase64(String key, String base64) {
         try {
             return Base64.getDecoder().decode(base64);
@@ -223,6 +269,7 @@ final class SystemSettingRules {
         return switch (subtype) {
             case "png" -> startsWith(image, PNG_SIGNATURE, 0);
             case "webp" -> startsWith(image, RIFF_TAG, 0) && startsWith(image, WEBP_TAG, WEBP_TAG_OFFSET);
+            case "x-icon", "vnd.microsoft.icon" -> startsWith(image, ICO_SIGNATURE, 0);
             default -> isSafeSvg(new String(image, StandardCharsets.UTF_8));
         };
     }
