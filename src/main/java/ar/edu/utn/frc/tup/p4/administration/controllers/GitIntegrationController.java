@@ -42,7 +42,9 @@ public class GitIntegrationController {
      */
     @Operation(summary = "Start the GitHub App installation",
             description = "Role: ADMIN. Returns the authorization URL with a single-use state. "
-                    + "The body is optional and ignored: the organization comes from the verified installation.")
+                    + "The body is optional and ignored: absent, {}, or the legacy organization are accepted, "
+                    + "and the canonical organization comes from the verified installation.")
+    @LegacyGitInstallationBody
     @PreAuthorize(SecurityExpressions.ADMIN)
     @PostMapping("/installations")
     @ResponseStatus(HttpStatus.CREATED)

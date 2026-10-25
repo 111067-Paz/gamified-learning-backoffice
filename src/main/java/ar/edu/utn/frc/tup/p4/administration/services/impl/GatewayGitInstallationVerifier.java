@@ -114,10 +114,6 @@ public class GatewayGitInstallationVerifier implements GitInstallationVerifier {
     /** Wire field of the target type. */
     private static final String TARGET_TYPE_FIELD = "target_type";
 
-    /** Exact wire fields accepted in a successful verification response. */
-    private static final Set<String> WIRE_FIELDS =
-            Set.of(INSTALLATION_ID_FIELD, ORGANIZATION_FIELD, TARGET_TYPE_FIELD);
-
     /** Upstream codes that may be preserved after mapping to safe details. */
     private static final Set<String> UPSTREAM_CODES =
             Set.of(CODE_RESPONSE_INVALID, CODE_APP_AUTH_FAILED, CODE_RATE_LIMITED, CODE_UNAVAILABLE);
@@ -175,8 +171,7 @@ public class GatewayGitInstallationVerifier implements GitInstallationVerifier {
 
     private VerifiedGitInstallationDto verifiedInstallation(byte[] body, long requestedId) {
         JsonNode root = readTree(body);
-        if (root == null || root.size() != WIRE_FIELDS.size()
-                || !root.has(INSTALLATION_ID_FIELD) || !root.has(ORGANIZATION_FIELD)
+        if (root == null || !root.has(INSTALLATION_ID_FIELD) || !root.has(ORGANIZATION_FIELD)
                 || !root.has(TARGET_TYPE_FIELD)) {
             throw invalidResponse();
         }

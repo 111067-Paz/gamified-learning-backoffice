@@ -553,16 +553,37 @@ class GatewayGitInstallationVerifierTest {
     }
 
     @Test
-    @DisplayName("verify rejects unexpected wire properties")
-    void verify_unexpectedProperty_returnsRetryableInvalidResponse() {
+    @DisplayName("verify ignores unknown wire properties")
+    void verify_unexpectedProperty_returnsVerifiedInstallation() {
         // GIVEN
         expectVerificationSuccess("{\"installation_id\":" + INSTALLATION_ID
                 + ",\"organization\":\"canonical-org\",\"target_type\":\"Organization\","
                 + "\"repositories\":[\"secret\"]}");
 
-        // WHEN / THEN
-        assertFailure(() -> client.verify(INSTALLATION_ID), HttpStatus.BAD_GATEWAY,
-                GatewayGitInstallationVerifier.CODE_RESPONSE_INVALID, true);
+        // WHEN
+        VerifiedGitInstallationDto verified = client.verify(INSTALLATION_ID);
+
+        // THEN
+        assertEquals(INSTALLATION_ID, verified.getInstallationId());
+        assertEquals("canonical-org", verified.getOrganization());
+        assertEquals("Organization", verified.getTargetType());
+    }
+
+    @Test
+    @DisplayName("verify ignores extra fields of any type before and after the required ones")
+    void verify_extraFieldsOfAnyType_returnsVerifiedInstallation() {
+        // GIVEN
+        expectVerificationSuccess("{\"schema_version\":2,\"installation_id\":" + INSTALLATION_ID
+                + ",\"organization\":\"canonical-org\",\"target_type\":\"Organization\","
+                + "\"account\":{\"login\":\"canonical-org\"},\"permissions\":null}");
+
+        // WHEN
+        VerifiedGitInstallationDto verified = client.verify(INSTALLATION_ID);
+
+        // THEN
+        assertEquals(INSTALLATION_ID, verified.getInstallationId());
+        assertEquals("canonical-org", verified.getOrganization());
+        assertEquals("Organization", verified.getTargetType());
     }
 
     @Test

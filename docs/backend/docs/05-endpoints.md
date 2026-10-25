@@ -92,7 +92,7 @@ Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 
 | Método | Path | Rol | Request | Response | Éxito |
 |---|---|---|---|---|---|
-| POST | `/git-integrations/global-repository/installations` | `ADMIN` | — (body opcional e ignorado) | `StartInstallationResponseDto` (`authorization_url`, `expires_at`) | 201 / 409 / 503 |
+| POST | `/git-integrations/global-repository/installations` | `ADMIN` | Body opcional, ignorado en runtime y documentado en OpenAPI: `{}` o `StartInstallationRequestDto` (`organization` legacy, deprecado) | `StartInstallationResponseDto` (`authorization_url`, `expires_at`) | 201 / 409 / 503 |
 | GET | `/git-integrations/global-repository` | `ADMIN` | — | `GitIntegrationResponseDto` | 200 / 404 |
 | PUT | `/git-integrations/global-repository` | `ADMIN` | `UpdateGitIntegrationRequestDto` (`enabled`) + `Idempotency-Key` | `GitIntegrationResponseDto` | 200 / 409 |
 | GET | `/git-integrations/global-repository/resolved` | `GIT_GLOBAL_REPOSITORY_READER` | — | `ResolvedGitIntegrationDto` | 200 / 404 |

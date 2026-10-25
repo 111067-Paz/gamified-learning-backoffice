@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
@@ -48,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -235,9 +237,29 @@ class GitIntegrationServiceImplTest {
         assertEquals(HttpStatus.BAD_REQUEST, thrown.getStatus());
         assertEquals("installation_id_invalid", thrown.getCode());
         assertFalse(thrown.isRetryable());
-        verify(flowService).cancelForCallback(STATE);
-        verify(flowService, never()).requirePending(any());
+        InOrder order = inOrder(flowService);
+        order.verify(flowService).requirePending(STATE);
+        order.verify(flowService).cancelForCallback(STATE);
+        verify(flowService, never()).claimVerification(any(), anyLong());
         verifyNoInteractions(verifier, transactionManager);
+    }
+
+    @Test
+    @DisplayName("An invalid state wins over a malformed id without cancelling or calling the verifier")
+    void completeInstallation_invalidStateAndMalformedId_throwsConflictWithoutCancellation() {
+        // GIVEN
+        doThrow(new BusinessConflictException(GitInstallationFlowService.INVALID_STATE_MESSAGE))
+                .when(flowService).requirePending(STATE);
+
+        // WHEN / THEN
+        BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
+                () -> service.completeInstallation("abc", STATE));
+
+        assertEquals(GitInstallationFlowService.INVALID_STATE_MESSAGE, thrown.getReason());
+        verify(flowService).requirePending(STATE);
+        verify(flowService, never()).cancelForCallback(any());
+        verify(flowService, never()).claimVerification(any(), anyLong());
+        verifyNoInteractions(verifier, integrationRepository, transactionManager);
     }
 
     @Test

@@ -128,8 +128,8 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void completeInstallation(String installationId, String state) {
-        long parsedInstallationId = parseInstallationId(installationId, state);
         flowService.requirePending(state);
+        long parsedInstallationId = parseInstallationId(installationId, state);
         flowService.claimVerification(state, parsedInstallationId);
         VerifiedGitInstallationDto verified = verify(parsedInstallationId, state);
         validateVerified(verified, parsedInstallationId);

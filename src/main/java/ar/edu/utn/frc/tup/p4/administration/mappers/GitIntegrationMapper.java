@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.ResolvedGitInteg
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.VerifiedGitInstallationDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegration;
 import org.modelmapper.ModelMapper;
+import org.modelmapper.TypeMap;
 import org.springframework.stereotype.Component;
 
 /**
@@ -24,8 +25,17 @@ public class GitIntegrationMapper {
      */
     public GitIntegrationMapper(ModelMapper sharedModelMapper) {
         this.modelMapper = sharedModelMapper;
-        sharedModelMapper.createTypeMap(VerifiedGitInstallationDto.class, GitIntegration.class)
-                .addMappings(mapping -> mapping.skip(GitIntegration::setId));
+        TypeMap<VerifiedGitInstallationDto, GitIntegration> typeMap =
+                sharedModelMapper.getTypeMap(VerifiedGitInstallationDto.class, GitIntegration.class);
+        if (typeMap == null) {
+            typeMap = sharedModelMapper.createTypeMap(VerifiedGitInstallationDto.class, GitIntegration.class);
+        }
+        boolean idAlreadySkipped = typeMap.getMappings().stream()
+                .anyMatch(mapping -> mapping.isSkipped()
+                        && "id".equals(mapping.getLastDestinationProperty().getName()));
+        if (!idAlreadySkipped) {
+            typeMap.addMappings(mapping -> mapping.skip(GitIntegration::setId));
+        }
     }
 
     /**

@@ -12,11 +12,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.modelmapper.ModelMapper;
+import org.modelmapper.TypeMap;
 
 import java.time.Instant;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -72,6 +75,57 @@ class GitIntegrationMapperTest {
         assertEquals("new-organization", target.getOrganization());
         assertEquals(GitIntegrationStatus.DISABLED, target.getStatus());
         assertFalse(target.isEnabled());
+    }
+
+    @Test
+    @DisplayName("A pre-existing type map is reused and still gets the id skip")
+    void constructor_preExistingTypeMap_reusesItAndAddsIdSkip() {
+        // GIVEN
+        ModelMapper shared = new ModelMapper();
+        TypeMap<VerifiedGitInstallationDto, GitIntegration> existing =
+                shared.createTypeMap(VerifiedGitInstallationDto.class, GitIntegration.class);
+        existing.addMappings(mapping -> mapping.skip(GitIntegration::setOrganization));
+
+        // WHEN
+        GitIntegrationMapper freshMapper = new GitIntegrationMapper(shared);
+
+        // THEN
+        TypeMap<VerifiedGitInstallationDto, GitIntegration> selected =
+                shared.getTypeMap(VerifiedGitInstallationDto.class, GitIntegration.class);
+        assertSame(existing, selected);
+        assertTrue(selected.getMappings().stream()
+                .anyMatch(mapping -> mapping.isSkipped()
+                        && "id".equals(mapping.getLastDestinationProperty().getName())));
+        GitIntegration target = new GitIntegration();
+        UUID id = UUID.randomUUID();
+        target.setId(id);
+        target.setOrganization("old");
+        freshMapper.applyVerifiedInstallation(target,
+                new VerifiedGitInstallationDto(99L, "new-organization", "Organization"));
+        assertEquals(id, target.getId());
+        assertEquals(99L, target.getInstallationId());
+        assertEquals("old", target.getOrganization());
+    }
+
+    @Test
+    @DisplayName("Two mapper instances share the type map without losing the id skip")
+    void constructor_twiceWithSameModelMapper_reusesTypeMapAndKeepsIdSkip() {
+        // GIVEN
+        ModelMapper shared = new ModelMapper();
+        new GitIntegrationMapper(shared);
+        GitIntegrationMapper second = new GitIntegrationMapper(shared);
+
+        // WHEN
+        GitIntegration target = new GitIntegration();
+        UUID id = UUID.randomUUID();
+        target.setId(id);
+        second.applyVerifiedInstallation(target,
+                new VerifiedGitInstallationDto(99L, "new-organization", "Organization"));
+
+        // THEN
+        assertEquals(id, target.getId());
+        assertEquals(99L, target.getInstallationId());
+        assertEquals("new-organization", target.getOrganization());
     }
 
     @Test

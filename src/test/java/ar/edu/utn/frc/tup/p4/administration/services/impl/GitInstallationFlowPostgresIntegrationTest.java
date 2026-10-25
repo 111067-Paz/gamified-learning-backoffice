@@ -278,6 +278,37 @@ class GitInstallationFlowPostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("An invalid state wins over a malformed id and leaves the pending flow untouched")
+    void completeInstallation_invalidStateAndMalformedId_doesNotCancelPendingFlow() {
+        // GIVEN
+        String pendingState = flowService.start(ADMIN).state();
+        String unknownState = stateCodec.generate();
+
+        // WHEN / THEN
+        assertThrows(BusinessConflictException.class,
+                () -> integrationService.completeInstallation("abc", unknownState));
+        GitInstallationFlow pending = flow(pendingState);
+        assertNull(pending.getConsumedAt());
+        assertNull(pending.getVerificationInstallationId());
+        verify(verifier, never()).verify(anyLong());
+        assertEquals(0, integrationRepository.count());
+    }
+
+    @Test
+    @DisplayName("A valid state with a malformed id cancels the flow and never verifies")
+    void completeInstallation_validStateAndMalformedId_cancelsFlow() {
+        // GIVEN
+        String state = flowService.start(ADMIN).state();
+
+        // WHEN / THEN
+        assertThrows(GitInstallationVerificationException.class,
+                () -> integrationService.completeInstallation("abc", state));
+        assertNotNull(flow(state).getConsumedAt());
+        verify(verifier, never()).verify(anyLong());
+        assertEquals(0, integrationRepository.count());
+    }
+
+    @Test
     @DisplayName("A retryable verifier failure leaves the flow pending and a retry succeeds")
     void completeInstallation_retryableFailure_keepsFlowForRetry() {
         // GIVEN
