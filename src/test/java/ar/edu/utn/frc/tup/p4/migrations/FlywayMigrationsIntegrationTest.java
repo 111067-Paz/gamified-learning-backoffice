@@ -17,6 +17,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +70,27 @@ class FlywayMigrationsIntegrationTest {
         // THEN
         assertTrue(migrateResult.success);
         assertEquals("151", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V52 lets Market (T09) declare its catalog with either of its two producer names")
+    void migrate_v52_acceptsBothProducerNamesOfMarket() throws SQLException {
+        // GIVEN
+        String sql = "SELECT producer FROM administration.parameter_catalog_producer "
+                + "WHERE owner_microservice = 'T09_MARKET' ORDER BY producer";
+
+        // WHEN
+        List<String> producers = new ArrayList<>();
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            while (resultSet.next()) {
+                producers.add(resultSet.getString("producer"));
+            }
+        }
+
+        // THEN
+        assertEquals(List.of("market-service", "tema-09-market-service"), producers);
     }
 
     @Test
