@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.configs.PlatformResource;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.GitIntegrationResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.ResolvedGitIntegrationDto;
-import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallationRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallationResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.UpdateGitIntegrationRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GitIntegrationService;
@@ -42,21 +41,22 @@ public class GitIntegrationController {
 
     /**
      * Starts the GitHub App installation.
-     * @param request organization to link
      * @param actorId administrator, injected by the Gateway
      * @return the authorization URL and its expiration
      */
     @Operation(summary = "Start the GitHub App installation",
-            description = "Role: ADMIN. Returns the authorization URL with a single-use state.")
+            description = "Role: ADMIN. Returns the authorization URL with a single-use state. "
+                    + "The body is optional and ignored: absent, {}, or the legacy organization are accepted, "
+                    + "and the canonical organization comes from the verified installation.")
+    @LegacyGitInstallationBody
     @RequirePermission(value = BackofficePermissions.GIT_WRITE, legacyRoles = {"ADMIN"})
     @PostMapping("/installations")
     @ResponseStatus(HttpStatus.CREATED)
     public StartInstallationResponseDto startInstallation(
-            @Valid @RequestBody StartInstallationRequestDto request,
             // Optional on purpose, as in ParameterController: arguments
             // resolve before @PreAuthorize.
             @Parameter(hidden = true) @RequestHeader(value = "X-User-Id", required = false) String actorId) {
-        return gitIntegrationService.startInstallation(request, actorId);
+        return gitIntegrationService.startInstallation(actorId);
     }
 
     /**

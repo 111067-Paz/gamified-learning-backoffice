@@ -50,10 +50,14 @@ public class GitInstallationFlow {
     @Column(name = "integration_scope", nullable = false, updatable = false, length = CODE_LENGTH)
     private GitIntegrationScope integrationScope;
 
-    /** Organization the administrator wants to link. */
-    @Column(name = "requested_organization", nullable = false, updatable = false,
+    /** Legacy manually requested organization; null for verified flows. */
+    @Column(name = "requested_organization", updatable = false,
             length = GitIntegration.ORGANIZATION_MAX_LENGTH)
     private String requestedOrganization;
+
+    /** Installation id bound to this state before the remote verification. */
+    @Column(name = "verification_installation_id")
+    private Long verificationInstallationId;
 
     /** SHA-256 hex of the state. */
     @Column(name = "state_hash", nullable = false, unique = true, updatable = false, length = STATE_HASH_LENGTH)

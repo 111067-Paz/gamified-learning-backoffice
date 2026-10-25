@@ -16,6 +16,9 @@ import java.util.UUID;
  */
 public interface GitInstallationFlowRepository extends JpaRepository<GitInstallationFlow, UUID> {
 
+    /** Name of the reference instant query parameter. */
+    String NOW_PARAMETER = "now";
+
     /**
      * Finds a flow by the hash of its state.
      * @param stateHash SHA-256 hex of the state
@@ -32,8 +35,23 @@ public interface GitInstallationFlowRepository extends JpaRepository<GitInstalla
     boolean existsByIntegrationScopeAndConsumedAtIsNullAndExpiresAtAfter(GitIntegrationScope scope, Instant now);
 
     /**
-     * Consumes a flow atomically: the update only matches a pending, unexpired
-     * flow, so a replay or a concurrent callback gets zero rows.
+     * Binds an installation id to a pending flow atomically; a retry with the
+     * same id is idempotent and a different id is rejected.
+     * @param stateHash SHA-256 hex of the state
+     * @param installationId installation id received from GitHub
+     * @param now reference instant
+     * @return 1 when this call bound or confirmed the id, 0 otherwise
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update GitInstallationFlow f set f.verificationInstallationId = :installationId "
+            + "where f.stateHash = :stateHash and f.consumedAt is null and f.expiresAt > :now "
+            + "and (f.verificationInstallationId is null or f.verificationInstallationId = :installationId)")
+    int claimVerificationIfPending(@Param("stateHash") String stateHash,
+                                   @Param("installationId") Long installationId,
+                                   @Param(NOW_PARAMETER) Instant now);
+
+    /**
+     * Consumes a pending flow bound to the same id; a replay gets zero rows.
      * @param stateHash SHA-256 hex of the state
      * @param installationId installation id received from GitHub
      * @param now reference instant
@@ -41,10 +59,11 @@ public interface GitInstallationFlowRepository extends JpaRepository<GitInstalla
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update GitInstallationFlow f set f.consumedAt = :now, f.installationId = :installationId "
-            + "where f.stateHash = :stateHash and f.consumedAt is null and f.expiresAt > :now")
+            + "where f.stateHash = :stateHash and f.consumedAt is null and f.expiresAt > :now "
+            + "and (f.verificationInstallationId is null or f.verificationInstallationId = :installationId)")
     int consume(@Param("stateHash") String stateHash,
                 @Param("installationId") Long installationId,
-                @Param("now") Instant now);
+                @Param(NOW_PARAMETER) Instant now);
 
     /**
      * Cancels a flow atomically: invalidates its state.
@@ -56,7 +75,7 @@ public interface GitInstallationFlowRepository extends JpaRepository<GitInstalla
     @Query("update GitInstallationFlow f set f.consumedAt = :now "
             + "where f.stateHash = :stateHash and f.consumedAt is null and f.expiresAt > :now")
     int cancel(@Param("stateHash") String stateHash,
-               @Param("now") Instant now);
+               @Param(NOW_PARAMETER) Instant now);
 
     /**
      * Marks expired flows as consumed to release pending constraint.
@@ -68,5 +87,5 @@ public interface GitInstallationFlowRepository extends JpaRepository<GitInstalla
     @Query("update GitInstallationFlow f set f.consumedAt = :now "
             + "where f.integrationScope = :scope and f.consumedAt is null and f.expiresAt <= :now")
     int expirePendingFlows(@Param("scope") GitIntegrationScope scope,
-                           @Param("now") Instant now);
+                           @Param(NOW_PARAMETER) Instant now);
 }

@@ -1,29 +1,25 @@
 package ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration;
 
-import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegration;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
- * Request to start the installation of the GitHub App.
+ * Legacy request to start the installation of the GitHub App.
+ *
+ * @deprecated the organization is no longer accepted from the browser; it comes
+ *             from the verified installation response. The body is optional and
+ *             ignored, so this DTO carries no validation and is kept only for
+ *             wire compatibility.
  */
+@Deprecated(since = "2026-10-24", forRemoval = false)
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 public class StartInstallationRequestDto {
 
-    /** GitHub organization names: letters, digits and inner hyphens. */
-    public static final String ORGANIZATION_PATTERN = "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$";
-
-    /** Organization the administrator wants to link. */
-    @NotBlank(message = "organization is required")
-    @Size(max = GitIntegration.ORGANIZATION_MAX_LENGTH, message = "organization is too long")
-    @Pattern(regexp = ORGANIZATION_PATTERN, message = "organization has an invalid format")
+    /** Organization the administrator wants to link; ignored as a source of authority. */
     private String organization;
 }

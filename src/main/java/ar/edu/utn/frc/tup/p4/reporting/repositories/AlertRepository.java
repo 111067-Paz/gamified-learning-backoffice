@@ -4,8 +4,10 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,7 +22,7 @@ import java.util.UUID;
  * Spring Data repository for {@link Alert} entities (HU14).
  */
 @Repository
-public interface AlertRepository extends JpaRepository<Alert, UUID> {
+public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecificationExecutor<Alert> {
 
     /**
      * Finds alerts filtered by lifecycle status.
@@ -40,6 +42,17 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      */
     Optional<Alert> findByThresholdIdAndCourseIdAndStatus(
             UUID thresholdId, String courseId, AlertStatus status);
+
+    /**
+     * Finds page of alerts matching a specification, eagerly loading the threshold to avoid N+1 queries.
+     *
+     * @param spec filter specification
+     * @param pageable pagination parameters
+     * @return page of alerts
+     */
+    @Override
+    @EntityGraph(attributePaths = "threshold")
+    Page<Alert> findAll(Specification<Alert> spec, Pageable pageable);
 
     /**
      * Finds all alerts ordered by triggered timestamp descending.

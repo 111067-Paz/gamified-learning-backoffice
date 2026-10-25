@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.administration.services;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.GitIntegrationResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.ResolvedGitIntegrationDto;
-import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallationRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallationResponseDto;
 
 /**
@@ -12,12 +11,12 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallatio
 public interface GitIntegrationService {
 
     /**
-     * Starts an installation flow for the global repository.
-     * @param request organization the administrator wants to link
+     * Starts an installation flow for the global repository. The organization is
+     * no longer requested: it comes from the verified installation response.
      * @param actorId administrator that starts the flow
      * @return the authorization URL and the instant the flow expires
      */
-    StartInstallationResponseDto startInstallation(StartInstallationRequestDto request, String actorId);
+    StartInstallationResponseDto startInstallation(String actorId);
 
     /**
      * Completes the installation received from the GitHub callback. The state is
