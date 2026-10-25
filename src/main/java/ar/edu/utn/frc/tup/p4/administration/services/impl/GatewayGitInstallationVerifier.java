@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.io.IOException;
@@ -166,7 +167,7 @@ public class GatewayGitInstallationVerifier implements GitInstallationVerifier {
             throw translate(rejected);
         } catch (ResourceAccessException unreachable) {
             throw unavailable();
-        } catch (RuntimeException malformed) {
+        } catch (RestClientException malformed) {
             throw invalidResponse();
         }
         return verifiedInstallation(body, installationId);

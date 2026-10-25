@@ -17,6 +17,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import java.io.IOException;
 import java.net.SocketTimeoutException;
@@ -369,6 +370,44 @@ class GatewayGitInstallationVerifierTest {
         // WHEN / THEN
         assertFailure(() -> client.verify(INSTALLATION_ID), HttpStatus.SERVICE_UNAVAILABLE,
                 GatewayGitInstallationVerifier.CODE_UNAVAILABLE, true);
+    }
+
+    @Test
+    @DisplayName("verify maps an expected client failure to a retryable invalid response")
+    void verify_expectedClientFailure_returnsRetryableInvalidResponse() {
+        // GIVEN
+        RestClient failing = RestClient.builder()
+                .baseUrl(GATEWAY)
+                .requestInterceptor((request, body, execution) -> {
+                    throw new RestClientException("upstream body could not be read");
+                })
+                .build();
+        GatewayGitInstallationVerifier failingClient = new GatewayGitInstallationVerifier(failing);
+
+        // WHEN / THEN
+        assertFailure(() -> failingClient.verify(INSTALLATION_ID), HttpStatus.BAD_GATEWAY,
+                GatewayGitInstallationVerifier.CODE_RESPONSE_INVALID, true);
+    }
+
+    @Test
+    @DisplayName("verify propagates an unexpected runtime failure unchanged")
+    void verify_unexpectedRuntimeFailure_propagatesUnchanged() {
+        // GIVEN
+        IllegalStateException programmingBug = new IllegalStateException("programming bug");
+        RestClient broken = RestClient.builder()
+                .baseUrl(GATEWAY)
+                .requestInterceptor((request, body, execution) -> {
+                    throw programmingBug;
+                })
+                .build();
+        GatewayGitInstallationVerifier brokenClient = new GatewayGitInstallationVerifier(broken);
+
+        // WHEN
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> brokenClient.verify(INSTALLATION_ID));
+
+        // THEN
+        assertThat(failure).isSameAs(programmingBug);
     }
 
     @Test

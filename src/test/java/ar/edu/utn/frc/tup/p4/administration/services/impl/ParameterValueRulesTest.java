@@ -74,7 +74,7 @@ class ParameterValueRulesTest {
         List<Integer> list = List.of(0, 100, 200, 300, 400, 500, 600, 700, 800, 900);
         Map<String, Integer> map = new HashMap<>();
         for (int level = 1; level <= 10; level++) {
-            map.put("level" + level, level * 100);
+            map.put("level" + level, (level - 1) * 100);
         }
 
         // WHEN / THEN

@@ -30,11 +30,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Integration tests for the V40 pending index and the V52 verified binding on PostgreSQL.
+ * Integration tests for the V40 pending index and the V54 verified binding on PostgreSQL.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
-@DisplayName("Integration tests for V40/V52 git installation flow on PostgreSQL")
+@DisplayName("Integration tests for V40/V54 git installation flow on PostgreSQL")
 class GitInstallationFlowMigrationIntegrationTest {
 
     private static final String UNIQUE_VIOLATION = "23505";
@@ -168,7 +168,7 @@ class GitInstallationFlowMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V52 allows a null legacy organization and binds a positive verification id")
+    @DisplayName("V54 allows a null legacy organization and binds a positive verification id")
     void migrate_v52_allowsNullOrganizationAndBindsVerificationId() throws SQLException {
         // GIVEN
         String columnsSql = "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
@@ -187,7 +187,7 @@ class GitInstallationFlowMigrationIntegrationTest {
             try (ResultSet resultSet = statement.executeQuery(columnsSql)) {
                 assertTrue(resultSet.next(), "requested_organization must exist");
                 assertEquals("requested_organization", resultSet.getString("column_name"));
-                assertEquals("YES", resultSet.getString("is_nullable"), "V52 must drop the NOT NULL");
+                assertEquals("YES", resultSet.getString("is_nullable"), "V54 must drop the NOT NULL");
                 assertTrue(resultSet.next(), "verification_installation_id must exist");
                 assertEquals("verification_installation_id", resultSet.getString("column_name"));
                 assertEquals("bigint", resultSet.getString("data_type"));

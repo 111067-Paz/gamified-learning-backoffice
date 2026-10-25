@@ -33,20 +33,21 @@ class SystemSettingRulesTest {
     private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
 
     @Test
-    @DisplayName("SYS-01..07 are known and any other key is not")
-    void isKnown_systemAndOtherKeys_onlyAcceptsSys01To07() {
+    @DisplayName("SYS-01..08 are known and any other key is not")
+    void isKnown_systemAndOtherKeys_onlyAcceptsSys01To08() {
         // WHEN / THEN
         assertTrue(SystemSettingRules.isKnown("SYS-01"));
         assertTrue(SystemSettingRules.isKnown("SYS-05"));
         assertTrue(SystemSettingRules.isKnown("SYS-06"));
         assertTrue(SystemSettingRules.isKnown("SYS-07"));
-        assertFalse(SystemSettingRules.isKnown("SYS-08"));
+        assertTrue(SystemSettingRules.isKnown("SYS-08"));
+        assertFalse(SystemSettingRules.isKnown("SYS-09"));
         assertFalse(SystemSettingRules.isKnown("PAR-01"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"SYS-01", "SYS-02", "SYS-03", "SYS-04", "SYS-05", "SYS-06"})
-    @DisplayName("a null value is mandatory for every key but SYS-07")
+    @DisplayName("a null value is mandatory for every key but SYS-07 and SYS-08")
     void toStoredValue_nullForNonNullableKey_throwsValueIsMandatory(String key) {
         // WHEN
         InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
@@ -64,6 +65,36 @@ class SystemSettingRulesTest {
 
         // THEN
         assertEquals("null", stored);
+    }
+
+    @Test
+    @DisplayName("a null favicon removes it and is stored as JSON null")
+    void toStoredValue_nullFavicon_returnsJsonNull() {
+        // WHEN
+        String stored = SystemSettingRules.toStoredValue("SYS-08", null);
+
+        // THEN
+        assertEquals("null", stored);
+    }
+
+    static Stream<Arguments> validFavicons() {
+        return Stream.of(
+                Arguments.of("x-icon", dataUrl("image/x-icon", ico(16))),
+                Arguments.of("vnd.microsoft.icon", dataUrl("image/vnd.microsoft.icon", ico(16))),
+                Arguments.of("png", dataUrl("image/png", png(16))),
+                Arguments.of("webp", dataUrl("image/webp", webp(16))),
+                Arguments.of("svg", dataUrl("image/svg+xml", svg("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("validFavicons")
+    @DisplayName("a valid favicon is stored as a JSON string of its data URL")
+    void toStoredValue_validFavicon_returnsJsonString(String scenario, String favicon) {
+        // WHEN
+        String stored = SystemSettingRules.toStoredValue("SYS-08", favicon);
+
+        // THEN
+        assertEquals("\"" + favicon + "\"", stored);
     }
 
     static Stream<Arguments> validLogos() {
@@ -135,6 +166,36 @@ class SystemSettingRulesTest {
 
         // THEN
         assertEquals(message, exception.getMessage());
+    }
+
+    static Stream<Arguments> invalidFavicons() {
+        String shape = "Value for SYS-08 must be a base64 data URL of an SVG, PNG, ICO or WebP image, "
+                + "e.g. data:image/png;base64,...";
+        String content = "Value for SYS-08 must hold a safe image of the type its data URL declares";
+        String type = "Value for SYS-08 must be null or a base64 data URL of an SVG, PNG, ICO or WebP image up to 512 KB";
+        return Stream.of(
+                Arguments.of("a number", 123, type),
+                Arguments.of("an http URL", "https://cdn.example.com/favicon.ico", shape),
+                Arguments.of("broken base64", "data:image/x-icon;base64,AAA==", "Value for SYS-08 must be valid base64"),
+                Arguments.of("an ico that is not an ico", dataUrl("image/x-icon", "not an ico".getBytes(StandardCharsets.UTF_8)), content));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidFavicons")
+    @DisplayName("a favicon that breaks the rule is rejected with the reason")
+    void toStoredValue_invalidFavicon_throwsWithMessage(String scenario, Object favicon, String message) {
+        // WHEN
+        InvalidParameterValueException exception = assertThrows(InvalidParameterValueException.class,
+                () -> SystemSettingRules.toStoredValue("SYS-08", favicon));
+
+        // THEN
+        assertEquals(message, exception.getMessage());
+    }
+
+    private static byte[] ico(int size) {
+        byte[] image = new byte[size];
+        image[2] = 0x01;
+        return image;
     }
 
     private static byte[] png(int size) {

@@ -1,4 +1,4 @@
--- V52__bind_global_git_installation_verification.sql
+-- V54__bind_global_git_installation_verification.sql
 -- The global GitHub App installation is verified against Practical Challenges (issue #199).
 -- New flows no longer trust a manually requested organization: the canonical
 -- organization comes from the verified response. The id is bound to the state
