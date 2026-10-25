@@ -247,7 +247,7 @@ class StructureRulesTest {
     }
 
     @Test
-    @DisplayName("A level curve accepts exactly ten levels")
+    @DisplayName("A level curve accepts ten levels")
     void validate_tenLevels_accepted() {
         // WHEN / THEN
         assertDoesNotThrow(() -> ParameterRulesByKey.validate("PAR-09", levelMap(10)));

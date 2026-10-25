@@ -28,6 +28,9 @@ final class LevelCurveRules {
     /** Highest XP a level may require. */
     static final long MAX_LEVEL_XP = 1_000_000L;
 
+    /** XP the first level must require, as Roadmap reads the curve. */
+    static final long FIRST_LEVEL_XP = 0L;
+
     /** Parameter map key for parameter key. */
     private static final String KEY_PARAM = "key";
 
@@ -156,7 +159,7 @@ final class LevelCurveRules {
      * @param xpInOrder the XP of each level, in order
      */
     private static void requireFirstLevelAtZero(String key, List<Long> xpInOrder) {
-        if (xpInOrder.get(0) != 0L) {
+        if (xpInOrder.get(0) != FIRST_LEVEL_XP) {
             throw new BusinessRuleViolationException(
                     BackofficeErrorCode.BACKOFFICE_PARAMETER_LEVEL_CURVE_INVALID,
                     Map.of(KEY_PARAM, key),
