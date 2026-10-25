@@ -99,7 +99,7 @@ public class AlertController {
     })
     @GetMapping("/page")
     @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
-    public AlertPageDto getAlertsPage(@Valid @ParameterObject final AlertQueryDto query) {
+    public AlertPageDto<AlertResponseDto> getAlertsPage(@Valid @ParameterObject final AlertQueryDto query) {
         final Pageable pageable = PageRequest.of(query.getPage(), query.getSize());
         return alertEvaluatorService.getAlertsPage(query.getStatus(), query.getCourseId(), pageable);
     }
