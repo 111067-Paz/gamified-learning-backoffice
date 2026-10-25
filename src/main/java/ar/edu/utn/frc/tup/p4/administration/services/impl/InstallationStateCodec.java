@@ -19,6 +19,9 @@ public class InstallationStateCodec {
     /** Random bytes of a state: 256 bits. */
     private static final int STATE_BYTES = 32;
 
+    /** Encoded length of a state: 32 bytes in unpadded base64url. */
+    private static final int STATE_ENCODED_LENGTH = 43;
+
     /** Hash algorithm. */
     private static final String HASH_ALGORITHM = "SHA-256";
 
@@ -40,6 +43,23 @@ public class InstallationStateCodec {
         byte[] bytes = new byte[STATE_BYTES];
         secureRandom.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /**
+     * Tells whether a value has the exact shape of a generated state before it
+     * reaches the repository.
+     * @param state candidate state
+     * @return true when it is 32 bytes encoded as unpadded base64url
+     */
+    public boolean isWellFormed(String state) {
+        if (state == null || state.length() != STATE_ENCODED_LENGTH) {
+            return false;
+        }
+        try {
+            return Base64.getUrlDecoder().decode(state).length == STATE_BYTES;
+        } catch (IllegalArgumentException invalidBase64) {
+            return false;
+        }
     }
 
     /**

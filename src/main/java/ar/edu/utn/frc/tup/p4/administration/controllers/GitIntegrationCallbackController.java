@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationVerificationException;
 import ar.edu.utn.frc.tup.p4.administration.services.GitIntegrationService;
-import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.configs.GitIntegrationProperties;
 import io.swagger.v3.oas.annotations.Operation;
@@ -59,13 +59,14 @@ public class GitIntegrationCallbackController {
      * @param installationId installation id from GitHub; absent if cancelled
      * @param setupAction action reported by GitHub; informational
      * @param state state of the authorization URL
-     * @return a redirect with a result code, or 200, 400 or 409 without a return URL
+     * @return a redirect with a result code, or 204/200/400/409 without a return URL
      */
     @Operation(summary = "GitHub App setup callback",
             description = "Public transport; authorized only by the single-use state. "
                     + "Redirects to the frontend with result=installation_completed, "
                     + "invalid_or_expired_state, installation_cancelled or installation_failed. "
-                    + "400 only for a malformed request, or when no return URL is configured.")
+                    + "Without a return URL it answers 204 for a cancellation, 200 for a completed "
+                    + "installation, 400 for an invalid installation id or 409 for a state.")
     @GetMapping
     public ResponseEntity<Void> callback(
             @RequestParam(value = "installation_id", required = false) String installationId,
@@ -92,6 +93,8 @@ public class GitIntegrationCallbackController {
             return RESULT_COMPLETED;
         } catch (BusinessConflictException invalidState) {
             return RESULT_INVALID_STATE;
+        } catch (GitInstallationVerificationException verificationFailure) {
+            return RESULT_FAILED;
         } catch (DataAccessException storageFailure) {
             LOG.error("Git installation callback could not be saved: {}", storageFailure.getClass().getSimpleName());
             return RESULT_FAILED;
@@ -100,7 +103,8 @@ public class GitIntegrationCallbackController {
 
     private ResponseEntity<Void> completeWithoutRedirect(String installationId, String state) {
         if (!StringUtils.hasText(installationId)) {
-            throw new BackofficeException(HttpStatus.BAD_REQUEST, "installation_id is required");
+            gitIntegrationService.cancelInstallation(state);
+            return ResponseEntity.noContent().build();
         }
         gitIntegrationService.completeInstallation(installationId, state);
         return ResponseEntity.ok().build();

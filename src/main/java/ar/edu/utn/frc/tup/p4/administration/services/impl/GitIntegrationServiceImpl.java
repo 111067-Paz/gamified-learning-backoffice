@@ -2,27 +2,34 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.GitIntegrationResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.ResolvedGitIntegrationDto;
-import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallationRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallationResponseDto;
-import ar.edu.utn.frc.tup.p4.administration.entities.GitInstallationFlow;
+import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.VerifiedGitInstallationDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegration;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationIdempotency;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationScope;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationStatus;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitProvider;
-import ar.edu.utn.frc.tup.p4.administration.repositories.GitInstallationFlowRepository;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationVerificationException;
+import ar.edu.utn.frc.tup.p4.administration.mappers.GitIntegrationMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GitIntegrationIdempotencyRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GitIntegrationRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.GitInstallationVerifier;
 import ar.edu.utn.frc.tup.p4.administration.services.GitIntegrationService;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.configs.GitIntegrationProperties;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -34,16 +41,12 @@ import java.util.regex.Pattern;
 
 /**
  * Global Git integration (issue #199): installation flow, callback, switch and
- * M2M resolution. Secrets never reach this class, and neither the state nor the
- * callback query string are written to the logs.
+ * M2M resolution. The browser supplied installation id is verified through
+ * Practical Challenges before it is persisted; secrets never reach this class.
  */
 @Service
 @RequiredArgsConstructor
 public class GitIntegrationServiceImpl implements GitIntegrationService {
-
-    /** Message for every failure of the state, so it does not reveal which one it was. */
-    private static final String INVALID_STATE_MESSAGE =
-            "The installation state is invalid, expired or already used";
 
     /** Time to live of an Idempotency-Key. */
     private static final Duration IDEMPOTENCY_TTL = Duration.ofHours(24);
@@ -51,8 +54,20 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
     /** Digits of a GitHub installation id; the upper bound keeps it inside a long. */
     private static final Pattern INSTALLATION_ID_PATTERN = Pattern.compile("\\d{1,18}");
 
-    /** Installation flows. */
-    private final GitInstallationFlowRepository flowRepository;
+    /** Only this target type can configure an organization based installation. */
+    private static final String ORGANIZATION_TARGET = "Organization";
+
+    /** Stable code for a malformed installation id. */
+    private static final String CODE_INVALID_ID = "installation_id_invalid";
+
+    /** Stable code for a malformed verification response. */
+    private static final String CODE_RESPONSE_INVALID = "github_installation_response_invalid";
+
+    /** Logger; it never receives a state, an installation id or a raw body. */
+    private static final Logger LOG = LoggerFactory.getLogger(GitIntegrationServiceImpl.class);
+
+    /** Transactional lifecycle of the installation state. */
+    private final GitInstallationFlowService flowService;
 
     /** Consolidated integrations. */
     private final GitIntegrationRepository integrationRepository;
@@ -60,50 +75,38 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
     /** Idempotency keys of the switch. */
     private final GitIntegrationIdempotencyRepository idempotencyRepository;
 
-    /** State generation and hashing. */
+    /** State hashing for the switch Idempotency-Key. */
     private final InstallationStateCodec stateCodec;
+
+    /** Mapping of the integration views. */
+    private final GitIntegrationMapper mapper;
+
+    /** Verification through Practical Challenges. */
+    private final GitInstallationVerifier verifier;
 
     /** Non-secret settings. */
     private final GitIntegrationProperties properties;
+
+    /** Transaction manager for the atomic consume plus persist. */
+    private final PlatformTransactionManager transactionManager;
 
     /** Source of time. */
     private final Clock clock;
 
     /**
-     * Creates a pending flow keeping only the hash of a random single-use state, and
-     * builds the GitHub authorization URL that carries the plain state.
+     * Starts a pending flow and builds the GitHub authorization URL.
      * {@inheritDoc}
      */
     @Override
-    @Transactional
-    public StartInstallationResponseDto startInstallation(StartInstallationRequestDto request, String actorId) {
+    public StartInstallationResponseDto startInstallation(String actorId) {
         if (!StringUtils.hasText(properties.getAppSlug())) {
             throw new BackofficeException(HttpStatus.SERVICE_UNAVAILABLE,
                     "The GitHub App is not configured for this environment");
         }
-        Instant now = now();
-        flowRepository.expirePendingFlows(GitIntegrationScope.GLOBAL_REPOSITORY, now);
-        if (flowRepository.existsByIntegrationScopeAndConsumedAtIsNullAndExpiresAtAfter(
-                GitIntegrationScope.GLOBAL_REPOSITORY, now)) {
-            throw new BusinessConflictException("There is already a pending installation for the global repository");
-        }
-        String state = stateCodec.generate();
-        Instant expiresAt = now.plus(properties.getStateTtl());
-        try {
-            flowRepository.saveAndFlush(GitInstallationFlow.builder()
-                    .integrationScope(GitIntegrationScope.GLOBAL_REPOSITORY)
-                    .requestedOrganization(request.getOrganization())
-                    .stateHash(stateCodec.hash(state))
-                    .requestedBy(actorId)
-                    .expiresAt(expiresAt)
-                    .build());
-        } catch (DataIntegrityViolationException concurrentFlow) {
-            throw new BusinessConflictException(
-                    "There is already a pending installation for the global repository", concurrentFlow);
-        }
+        GitInstallationFlowService.StartResult result = flowService.start(actorId);
         return StartInstallationResponseDto.builder()
-                .authorizationUrl(buildAuthorizationUrl(state))
-                .expiresAt(expiresAt)
+                .authorizationUrl(buildAuthorizationUrl(result.state()))
+                .expiresAt(result.expiresAt())
                 .build();
     }
 
@@ -112,46 +115,29 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
      * {@inheritDoc}
      */
     @Override
-    @Transactional
     public void cancelInstallation(String state) {
-        if (!StringUtils.hasText(state)) {
-            throw new BusinessConflictException(INVALID_STATE_MESSAGE);
-        }
-        String stateHash = stateCodec.hash(state);
-        Instant now = now();
-        if (flowRepository.cancel(stateHash, now) == 0) {
-            throw new BusinessConflictException(INVALID_STATE_MESSAGE);
-        }
+        flowService.cancelForCallback(state);
     }
 
     /**
-     * Consumes the state atomically and, in the same transaction, creates or updates
-     * the single integration. Any invalid, expired or used state changes nothing.
+     * Verifies the installation, then consumes the state and persists the link in
+     * one transaction. The remote call runs outside the transaction, so a slow
+     * verifier does not hold a database connection or a row lock.
      * {@inheritDoc}
      */
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void completeInstallation(String installationId, String state) {
-        Long parsedInstallationId = parseInstallationId(installationId);
-        String stateHash = stateCodec.hash(state);
-        Instant now = now();
-        GitInstallationFlow flow = flowRepository.findByStateHash(stateHash)
-                .orElseThrow(() -> new BusinessConflictException(INVALID_STATE_MESSAGE));
-        // The conditional update is the authorization: it matches once, so a replay,
-        // an expired state or a concurrent callback consume nothing and change nothing.
-        if (flowRepository.consume(stateHash, parsedInstallationId, now) == 0) {
-            throw new BusinessConflictException(INVALID_STATE_MESSAGE);
-        }
-        GitIntegration integration = integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY)
-                .orElseGet(() -> newIntegration(flow, now));
-        integration.setProvider(GitProvider.GITHUB);
-        integration.setOrganization(flow.getRequestedOrganization());
-        integration.setApiBaseUrl(properties.getApiBaseUrl());
-        integration.setInstallationId(parsedInstallationId);
-        integration.setStatus(GitIntegrationStatus.ACTIVE);
-        integration.setUpdatedBy(flow.getRequestedBy());
-        integration.setUpdatedAt(now);
-        integrationRepository.save(integration);
+        flowService.requirePending(state);
+        long parsedInstallationId = parseInstallationId(installationId, state);
+        flowService.claimVerification(state, parsedInstallationId);
+        VerifiedGitInstallationDto verified = verify(parsedInstallationId, state);
+        validateVerified(verified, parsedInstallationId);
+        new TransactionTemplate(transactionManager).execute(status -> {
+            GitInstallationFlowService.Completion completion = flowService.complete(state, parsedInstallationId);
+            persistVerified(verified, completion.requestedBy());
+            return null;
+        });
     }
 
     /**
@@ -161,7 +147,7 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
     @Override
     @Transactional(readOnly = true)
     public GitIntegrationResponseDto find() {
-        return toResponse(loadIntegration());
+        return mapper.toResponse(loadIntegration());
     }
 
     /**
@@ -185,7 +171,7 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
                 throw new BusinessConflictException("The Idempotency-Key was already used with a different request");
             }
             // The key identifies the operation: a replay answers with the current state.
-            return toResponse(loadIntegration());
+            return mapper.toResponse(loadIntegration());
         }
         GitIntegration integration = loadIntegration();
         if (enabled && integration.getStatus() != GitIntegrationStatus.ACTIVE) {
@@ -197,7 +183,7 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
             integration.setUpdatedAt(now);
             integration = integrationRepository.saveAndFlush(integration);
         }
-        GitIntegrationResponseDto response = toResponse(integration);
+        GitIntegrationResponseDto response = mapper.toResponse(integration);
         idempotencyRepository.save(GitIntegrationIdempotency.builder()
                 .id(idempotencyKey)
                 .requestHash(requestHash)
@@ -217,12 +203,45 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
         if (integration.getStatus() != GitIntegrationStatus.ACTIVE || !integration.isEnabled()) {
             throw new BusinessConflictException("The global Git integration is not ready to operate");
         }
-        return ResolvedGitIntegrationDto.builder()
-                .provider(integration.getProvider().name())
-                .organization(integration.getOrganization())
-                .apiBaseUrl(integration.getApiBaseUrl())
-                .installationId(integration.getInstallationId())
-                .build();
+        return mapper.toResolved(integration);
+    }
+
+    private VerifiedGitInstallationDto verify(long installationId, String state) {
+        try {
+            return verifier.verify(installationId);
+        } catch (GitInstallationVerificationException failure) {
+            if (!failure.isRetryable()) {
+                cancelTerminalInstallationFlow(state);
+            }
+            throw failure;
+        }
+    }
+
+    private void validateVerified(VerifiedGitInstallationDto verified, long expectedInstallationId) {
+        boolean valid = verified != null
+                && verified.getInstallationId() != null
+                && verified.getInstallationId() == expectedInstallationId
+                && StringUtils.hasText(verified.getOrganization())
+                && verified.getOrganization().trim().length() <= GitIntegration.ORGANIZATION_MAX_LENGTH
+                && ORGANIZATION_TARGET.equals(verified.getTargetType());
+        if (!valid) {
+            throw new GitInstallationVerificationException(HttpStatus.BAD_GATEWAY, CODE_RESPONSE_INVALID,
+                    "The installation verification response is not valid.", true);
+        }
+    }
+
+    private void persistVerified(VerifiedGitInstallationDto verified, String actorId) {
+        Instant now = now();
+        GitIntegration integration = integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY)
+                .orElseGet(() -> newIntegration(actorId, now));
+        mapper.applyVerifiedInstallation(integration, verified);
+        integration.setOrganization(verified.getOrganization().trim());
+        integration.setProvider(GitProvider.GITHUB);
+        integration.setApiBaseUrl(properties.getApiBaseUrl());
+        integration.setStatus(GitIntegrationStatus.ACTIVE);
+        integration.setUpdatedBy(actorId);
+        integration.setUpdatedAt(now);
+        integrationRepository.save(integration);
     }
 
     private GitIntegration loadIntegration() {
@@ -230,24 +249,35 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
                 .orElseThrow(() -> new ResourceNotFoundException("The global Git integration is not configured"));
     }
 
-    private GitIntegration newIntegration(GitInstallationFlow flow, Instant now) {
+    private GitIntegration newIntegration(String actorId, Instant now) {
         return GitIntegration.builder()
                 .scope(GitIntegrationScope.GLOBAL_REPOSITORY)
                 .enabled(true)
-                .createdBy(flow.getRequestedBy())
+                .createdBy(actorId)
                 .createdAt(now)
                 .build();
     }
 
-    private Long parseInstallationId(String installationId) {
+    private long parseInstallationId(String installationId, String state) {
         if (installationId != null && INSTALLATION_ID_PATTERN.matcher(installationId).matches()) {
             long parsed = Long.parseLong(installationId);
             if (parsed > 0) {
                 return parsed;
             }
         }
-        // The value is not echoed back.
-        throw new BackofficeException(HttpStatus.BAD_REQUEST, "installation_id must be a positive number");
+        cancelTerminalInstallationFlow(state);
+        throw new GitInstallationVerificationException(HttpStatus.BAD_REQUEST, CODE_INVALID_ID,
+                "installation_id must be a positive number", false);
+    }
+
+    private void cancelTerminalInstallationFlow(String state) {
+        try {
+            flowService.cancelForCallback(state);
+        } catch (BusinessConflictException alreadySettled) {
+            LOG.debug("The installation flow was already settled");
+        } catch (DataAccessException | TransactionException persistenceFailure) {
+            LOG.warn("Could not cancel the installation flow: {}", persistenceFailure.getClass().getSimpleName());
+        }
     }
 
     private String buildAuthorizationUrl(String state) {
@@ -256,18 +286,6 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
                 .queryParam("state", state)
                 .build()
                 .toUriString();
-    }
-
-    private GitIntegrationResponseDto toResponse(GitIntegration integration) {
-        return GitIntegrationResponseDto.builder()
-                .provider(integration.getProvider().name())
-                .organization(integration.getOrganization())
-                .apiBaseUrl(integration.getApiBaseUrl())
-                .installationId(integration.getInstallationId())
-                .enabled(integration.isEnabled())
-                .status(integration.getStatus().name())
-                .updatedAt(integration.getUpdatedAt())
-                .build();
     }
 
     private Instant now() {

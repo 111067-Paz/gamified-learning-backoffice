@@ -30,14 +30,15 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Integration tests for the V40 git_installation_flow partial unique index on PostgreSQL.
+ * Integration tests for the V40 pending index and the V54 verified binding on PostgreSQL.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
-@DisplayName("Integration tests for V40 git installation flow unique pending index on PostgreSQL")
+@DisplayName("Integration tests for V40/V54 git installation flow on PostgreSQL")
 class GitInstallationFlowMigrationIntegrationTest {
 
     private static final String UNIQUE_VIOLATION = "23505";
+    private static final String CHECK_VIOLATION = "23514";
 
     @Container
     private static final PostgreSQLContainer POSTGRES =
@@ -162,6 +163,52 @@ class GitInstallationFlowMigrationIntegrationTest {
             try (Connection conn = openConnection();
                  Statement cleanup = conn.createStatement()) {
                 cleanup.executeUpdate("DELETE FROM administration.git_installation_flow");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("V54 allows a null legacy organization and binds a positive verification id")
+    void migrate_v52_allowsNullOrganizationAndBindsVerificationId() throws SQLException {
+        // GIVEN
+        String columnsSql = "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'administration' AND table_name = 'git_installation_flow' "
+                + "AND column_name IN ('requested_organization', 'verification_installation_id') "
+                + "ORDER BY column_name";
+        String insertSql = "INSERT INTO administration.git_installation_flow "
+                + "(id, integration_scope, requested_organization, state_hash, requested_by, expires_at, "
+                + "verification_installation_id) "
+                + "VALUES (?, 'GLOBAL_REPOSITORY', NULL, ?, 'admin', "
+                + "CURRENT_TIMESTAMP + INTERVAL '15 minutes', ?)";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(columnsSql)) {
+                assertTrue(resultSet.next(), "requested_organization must exist");
+                assertEquals("requested_organization", resultSet.getString("column_name"));
+                assertEquals("YES", resultSet.getString("is_nullable"), "V54 must drop the NOT NULL");
+                assertTrue(resultSet.next(), "verification_installation_id must exist");
+                assertEquals("verification_installation_id", resultSet.getString("column_name"));
+                assertEquals("bigint", resultSet.getString("data_type"));
+                assertEquals("YES", resultSet.getString("is_nullable"));
+            }
+            try (PreparedStatement insert = connection.prepareStatement(insertSql)) {
+                insert.setObject(1, UUID.randomUUID());
+                insert.setString(2, "v52-state-hash-1");
+                insert.setLong(3, 42L);
+                assertEquals(1, insert.executeUpdate());
+            }
+            try (PreparedStatement invalid = connection.prepareStatement(insertSql)) {
+                invalid.setObject(1, UUID.randomUUID());
+                invalid.setString(2, "v52-state-hash-2");
+                invalid.setLong(3, 0L);
+                SQLException violation = assertThrows(SQLException.class, invalid::executeUpdate);
+                assertEquals(CHECK_VIOLATION, violation.getSQLState(), "The verification id must be positive");
+            } finally {
+                try (Statement cleanup = connection.createStatement()) {
+                    cleanup.executeUpdate("DELETE FROM administration.git_installation_flow");
+                }
             }
         }
     }
