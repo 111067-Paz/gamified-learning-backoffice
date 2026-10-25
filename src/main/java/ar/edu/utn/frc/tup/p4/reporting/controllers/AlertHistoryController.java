@@ -30,7 +30,7 @@ public class AlertHistoryController {
      * @param query page, size and filters
      * @return matching window
      */
-    @GetMapping("/page")
+    @GetMapping("/history/page")
     @Operation(summary = "Page alert history (ADMIN)")
     public AlertPageDto<AlertResponseDto> alerts(@Valid @ModelAttribute final AlertPageQueryDto query) {
         return history.alerts(query);
