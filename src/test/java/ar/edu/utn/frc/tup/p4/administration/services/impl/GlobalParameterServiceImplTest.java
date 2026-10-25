@@ -572,7 +572,7 @@ class GlobalParameterServiceImplTest {
         // WHEN
         List<Map<String, Object>> newLevels = new ArrayList<>();
         for (int level = 1; level <= 10; level++) {
-            newLevels.add(Map.of("nivel", level, "xpRequerida", level * 500));
+            newLevels.add(Map.of("nivel", level, "xpRequerida", (level - 1) * 500));
         }
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder().value(newLevels).reason("Curva actualizada").build();
         ParameterResponseDto response = globalParameterService.update(key, request, "k", "admin");

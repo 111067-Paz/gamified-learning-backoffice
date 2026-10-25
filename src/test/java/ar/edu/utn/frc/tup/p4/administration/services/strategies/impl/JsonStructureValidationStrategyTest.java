@@ -290,7 +290,7 @@ class JsonStructureValidationStrategyTest {
         Map<String, Object> invalidCatalogNegative = Map.of("mandatory", -10, "optional", 50);
 
         Map<String, Object> levelCurveRule = Map.of("rule", "level_curve");
-        Map<String, Object> invalidLevelFewer = Map.of("level_1", 0, "level_2", 100);
+        Map<String, Object> invalidLevelNotGrowing = Map.of("level_1", 0, "level_2", 100, "level_3", 50);
 
         Map<String, Object> livesRule = Map.of("rule", "lives");
         Map<String, Object> invalidLivesInitialExceeds = Map.of("initial_lives", 5, "max_lives", 3);
@@ -301,7 +301,7 @@ class JsonStructureValidationStrategyTest {
         // WHEN
         ValidationResult resDiff = strategy.validate("PAR-01", invalidDiffOrder, diffXpRule);
         ValidationResult resCat = strategy.validate("PAR-03", invalidCatalogNegative, catalogRule);
-        ValidationResult resLvl = strategy.validate("PAR-09", invalidLevelFewer, levelCurveRule);
+        ValidationResult resLvl = strategy.validate("PAR-09", invalidLevelNotGrowing, levelCurveRule);
         ValidationResult resLives = strategy.validate("PAR-12", invalidLivesInitialExceeds, livesRule);
         ValidationResult resTol = strategy.validate("PAR-14", invalidToleranceAvgExceeds, toleranceRule);
 
