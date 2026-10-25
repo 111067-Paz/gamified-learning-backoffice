@@ -36,7 +36,7 @@ Tipos de valor: `INTEGER`, `DECIMAL`, `BOOLEAN`, `STRING`, `OBJECT`, `ARRAY`.
 - `parameter_type`: `COURSE` (el default lo puede overridear T02 por cohorte) o `SYSTEM` (solo
   Backoffice; no viaja por `administration.events` como parámetro de curso).
 - `owner_microservice` debe ser uno de los códigos soportados (`T01_USERS`, `T02_COURSES`,
-  `T03_CHALLENGES`, `T05_PRACTICES`, `T07_LLM`, `T08_BANK`, `T09_MARKET`, `T10_ROADMAP`,
+  `T03_CHALLENGES`, `T05_PRACTICES`, `T07_LLM`, `T08_ACCOUNTING`, `T09_MARKET`, `T10_ROADMAP`,
   `T12_BACKOFFICE`).
 - El alta emite `PARAMETER_DEFINITION_CREATED` por el outbox y deja auditoría.
 
