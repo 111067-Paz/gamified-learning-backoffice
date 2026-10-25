@@ -398,7 +398,7 @@ class SystemSettingEndpointsIntegrationTest {
         String body = "{\"value\": \"" + favicon + "\"}";
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-08"), "ADMIN", "admin-it").content(body));
+        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-08"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246").content(body));
 
         // THEN
         result.andExpect(status().isOk())
@@ -407,7 +407,7 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.version").value(initialVersion + 1));
 
         // WHEN the admin removes it
-        ResultActions removed = mockMvc.perform(asUser(put(BASE_URL + "/SYS-08"), "ADMIN", "admin-it")
+        ResultActions removed = mockMvc.perform(asUser(put(BASE_URL + "/SYS-08"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246")
                 .content("{\"value\": null}"));
 
         // THEN it travels back as null, stored as JSON null
