@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,6 +32,21 @@ class InstallationStateCodecTest {
         // THEN
         assertTrue(first.matches("[A-Za-z0-9_-]{43}"), "32 bytes in unpadded base64url are 43 characters");
         assertNotEquals(first, second);
+    }
+
+    @Test
+    @DisplayName("isWellFormed accepts only 32 bytes encoded as unpadded base64url")
+    void isWellFormed_candidates_acceptsOnlyGeneratedShape() {
+        // GIVEN
+        String generated = codec.generate();
+
+        // WHEN / THEN
+        assertTrue(codec.isWellFormed(generated));
+        assertFalse(codec.isWellFormed(null));
+        assertFalse(codec.isWellFormed(""));
+        assertFalse(codec.isWellFormed("!".repeat(43)));
+        assertFalse(codec.isWellFormed("a".repeat(42)));
+        assertFalse(codec.isWellFormed("a".repeat(44)));
     }
 
     @Test

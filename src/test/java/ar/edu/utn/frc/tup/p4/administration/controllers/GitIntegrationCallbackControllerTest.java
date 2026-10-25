@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationVerificationException;
 import ar.edu.utn.frc.tup.p4.administration.services.GitIntegrationService;
-import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.configs.GitIntegrationProperties;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
@@ -18,6 +18,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Clock;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.doThrow;
@@ -25,6 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -63,7 +66,7 @@ class GitIntegrationCallbackControllerTest {
         properties = new GitIntegrationProperties();
         properties.setFrontendReturnUrl(RETURN_URL);
         mockMvc = MockMvcBuilders.standaloneSetup(new GitIntegrationCallbackController(service, properties))
-                .setControllerAdvice(new GlobalExceptionHandler())
+                .setControllerAdvice(new GlobalExceptionHandler(), new GitInstallationVerificationExceptionHandler(Clock.systemUTC()))
                 .addPlaceholderValue("app.api.public-path", "/api/backoffice/public")
                 .build();
     }
@@ -192,15 +195,36 @@ class GitIntegrationCallbackControllerTest {
     }
 
     @Test
-    @DisplayName("A non-numeric installation_id is malformed and answers 400")
+    @DisplayName("A non-numeric installation_id answers 400 with the stable code")
     void callback_nonNumericInstallationId_returns400() throws Exception {
         // GIVEN
-        doThrow(new BackofficeException(HttpStatus.BAD_REQUEST, "installation_id must be a positive number"))
+        properties.setFrontendReturnUrl("");
+        doThrow(new GitInstallationVerificationException(HttpStatus.BAD_REQUEST, "installation_id_invalid",
+                "installation_id must be a positive number", false))
                 .when(service).completeInstallation("abc", STATE);
 
         // WHEN / THEN
         mockMvc.perform(get(CALLBACK).param("installation_id", "abc").param("state", STATE))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("installation_id_invalid"));
+    }
+
+    @Test
+    @DisplayName("A verification failure redirects with installation_failed and no detail")
+    void callback_verificationFailure_redirectsFailed() throws Exception {
+        // GIVEN
+        doThrow(new GitInstallationVerificationException(HttpStatus.UNPROCESSABLE_ENTITY,
+                "installation_not_found_for_app", "No installation was found.", false))
+                .when(service).completeInstallation(INSTALLATION_ID, STATE);
+
+        // WHEN
+        MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
+                        .param("state", STATE))
+                .andExpect(status().isFound())
+                .andReturn();
+
+        // THEN
+        assertRedirectsWith(result, "installation_failed");
     }
 
     @Test
@@ -229,16 +253,17 @@ class GitIntegrationCallbackControllerTest {
     }
 
     @Test
-    @DisplayName("Without a return URL a callback without installation_id answers 400")
-    void callback_withoutInstallationIdAndReturnUrl_returns400() throws Exception {
+    @DisplayName("Without a return URL a callback without installation_id cancels and answers 204")
+    void callback_withoutInstallationIdAndReturnUrl_cancelsAndReturns204() throws Exception {
         // GIVEN
         properties.setFrontendReturnUrl("");
 
         // WHEN
         mockMvc.perform(get(CALLBACK).param("state", STATE))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isNoContent())
+                .andExpect(header().doesNotExist("Location"));
 
         // THEN
-        verifyNoInteractions(service);
+        verify(service).cancelInstallation(STATE);
     }
 }

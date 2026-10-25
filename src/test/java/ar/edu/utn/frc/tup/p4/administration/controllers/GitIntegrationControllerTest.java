@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.administration.controllers;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.GitIntegrationResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.ResolvedGitIntegrationDto;
-import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallationRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallationResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GitIntegrationService;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
@@ -22,8 +21,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Instant;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -77,10 +74,46 @@ class GitIntegrationControllerTest {
     }
 
     @Test
-    @DisplayName("POST /installations answers 201 with authorization_url and expires_at in snake_case")
-    void startInstallation_validBody_returns201() throws Exception {
+    @DisplayName("POST /installations accepts an absent body and returns the URL in snake_case")
+    void startInstallation_absentBody_returns201() throws Exception {
         // GIVEN
-        when(service.startInstallation(any(StartInstallationRequestDto.class), eq("admin-1")))
+        when(service.startInstallation("admin-1"))
+                .thenReturn(StartInstallationResponseDto.builder()
+                        .authorizationUrl("https://github.com/apps/x/installations/new?state=s")
+                        .expiresAt(Instant.parse("2026-10-17T15:30:00Z")).build());
+
+        // WHEN / THEN
+        mockMvc.perform(post(BASE_URL + "/installations").header(USER_ID_HEADER, "admin-1"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.authorization_url").value("https://github.com/apps/x/installations/new?state=s"))
+                .andExpect(jsonPath("$.expires_at").value("2026-10-17T15:30:00Z"));
+        verify(service).startInstallation("admin-1");
+    }
+
+    @Test
+    @DisplayName("POST /installations accepts an empty JSON object and returns the URL")
+    void startInstallation_emptyJsonBody_returns201() throws Exception {
+        // GIVEN
+        when(service.startInstallation("admin-1"))
+                .thenReturn(StartInstallationResponseDto.builder()
+                        .authorizationUrl("https://github.com/apps/x/installations/new?state=s")
+                        .expiresAt(Instant.parse("2026-10-17T15:30:00Z")).build());
+
+        // WHEN / THEN
+        mockMvc.perform(post(BASE_URL + "/installations").header(USER_ID_HEADER, "admin-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.authorization_url").value("https://github.com/apps/x/installations/new?state=s"))
+                .andExpect(jsonPath("$.expires_at").value("2026-10-17T15:30:00Z"));
+        verify(service).startInstallation("admin-1");
+    }
+
+    @Test
+    @DisplayName("POST /installations ignores a legacy organization in the body")
+    void startInstallation_legacyBody_ignoresOrganization() throws Exception {
+        // GIVEN
+        when(service.startInstallation("admin-1"))
                 .thenReturn(StartInstallationResponseDto.builder()
                         .authorizationUrl("https://github.com/apps/x/installations/new?state=s")
                         .expiresAt(Instant.parse("2026-10-17T15:30:00Z")).build());
@@ -89,38 +122,18 @@ class GitIntegrationControllerTest {
         mockMvc.perform(post(BASE_URL + "/installations").header(USER_ID_HEADER, "admin-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"organization\":\"challenge-templates-dev\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.authorization_url").value("https://github.com/apps/x/installations/new?state=s"))
-                .andExpect(jsonPath("$.expires_at").value("2026-10-17T15:30:00Z"));
+                .andExpect(status().isCreated());
+        verify(service).startInstallation("admin-1");
     }
 
     @Test
-    @DisplayName("POST /installations answers 400 for a blank organization or a missing body")
-    void startInstallation_invalidBody_returns400() throws Exception {
-        // GIVEN
-        // Three invalid bodies and no stubbed service
-
-        // WHEN / THEN
-        mockMvc.perform(post(BASE_URL + "/installations").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"organization\":\"  \"}"))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(post(BASE_URL + "/installations").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isBadRequest());
-        mockMvc.perform(post(BASE_URL + "/installations").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"organization\":\"bad org/name\"}"))
-                .andExpect(status().isBadRequest());
-        verifyNoInteractions(service);
-    }
-
-    @Test
-    @DisplayName("POST /installations answers 409 with ErrorApi when an installation is pending")
+    @DisplayName("POST /installations answers 409 when an installation is pending")
     void startInstallation_pending_returns409() throws Exception {
         // GIVEN
-        when(service.startInstallation(any(), any())).thenThrow(new BusinessConflictException("pending"));
+        when(service.startInstallation("admin-1")).thenThrow(new BusinessConflictException("pending"));
 
         // WHEN / THEN
-        mockMvc.perform(post(BASE_URL + "/installations").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"organization\":\"challenge-templates-dev\"}"))
+        mockMvc.perform(post(BASE_URL + "/installations").header(USER_ID_HEADER, "admin-1"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409))
                 .andExpect(jsonPath("$.message").value("pending"));

@@ -1,0 +1,105 @@
+package ar.edu.utn.frc.tup.p4.administration.mappers;
+
+import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.GitIntegrationResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.ResolvedGitIntegrationDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.VerifiedGitInstallationDto;
+import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegration;
+import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationScope;
+import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationStatus;
+import ar.edu.utn.frc.tup.p4.administration.entities.GitProvider;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.modelmapper.ModelMapper;
+
+import java.time.Instant;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Field by field proof of the ModelMapper mappings, so a new field cannot be
+ * silently skipped by reflection.
+ */
+@Tag("unit")
+@DisplayName("Unit tests for GitIntegrationMapper")
+class GitIntegrationMapperTest {
+
+    private static final Instant UPDATED_AT = Instant.parse("2026-10-24T15:00:00Z");
+
+    private GitIntegrationMapper mapper;
+
+    @BeforeEach
+    void setUp() {
+        mapper = new GitIntegrationMapper(new ModelMapper());
+    }
+
+    private GitIntegration integration() {
+        return GitIntegration.builder()
+                .scope(GitIntegrationScope.GLOBAL_REPOSITORY)
+                .provider(GitProvider.GITHUB)
+                .organization("challenge-templates-dev")
+                .apiBaseUrl("https://api.github.com")
+                .installationId(12345678L)
+                .enabled(true)
+                .status(GitIntegrationStatus.ACTIVE)
+                .updatedAt(UPDATED_AT)
+                .build();
+    }
+
+    @Test
+    @DisplayName("applyVerifiedInstallation copies organization and installation id")
+    void applyVerifiedInstallation_verifiedDto_copiesCanonicalFields() {
+        // GIVEN
+        GitIntegration target = GitIntegration.builder()
+                .scope(GitIntegrationScope.GLOBAL_REPOSITORY)
+                .provider(GitProvider.GITHUB)
+                .organization("old")
+                .apiBaseUrl("https://api.github.com")
+                .installationId(1L)
+                .enabled(false)
+                .status(GitIntegrationStatus.DISABLED)
+                .build();
+
+        // WHEN
+        mapper.applyVerifiedInstallation(target,
+                new VerifiedGitInstallationDto(99L, "new-organization", "Organization"));
+
+        // THEN
+        assertEquals(99L, target.getInstallationId());
+        assertEquals("new-organization", target.getOrganization());
+        assertEquals(GitIntegrationStatus.DISABLED, target.getStatus());
+        assertFalse(target.isEnabled());
+    }
+
+    @Test
+    @DisplayName("toResponse copies every field of the administrative view")
+    void toResponse_integration_copiesEveryField() {
+        // WHEN
+        GitIntegrationResponseDto response = mapper.toResponse(integration());
+
+        // THEN
+        assertEquals("GITHUB", response.getProvider());
+        assertEquals("challenge-templates-dev", response.getOrganization());
+        assertEquals("https://api.github.com", response.getApiBaseUrl());
+        assertEquals(12345678L, response.getInstallationId());
+        assertTrue(response.isEnabled());
+        assertEquals("ACTIVE", response.getStatus());
+        assertEquals(UPDATED_AT, response.getUpdatedAt());
+    }
+
+    @Test
+    @DisplayName("toResolved copies every field of the technical view")
+    void toResolved_integration_copiesEveryField() {
+        // WHEN
+        ResolvedGitIntegrationDto response = mapper.toResolved(integration());
+
+        // THEN
+        assertEquals("GITHUB", response.getProvider());
+        assertEquals("challenge-templates-dev", response.getOrganization());
+        assertEquals("https://api.github.com", response.getApiBaseUrl());
+        assertEquals(12345678L, response.getInstallationId());
+    }
+}
