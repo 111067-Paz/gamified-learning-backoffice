@@ -2,6 +2,10 @@ package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
@@ -40,10 +44,22 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
             UUID thresholdId, String courseId, AlertStatus status);
 
     /**
+     * Finds page of alerts matching a specification, eagerly loading the threshold to avoid N+1 queries.
+     *
+     * @param spec filter specification
+     * @param pageable pagination parameters
+     * @return page of alerts
+     */
+    @Override
+    @EntityGraph(attributePaths = "threshold")
+    Page<Alert> findAll(Specification<Alert> spec, Pageable pageable);
+
+    /**
      * Finds all alerts ordered by triggered timestamp descending.
      *
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     List<Alert> findAllByOrderByTriggeredAtDesc();
 
     /**
@@ -52,6 +68,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * @param status alert status
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     List<Alert> findByStatusOrderByTriggeredAtDesc(AlertStatus status);
 
     /**
@@ -60,6 +77,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * @param courseId course identifier
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     List<Alert> findByCourseIdOrderByTriggeredAtDesc(String courseId);
 
     /**
@@ -69,6 +87,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * @param courseId course identifier
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = "threshold")
     List<Alert> findByStatusAndCourseIdOrderByTriggeredAtDesc(
             AlertStatus status, String courseId);
 
