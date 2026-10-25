@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.notices.ManualNoticeRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.notices.ManualNoticeResultDto;
@@ -28,6 +29,10 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -443,6 +448,33 @@ class AlertEvaluatorServiceImplTest {
         // THEN
         assertNotNull(results);
         assertTrue(results.isEmpty());
+    }
+
+    @Test
+    @DisplayName("getAlertsPage: applies scope and maps page metadata to AlertPageDto")
+    void getAlertsPage_validFilter_mapsPageToDto() {
+        // GIVEN
+        final Alert a1 = new Alert();
+        a1.setId(UUID.randomUUID());
+        a1.setStatus(AlertStatus.ACTIVE);
+        final Pageable pageable = PageRequest.of(1, 10);
+        final Page<Alert> page = new PageImpl<>(List.of(a1), pageable, 21);
+        when(alertRepository.findByStatusAndCourseIdOrderByTriggeredAtDesc(AlertStatus.ACTIVE, COURSE_ID, pageable))
+                .thenReturn(page);
+
+        // WHEN
+        final AlertPageDto result = alertEvaluatorService.getAlertsPage(AlertStatus.ACTIVE, COURSE_ID, pageable);
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(1, result.getItems().size());
+        assertEquals(1, result.getPage());
+        assertEquals(10, result.getSize());
+        assertEquals(21L, result.getTotalElements());
+        assertEquals(3, result.getTotalPages());
+        final InOrder inOrder = inOrder(reportScopeResolver, alertRepository);
+        inOrder.verify(reportScopeResolver).resolve(COURSE_ID);
+        inOrder.verify(alertRepository).findByStatusAndCourseIdOrderByTriggeredAtDesc(AlertStatus.ACTIVE, COURSE_ID, pageable);
     }
 
     @Test

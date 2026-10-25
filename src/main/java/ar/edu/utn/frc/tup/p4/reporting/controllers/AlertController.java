@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
@@ -15,6 +17,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -75,6 +80,28 @@ public class AlertController {
             @RequestParam(value = "status", required = false) final AlertStatus status,
             @RequestParam(value = "courseId", required = false) final String courseId) {
         return alertEvaluatorService.getAlerts(status, courseId);
+    }
+
+    /**
+     * Retrieves paginated alerts.
+     *
+     * @param query pagination and filter parameters
+     * @return page of alerts
+     */
+    @Operation(summary = "List paginated alerts",
+            description = "Retrieves paginated internal alerts. Role: ADMIN or PROFESSOR.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = STATUS_OK, description = "Page of internal alerts",
+                    content = @Content(schema = @Schema(implementation = AlertPageDto.class))),
+            @ApiResponse(responseCode = STATUS_FORBIDDEN,
+                    description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @GetMapping("/page")
+    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    public AlertPageDto getAlertsPage(@Valid @ParameterObject final AlertQueryDto query) {
+        final Pageable pageable = PageRequest.of(query.getPage(), query.getSize());
+        return alertEvaluatorService.getAlertsPage(query.getStatus(), query.getCourseId(), pageable);
     }
 
     /**

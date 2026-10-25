@@ -12,6 +12,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -386,5 +390,90 @@ class AlertEvaluationEngineTest {
         assertEquals(AlertStatus.RESOLVED, result.getStatus());
         assertEquals("    | Alert resolved manually by administrator", result.getDetails());
         assertTrue(result.getDetails().contains("Alert resolved manually by administrator"));
+    }
+
+    @Test
+    @DisplayName("findAlertsPage: filters by status and course when both provided")
+    void findAlertsPage_statusAndCourse_returnsFiltered() {
+        // GIVEN
+        final Pageable pageable = PageRequest.of(0, 10);
+        final Page<Alert> page = new PageImpl<>(List.of(new Alert()), pageable, 1);
+        when(alertRepository.findByStatusAndCourseIdOrderByTriggeredAtDesc(
+                AlertStatus.ACTIVE, "C-1", pageable)).thenReturn(page);
+
+        // WHEN
+        final Page<Alert> result = engine.findAlertsPage(AlertStatus.ACTIVE, " C-1 ", pageable);
+
+        // THEN
+        assertEquals(1, result.getTotalElements());
+        verify(alertRepository).findByStatusAndCourseIdOrderByTriggeredAtDesc(
+                AlertStatus.ACTIVE, "C-1", pageable);
+    }
+
+    @Test
+    @DisplayName("findAlertsPage: filters by status only when course is null")
+    void findAlertsPage_statusOnly_returnsFiltered() {
+        // GIVEN
+        final Pageable pageable = PageRequest.of(0, 10);
+        final Page<Alert> page = new PageImpl<>(List.of(new Alert()), pageable, 1);
+        when(alertRepository.findByStatusOrderByTriggeredAtDesc(AlertStatus.ACTIVE, pageable))
+                .thenReturn(page);
+
+        // WHEN
+        final Page<Alert> result = engine.findAlertsPage(AlertStatus.ACTIVE, null, pageable);
+
+        // THEN
+        assertEquals(1, result.getTotalElements());
+        verify(alertRepository).findByStatusOrderByTriggeredAtDesc(AlertStatus.ACTIVE, pageable);
+    }
+
+    @Test
+    @DisplayName("findAlertsPage: filters by course only when status is null")
+    void findAlertsPage_courseOnly_returnsFiltered() {
+        // GIVEN
+        final Pageable pageable = PageRequest.of(0, 10);
+        final Page<Alert> page = new PageImpl<>(List.of(new Alert()), pageable, 1);
+        when(alertRepository.findByCourseIdOrderByTriggeredAtDesc("C-1", pageable))
+                .thenReturn(page);
+
+        // WHEN
+        final Page<Alert> result = engine.findAlertsPage(null, "C-1", pageable);
+
+        // THEN
+        assertEquals(1, result.getTotalElements());
+        verify(alertRepository).findByCourseIdOrderByTriggeredAtDesc("C-1", pageable);
+    }
+
+    @Test
+    @DisplayName("findAlertsPage: returns all when status and course are null")
+    void findAlertsPage_neitherFilter_returnsAll() {
+        // GIVEN
+        final Pageable pageable = PageRequest.of(0, 10);
+        final Page<Alert> page = new PageImpl<>(List.of(new Alert()), pageable, 1);
+        when(alertRepository.findAllByOrderByTriggeredAtDesc(pageable)).thenReturn(page);
+
+        // WHEN
+        final Page<Alert> result = engine.findAlertsPage(null, null, pageable);
+
+        // THEN
+        assertEquals(1, result.getTotalElements());
+        verify(alertRepository).findAllByOrderByTriggeredAtDesc(pageable);
+    }
+
+    @Test
+    @DisplayName("findAlertsPage: blank course is ignored and filters by status only")
+    void findAlertsPage_blankCourse_filtersByStatusOnly() {
+        // GIVEN
+        final Pageable pageable = PageRequest.of(0, 10);
+        final Page<Alert> page = new PageImpl<>(List.of(new Alert()), pageable, 1);
+        when(alertRepository.findByStatusOrderByTriggeredAtDesc(AlertStatus.ACTIVE, pageable))
+                .thenReturn(page);
+
+        // WHEN
+        final Page<Alert> result = engine.findAlertsPage(AlertStatus.ACTIVE, "   ", pageable);
+
+        // THEN
+        assertEquals(1, result.getTotalElements());
+        verify(alertRepository).findByStatusOrderByTriggeredAtDesc(AlertStatus.ACTIVE, pageable);
     }
 }
