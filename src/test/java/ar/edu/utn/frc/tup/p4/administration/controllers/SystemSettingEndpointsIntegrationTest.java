@@ -128,8 +128,8 @@ class SystemSettingEndpointsIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /system-settings as ADMIN returns 200 with all seven settings in order")
-    void findAll_asAdmin_returns200WithAllFiveSettingsInOrder() throws Exception {
+    @DisplayName("GET /system-settings as ADMIN returns 200 with all eight settings in order")
+    void findAll_asAdmin_returns200WithAllEightSettingsInOrder() throws Exception {
         // GIVEN default seeded settings
         // WHEN
         ResultActions result = mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "admin-it"));
@@ -171,7 +171,7 @@ class SystemSettingEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(7));
+                .andExpect(jsonPath("$.length()").value(8));
     }
 
     @Test
@@ -184,7 +184,7 @@ class SystemSettingEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$.length()").value(7));
+                .andExpect(jsonPath("$.length()").value(8));
     }
 
     @Test
