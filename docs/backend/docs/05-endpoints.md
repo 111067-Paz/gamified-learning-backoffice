@@ -50,7 +50,7 @@ Rutas anónimas: `/ping`, `/api/backoffice/public/**`, `/actuator/health*`,
 | Exportaciones | `/reports/exports` | 3 | `ADMIN_OR_PROFESSOR` |
 | Panel y KPIs | `/reports/courses/{courseId}/teacher`, `/reports/courses/{courseId}/kpis`, `/reports/platform` | 3 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Exportación de KPIs | `/reports/courses/{courseId}/kpis/export`, `/reports/platform/kpis/export` | 2 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
-| Alertas | `/reports/alerts`, `/reports/alerts/manual`, `/reports/alert-thresholds` | 10 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
+| Alertas | `/reports/alerts`, `/reports/alerts/manual`, `/reports/alert-thresholds` | 15 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 
 ## Parámetros
 
@@ -225,6 +225,10 @@ Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDE
 | Método | Path | Rol | Request / Query | Response | Éxito |
 |---|---|---|---|---|---|
 | GET | `/reports/alerts` | `ADMIN_OR_PROFESSOR` | `status` (`ACTIVE`/`RESOLVED`), `courseId` | `List<AlertResponseDto>` | 200 |
+| GET | `/reports/alerts/paged` | `ADMIN_OR_PROFESSOR` | `page`, `size` (1–100, default 20), `status`, `courseId` | `AlertPageDto<AlertResponseDto>` | 200 / 400 |
+| GET | `/reports/alerts/page` | `ADMIN` | `page`, `size` (1–100, default 10), `status`, `courseId`, `platform`, `q`, `indicators`, `courses`, `globalMatch` | `AlertPageDto<AlertResponseDto>` | 200 / 400 |
+| GET | `/reports/alerts/manual/page` | `ADMIN` | `page`, `size`, `courseId` | `AlertPageDto<ManualAlertResponseDto>` | 200 / 400 |
+| GET | `/reports/alerts/summary` | `ADMIN` | — | `AlertSummaryDto` (`active_alerts`, `manual_alerts`) | 200 |
 | POST | `/reports/alerts/evaluate` | `ADMIN` | — | `List<AlertResponseDto>` | 200 |
 | POST | `/reports/alerts/{id}/resolve` | `ADMIN` | — | `AlertResponseDto` | 200 |
 | POST | `/reports/alerts/{id}/notify` | `ADMIN_OR_PROFESSOR` | `AlertNotificationRequestDto` (`student_ids[]`, `reason` ≤ 450) | `AlertResponseDto` | 200 |
@@ -235,6 +239,13 @@ Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDE
 | GET | `/reports/alert-thresholds/{id}` | `ADMIN` | — | `AlertThresholdResponseDto` | 200 / 404 |
 | PUT | `/reports/alert-thresholds/{id}` | `ADMIN` | `AlertThresholdRequestDto` | `AlertThresholdResponseDto` | 200 |
 | DELETE | `/reports/alert-thresholds/{id}` | `ADMIN` | — | — | 204 |
+
+**Rutas paginadas (25/10, #276):** `/page` pertenece al historial administrativo usado por
+el panel FE. La consulta con alcance `ADMIN_OR_PROFESSOR` se publica en `/paged`; un docente
+debe indicar un curso propio y nunca obtiene alcance global. Ambas rutas responden también
+bajo `/api/reports/alerts`. No registrar dos métodos para el mismo GET/path: la autorización
+de método no distingue mappings y Spring no puede iniciar el contexto. Si un consumidor de
+la consulta docente usaba `/page`, debe migrar a `/paged`; las listas sin paginar no cambian.
 
 **`AlertThresholdRequestDto`**: `indicator`, `course_id` (null = global), `min_value`, `max_value`,
 `enabled`, `duration_minutes`.

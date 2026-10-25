@@ -97,7 +97,7 @@ public class AlertController {
                     description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @GetMapping("/page")
+    @GetMapping("/paged")
     @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
     public AlertPageDto<AlertResponseDto> getAlertsPage(@Valid @ParameterObject final AlertQueryDto query) {
         final Pageable pageable = PageRequest.of(query.getPage(), query.getSize());
