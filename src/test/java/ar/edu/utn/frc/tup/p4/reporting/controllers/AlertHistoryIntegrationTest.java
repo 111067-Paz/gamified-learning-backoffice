@@ -99,6 +99,17 @@ class AlertHistoryIntegrationTest {
     }
 
     @Test
+    void alerts_translatedCandidates_preserveExactCourseRestriction() throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(admin("/page?q=missing&courses=course-1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(12));
+        mvc.perform(admin("/page?q=missing&globalMatch=true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+        mvc.perform(admin("/page?q=missing&globalMatch=true&courseId=course-1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0));
+    }
+
+    @Test
     void manual_secondPageAndOutOfRange_returnsBoundedHistory() throws Exception {
         // GIVEN / WHEN / THEN
         mvc.perform(admin("/manual/page?page=1&size=10"))
@@ -133,6 +144,53 @@ class AlertHistoryIntegrationTest {
         mvc.perform(get(URL + path).header("X-User-Id", "professor")
                 .header("X-User-Roles", "PROFESSOR").header("X-Principal-Type", "user"))
                 .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/backoffice/reports/alerts", "/api/reports/alerts"})
+    void historyPage_bothPrefixes_appliesHistoryFilters(final String prefix) throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(get(prefix + "/page?platform=true").header("X-User-Id", "admin")
+                .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/backoffice/reports/alerts", "/api/reports/alerts"})
+    void scopedPage_bothPrefixes_returnsMatchingCourse(final String prefix) throws Exception {
+        // GIVEN
+        final UUID threshold = UUID.randomUUID();
+        jdbc.update("INSERT INTO reporting.alert_threshold "
+                + "(id, indicator, course_id, enabled, max_value, created_at) "
+                + "VALUES (?, 'FAILURE_RATE', 'scoped-course', true, 30, now())", threshold);
+        jdbc.update("INSERT INTO reporting.alert "
+                + "(id, threshold_id, indicator, course_id, current_value, status, triggered_at) "
+                + "VALUES (?, ?, 'FAILURE_RATE', 'scoped-course', 45, 'ACTIVE', now())",
+                UUID.randomUUID(), threshold);
+
+        // WHEN / THEN
+        mvc.perform(get(prefix + "/paged?courseId=scoped-course&size=6").header("X-User-Id", "admin")
+                .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content", hasSize(1)))
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].course_id").value("scoped-course"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/backoffice/reports/alerts", "/api/reports/alerts"})
+    void scopedPage_professorWithoutCourse_cannotReadPlatform(final String prefix) throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(get(prefix + "/paged").header("X-User-Id", "professor")
+                .header("X-User-Roles", "PROFESSOR").header("X-Principal-Type", "user"))
+                .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/backoffice/reports/alerts/page", "/api/reports/alerts/page",
+            "/api/backoffice/reports/alerts/paged", "/api/reports/alerts/paged"})
+    void pages_anonymous_returnsUnauthorized(final String path) throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
     }
 
     private MockHttpServletRequestBuilder admin(final String path) {

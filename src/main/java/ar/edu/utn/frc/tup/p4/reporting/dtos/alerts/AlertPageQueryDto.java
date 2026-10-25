@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.util.List;
@@ -14,7 +15,16 @@ import java.util.List;
 /** Bounded query parameters; translated labels are resolved by the client. */
 @Getter
 @Setter
+@NoArgsConstructor
 public class AlertPageQueryDto {
+    /** Largest course identifier accepted by history filters. */
+    private static final int MAX_COURSE_ID_LENGTH = 64;
+    /** Largest free-text search accepted by history filters. */
+    private static final int MAX_SEARCH_LENGTH = 200;
+    /** Number of supported alert indicators. */
+    private static final int MAX_INDICATORS = 6;
+    /** Largest translated course candidate set. */
+    private static final int MAX_COURSES = 100;
     /** First page is zero. */
     @Min(0)
     private int page;
@@ -29,20 +39,20 @@ public class AlertPageQueryDto {
     /** Optional lifecycle filter. */
     private AlertStatus status;
     /** Optional exact course filter. */
-    @Size(max = 64)
+    @Size(max = MAX_COURSE_ID_LENGTH)
     @JsonProperty("course_id")
     private String courseId;
     /** Restricts results to platform alerts. */
     private boolean platform;
     /** Search in stored descriptions, with literal wildcard handling. */
-    @Size(max = 200)
+    @Size(max = MAX_SEARCH_LENGTH)
     private String q;
     /** Indicators whose translated names match the search. */
-    @Size(max = 6)
+    @Size(max = MAX_INDICATORS)
     private List<AlertIndicator> indicators = List.of();
     /** Known course names matching the search. */
-    @Size(max = 100)
-    private List<@Size(max = 64) String> courses = List.of();
+    @Size(max = MAX_COURSES)
+    private List<@Size(max = MAX_COURSE_ID_LENGTH) String> courses = List.of();
     /** Whether the translated global label matches the search. */
     @JsonProperty("global_match")
     private boolean globalMatch;
