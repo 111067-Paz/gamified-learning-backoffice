@@ -22,6 +22,9 @@ public final class BackofficePermissions {
     /** View the satisfaction indicators (organization). */
     public static final String CSAT_READ = "backoffice.csat.read";
 
+    /** View the platform overview of the organization (organization). */
+    public static final String OVERVIEW_READ = "backoffice.overview.read";
+
     /** View the freshness and ingestion statistics (organization). */
     public static final String INGESTION_READ = "backoffice.ingestion.read";
 

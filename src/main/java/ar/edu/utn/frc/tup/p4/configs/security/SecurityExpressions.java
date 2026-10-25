@@ -10,6 +10,9 @@ public final class SecurityExpressions {
     /** Only platform administrators. */
     public static final String ADMIN = "hasRole('ADMIN')";
 
+    /** Any person (the Gateway gives people one of these roles): service credentials are left out. */
+    public static final String PERSONS_ONLY = "hasAnyRole('ADMIN','GESTOR','PROFESSOR','STUDENT')";
+
     /** Administrators and teachers (read-only use cases). */
     public static final String ADMIN_OR_PROFESSOR = "hasAnyRole('ADMIN','PROFESSOR')";
 
