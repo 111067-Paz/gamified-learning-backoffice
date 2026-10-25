@@ -151,20 +151,15 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
      */
     @Override
     @Transactional(readOnly = true)
-    public AlertPageDto getAlertsPage(final AlertStatus status, final String courseId, final Pageable pageable) {
+    public AlertPageDto<AlertResponseDto> getAlertsPage(
+            final AlertStatus status, final String courseId, final Pageable pageable) {
         applyScope(courseId);
         final Page<Alert> pageResult = alertEvaluationEngine.findAlertsPage(status, courseId, pageable);
         final List<AlertResponseDto> items = pageResult.getContent().stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
 
-        return AlertPageDto.builder()
-                .items(items)
-                .page(pageResult.getNumber())
-                .size(pageResult.getSize())
-                .totalElements(pageResult.getTotalElements())
-                .totalPages(pageResult.getTotalPages())
-                .build();
+        return new AlertPageDto<>(items, pageResult.getNumber(), pageResult.getSize(), pageResult.getTotalElements());
     }
 
     /**
