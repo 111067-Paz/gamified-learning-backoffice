@@ -50,8 +50,8 @@ class SystemSettingsMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V36, V41, V44 and V52 seed SYS-01..08 in version 1 with their default values")
-    void migrate_v36V41V44AndV52_seedsTheEightSystemSettings() throws SQLException {
+    @DisplayName("V36, V41, V44 and V53 seed SYS-01..08 in version 1 with their default values")
+    void migrate_v36V41V44AndV53_seedsTheEightSystemSettings() throws SQLException {
         // GIVEN
         String sql = "SELECT setting_key, value, value_type, version, updated_by "
                 + "FROM administration.system_setting ORDER BY setting_key";
@@ -70,7 +70,7 @@ class SystemSettingsMigrationIntegrationTest {
             assertRow(resultSet, "SYS-06", "[\"institucion.edu\"]", "JSON");
             assertRow(resultSet, "SYS-07", "null", "JSON");
             assertRow(resultSet, "SYS-08", "null", "JSON");
-            assertFalse(resultSet.next(), "V36, V41, V42, V44 and V52 configure exactly eight settings");
+            assertFalse(resultSet.next(), "V36, V41, V42, V44 and V53 configure exactly eight settings");
         }
     }
 

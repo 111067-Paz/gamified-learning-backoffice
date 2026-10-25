@@ -1,4 +1,4 @@
--- V52__sys08_organization_favicon.sql
+-- V53__sys08_organization_favicon.sql
 -- Siembra SYS-08 (organization_favicon): favicon de la organizacion que el navegador muestra en la pestana.
 --
 -- Es JSON y no TEXT para que "sin favicon" viaje como null: value no admite NULL ni texto en blanco
