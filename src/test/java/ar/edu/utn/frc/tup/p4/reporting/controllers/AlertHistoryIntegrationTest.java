@@ -76,7 +76,7 @@ class AlertHistoryIntegrationTest {
     @Test
     void alerts_secondPage_returnsOnlyWindowAndTotal() throws Exception {
         // GIVEN / WHEN / THEN
-        mvc.perform(admin("/history/page?page=1&size=6"))
+        mvc.perform(admin("/page?page=1&size=6"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content", hasSize(6)))
                 .andExpect(jsonPath("$.total_elements").value(13))
                 .andExpect(jsonPath("$.page").value(1)).andExpect(jsonPath("$.size").value(6))
@@ -87,14 +87,14 @@ class AlertHistoryIntegrationTest {
     @Test
     void alerts_combinedFiltersAndTranslatedSearch_countsAllMatches() throws Exception {
         // GIVEN / WHEN / THEN
-        mvc.perform(admin("/history/page?size=2&status=ACTIVE&courseId=course-1&q=reprobacion&indicators=FAILURE_RATE"))
+        mvc.perform(admin("/page?size=2&status=ACTIVE&courseId=course-1&q=reprobacion&indicators=FAILURE_RATE"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content", hasSize(2)))
                 .andExpect(jsonPath("$.total_elements").value(7));
-        mvc.perform(admin("/history/page?platform=true"))
+        mvc.perform(admin("/page?platform=true"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
-        mvc.perform(admin("/history/page?q=missing"))
+        mvc.perform(admin("/page?q=missing"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0));
-        mvc.perform(admin("/history/page?q=%25"))
+        mvc.perform(admin("/page?q=%25"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(0));
     }
 
@@ -134,11 +134,11 @@ class AlertHistoryIntegrationTest {
     @ValueSource(strings = {"page=-1", "size=0", "size=101", "status=INVALID"})
     void alerts_invalidWindow_returnsBadRequest(final String query) throws Exception {
         // GIVEN / WHEN / THEN
-        mvc.perform(admin("/history/page?" + query)).andExpect(status().isBadRequest());
+        mvc.perform(admin("/page?" + query)).andExpect(status().isBadRequest());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/history/page", "/manual/page", "/summary"})
+    @ValueSource(strings = {"/page", "/manual/page", "/summary"})
     void history_nonAdmin_returnsForbidden(final String path) throws Exception {
         // GIVEN / WHEN / THEN
         mvc.perform(get(URL + path).header("X-User-Id", "professor")

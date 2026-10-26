@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07DeployModelRequest
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07EvaluatorModelDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
-import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
@@ -71,8 +70,6 @@ class SnakeCaseContractTest {
             T07EvaluatorModelDto.class,
             // Query parameters of GET /audit, not a body.
             AuditQueryDto.class,
-            // Query parameters of GET /alerts/page, bound by name like the ones of GET /alerts.
-            AlertQueryDto.class,
             // Internal in-memory values, never serialized to the wire.
             CohortRosterDto.class,
             ExportDownloadDto.class,

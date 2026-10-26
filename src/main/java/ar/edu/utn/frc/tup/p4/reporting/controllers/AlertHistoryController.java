@@ -32,7 +32,7 @@ public class AlertHistoryController {
      * @param query page, size and filters
      * @return matching window
      */
-    @GetMapping("/history/page")
+    @GetMapping("/page")
     @RequirePermission(value = BackofficePermissions.ALERTS_READ, legacyRoles = {ADMIN_ROLE})
     @Operation(summary = "Page alert history (backoffice.alerts.read)")
     public AlertPageDto<AlertResponseDto> alerts(@Valid @ModelAttribute final AlertPageQueryDto query) {
