@@ -141,7 +141,7 @@ tienen default en el código.
 | `REPORTING_PROJECTION_T02_ROSTER_ENABLED` | `false` | Padrón de T02 en vez de derivarlo de T03 |
 | `REPORTING_PROJECTION_FIXED_DELAY_MS` | `60000` | Frecuencia de proyección |
 | `REPORTING_RISK_REFRESH_MS` | `3600000` | Refresco periódico de riesgo |
-| `PARAMETERS_CATALOG_CONSUMER_ENABLED` | `false` | Consumidor de `PARAMETER_CATALOG_DECLARED`; activar con `true` en el entorno de despliegue para ingerir catálogos declarados |
+| `PARAMETERS_CATALOG_CONSUMER_ENABLED` | `false` en la aplicación; `true` en `.tpi/platform/docker-compose.yml` | Consumidor de `PARAMETER_CATALOG_DECLARED`; el template de despliegue lo activa por defecto y permite desactivarlo con `false` |
 
 Al habilitarlo, el consumidor usa el grupo `tema-12-backoffice-catalog-group` y `auto.offset.reset=earliest` cuando el grupo todavía no tiene offsets confirmados. La lectura retroactiva queda limitada por la retención del broker. Tras el reinicio, verificar `GET /api/backoffice/parameters/capabilities?owner=T07_LLM`: debe mostrar la versión y capacidades publicadas por T07, sin entradas rechazadas ni drift.
 
