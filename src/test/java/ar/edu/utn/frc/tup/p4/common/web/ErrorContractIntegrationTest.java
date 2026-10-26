@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Tag("integration")
 @SpringBootTest
 @DisplayName("Integration tests for RFC 9457 Common Error Contract")
-class ErrorContractIT {
+class ErrorContractIntegrationTest {
 
     @Autowired
     private WebApplicationContext context;
