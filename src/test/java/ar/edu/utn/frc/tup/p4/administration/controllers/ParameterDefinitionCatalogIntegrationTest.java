@@ -111,7 +111,7 @@ class ParameterDefinitionCatalogIntegrationTest {
             "T03_CHALLENGES", "T03",
             "T05_PRACTICES", "T05",
             "T07_LLM", "T07",
-            "T08_BANK", "T08",
+            "T08_ACCOUNTING", "T08",
             "T09_MARKET", "T09",
             "T10_ROADMAP", "T10",
             "T12_BACKOFFICE", "T12");
@@ -365,6 +365,7 @@ class ParameterDefinitionCatalogIntegrationTest {
         assertThat(fieldNames(par12)).containsExactlyInAnyOrder("param_key", "name", "description",
                 "owner_microservice", "parameter_type", "value_type", "validation_rules", "default_value",
                 "status", "created_at", "created_by", "origin", "readiness", "dynamic", "drift");
+        assertThat(par12.get("owner_microservice").asText()).isEqualTo("T08_ACCOUNTING");
         assertThat(par12.get("parameter_type").asText()).isEqualTo("COURSE");
         assertThat(par12.get("value_type").asText()).isEqualTo("OBJECT");
         assertThat(par12.get("status").asText()).isEqualTo("ACTIVE");

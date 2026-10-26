@@ -21,20 +21,20 @@ public class ParameterCatalogEntryValidator {
     private static final int MAX_DESCRIPTION_LENGTH = 500;
     /** Producers recognized by the catalog contract. */
     private static final Set<String> OWNERS = Set.of("T01_USERS", "T02_COURSES", "T03_CHALLENGES",
-            "T05_PRACTICES", "T07_LLM", "T08_BANK", "T09_MARKET", "T10_ROADMAP", "T12_BACKOFFICE");
+            "T05_PRACTICES", "T07_LLM", "T08_ACCOUNTING", "T09_MARKET", "T10_ROADMAP", "T12_BACKOFFICE");
     /** Value types accepted by parameter definitions. */
     private static final Set<String> VALUE_TYPES = Set.of("INTEGER", "DECIMAL", "BOOLEAN", "STRING", "OBJECT", "ARRAY");
     /** Key prefixes reserved for each producer. */
     private static final Map<String, String> PREFIXES = Map.of("T01_USERS", "t01.", "T02_COURSES", "t02.",
             "T03_CHALLENGES", "t03.", "T05_PRACTICES", "t05.", "T07_LLM", "t07.",
-            "T08_BANK", "t08.", "T09_MARKET", "t09.", "T10_ROADMAP", "t10.");
+            "T08_ACCOUNTING", "t08.", "T09_MARKET", "t09.", "T10_ROADMAP", "t10.");
     /**
      * Domain topic of each producer (contratos-kafka v11: one topic per
      * domain). T03 and T05 share {@code challenges.events}.
      */
     private static final Map<String, String> OWNER_TOPICS = Map.of("T01_USERS", "users.events",
             "T02_COURSES", "courses.events", "T03_CHALLENGES", "challenges.events",
-            "T05_PRACTICES", "challenges.events", "T07_LLM", "llm.events", "T08_BANK", "accounting.events",
+            "T05_PRACTICES", "challenges.events", "T07_LLM", "llm.events", "T08_ACCOUNTING", "accounting.events",
             "T09_MARKET", "market.events", "T10_ROADMAP", "roadmap.events");
     /** Validation rule names allowed for each value type. */
     private static final Map<String, Set<String>> RULES = Map.of(

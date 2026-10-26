@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.alerts;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -34,6 +35,7 @@ public class AlertQueryDto {
     private AlertStatus status;
 
     /** Optional course identifier filter. */
+    @JsonProperty("course_id")
     @Schema(description = "Optional course identifier filter")
     private String courseId;
 

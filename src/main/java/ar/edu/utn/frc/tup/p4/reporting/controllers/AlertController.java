@@ -107,7 +107,7 @@ public class AlertController {
                     description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @GetMapping("/page")
+    @GetMapping("/paged")
     @RequirePermission(value = BackofficePermissions.ALERTS_READ,
             legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public AlertPageDto<AlertResponseDto> getAlertsPage(@Valid @ParameterObject final AlertQueryDto query) {

@@ -24,6 +24,9 @@ import java.util.UUID;
 @Repository
 public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecificationExecutor<Alert> {
 
+    /** Threshold association fetched with alert windows to avoid N+1 queries. */
+    String THRESHOLD_ATTRIBUTE = "threshold";
+
     /**
      * Finds alerts filtered by lifecycle status.
      *
@@ -44,14 +47,14 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
             UUID thresholdId, String courseId, AlertStatus status);
 
     /**
-     * Finds page of alerts matching a specification, eagerly loading the threshold to avoid N+1 queries.
+     * Finds an alert window and fetches its thresholds to avoid N+1 queries.
      *
      * @param spec filter specification
      * @param pageable pagination parameters
      * @return page of alerts
      */
     @Override
-    @EntityGraph(attributePaths = "threshold")
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     Page<Alert> findAll(Specification<Alert> spec, Pageable pageable);
 
     /**
@@ -59,7 +62,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      *
      * @return list of alerts
      */
-    @EntityGraph(attributePaths = "threshold")
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     List<Alert> findAllByOrderByTriggeredAtDesc();
 
     /**
@@ -68,7 +71,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * @param status alert status
      * @return list of alerts
      */
-    @EntityGraph(attributePaths = "threshold")
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     List<Alert> findByStatusOrderByTriggeredAtDesc(AlertStatus status);
 
     /**
@@ -77,7 +80,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * @param courseId course identifier
      * @return list of alerts
      */
-    @EntityGraph(attributePaths = "threshold")
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     List<Alert> findByCourseIdOrderByTriggeredAtDesc(String courseId);
 
     /**
@@ -87,7 +90,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * @param courseId course identifier
      * @return list of alerts
      */
-    @EntityGraph(attributePaths = "threshold")
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     List<Alert> findByStatusAndCourseIdOrderByTriggeredAtDesc(
             AlertStatus status, String courseId);
 
@@ -97,7 +100,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * @param pageable pagination parameters
      * @return page of alerts
      */
-    @EntityGraph(attributePaths = "threshold")
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     Page<Alert> findAllByOrderByTriggeredAtDesc(Pageable pageable);
 
     /**
@@ -107,7 +110,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * @param pageable pagination parameters
      * @return page of alerts
      */
-    @EntityGraph(attributePaths = "threshold")
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     Page<Alert> findByStatusOrderByTriggeredAtDesc(AlertStatus status, Pageable pageable);
 
     /**
@@ -117,7 +120,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * @param pageable pagination parameters
      * @return page of alerts
      */
-    @EntityGraph(attributePaths = "threshold")
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     Page<Alert> findByCourseIdOrderByTriggeredAtDesc(String courseId, Pageable pageable);
 
     /**
@@ -128,7 +131,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * @param pageable pagination parameters
      * @return page of alerts
      */
-    @EntityGraph(attributePaths = "threshold")
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     Page<Alert> findByStatusAndCourseIdOrderByTriggeredAtDesc(
             AlertStatus status, String courseId, Pageable pageable);
 

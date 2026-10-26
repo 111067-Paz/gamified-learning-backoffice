@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * Paginated response wrapper for alert items.
- * Supports both generic history windows (content) and legacy items mapping for full frontend compatibility.
+ * Contains history content and the legacy items alias.
  *
  * @param <T> element type on the page
  */
@@ -50,19 +50,17 @@ public class AlertPageDto<T> {
     /**
      * Canonical constructor for page projections.
      *
-     * @param content requested window
-     * @param page zero-based page index
-     * @param size requested page size
-     * @param totalElements total matching elements
+     * @param pageContent requested window
+     * @param pageIndex zero-based page index
+     * @param pageSize requested page size
+     * @param matchingElements total matching elements
      */
-    public AlertPageDto(final List<T> content, final int page, final int size, final long totalElements) {
-        final List<T> safeList = content != null ? content : Collections.emptyList();
-        this.content = safeList;
-        this.items = safeList;
-        this.page = page;
-        this.size = size;
-        this.totalElements = totalElements;
-        this.totalPages = size > 0 ? (int) Math.ceil((double) totalElements / size) : 0;
+    public AlertPageDto(final List<T> pageContent, final int pageIndex,
+                        final int pageSize, final long matchingElements) {
+        this(pageContent != null ? pageContent : Collections.emptyList(),
+                pageContent != null ? pageContent : Collections.emptyList(),
+                pageIndex, pageSize, matchingElements,
+                pageSize > 0 ? (int) Math.ceil((double) matchingElements / pageSize) : 0);
     }
 
     /**
