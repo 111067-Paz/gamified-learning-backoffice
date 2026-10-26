@@ -20,6 +20,8 @@ import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +49,9 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
 
     /** Version of the parameter value on creation. */
     private static final int INITIAL_VERSION = 1;
+
+    /** Database constraint that serializes concurrent creations of one key. */
+    private static final String DEFINITION_PRIMARY_KEY = "parameter_definition_pkey";
 
     /**
      * Repository for accessing parameter definitions metadata.
@@ -117,7 +122,17 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         // Validate that the factory default value conforms to its own declared rules
         parameterValidationService.validateOrThrow(transientDef, request.getDefaultValue());
 
-        ParameterDefinition saved = parameterDefinitionRepository.save(transientDef);
+        ParameterDefinition saved;
+        try {
+            saved = parameterDefinitionRepository.save(transientDef);
+            parameterDefinitionRepository.flush();
+        } catch (DataIntegrityViolationException exception) {
+            if (isDuplicateDefinitionKey(exception)) {
+                throw new BackofficeException(HttpStatus.CONFLICT, BackofficeErrorCode.CONFLICT,
+                        Map.of("param_key", key), "Parameter definition already exists: " + key, exception);
+            }
+            throw exception;
+        }
 
         // Keep global_parameter and its history in sync with the new definition
         GlobalParameter globalParam = GlobalParameter.builder()
@@ -148,6 +163,18 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         appendDefinitionCreatedEvent(saved);
 
         return enrich(saved);
+    }
+
+    private static boolean isDuplicateDefinitionKey(Throwable failure) {
+        Throwable cause = failure;
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException violation
+                    && DEFINITION_PRIMARY_KEY.equals(violation.getConstraintName())) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     /**
