@@ -12,7 +12,9 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,6 +54,9 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
 
     /** Scope resolver applying RLS policies to authenticated transactions. */
     private final ReportScopeResolver reportScopeResolver;
+
+    /** Applies the temporary lookup scope before the alert's course is known. */
+    private final TenantContext tenantContext;
 
     /** ModelMapper for entity-DTO transformations. */
     private final ModelMapper modelMapper;
@@ -230,6 +235,9 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
             throw new IllegalArgumentException("Alert ID must not be null");
         }
 
+        // The URL identifies only the alert. Locate its course under a temporary RLS scope,
+        // then authorize that course before any notification state or recipient is accessed.
+        tenantContext.apply(ReportScope.all());
         final Alert alert = alertRepository.findById(alertId)
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));
 

@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualNoticeService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -82,6 +83,9 @@ class AlertEvaluatorServiceImplTest {
     private ReportScopeResolver reportScopeResolver;
 
     @Mock
+    private TenantContext tenantContext;
+
+    @Mock
     private AlertSystemEvaluator alertSystemEvaluator;
 
     @Mock
@@ -105,6 +109,7 @@ class AlertEvaluatorServiceImplTest {
                 alertThresholdRepository,
                 alertRepository,
                 reportScopeResolver,
+                tenantContext,
                 modelMapper,
                 new AlertEvaluationEngine(alertRepository),
                 alertSystemEvaluator,

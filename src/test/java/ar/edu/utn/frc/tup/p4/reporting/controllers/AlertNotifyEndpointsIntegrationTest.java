@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -17,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -477,8 +477,6 @@ class AlertNotifyEndpointsIntegrationTest {
     }
 
     @Test
-    @Disabled("Bug found in cross testing: notifyAlert reads the alert before applying the RLS scope, "
-            + "so it returns 404 under a non-superuser role (issue #211)")
     @DisplayName("S3-28 under RLS: notify works when the transaction runs as a non-superuser role")
     void notifyAlert_underRowLevelSecurityAsApplicationRole_marksTheAlert() {
         // GIVEN an unprivileged role, so FORCE ROW LEVEL SECURITY applies as in a non-superuser deployment
@@ -497,6 +495,44 @@ class AlertNotifyEndpointsIntegrationTest {
         assertNotNull(response);
         assertEquals(1, response.getDispatchedNoticesCount());
         assertNotNull(notifiedAt(alertId));
+    }
+
+    @Test
+    @DisplayName("S3-28 under RLS: a professor can notify students of their course")
+    void notifyAlert_underRowLevelSecurityAsProfessor_marksTheAlert() {
+        // GIVEN a non-superuser database role and an authorized professor
+        createApplicationRole();
+        final UUID alertId = insertActiveAlert(COURSE, "FAILURE_RATE");
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                PROFESSOR_ID, null, List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR"))));
+
+        // WHEN
+        final AlertResponseDto response = writeTransaction.execute(status -> {
+            jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
+            return alertEvaluatorService.notifyAlert(alertId, null);
+        });
+
+        // THEN
+        assertNotNull(response);
+        assertEquals(1, response.getDispatchedNoticesCount());
+        assertNotNull(notifiedAt(alertId));
+    }
+
+    @Test
+    @DisplayName("S3-28 under RLS: a professor cannot notify another course")
+    void notifyAlert_underRowLevelSecurityAsForeignProfessor_deniesAccess() {
+        // GIVEN a non-superuser database role and an alert in another course
+        createApplicationRole();
+        final UUID alertId = insertActiveAlert(OTHER_COURSE, "FAILURE_RATE");
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                PROFESSOR_ID, null, List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR"))));
+
+        // WHEN / THEN the course authorization runs before any write
+        assertThrows(AccessDeniedException.class, () -> writeTransaction.execute(status -> {
+            jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
+            return alertEvaluatorService.notifyAlert(alertId, null);
+        }));
+        assertNull(notifiedAt(alertId));
     }
 
     private static MockHttpServletRequestBuilder asUser(final MockHttpServletRequestBuilder builder,
