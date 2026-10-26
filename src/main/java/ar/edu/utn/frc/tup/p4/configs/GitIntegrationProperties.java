@@ -46,6 +46,9 @@ public class GitIntegrationProperties {
     /** Frontend page the callback redirects to; blank answers 200. */
     private String frontendReturnUrl = "";
 
+    /** Courses callback for foreign states; blank keeps legacy behavior. */
+    private String courseCallbackUrl = "";
+
     /** Lifetime of the single-use state. */
     @NotNull
     private Duration stateTtl = Duration.ofMinutes(DEFAULT_STATE_TTL_MINUTES);

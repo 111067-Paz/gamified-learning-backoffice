@@ -86,6 +86,21 @@ public class GitInstallationFlowService {
     }
 
     /**
+     * Tells whether this service generated the state. It only reports ownership:
+     * it neither consumes nor validates expiry, so a foreign state can be
+     * dispatched elsewhere without being rejected as invalid.
+     * @param state plain state from the callback
+     * @return true when a flow of this service stores the state hash
+     */
+    @Transactional(readOnly = true)
+    public boolean belongsToThisService(String state) {
+        if (state == null || !stateCodec.isWellFormed(state)) {
+            return false;
+        }
+        return flowRepository.findByStateHash(stateCodec.hash(state)).isPresent();
+    }
+
+    /**
      * Binds the installation id to the state before any remote call. A retry
      * with the same id is allowed; a different id is rejected.
      * @param state plain state from the callback
