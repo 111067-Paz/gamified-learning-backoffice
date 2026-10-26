@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -151,10 +150,6 @@ class ParameterValidationIntegrationTest {
     }
 
     @Test
-    @Disabled("Finding of the cross-testing: ParameterValueRules.normalize only writes whole numbers as "
-            + "integers for the fixed INTEGER_KEYS of the seeded PAR-xx, not for every INTEGER definition, so "
-            + "a definition created with POST /parameters keeps 7.0. Tracked in #253. "
-            + "Enable it when normalize follows value_type.")
     @DisplayName("PUT of a whole decimal on an INTEGER parameter stores it as an integer")
     void update_wholeDecimalOnInteger_isStoredAsInteger() throws Exception {
         // GIVEN an INTEGER definition between 1 and 10 whose default is 5
