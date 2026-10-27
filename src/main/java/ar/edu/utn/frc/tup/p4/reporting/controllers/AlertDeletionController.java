@@ -38,6 +38,8 @@ public class AlertDeletionController {
             description = "Preserves the record and threshold. Later breaches may create another alert. ADMIN only.")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Alert logically deleted"),
+            @ApiResponse(responseCode = "400", description = "Invalid alert UUID",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = "404", description = "Alert missing or already removed",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = "403", description = "Caller lacks ADMIN role",

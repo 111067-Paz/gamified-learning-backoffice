@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.AlertEvaluationEngine;
 import jakarta.persistence.EntityManager;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -38,6 +40,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -60,6 +63,8 @@ class AlertHistoryIntegrationTest {
     private EntityManager entityManager;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private AlertEvaluationEngine alertEvaluationEngine;
     private MockMvc mvc;
 
     @DynamicPropertySource
@@ -77,7 +82,8 @@ class AlertHistoryIntegrationTest {
         for (int index = 0; index < 13; index++) {
             final UUID threshold = UUID.randomUUID();
             jdbc.update("INSERT INTO reporting.alert_threshold (id, indicator, course_id, enabled, max_value, created_at) "
-                    + "VALUES (?, 'FAILURE_RATE', ?, true, 30, now())", threshold, "threshold-course-" + index);
+                    + "VALUES (?, 'FAILURE_RATE', ?, true, 30, now())", threshold,
+                    index == 0 ? null : "threshold-course-" + index);
             jdbc.update("INSERT INTO reporting.alert "
                     + "(id, threshold_id, indicator, course_id, current_value, status, triggered_at, details) "
                     + "VALUES (?, ?, 'FAILURE_RATE', ?, 45, ?, now() - (? * interval '1 minute'), ?)",
@@ -250,10 +256,20 @@ class AlertHistoryIntegrationTest {
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isNotFound());
         // Removed active rows no longer occupy the unique slot, including global alerts.
-        jdbc.update("INSERT INTO reporting.alert (id, threshold_id, indicator, current_value, status) "
-                + "VALUES (?, ?, 'FAILURE_RATE', 46, 'ACTIVE')", UUID.randomUUID(), threshold);
+        final UUID replacement = new TransactionTemplate(transactionManager).execute(transaction -> {
+            final AlertThreshold definition = entityManager.find(AlertThreshold.class, threshold);
+            final Alert regenerated = alertEvaluationEngine.evaluate(definition, null, new BigDecimal("46"))
+                    .orElseThrow();
+            entityManager.flush();
+            return regenerated.getId();
+        });
+        assertNotNull(replacement);
+        assertNotEquals(id, replacement);
+        assertNotNull(jdbc.queryForObject("SELECT deleted_at FROM reporting.alert WHERE id = ?", Object.class, id));
         mvc.perform(admin("/page?platform=true")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.total_elements").value(1));
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(replacement.toString()))
+                .andExpect(jsonPath("$.content[0].current_value").value(46));
     }
 
     @Test
@@ -261,7 +277,18 @@ class AlertHistoryIntegrationTest {
         // GIVEN / WHEN / THEN
         mvc.perform(delete(URL + "/" + UUID.randomUUID()).header("X-User-Id", "admin")
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("BACKOFFICE_ALERT_NOT_FOUND"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/backoffice/reports/alerts", "/api/reports/alerts"})
+    void deleteAlert_invalidUuid_returnsBadRequest(final String prefix) throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(delete(prefix + "/not-a-uuid").header("X-User-Id", "admin")
+                .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
     }
 
     @ParameterizedTest

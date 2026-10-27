@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -43,7 +45,10 @@ class AlertDeletionServiceImplTest {
         // GIVEN
         final UUID id = UUID.randomUUID();
         // WHEN / THEN
-        assertThrows(ResourceNotFoundException.class, () -> service.deleteAlert(id));
+        final ResourceNotFoundException error = assertThrows(ResourceNotFoundException.class,
+                () -> service.deleteAlert(id));
+        assertEquals(BackofficeErrorCode.BACKOFFICE_ALERT_NOT_FOUND, error.getErrorCode());
+        assertEquals(String.valueOf(id), error.getParams().get("alert_id"));
         verify(scope).resolve(null);
         verify(repository).markDeleted(eq(id), any(OffsetDateTime.class));
     }
