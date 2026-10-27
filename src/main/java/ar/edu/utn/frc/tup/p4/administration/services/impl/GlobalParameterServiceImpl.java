@@ -251,6 +251,16 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
         GlobalParameter saved = globalParameterRepository.saveAndFlush(parameter);
 
+        GlobalParameterHistory history = GlobalParameterHistory.builder()
+                .paramKey(saved.getParamKey())
+                .value(saved.getValue())
+                .version(saved.getVersion())
+                .reason("DEPRECATED")
+                .updatedBy(actorId)
+                .updatedAt(saved.getUpdatedAt())
+                .build();
+        globalParameterHistoryRepository.save(history);
+
         parameterChangeRecorder.record(saved, previousValue);
         publishAuditEvent(AuditActions.PARAMETER_DELETED, saved, previousValue, actorId);
 

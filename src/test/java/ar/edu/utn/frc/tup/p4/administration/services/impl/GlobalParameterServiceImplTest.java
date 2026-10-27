@@ -922,6 +922,15 @@ class GlobalParameterServiceImplTest {
         verify(parameterDefinitionRepository).save(definition);
         verify(parameterChangeRecorder).record(eq(param), eq(3));
 
+        ArgumentCaptor<GlobalParameterHistory> historyCaptor =
+                ArgumentCaptor.forClass(GlobalParameterHistory.class);
+        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        GlobalParameterHistory recordedHistory = historyCaptor.getValue();
+        assertEquals(key, recordedHistory.getParamKey());
+        assertEquals(3, recordedHistory.getValue());
+        assertEquals("DEPRECATED", recordedHistory.getReason());
+        assertEquals("admin-1", recordedHistory.getUpdatedBy());
+
         ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
                 ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
         verify(administrativeAuditPublisher).publish(auditCaptor.capture());
