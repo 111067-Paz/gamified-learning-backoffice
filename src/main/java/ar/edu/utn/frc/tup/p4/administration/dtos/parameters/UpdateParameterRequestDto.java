@@ -10,14 +10,14 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Body of a parameter update: a new value and an optional change reason.
+ * Body of a parameter update with value and optional metadata.
  */
 @Getter
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@Schema(description = "New parameter value and optional change justification.")
+@Schema(description = "New parameter value, optional metadata, and optional change justification.")
 public class UpdateParameterRequestDto {
 
     /**
@@ -25,6 +25,25 @@ public class UpdateParameterRequestDto {
      * carry a reason.
      */
     public static final int REASON_MAX_LENGTH = 500;
+
+    /**
+     * Maximum length of the parameter human-readable name.
+     */
+    public static final int NAME_MAX_LENGTH = 100;
+
+    /**
+     * Optional updated name of the parameter.
+     */
+    @Size(max = NAME_MAX_LENGTH, message = "Name must contain at most {max} characters")
+    @Schema(description = "Optional updated human-readable name of the parameter", example = "Max retries allowed")
+    private String name;
+
+    /**
+     * Optional updated description of the parameter.
+     */
+    @Schema(description = "Optional updated description of what the parameter controls",
+            example = "Maximum number of attempts allowed for practical and theoretical challenges")
+    private String description;
 
     /**
      * New value. Free JSON (number, text, array or object); it cannot be null.
@@ -42,4 +61,15 @@ public class UpdateParameterRequestDto {
             + "At most " + REASON_MAX_LENGTH + " characters, counted before trimming",
             example = "Adjusted after sprint 1 faculty meeting")
     private String reason;
+
+    /**
+     * Compatibility constructor for tests and callers passing (value, reason).
+     *
+     * @param newValue new parameter value
+     * @param changeReason change rationale
+     */
+    public UpdateParameterRequestDto(Object newValue, String changeReason) {
+        this.value = newValue;
+        this.reason = changeReason;
+    }
 }
