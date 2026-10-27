@@ -50,6 +50,16 @@ public class CohortSummaryQueryImpl implements CohortSummaryQuery {
      * {@inheritDoc}
      */
     @Override
+    public List<StudentActivitySummaryDto> getPlatformSummary() {
+        return studentActivitySummaryRepository.findAll().stream()
+                .map(entity -> modelMapper.map(entity, StudentActivitySummaryDto.class))
+                .toList();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
     public Optional<StudentActivitySummaryDto> getStudentSummary(String courseId, String studentId) {
         if (courseId == null || courseId.isBlank() || studentId == null || studentId.isBlank()) {
             throw new IllegalArgumentException("Course ID and Student ID must not be null or blank");

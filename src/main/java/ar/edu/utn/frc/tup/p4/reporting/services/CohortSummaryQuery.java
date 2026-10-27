@@ -21,6 +21,14 @@ public interface CohortSummaryQuery {
     List<StudentActivitySummaryDto> getCohortSummary(String courseId);
 
     /**
+     * Gets the student activity summaries of every course of the platform: one per
+     * enrollment, so a student enrolled in two courses appears twice.
+     *
+     * @return list of student activity summaries, never null
+     */
+    List<StudentActivitySummaryDto> getPlatformSummary();
+
+    /**
      * Gets a single student activity summary in a specific course.
      *
      * @param courseId course identifier

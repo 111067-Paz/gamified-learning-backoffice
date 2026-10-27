@@ -104,6 +104,42 @@ class CohortSummaryQueryImplTest {
     }
 
     @Test
+    @DisplayName("getPlatformSummary - Given enrollments of several courses, then maps every one of them")
+    void getPlatformSummary_enrollmentsOfSeveralCourses_returnsEveryMappedDto() {
+        // GIVEN: the same student in two courses is one summary per enrollment
+        StudentActivitySummary first = new StudentActivitySummary(
+                COURSE_ID, STUDENT_ID, FIXED_NOW, 10, 8, 2, 3, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+        StudentActivitySummary second = new StudentActivitySummary(
+                "course-102", STUDENT_ID, FIXED_NOW, 4, 1, 3, 1, 2, 1, RiskLevel.RED, null, FIXED_NOW, null);
+        when(studentActivitySummaryRepository.findAll()).thenReturn(List.of(first, second));
+
+        // WHEN
+        List<StudentActivitySummaryDto> result = cohortSummaryQuery.getPlatformSummary();
+
+        // THEN
+        assertEquals(2, result.size());
+        assertEquals(COURSE_ID, result.get(0).getCourseId());
+        assertEquals(RiskLevel.GREEN, result.get(0).getRiskLevel());
+        assertEquals("course-102", result.get(1).getCourseId());
+        assertEquals(STUDENT_ID, result.get(1).getStudentId());
+        assertEquals(RiskLevel.RED, result.get(1).getRiskLevel());
+    }
+
+    @Test
+    @DisplayName("getPlatformSummary - Given no enrollment, then returns an empty list, never null")
+    void getPlatformSummary_noEnrollments_returnsEmptyList() {
+        // GIVEN
+        when(studentActivitySummaryRepository.findAll()).thenReturn(List.of());
+
+        // WHEN
+        List<StudentActivitySummaryDto> result = cohortSummaryQuery.getPlatformSummary();
+
+        // THEN
+        assertNotNull(result);
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
     @DisplayName("getStudentSummary - Given existing course and student, then returns Optional with DTO")
     void getStudentSummary_existingStudent_returnsOptionalWithDto() {
         // GIVEN
