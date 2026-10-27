@@ -22,8 +22,10 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -269,5 +271,86 @@ class GitInstallationFlowServiceTest {
         // WHEN / THEN
         assertThrows(BusinessConflictException.class, () -> service.cancelForCallback(STATE));
         verifyNoInteractions(flowRepository);
+    }
+
+    @Test
+    @DisplayName("belongsToThisService returns false for a null state without throwing")
+    void belongsToThisService_nullState_returnsFalseWithoutThrowing() {
+        // WHEN
+        boolean belongs = service.belongsToThisService(null);
+
+        // THEN
+        assertFalse(belongs);
+        verifyNoInteractions(flowRepository);
+    }
+
+    @Test
+    @DisplayName("belongsToThisService returns false for a malformed state without throwing")
+    void belongsToThisService_malformedState_returnsFalseWithoutThrowing() {
+        // GIVEN
+        when(stateCodec.isWellFormed(STATE)).thenReturn(false);
+
+        // WHEN
+        boolean belongs = service.belongsToThisService(STATE);
+
+        // THEN
+        assertFalse(belongs);
+        verifyNoInteractions(flowRepository);
+    }
+
+    @Test
+    @DisplayName("belongsToThisService returns false when no flow has the state hash")
+    void belongsToThisService_missingFlow_returnsFalse() {
+        // GIVEN
+        when(stateCodec.isWellFormed(STATE)).thenReturn(true);
+        when(stateCodec.hash(STATE)).thenReturn(STATE_HASH);
+        when(flowRepository.findByStateHash(STATE_HASH)).thenReturn(Optional.empty());
+
+        // WHEN
+        boolean belongs = service.belongsToThisService(STATE);
+
+        // THEN
+        assertFalse(belongs);
+        verify(flowRepository).findByStateHash(STATE_HASH);
+    }
+
+    @Test
+    @DisplayName("belongsToThisService returns true when a flow has the state hash")
+    void belongsToThisService_existingFlow_returnsTrue() {
+        // GIVEN
+        when(stateCodec.isWellFormed(STATE)).thenReturn(true);
+        when(stateCodec.hash(STATE)).thenReturn(STATE_HASH);
+        when(flowRepository.findByStateHash(STATE_HASH)).thenReturn(Optional.of(pendingFlow(null)));
+
+        // WHEN
+        boolean belongs = service.belongsToThisService(STATE);
+
+        // THEN
+        assertTrue(belongs);
+        verify(flowRepository).findByStateHash(STATE_HASH);
+    }
+
+    @Test
+    @DisplayName("belongsToThisService keeps a consumed flow unchanged without saving it")
+    void belongsToThisService_consumedFlow_returnsTrueAndLeavesItUnchanged() {
+        // GIVEN
+        GitInstallationFlow consumed = pendingFlow(INSTALLATION_ID);
+        consumed.setConsumedAt(NOW.minusSeconds(30));
+        consumed.setExpiresAt(NOW.minusSeconds(60));
+        when(stateCodec.isWellFormed(STATE)).thenReturn(true);
+        when(stateCodec.hash(STATE)).thenReturn(STATE_HASH);
+        when(flowRepository.findByStateHash(STATE_HASH)).thenReturn(Optional.of(consumed));
+
+        // WHEN
+        boolean belongs = service.belongsToThisService(STATE);
+
+        // THEN
+        assertTrue(belongs);
+        assertEquals(NOW.minusSeconds(30), consumed.getConsumedAt());
+        assertEquals(INSTALLATION_ID, consumed.getVerificationInstallationId());
+        verify(flowRepository).findByStateHash(STATE_HASH);
+        verify(flowRepository, never()).save(any());
+        verify(flowRepository, never()).consume(any(), any(), any());
+        verify(flowRepository, never()).cancel(any(), any());
     }
 }

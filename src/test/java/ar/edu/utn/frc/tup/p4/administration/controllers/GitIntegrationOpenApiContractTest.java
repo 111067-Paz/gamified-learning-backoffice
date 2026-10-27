@@ -26,12 +26,37 @@ class GitIntegrationOpenApiContractTest {
     /** Endpoint that starts the installation. */
     private static final Method START_INSTALLATION = startInstallationMethod();
 
+    /** Public GitHub setup callback. */
+    private static final Method CALLBACK = callbackMethod();
+
     private static Method startInstallationMethod() {
         try {
             return GitIntegrationController.class.getMethod("startInstallation", String.class);
         } catch (NoSuchMethodException exception) {
             throw new IllegalStateException(exception);
         }
+    }
+
+    private static Method callbackMethod() {
+        try {
+            return GitIntegrationCallbackController.class.getMethod("callback",
+                    String.class, String.class, String.class);
+        } catch (NoSuchMethodException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    @Test
+    @DisplayName("callback documents the 302 forward to the course callback")
+    void callback_documentsCourseForward() {
+        // GIVEN the operation declared on the callback
+        // WHEN the Swagger annotation is resolved the same way springdoc does
+        Operation operation = AnnotatedElementUtils.findMergedAnnotation(CALLBACK, Operation.class);
+
+        // THEN the dispatch to the other service is documented without changing the public contract
+        assertThat(operation).isNotNull();
+        assertThat(operation.description()).contains("another service", "302", "course callback",
+                "state", "installation_id", "setup_action");
     }
 
     @Test
