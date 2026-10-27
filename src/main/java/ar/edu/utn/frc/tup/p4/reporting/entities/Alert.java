@@ -14,6 +14,8 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
+import org.hibernate.annotations.SQLRestriction;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -27,6 +29,8 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "alert", schema = "reporting")
+@SQLRestriction("deleted_at IS NULL")
+@DynamicUpdate
 @Getter
 @Setter
 @NoArgsConstructor
@@ -109,6 +113,10 @@ public class Alert {
      */
     @Column(name = "notified_by", length = COURSE_ID_LENGTH)
     private String notifiedBy;
+
+    /** Logical removal timestamp; the original alert and lifecycle remain stored. */
+    @Column(name = "deleted_at")
+    private OffsetDateTime deletedAt;
 
     /**
      * Initializes default values before persisting.

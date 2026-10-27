@@ -1,6 +1,13 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
+import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
+import jakarta.persistence.EntityManager;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -21,10 +28,16 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import java.util.UUID;
+import java.math.BigDecimal;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -41,6 +54,12 @@ class AlertHistoryIntegrationTest {
     private WebApplicationContext context;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private AlertRepository alertRepository;
+    @Autowired
+    private EntityManager entityManager;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
     private MockMvc mvc;
 
     @DynamicPropertySource
@@ -196,5 +215,87 @@ class AlertHistoryIntegrationTest {
     private MockHttpServletRequestBuilder admin(final String path) {
         return get(URL + path).header("X-User-Id", "admin")
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/backoffice/reports/alerts", "/api/reports/alerts"})
+    void deleteAlert_existing_preservesRecordAndExcludesAllQueries(final String prefix) throws Exception {
+        // GIVEN
+        final UUID id = jdbc.queryForObject("SELECT id FROM reporting.alert WHERE course_id IS NULL", UUID.class);
+        final UUID threshold = jdbc.queryForObject("SELECT threshold_id FROM reporting.alert WHERE id = ?", UUID.class, id);
+        // WHEN
+        mvc.perform(delete(prefix + "/" + id).header("X-User-Id", "admin")
+                .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
+                .andExpect(status().isNoContent());
+        // THEN
+        assertNotNull(jdbc.queryForObject("SELECT deleted_at FROM reporting.alert WHERE id = ?", Object.class, id));
+        assertEquals("ACTIVE", jdbc.queryForObject("SELECT status FROM reporting.alert WHERE id = ?", String.class, id));
+        assertTrue(alertRepository.findById(id).isEmpty());
+        assertTrue(alertRepository.findByThresholdIdAndCourseIdAndStatus(threshold, null, AlertStatus.ACTIVE).isEmpty());
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM reporting.alert_threshold WHERE id = ?", Integer.class, threshold));
+        mvc.perform(admin("/page?platform=true")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_elements").value(0));
+        mvc.perform(admin("/summary")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.active_alerts").value(7));
+        mvc.perform(admin("?status=ACTIVE")).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(7)));
+        mvc.perform(admin("/paged?status=ACTIVE")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_elements").value(7));
+        mvc.perform(post(URL + "/" + id + "/resolve").header("X-User-Id", "admin")
+                .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(URL + "/" + id + "/notify").header("X-User-Id", "admin")
+                .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
+                .andExpect(status().isNotFound());
+        mvc.perform(delete(URL + "/" + id).header("X-User-Id", "admin")
+                .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
+                .andExpect(status().isNotFound());
+        // Removed active rows no longer occupy the unique slot, including global alerts.
+        jdbc.update("INSERT INTO reporting.alert (id, threshold_id, indicator, current_value, status) "
+                + "VALUES (?, ?, 'FAILURE_RATE', 46, 'ACTIVE')", UUID.randomUUID(), threshold);
+        mvc.perform(admin("/page?platform=true")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_elements").value(1));
+    }
+
+    @Test
+    void deleteAlert_missing_returnsNotFound() throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(delete(URL + "/" + UUID.randomUUID()).header("X-User-Id", "admin")
+                .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
+                .andExpect(status().isNotFound());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PROFESSOR", "STUDENT", "GESTOR"})
+    void deleteAlert_nonAdmin_returnsForbidden(final String role) throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(delete(URL + "/" + UUID.randomUUID()).header("X-User-Id", "other")
+                .header("X-User-Roles", role).header("X-Principal-Type", "user"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void deleteAlert_anonymous_returnsUnauthorized() throws Exception {
+        // GIVEN / WHEN / THEN
+        mvc.perform(delete(URL + "/" + UUID.randomUUID())).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void metricUpdate_loadedBeforeDeletion_doesNotRestoreRemovedAlert() {
+        // GIVEN
+        final UUID id = jdbc.queryForObject("SELECT id FROM reporting.alert WHERE course_id IS NULL", UUID.class);
+        final TransactionTemplate evaluation = new TransactionTemplate(transactionManager);
+        final TransactionTemplate removal = new TransactionTemplate(transactionManager);
+        removal.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        // WHEN: a metric writer retains an entity loaded before a separate committed deletion.
+        evaluation.executeWithoutResult(transaction -> {
+            final Alert alert = alertRepository.findById(id).orElseThrow();
+            removal.executeWithoutResult(other -> jdbc.update(
+                    "UPDATE reporting.alert SET deleted_at = now() WHERE id = ?", id));
+            alert.setCurrentValue(new BigDecimal("99.00"));
+            entityManager.flush();
+        });
+        // THEN: the stale metric write cannot replace deleted_at with its old null value.
+        assertNotNull(jdbc.queryForObject("SELECT deleted_at FROM reporting.alert WHERE id = ?", Object.class, id));
+        assertTrue(alertRepository.findById(id).isEmpty());
     }
 }
