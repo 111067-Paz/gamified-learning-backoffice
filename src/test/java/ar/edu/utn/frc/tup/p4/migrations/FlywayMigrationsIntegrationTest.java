@@ -61,15 +61,39 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V55")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV55() {
+    @DisplayName("Every migration applies on an empty database, up to V56")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV56() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("55", migrateResult.targetSchemaVersion);
+        assertEquals("56", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V56 preserves removed alerts and frees their active unique slot")
+    void migrate_v56_addsDeletionTimestampAndLiveAlertIndex() throws SQLException {
+        // GIVEN
+        final String columnSql = "SELECT data_type, is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'reporting' AND table_name = 'alert' AND column_name = 'deleted_at'";
+        final String indexSql = "SELECT indexdef FROM pg_indexes WHERE schemaname = 'reporting' "
+                + "AND indexname = 'ux_alert_active_per_threshold'";
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet result = statement.executeQuery(columnSql)) {
+                assertTrue(result.next());
+                assertEquals("timestamp with time zone", result.getString("data_type"));
+                assertEquals("YES", result.getString("is_nullable"));
+            }
+            try (ResultSet result = statement.executeQuery(indexSql)) {
+                assertTrue(result.next());
+                assertTrue(result.getString("indexdef").contains("deleted_at IS NULL"));
+                assertTrue(result.getString("indexdef").contains("ACTIVE"));
+            }
+        }
     }
 
     @Test
