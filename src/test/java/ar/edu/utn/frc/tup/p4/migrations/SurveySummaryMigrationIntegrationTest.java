@@ -40,7 +40,7 @@ class SurveySummaryMigrationIntegrationTest {
     private static final String UNIQUE_VIOLATION = "23505";
 
     /** Organization required by the multi-tenant schema. */
-    private static final String TUP_ORG = "'00000000-0000-4000-8000-000000000001'";
+    private static final String TUP_ORG = "'11111111-1111-4111-8111-111111111111'";
 
     /** Real PostgreSQL instance, same image as the project compose. */
     @Container

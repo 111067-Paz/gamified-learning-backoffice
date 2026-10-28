@@ -1,11 +1,11 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.exceptions.DeadLetterPublishException;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.JpaProcessedEventRegistry;
@@ -46,7 +46,8 @@ class ChallengeEventConsumerTransactionTest {
     private static final String TOPIC = "challenges.events";
     private static final String VALID_ENVELOPE = "{\"event_id\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
             + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,\"timestamp\":\"2026-09-19T15:20:00Z\","
-            + "\"producer\":\"tema-03-challenges-service\",\"payload\":{\"student_id\":\"alu-1\",\"course_id\":\"cur-1\","
+            + "\"producer\":\"tema-03-challenges-service\",\"organization_id\":\"" + TestOrganizations.ORGANIZATION_ID_VALUE
+            + "\",\"payload\":{\"student_id\":\"alu-1\",\"course_id\":\"cur-1\","
             + "\"xp_ganada\":100}}";
     private static final String MALFORMED_PAYLOAD = "{\"event_id\":\"4b1e2c3d-0003-4a5b-8c6d-000000000003\","
             + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,\"producer\":\"tema-03-challenges-service\","
@@ -76,11 +77,11 @@ class ChallengeEventConsumerTransactionTest {
 
     @BeforeEach
     void seedCourseOwner() {
-        when(organizationStatusRepository.isActive(OrganizationContext.TUP_ORGANIZATION_ID))
+        when(organizationStatusRepository.isActive(TestOrganizations.ORGANIZATION_ID))
                 .thenReturn(true);
         CourseOrganization course = new CourseOrganization();
         course.setCourseId("cur-1");
-        course.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+        course.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         courseOrganizationRepository.save(course);
     }
 

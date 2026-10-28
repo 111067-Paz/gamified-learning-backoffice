@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
@@ -86,7 +87,7 @@ class AlertThresholdEndpointsIntegrationTest {
         courseOrganizationRepository.deleteAll();
         CourseOrganization courseOrganization = new CourseOrganization();
         courseOrganization.setCourseId(COURSE);
-        courseOrganization.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+        courseOrganization.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         courseOrganizationRepository.save(courseOrganization);
     }
 
@@ -233,11 +234,12 @@ class AlertThresholdEndpointsIntegrationTest {
                 .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
                         .getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role)
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private static AlertThreshold threshold() {
         AlertThreshold threshold = new AlertThreshold();
+        threshold.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         threshold.setIndicator(AlertIndicator.FAILURE_RATE);
         threshold.setCourseId(COURSE);
         threshold.setMinValue(BigDecimal.ZERO);

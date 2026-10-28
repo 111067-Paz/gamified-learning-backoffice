@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
@@ -108,7 +109,7 @@ class AlertEvaluatorServiceImplTest {
         RequestContextHolder.resetRequestAttributes();
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         modelMapper = new ModelMapper();
         final AlertNotificationDispatcher alertNotificationDispatcher = new AlertNotificationDispatcher(
@@ -605,7 +606,7 @@ class AlertEvaluatorServiceImplTest {
     @DisplayName("evaluateOrganization: delegates with the trusted organization context")
     void evaluateOrganization_withOrganizationContext_delegatesForThatOrganization() {
         // GIVEN
-        UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+        UUID organizationId = TestOrganizations.ORGANIZATION_ID;
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
@@ -1014,7 +1015,7 @@ class AlertEvaluatorServiceImplTest {
         assertEquals(2, result.getDispatchedNoticesCount());
         InOrder organizationScopeOrder = inOrder(tenantContext, alertRepository);
         organizationScopeOrder.verify(tenantContext)
-                .apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
+                .apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
         organizationScopeOrder.verify(alertRepository).findById(alertId);
         verify(reportScopeResolver).resolve(COURSE_ID);
         verify(manualNoticeService, times(2)).notify(any(ManualNoticeRequestDto.class), any(String.class), any(String.class));

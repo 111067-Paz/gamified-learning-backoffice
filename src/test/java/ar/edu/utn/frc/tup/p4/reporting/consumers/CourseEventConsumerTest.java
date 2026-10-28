@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
@@ -87,7 +87,7 @@ class CourseEventConsumerTest {
     @BeforeEach
     void setUp() {
         lenient().when(organizationResolver.resolve(any(), any()))
-                .thenReturn(OrganizationContext.TUP_ORGANIZATION_ID);
+                .thenReturn(TestOrganizations.ORGANIZATION_ID);
         lenient().when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenReturn(true);
         courseEventConsumer = new CourseEventConsumer(
                 OBJECT_MAPPER, organizationResolver, courseOrganizationGuard, processedEventRegistry,
@@ -109,7 +109,7 @@ class CourseEventConsumerTest {
 
         // THEN
         verify(processedEventRegistry)
-                .shouldProcess(OrganizationContext.TUP_ORGANIZATION_ID,
+                .shouldProcess(TestOrganizations.ORGANIZATION_ID,
                         "29d0e1f2-a3b4-4567-89cd-012345678901", "ROSTER_UPDATED", TOPIC, CONSUMER_NAME);
     }
 
@@ -326,7 +326,7 @@ class CourseEventConsumerTest {
 
         // THEN
         verify(surveyParser).parse(any());
-        verify(surveyIngestion).record(answered);
+        verify(surveyIngestion).record(answered.withOrganizationId(TestOrganizations.ORGANIZATION_ID));
         verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
     }
 

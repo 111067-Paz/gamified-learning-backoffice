@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import org.junit.jupiter.api.DisplayName;
@@ -75,7 +75,7 @@ class CohortReadModelEntityTest {
     @DisplayName("StudentChallengeOutcome - constructor, getters and setters")
     void studentChallengeOutcome_constructorGettersAndSetters() {
         // GIVEN
-        StudentChallengeOutcome outcome = new StudentChallengeOutcome(COURSE_ID, STUDENT_ID, OrganizationContext.TUP_ORGANIZATION_ID, CHALLENGE_ID,
+        StudentChallengeOutcome outcome = new StudentChallengeOutcome(COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, CHALLENGE_ID,
                 ChallengeOutcomeStatus.FAILED, NOW);
         StudentChallengeOutcome empty = new StudentChallengeOutcome();
 
@@ -123,7 +123,7 @@ class CohortReadModelEntityTest {
         assertNotNull(roster.getEnrolledAt());
         assertEquals("T02_SYNC", roster.getSource());
 
-        CohortRoster customRoster = new CohortRoster(COURSE_ID, STUDENT_ID, OrganizationContext.TUP_ORGANIZATION_ID, NOW, "CUSTOM_SOURCE");
+        CohortRoster customRoster = new CohortRoster(COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, NOW, "CUSTOM_SOURCE");
         assertEquals(NOW, customRoster.getEnrolledAt());
         assertEquals("CUSTOM_SOURCE", customRoster.getSource());
     }
@@ -132,8 +132,8 @@ class CohortReadModelEntityTest {
     @DisplayName("CohortRoster - prePersist defaults a blank source and keeps an explicit one")
     void cohortRoster_prePersist_sourceBranches() {
         // GIVEN
-        CohortRoster blankSource = new CohortRoster(COURSE_ID, STUDENT_ID, OrganizationContext.TUP_ORGANIZATION_ID, NOW, "   ");
-        CohortRoster explicitSource = new CohortRoster(COURSE_ID, STUDENT_ID, OrganizationContext.TUP_ORGANIZATION_ID, NOW, "T02_SYNC");
+        CohortRoster blankSource = new CohortRoster(COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, NOW, "   ");
+        CohortRoster explicitSource = new CohortRoster(COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, NOW, "T02_SYNC");
 
         // WHEN
         blankSource.prePersist();
@@ -181,7 +181,7 @@ class CohortReadModelEntityTest {
 
         // Full constructor
         StudentActivitySummary full = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, OrganizationContext.TUP_ORGANIZATION_ID, NOW, 5, 4, 1, 3, 2, 1, RiskLevel.YELLOW, "FAILURE_RATE", NOW, RiskLevel.GREEN
+                COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, NOW, 5, 4, 1, 3, 2, 1, RiskLevel.YELLOW, "FAILURE_RATE", NOW, RiskLevel.GREEN
         );
         assertEquals(5, full.getAttempts());
         assertEquals(4, full.getPassed());

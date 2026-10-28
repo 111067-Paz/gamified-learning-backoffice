@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
@@ -11,7 +12,6 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
@@ -143,6 +143,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setRequesterId("user-1");
         job.setRequesterRole("PROFESSOR");
@@ -191,6 +192,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setStatus(ExportStatus.PENDING);
         job.setExportType(ExportType.DYNAMIC_METRICS);
@@ -217,6 +219,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setStatus(ExportStatus.PENDING);
         job.setExportType(ExportType.DYNAMIC_METRICS);
@@ -240,6 +243,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setExportType(ExportType.DYNAMIC_METRICS);
         job.setFormat(ExportFormat.CSV);
@@ -260,6 +264,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.PDF);
@@ -282,6 +287,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setExportType(ExportType.DYNAMIC_METRICS);
         job.setFormat(ExportFormat.XLSX);
@@ -319,6 +325,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setStatus(ExportStatus.PENDING);
         job.setExportType(ExportType.DYNAMIC_METRICS);
@@ -344,6 +351,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setCourseId(COURSE_ID);
         job.setExportType(ExportType.COHORT_SUMMARY);
@@ -353,14 +361,14 @@ class AsyncReportExportProcessorImplTest {
         doAnswer(invocation -> {
             assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
             return null;
-        }).when(tenantContext).apply(ReportScope.forCourse(COURSE_ID, OrganizationContext.TUP_ORGANIZATION_ID));
+        }).when(tenantContext).apply(ReportScope.forCourse(COURSE_ID, TestOrganizations.ORGANIZATION_ID));
         when(csvStreamGenerator.generateCsvBytes(any(), any())).thenReturn(new byte[0]);
 
         // WHEN
         asyncProcessor.processExportAsync(jobId);
 
         // THEN
-        verify(tenantContext).apply(ReportScope.forCourse(COURSE_ID, OrganizationContext.TUP_ORGANIZATION_ID));
+        verify(tenantContext).apply(ReportScope.forCourse(COURSE_ID, TestOrganizations.ORGANIZATION_ID));
         assertEquals(ExportStatus.COMPLETED, job.getStatus());
     }
 
@@ -370,6 +378,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setExportType(ExportType.DYNAMIC_METRICS);
         job.setFormat(ExportFormat.CSV);
@@ -381,7 +390,7 @@ class AsyncReportExportProcessorImplTest {
         asyncProcessor.processExportAsync(jobId);
 
         // THEN: once to read the rows and once to write the result back
-        verify(tenantContext, times(2)).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
+        verify(tenantContext, times(2)).apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
         assertEquals(ExportStatus.COMPLETED, job.getStatus());
     }
 
@@ -391,6 +400,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setCourseId(COURSE_ID);
         job.setExportType(ExportType.COHORT_SUMMARY);
@@ -416,6 +426,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setCourseId(COURSE_ID);
         job.setExportType(ExportType.COHORT_SUMMARY);
@@ -438,6 +449,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setRequesterId("user-1");
         job.setExportType(ExportType.DYNAMIC_METRICS);
@@ -463,6 +475,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setRequesterId("admin-1");
         job.setExportType(ExportType.PARAMETERS_AUDIT);
@@ -496,6 +509,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setRequesterId("admin-1");
         job.setExportType(ExportType.STUDENTS_AT_RISK);
@@ -529,7 +543,7 @@ class AsyncReportExportProcessorImplTest {
         job.setId(jobId);
         job.setRequesterId("7c1f3a52-2b8e-4c0f-9a51-6d0c0b2f1a10");
         job.setRequesterRole("PROFESSOR");
-        job.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setCourseId(COURSE_ID);
         job.setExportType(ExportType.COHORT_SUMMARY);
         job.setFormat(ExportFormat.CSV);
@@ -556,7 +570,7 @@ class AsyncReportExportProcessorImplTest {
         verify(permissionEvaluator).require(identity.capture(), eq("backoffice.reports.write"),
                 any(String[].class), eq(true));
         assertEquals(UUID.fromString(job.getRequesterId()), identity.getValue().userId());
-        assertEquals(OrganizationContext.TUP_ORGANIZATION_ID, identity.getValue().organizationId());
+        assertEquals(TestOrganizations.ORGANIZATION_ID, identity.getValue().organizationId());
         assertEquals(ExportStatus.FAILED, job.getStatus());
         assertEquals(null, job.getFileContent());
         verifyNoInteractions(datasetFormatter, domainEventOutbox);
@@ -595,6 +609,6 @@ class AsyncReportExportProcessorImplTest {
         // THEN: system scope only locates the job; the write-back is bound to its organization
         verify(tenantContext).applySystemScope();
         verify(tenantContext, atLeastOnce())
-                .apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
+                .apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
     }
 }

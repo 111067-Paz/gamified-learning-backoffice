@@ -80,7 +80,7 @@ class ParameterReadAuthorizationTest {
         // GIVEN
         MockHttpServletRequest request = setRequestPrincipal("user");
         request.addHeader("X-User-Id", "8f414672-8df6-4a51-a2d9-c0582ad033a1");
-        request.addHeader("X-Organization-Id", "00000000-0000-4000-8000-000000000001");
+        request.addHeader("X-Organization-Id", "11111111-1111-4111-8111-111111111111");
         request.addHeader("X-User-Roles", "ADMIN");
         authenticate("ROLE_ADMIN");
         doNothing().when(permissionEvaluator).require(any(), eq(BackofficePermissions.PARAMETERS_READ), any(String[].class));

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
@@ -93,7 +94,7 @@ class CsatKpiEndpointsIntegrationTest {
                         .getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role)
                 .header(OrganizationContext.ORGANIZATION_HEADER,
-                        OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                        TestOrganizations.ORGANIZATION_ID.toString())
                 .accept(MediaType.APPLICATION_JSON);
     }
 
@@ -108,12 +109,12 @@ class CsatKpiEndpointsIntegrationTest {
     private void registerCourse(String courseId) {
         CourseOrganization course = new CourseOrganization();
         course.setCourseId(courseId);
-        course.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+        course.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         courseOrganizationRepository.save(course);
     }
 
     private void givenSurvey(String courseId, int fourStars, int fiveStars, int abstentions, boolean closed) {
-        surveySummaryRepository.save(new SurveySummary(courseId, SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID,
+        surveySummaryRepository.save(new SurveySummary(courseId, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID,
                 0, 0, 0, fourStars, fiveStars, abstentions, closed));
     }
 
@@ -203,7 +204,7 @@ class CsatKpiEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk());
-        verify(tenantContext).apply(ReportScope.forCourse("C-1", OrganizationContext.TUP_ORGANIZATION_ID));
+        verify(tenantContext).apply(ReportScope.forCourse("C-1", TestOrganizations.ORGANIZATION_ID));
     }
 
     @Test
@@ -212,7 +213,7 @@ class CsatKpiEndpointsIntegrationTest {
         // GIVEN: a closed survey with enough answers, and T02 confirms the membership
         givenSurvey("C-1", 5, 5, 3, true);
         when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN
         final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"));
@@ -222,7 +223,7 @@ class CsatKpiEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.course_id").value("C-1"))
                 .andExpect(jsonPath("$.responses").value(10))
                 .andExpect(jsonPath("$.satisfied_pct").value(100.0));
-        verify(tenantContext).apply(ReportScope.forCourse("C-1", OrganizationContext.TUP_ORGANIZATION_ID));
+        verify(tenantContext).apply(ReportScope.forCourse("C-1", TestOrganizations.ORGANIZATION_ID));
     }
 
     @Test
@@ -231,7 +232,7 @@ class CsatKpiEndpointsIntegrationTest {
         // GIVEN
         givenSurvey("C-1", 5, 5, 3, false);
         when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN
         final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-1"), "PROFESSOR"));
@@ -264,7 +265,7 @@ class CsatKpiEndpointsIntegrationTest {
         // GIVEN: the professor teaches C-1, not C-2
         givenSurvey("C-2", 5, 5, 0, true);
         when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN
         final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "C-2"), "PROFESSOR"));
@@ -307,7 +308,7 @@ class CsatKpiEndpointsIntegrationTest {
     void getCourseKpis_courseNamedAll_isForbiddenEvenForAProfessor() throws Exception {
         // GIVEN: T02 would confirm the membership
         when(teacherMembershipPort.isMember("ALL", PROFESSOR_ID,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN
         final ResultActions result = mockMvc.perform(asRole(get(COURSE_URL, "ALL"), "PROFESSOR"));
@@ -370,7 +371,7 @@ class CsatKpiEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isOk());
-        verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
+        verify(tenantContext).apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
     }
 
     @Test
@@ -393,7 +394,7 @@ class CsatKpiEndpointsIntegrationTest {
         // GIVEN
         givenSurvey("C-1", 5, 5, 0, true);
         when(teacherMembershipPort.isMember("C-1", PROFESSOR_ID,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN
         final ResultActions result = mockMvc.perform(asRole(get(PLATFORM_URL), "PROFESSOR"));

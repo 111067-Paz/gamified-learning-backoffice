@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.StudentActivitySummary;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.StudentActivitySummaryRepository;
@@ -142,7 +143,7 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("A professor of course A reads only the students of course A (A to A, 200)")
     void getTeacherPanel_professorOfTheCourse_returnsOnlyItsStudents() throws Exception {
         // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, TestOrganizations.ORGANIZATION_ID.toString()))
                 .thenReturn(true);
 
         // WHEN
@@ -159,7 +160,7 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("The aggregates of course A use only course A: no cross-course comparison (CA4)")
     void getTeacherPanel_professorOfTheCourse_aggregatesOnlyItsCourse() throws Exception {
         // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, TestOrganizations.ORGANIZATION_ID.toString()))
                 .thenReturn(true);
 
         // WHEN
@@ -178,7 +179,7 @@ class TeacherPanelRlsIntegrationTest {
     void getTeacherPanel_professorOfTheCourse_carriesGlobalLivesConfig() throws Exception {
         // GIVEN: T02 cohort configuration off (default), PAR-12 as seeded by the migrations
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
         Integer initialLives = jdbcTemplate.queryForObject("SELECT (value->>'initial_lives')::int"
                 + " FROM administration.global_parameter WHERE param_key = 'PAR-12'", Integer.class);
         Integer maxLives = jdbcTemplate.queryForObject("SELECT (value->>'max_lives')::int"
@@ -198,7 +199,7 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("Each student carries its current lives (V51), read by the RLS role; no row means null lives")
     void getTeacherPanel_professorOfTheCourse_carriesTheLivesOfItsStudents() throws Exception {
         // GIVEN: a seed in A, nothing for a-red, and lives in B that must not leak
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
         jdbcTemplate.update("INSERT INTO reporting.student_lives_balance "
                 + "(course_id, student_id, current_lives, source, as_of, last_event_id) VALUES "
                 + "(?, 'a-green', 5, 'SEED', now(), NULL), (?, 'b-green', 2, 'EVENT', now(), 'e-b')",
@@ -219,7 +220,7 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("A professor of course A asking for course B gets 403 without its data (A to B)")
     void getTeacherPanel_professorOfAnotherCourse_returns403WithoutItsData() throws Exception {
         // GIVEN: member of A only; the mock answers false for B
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, TestOrganizations.ORGANIZATION_ID.toString()))
                 .thenReturn(true);
 
         // WHEN
@@ -248,7 +249,7 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("A professor gets 404 for a course that does not exist")
     void getTeacherPanel_professorUnknownCourse_returns404() throws Exception {
         // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, TestOrganizations.ORGANIZATION_ID.toString()))
                 .thenReturn(true);
 
         // WHEN
@@ -289,7 +290,7 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("Inside a course A scope the database hides course B even if the code asks for it")
     void resolve_professorScopedToCourse_databaseHidesOtherCourses() {
         // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, TestOrganizations.ORGANIZATION_ID.toString()))
                 .thenReturn(true);
         authenticateAs(PROFESSOR, "PROFESSOR");
 
@@ -321,7 +322,7 @@ class TeacherPanelRlsIntegrationTest {
         });
 
         // THEN
-        assertEquals(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID), scope.get());
+        assertEquals(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID), scope.get());
         assertEquals(3, visibleRows);
     }
 
@@ -329,7 +330,7 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("A professor never gets an organization-wide report scope")
     void resolve_professorWithoutCourse_isDenied() {
         // GIVEN
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString()))
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, TestOrganizations.ORGANIZATION_ID.toString()))
                 .thenReturn(true);
         authenticateAs(PROFESSOR, "PROFESSOR");
 
@@ -347,7 +348,7 @@ class TeacherPanelRlsIntegrationTest {
                 .header("X-User-Id", userId)
                 .header("X-User-Roles", roles)
                 .header(OrganizationContext.ORGANIZATION_HEADER,
-                        OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                        TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private static void authenticateAs(String userId, String role) {
@@ -357,23 +358,23 @@ class TeacherPanelRlsIntegrationTest {
         request.addHeader("X-Principal-Type", "user");
         request.addHeader("X-User-Id", userId);
         request.addHeader("X-User-Roles", role);
-        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
     private void registerCourse(String courseId) {
         jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
-                courseId, OrganizationContext.TUP_ORGANIZATION_ID);
+                courseId, TestOrganizations.ORGANIZATION_ID);
     }
 
     // passed and failed are settled challenges: the approval rate of the panel
     // reads the challenge counters (V30), and the attempt ones match them here.
     private void insertStudent(String courseId, String studentId, int passed, int failed, String riskLevel) {
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?)",
                 courseId, studentId);
-        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (course_id, student_id, attempts, "
+        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (organization_id, course_id, student_id, attempts, "
                         + "passed, failed, challenges_passed, challenges_failed, risk_level) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, ?, ?, ?, ?)",
                 courseId, studentId, passed + failed, passed, failed, passed, failed, riskLevel);
     }
 }

@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.migrations;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -67,8 +67,8 @@ class SurveySummaryRlsIntegrationTest {
             statement.executeUpdate("GRANT USAGE ON SCHEMA reporting TO " + APP_WRITER_ROLE);
             statement.executeUpdate("GRANT ALL ON TABLE reporting.survey_summary TO " + APP_WRITER_ROLE);
             statement.executeUpdate("GRANT " + APP_WRITER_ROLE + " TO " + POSTGRES.getUsername());
-            statement.executeUpdate("INSERT INTO reporting.survey_summary (course_id, dimension, five_stars) "
-                    + "VALUES ('A', 'COURSE', 5), ('A', 'CONTENT', 4), ('B', 'COURSE', 3)");
+            statement.executeUpdate("INSERT INTO reporting.survey_summary (organization_id, course_id, dimension, five_stars) "
+                    + "VALUES ('11111111-1111-4111-8111-111111111111', 'A', 'COURSE', 5), ('11111111-1111-4111-8111-111111111111', 'A', 'CONTENT', 4), ('11111111-1111-4111-8111-111111111111', 'B', 'COURSE', 3)");
         }
     }
 
@@ -85,7 +85,7 @@ class SurveySummaryRlsIntegrationTest {
             try (PreparedStatement context = connection.prepareStatement(
                     "select set_config('app.current_organization', ?, true), "
                             + "set_config('app.current_course', ?, true), set_config('role', ?, true)")) {
-                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(1, TestOrganizations.ORGANIZATION_ID.toString());
                 context.setString(2, course);
                 context.setString(3, role);
                 context.executeQuery().close();
@@ -172,7 +172,7 @@ class SurveySummaryRlsIntegrationTest {
             try (PreparedStatement context = connection.prepareStatement(
                     "select set_config('app.current_organization', ?, true), "
                             + "set_config('app.current_course', 'ALL', true), set_config('role', ?, true)")) {
-                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(1, TestOrganizations.ORGANIZATION_ID.toString());
                 context.setString(2, RLS_ROLE);
                 context.executeQuery().close();
             }
@@ -180,7 +180,7 @@ class SurveySummaryRlsIntegrationTest {
 
                 // WHEN
                 SQLException failure = assertThrows(SQLException.class, () -> statement.executeUpdate(
-                        "INSERT INTO reporting.survey_summary (course_id, dimension) VALUES ('Z', 'COURSE')"));
+                        "INSERT INTO reporting.survey_summary (organization_id, course_id, dimension) VALUES ('11111111-1111-4111-8111-111111111111', 'Z', 'COURSE')"));
 
                 // THEN
                 assertTrue(failure.getMessage().contains("permission denied"), failure.getMessage());
@@ -198,7 +198,7 @@ class SurveySummaryRlsIntegrationTest {
             connection.setAutoCommit(false);
             try (PreparedStatement context = connection.prepareStatement(
                     "select set_config('app.current_organization', ?, true), set_config('role', ?, true)")) {
-                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(1, TestOrganizations.ORGANIZATION_ID.toString());
                 context.setString(2, APP_WRITER_ROLE);
                 context.executeQuery().close();
             }
@@ -206,9 +206,9 @@ class SurveySummaryRlsIntegrationTest {
 
                 // WHEN
                 SQLException failure = assertThrows(SQLException.class, () -> statement.executeUpdate(
-                        "INSERT INTO reporting.survey_summary (course_id, dimension, one_star, two_stars, "
+                        "INSERT INTO reporting.survey_summary (organization_id, course_id, dimension, one_star, two_stars, "
                                 + "three_stars, four_stars, five_stars, abstentions, survey_closed) "
-                                + "VALUES ('C-NO-SCOPE', 'COURSE', 1, 0, 0, 0, 0, 0, false)"));
+                                + "VALUES ('11111111-1111-4111-8111-111111111111', 'C-NO-SCOPE', 'COURSE', 1, 0, 0, 0, 0, 0, false)"));
 
                 // THEN: fails because WITH CHECK policy is not satisfied without course/ALL
                 assertTrue(failure.getMessage().contains("row-level security policy"), failure.getMessage());
@@ -227,7 +227,7 @@ class SurveySummaryRlsIntegrationTest {
             try (PreparedStatement context = connection.prepareStatement(
                     "select set_config('app.current_organization', ?, true), "
                             + "set_config('app.current_course', 'ALL', true), set_config('role', ?, true)")) {
-                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(1, TestOrganizations.ORGANIZATION_ID.toString());
                 context.setString(2, APP_WRITER_ROLE);
                 context.executeQuery().close();
             }
@@ -235,9 +235,9 @@ class SurveySummaryRlsIntegrationTest {
 
                 // WHEN: upserting into survey_summary with ON CONFLICT
                 int affected = statement.executeUpdate(
-                        "INSERT INTO reporting.survey_summary (course_id, dimension, one_star, two_stars, "
+                        "INSERT INTO reporting.survey_summary (organization_id, course_id, dimension, one_star, two_stars, "
                                 + "three_stars, four_stars, five_stars, abstentions, survey_closed) "
-                                + "VALUES ('C-ALL-SCOPE', 'COURSE', 0, 0, 0, 0, 1, 0, false) "
+                                + "VALUES ('11111111-1111-4111-8111-111111111111', 'C-ALL-SCOPE', 'COURSE', 0, 0, 0, 0, 1, 0, false) "
                                 + "ON CONFLICT (course_id, dimension) DO UPDATE SET "
                                 + "five_stars = reporting.survey_summary.five_stars + EXCLUDED.five_stars "
                                 + "WHERE reporting.survey_summary.survey_closed = false");
@@ -259,7 +259,7 @@ class SurveySummaryRlsIntegrationTest {
             try (PreparedStatement context = connection.prepareStatement(
                     "select set_config('app.current_organization', ?, true), "
                             + "set_config('app.current_course', 'C-MATCH', true), set_config('role', ?, true)")) {
-                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(1, TestOrganizations.ORGANIZATION_ID.toString());
                 context.setString(2, APP_WRITER_ROLE);
                 context.executeQuery().close();
             }
@@ -267,9 +267,9 @@ class SurveySummaryRlsIntegrationTest {
 
                 // WHEN
                 int affected = statement.executeUpdate(
-                        "INSERT INTO reporting.survey_summary (course_id, dimension, one_star, two_stars, "
+                        "INSERT INTO reporting.survey_summary (organization_id, course_id, dimension, one_star, two_stars, "
                                 + "three_stars, four_stars, five_stars, abstentions, survey_closed) "
-                                + "VALUES ('C-MATCH', 'COURSE', 0, 0, 0, 1, 0, 0, false)");
+                                + "VALUES ('11111111-1111-4111-8111-111111111111', 'C-MATCH', 'COURSE', 0, 0, 0, 1, 0, 0, false)");
 
                 // THEN
                 assertEquals(1, affected);
@@ -288,7 +288,7 @@ class SurveySummaryRlsIntegrationTest {
             try (PreparedStatement context = connection.prepareStatement(
                     "select set_config('app.current_organization', ?, true), "
                             + "set_config('app.current_course', 'C-DIFF', true), set_config('role', ?, true)")) {
-                context.setString(1, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                context.setString(1, TestOrganizations.ORGANIZATION_ID.toString());
                 context.setString(2, APP_WRITER_ROLE);
                 context.executeQuery().close();
             }
@@ -296,9 +296,9 @@ class SurveySummaryRlsIntegrationTest {
 
                 // WHEN
                 SQLException failure = assertThrows(SQLException.class, () -> statement.executeUpdate(
-                        "INSERT INTO reporting.survey_summary (course_id, dimension, one_star, two_stars, "
+                        "INSERT INTO reporting.survey_summary (organization_id, course_id, dimension, one_star, two_stars, "
                                 + "three_stars, four_stars, five_stars, abstentions, survey_closed) "
-                                + "VALUES ('C-OTHER', 'COURSE', 0, 0, 0, 1, 0, 0, false)"));
+                                + "VALUES ('11111111-1111-4111-8111-111111111111', 'C-OTHER', 'COURSE', 0, 0, 0, 1, 0, 0, false)"));
 
                 // THEN
                 assertTrue(failure.getMessage().contains("row-level security policy"), failure.getMessage());

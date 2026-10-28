@@ -190,7 +190,7 @@ class PostgresTenantContextTest {
         FailClosedTeacherMembershipAdapter adapter = new FailClosedTeacherMembershipAdapter();
 
         // WHEN / THEN
-        assertFalse(adapter.isMember("CURS-2W2", "prof-1"));
+        assertFalse(adapter.isMember("CURS-2W2", "prof-1", "11111111-1111-4111-8111-111111111111"));
     }
 
     @Test

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
@@ -214,7 +215,7 @@ class ReportPeriodSys05IntegrationTest {
         return post(RUN_PATH).contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", roles);
     }
 }

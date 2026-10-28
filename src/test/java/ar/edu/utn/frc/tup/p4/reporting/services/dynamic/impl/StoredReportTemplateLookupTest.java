@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
@@ -65,7 +66,7 @@ class StoredReportTemplateLookupTest {
     @BeforeEach
     void createLookup() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         // The real mapper: the adapter must read what the template store writes.
         lookup = new StoredReportTemplateLookup(reportTemplateRepository, new ReportTemplateMapper(objectMapper),
@@ -92,7 +93,7 @@ class StoredReportTemplateLookupTest {
     void findOwnedConfig_ownTemplate_returnsItsStoredDefinition() throws IOException {
         // GIVEN
         when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
-                TEMPLATE_ID, OrganizationContext.TUP_ORGANIZATION_ID, OWNER))
+                TEMPLATE_ID, TestOrganizations.ORGANIZATION_ID, OWNER))
                 .thenReturn(Optional.of(stored(STORED_DEFINITION)));
 
         // WHEN
@@ -113,16 +114,16 @@ class StoredReportTemplateLookupTest {
     void findOwnedConfig_ownTemplate_appliesTheOrganizationScopeBeforeQuerying() {
         // GIVEN
         when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
-                TEMPLATE_ID, OrganizationContext.TUP_ORGANIZATION_ID, OWNER)).thenReturn(Optional.empty());
+                TEMPLATE_ID, TestOrganizations.ORGANIZATION_ID, OWNER)).thenReturn(Optional.empty());
 
         // WHEN
         lookup.findOwnedConfig(TEMPLATE_ID, OWNER);
 
         // THEN
         InOrder order = inOrder(tenantContext, reportTemplateRepository);
-        order.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
+        order.verify(tenantContext).apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
         order.verify(reportTemplateRepository).findByIdAndOrganizationIdAndOwnerId(
-                TEMPLATE_ID, OrganizationContext.TUP_ORGANIZATION_ID, OWNER);
+                TEMPLATE_ID, TestOrganizations.ORGANIZATION_ID, OWNER);
     }
 
     @Test
@@ -130,9 +131,9 @@ class StoredReportTemplateLookupTest {
     void findOwnedConfig_templateOfAnotherOwner_isEmptyLikeAMissingOne() {
         // GIVEN: the store is only ever asked with the caller as the owner
         when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
-                TEMPLATE_ID, OrganizationContext.TUP_ORGANIZATION_ID, "usr-admin")).thenReturn(Optional.empty());
+                TEMPLATE_ID, TestOrganizations.ORGANIZATION_ID, "usr-admin")).thenReturn(Optional.empty());
         when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
-                987L, OrganizationContext.TUP_ORGANIZATION_ID, "usr-admin")).thenReturn(Optional.empty());
+                987L, TestOrganizations.ORGANIZATION_ID, "usr-admin")).thenReturn(Optional.empty());
 
         // WHEN
         Optional<ReportConfigDto> foreign = lookup.findOwnedConfig(TEMPLATE_ID, "usr-admin");
@@ -148,7 +149,7 @@ class StoredReportTemplateLookupTest {
     void findOwnedConfig_unreadableStoredDefinition_throwsUnprocessable() throws IOException {
         // GIVEN
         when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
-                TEMPLATE_ID, OrganizationContext.TUP_ORGANIZATION_ID, OWNER))
+                TEMPLATE_ID, TestOrganizations.ORGANIZATION_ID, OWNER))
                 .thenReturn(Optional.of(stored("{\"metrics\": [\"RETIRED_METRIC\"]}")));
 
         // WHEN

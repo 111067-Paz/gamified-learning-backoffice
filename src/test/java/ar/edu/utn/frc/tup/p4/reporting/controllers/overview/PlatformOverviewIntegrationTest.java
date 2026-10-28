@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.overview;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import org.junit.jupiter.api.BeforeEach;
@@ -181,16 +182,16 @@ class PlatformOverviewIntegrationTest {
         return builder
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", "8b663d72-cdc7-5e9e-b402-5bac56bcc24a")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", role);
     }
 
     private void insertSummary(final String courseId, final String studentId, final String riskLevel,
                                final String lastActivityAgo, final int passed, final int failed) {
         jdbcTemplate.update(
-                "INSERT INTO reporting.student_activity_summary (course_id, student_id, last_activity_at, "
+                "INSERT INTO reporting.student_activity_summary (organization_id, course_id, student_id, last_activity_at, "
                         + "attempts, challenges_passed, challenges_failed, risk_level) "
-                        + "VALUES (?, ?, now() - CAST(? AS interval), ?, ?, ?, ?)",
+                        + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, now() - CAST(? AS interval), ?, ?, ?, ?)",
                 courseId, studentId, lastActivityAgo, passed + failed, passed, failed, riskLevel);
     }
 
@@ -198,8 +199,8 @@ class PlatformOverviewIntegrationTest {
         final UUID id = UUID.randomUUID();
         final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         jdbcTemplate.update(
-                "INSERT INTO reporting.alert_threshold (id, indicator, course_id, min_value, max_value, enabled, "
-                        + "created_at, updated_at) VALUES (?, ?, ?, ?, ?, true, ?, ?)",
+                "INSERT INTO reporting.alert_threshold (organization_id, id, indicator, course_id, min_value, max_value, enabled, "
+                        + "created_at, updated_at) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, ?, true, ?, ?)",
                 id, indicator, courseId, BigDecimal.ZERO, BigDecimal.TEN, now, now);
         return id;
     }
@@ -207,8 +208,8 @@ class PlatformOverviewIntegrationTest {
     private void insertAlert(final UUID thresholdId, final String indicator, final String courseId,
                              final String status) {
         jdbcTemplate.update(
-                "INSERT INTO reporting.alert (id, threshold_id, indicator, course_id, current_value, status) "
-                        + "VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO reporting.alert (organization_id, id, threshold_id, indicator, course_id, current_value, status) "
+                        + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, ?, ?)",
                 UUID.randomUUID(), thresholdId, indicator, courseId, BigDecimal.valueOf(50), status);
     }
 }

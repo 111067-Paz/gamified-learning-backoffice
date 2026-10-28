@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
@@ -103,9 +104,9 @@ class ReportExportRlsIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
         jdbcTemplate.update("DELETE FROM reporting.course_organization");
-        registerCourse(COURSE_A, OrganizationContext.TUP_ORGANIZATION_ID);
+        registerCourse(COURSE_A, TestOrganizations.ORGANIZATION_ID);
         registerCourse(COURSE_B, ORGANIZATION_B);
-        insertStudent(COURSE_A, "student-a1", OrganizationContext.TUP_ORGANIZATION_ID);
+        insertStudent(COURSE_A, "student-a1", TestOrganizations.ORGANIZATION_ID);
         insertStudent(COURSE_B, "student-b1", ORGANIZATION_B);
         when(nameResolver.studentNames(anyCollection()))
                 .thenReturn(Map.of("student-a1", "Ana Alfa", "student-b1", "Beto Beta"));
@@ -131,7 +132,7 @@ class ReportExportRlsIntegrationTest {
                 .header("X-User-Id", userId)
                 .header("X-User-Roles", roles)
                 .header(OrganizationContext.ORGANIZATION_HEADER,
-                        OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                        TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private static MockHttpServletRequestBuilder asOrganization(MockHttpServletRequestBuilder request,
@@ -181,9 +182,9 @@ class ReportExportRlsIntegrationTest {
     private UUID insertCompletedJob(String requesterId, String courseId, OffsetDateTime expiresAt) {
         UUID id = UUID.randomUUID();
         OffsetDateTime createdAt = expiresAt.minusHours(24);
-        jdbcTemplate.update("INSERT INTO reporting.export_job (id, requester_id, requester_role, course_id, "
+        jdbcTemplate.update("INSERT INTO reporting.export_job (organization_id, id, requester_id, requester_role, course_id, "
                 + "export_type, format, status, file_content, file_name, download_url, expires_at, created_at, "
-                + "completed_at) VALUES (?, ?, 'PROFESSOR', ?, 'COHORT_SUMMARY', 'CSV', 'COMPLETED', ?, "
+                + "completed_at) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 'PROFESSOR', ?, 'COHORT_SUMMARY', 'CSV', 'COMPLETED', ?, "
                 + "'export.csv', ?, ?, ?, ?)",
                 id, requesterId, courseId, "student_id\nstudent-a1\n".getBytes(StandardCharsets.UTF_8),
                 EXPORTS_PATH + "/" + id + "/download", Timestamp.from(expiresAt.toInstant()),
@@ -228,7 +229,7 @@ class ReportExportRlsIntegrationTest {
     void requestExport_professorOfTheCourse_returns202AndGeneratesOnlyThatCourse() throws Exception {
         // GIVEN
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
         String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"" + COURSE_A + "\"}";
 
         // WHEN
@@ -357,7 +358,7 @@ class ReportExportRlsIntegrationTest {
     void requestExport_pdfStudentsAtRisk_persistsAndCompletes() throws Exception {
         // GIVEN
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
         String body = "{\"export_type\":\"STUDENTS_AT_RISK\",\"format\":\"PDF\",\"course_id\":\"" + COURSE_A + "\"}";
 
         // WHEN

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProjectionCheckpoint;
@@ -120,6 +121,7 @@ class ReadModelProjectorReprocessingTest {
     private static IngestedEvent buildEvent(
             UUID id, String eventType, OffsetDateTime receivedAt) {
         IngestedEvent event = new IngestedEvent();
+        event.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         event.setId(id);
         event.setEventId(id.toString());
         event.setEventType(eventType);

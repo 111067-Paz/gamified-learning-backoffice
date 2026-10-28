@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,7 @@ class IngestedEventRepositoryTest {
 
     private IngestedEvent event(String eventId, String sourceTeam, String topic, int minutesAfterBase) {
         IngestedEvent ingestedEvent = new IngestedEvent();
+        ingestedEvent.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         ingestedEvent.setEventId(eventId);
         ingestedEvent.setSourceTeam(sourceTeam);
         ingestedEvent.setTopic(topic);

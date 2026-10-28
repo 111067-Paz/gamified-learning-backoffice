@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -43,6 +43,7 @@ class ReportTemplateRepositoryTest {
 
     private static ReportTemplate template(String ownerId, String name, boolean favorite) {
         ReportTemplate template = new ReportTemplate();
+        template.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         template.setOwnerId(ownerId);
         template.setName(name);
         template.setCourseId("C-1");
@@ -138,7 +139,7 @@ class ReportTemplateRepositoryTest {
 
         // WHEN
         List<ReportTemplate> templates = repository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(
-                OrganizationContext.TUP_ORGANIZATION_ID, "owner-1");
+                TestOrganizations.ORGANIZATION_ID, "owner-1");
 
         // THEN
         assertEquals(List.of("Media", "Alfa", "Zeta"), templates.stream().map(ReportTemplate::getName).toList());
@@ -152,7 +153,7 @@ class ReportTemplateRepositoryTest {
 
         // WHEN
         Optional<ReportTemplate> found = repository.findByIdAndOrganizationIdAndOwnerId(
-                saved.getId(), OrganizationContext.TUP_ORGANIZATION_ID, "owner-1");
+                saved.getId(), TestOrganizations.ORGANIZATION_ID, "owner-1");
 
         // THEN
         assertTrue(found.isPresent());
@@ -166,7 +167,7 @@ class ReportTemplateRepositoryTest {
 
         // WHEN
         Optional<ReportTemplate> found = repository.findByIdAndOrganizationIdAndOwnerId(
-                saved.getId(), OrganizationContext.TUP_ORGANIZATION_ID, "owner-2");
+                saved.getId(), TestOrganizations.ORGANIZATION_ID, "owner-2");
 
         // THEN
         assertTrue(found.isEmpty());

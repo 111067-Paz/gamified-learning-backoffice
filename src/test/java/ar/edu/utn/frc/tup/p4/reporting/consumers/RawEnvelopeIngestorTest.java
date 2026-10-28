@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
@@ -76,7 +76,7 @@ class RawEnvelopeIngestorTest {
     void setUp() {
         meterRegistry = new SimpleMeterRegistry();
         lenient().when(organizationResolver.resolve(any(), any()))
-                .thenReturn(OrganizationContext.TUP_ORGANIZATION_ID);
+                .thenReturn(TestOrganizations.ORGANIZATION_ID);
         lenient().when(courseOrganizationGuard.matchesKnownCourse(any(), any(UUID.class))).thenReturn(true);
         ingestor = new RawEnvelopeIngestor(
                 OBJECT_MAPPER, organizationResolver, courseOrganizationGuard, processedEventRegistry,
@@ -97,7 +97,7 @@ class RawEnvelopeIngestorTest {
         ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME);
 
         // THEN
-        verify(processedEventRegistry).shouldProcess(OrganizationContext.TUP_ORGANIZATION_ID,
+        verify(processedEventRegistry).shouldProcess(TestOrganizations.ORGANIZATION_ID,
                 EVENT_ID, "BALANCE_CHANGED", TOPIC, CONSUMER_NAME);
         verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
@@ -163,7 +163,7 @@ class RawEnvelopeIngestorTest {
         ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, Set.of("BALANCE_CHANGED", "OTHER"));
 
         // THEN
-        verify(processedEventRegistry).shouldProcess(OrganizationContext.TUP_ORGANIZATION_ID,
+        verify(processedEventRegistry).shouldProcess(TestOrganizations.ORGANIZATION_ID,
                 EVENT_ID, "BALANCE_CHANGED", TOPIC, CONSUMER_NAME);
         verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
     }

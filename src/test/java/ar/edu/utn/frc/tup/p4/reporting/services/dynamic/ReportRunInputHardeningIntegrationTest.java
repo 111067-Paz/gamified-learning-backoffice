@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
@@ -114,7 +115,7 @@ class ReportRunInputHardeningIntegrationTest {
             insertAttempt("hard-cap-" + i, COURSE_CAP, "cap-1");
         }
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -316,18 +317,18 @@ class ReportRunInputHardeningIntegrationTest {
                 .header("X-User-Id", userId)
                 .header("X-User-Roles", roles)
                 .header(OrganizationContext.ORGANIZATION_HEADER,
-                        OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                        TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private void registerCourse(String courseId) {
         jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
                         + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING",
-                courseId, OrganizationContext.TUP_ORGANIZATION_ID);
+                courseId, TestOrganizations.ORGANIZATION_ID);
     }
 
     private void insertStudent(String courseId, String studentId) {
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
-                        + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, 0, 0, 0, 'GREEN')",
+                        + "(organization_id, course_id, student_id, attempts, passed, failed, risk_level) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 0, 0, 0, 'GREEN')",
                 courseId, studentId);
     }
 
@@ -340,6 +341,6 @@ class ReportRunInputHardeningIntegrationTest {
                         + "(organization_id, event_id, source_team, topic, event_type, producer, occurred_at, payload) "
                         + "VALUES (?, ?, 'T03', 'challenges.events', 'CHALLENGE_COMPLETED', 'challenges-service', "
                         + "?::timestamptz, ?::jsonb) ON CONFLICT (organization_id, topic, event_id) DO NOTHING",
-                OrganizationContext.TUP_ORGANIZATION_ID, eventId, INSIDE_PERIOD, payload);
+                TestOrganizations.ORGANIZATION_ID, eventId, INSIDE_PERIOD, payload);
     }
 }

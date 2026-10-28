@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
@@ -70,7 +71,7 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
     private static final String PANEL_PATH = "/api/backoffice/reports/courses/{courseId}/teacher";
     private static final String TOKEN_URL = "/api/users/public/auth/token";
     private static final String CONFIG_URL = "/api/course/course-cohorts/" + COHORT + "/configuration"
-            + "?organization_id=" + OrganizationContext.TUP_ORGANIZATION_ID;
+            + "?organization_id=" + TestOrganizations.ORGANIZATION_ID;
     private static final String COHORT_SCOPE = "course.parameters.read";
     private static final String T02_AUDIENCE = "course-service";
     private static final String SERVICE_TOKEN = "it-service-token";
@@ -182,7 +183,7 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
     @DisplayName("A PROFESSOR who belongs to the cohort gets the cohort lives through the RLS transaction, like any other role")
     void getTeacherPanel_professorOfTheCohort_returnsCohortLivesUnderRls() throws Exception {
         // GIVEN the professor is a member and T02 answers a valid PAR-12
-        when(teacherMembershipPort.isMember(COHORT, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+        when(teacherMembershipPort.isMember(COHORT, PROFESSOR, TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
         stubCohortConfiguration("{\"parameters\":{\"PAR-12\":{\"mode\":\"OVERRIDDEN\","
                 + "\"value\":{\"initial_lives\":4,\"max_lives\":6}}}}");
 
@@ -304,7 +305,7 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
     @DisplayName("A PROFESSOR outside the cohort gets 403 and T02 is never asked, not even for a token")
     void getTeacherPanel_professorNotInTheCohort_returns403WithoutCallingT02() throws Exception {
         // GIVEN the membership port answering false (fail-closed)
-        when(teacherMembershipPort.isMember(COHORT, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(false);
+        when(teacherMembershipPort.isMember(COHORT, PROFESSOR, TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(false);
 
         // WHEN / THEN
         mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COHORT))
@@ -334,12 +335,12 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
     private void insertStudent(String courseId, String studentId) {
         jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
                         + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING",
-                courseId, OrganizationContext.TUP_ORGANIZATION_ID);
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
+                courseId, TestOrganizations.ORGANIZATION_ID);
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?)",
                 courseId, studentId);
-        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (course_id, student_id, attempts, "
+        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (organization_id, course_id, student_id, attempts, "
                         + "passed, failed, challenges_passed, challenges_failed, risk_level) "
-                        + "VALUES (?, ?, 10, 8, 2, 8, 2, 'GREEN')",
+                        + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 10, 8, 2, 8, 2, 'GREEN')",
                 courseId, studentId);
     }
 
@@ -348,6 +349,6 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
                 .header("X-User-Roles", roles)
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
     }
 }

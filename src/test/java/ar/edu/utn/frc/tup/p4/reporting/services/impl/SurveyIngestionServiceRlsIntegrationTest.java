@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
@@ -83,7 +84,8 @@ class SurveyIngestionServiceRlsIntegrationTest {
     @DisplayName("record executes native upsert with SpEL under non-superuser role and persists answer")
     void record_nonSuperuser_persistsAnswerUnderRls() {
         // GIVEN: answer to ingest for a course under RLS
-        SurveyAnswered answer = new SurveyAnswered(COURSE, SurveyDimension.COURSE, 5, false);
+        SurveyAnswered answer = new SurveyAnswered(COURSE, SurveyDimension.COURSE, 5, false)
+                .withOrganizationId(TestOrganizations.ORGANIZATION_ID);
 
         // WHEN: recorded inside a transaction switched to non-superuser role
         writeTransaction.executeWithoutResult(status -> {

@@ -100,8 +100,8 @@ class AlertDurationAndNotificationMigrationIntegrationTest {
         // GIVEN
         UUID thresholdId = UUID.randomUUID();
         String sql = "INSERT INTO reporting.alert_threshold "
-                + "(id, indicator, course_id, min_value, max_value, enabled, duration_minutes) "
-                + "VALUES (?, 'FAILURE_RATE', 'COH-1', 10.00, 50.00, true, ?)";
+                + "(organization_id, id, indicator, course_id, min_value, max_value, enabled, duration_minutes) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', ?, 'FAILURE_RATE', 'COH-1', 10.00, 50.00, true, ?)";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
@@ -120,8 +120,8 @@ class AlertDurationAndNotificationMigrationIntegrationTest {
         // GIVEN
         UUID thresholdId = UUID.randomUUID();
         String sql = "INSERT INTO reporting.alert_threshold "
-                + "(id, indicator, course_id, min_value, max_value, enabled, duration_minutes) "
-                + "VALUES (?, 'FAILURE_RATE', 'COH-2', 10.00, 50.00, true, ?)";
+                + "(organization_id, id, indicator, course_id, min_value, max_value, enabled, duration_minutes) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', ?, 'FAILURE_RATE', 'COH-2', 10.00, 50.00, true, ?)";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
@@ -141,11 +141,11 @@ class AlertDurationAndNotificationMigrationIntegrationTest {
         UUID thresholdId = UUID.randomUUID();
         UUID alertId = UUID.randomUUID();
         String insertThreshold = "INSERT INTO reporting.alert_threshold "
-                + "(id, indicator, course_id, min_value, max_value, enabled, duration_minutes) "
-                + "VALUES (?, 'FAILURE_RATE', 'COH-3', 10.00, 50.00, true, ?)";
+                + "(organization_id, id, indicator, course_id, min_value, max_value, enabled, duration_minutes) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', ?, 'FAILURE_RATE', 'COH-3', 10.00, 50.00, true, ?)";
         String insertAlert = "INSERT INTO reporting.alert "
-                + "(id, threshold_id, indicator, course_id, current_value, status, duration_minutes, notified_at, notified_by) "
-                + "VALUES (?, ?, 'FAILURE_RATE', 'COH-3', 60.00, 'ACTIVE', ?, NOW(), ?)";
+                + "(organization_id, id, threshold_id, indicator, course_id, current_value, status, duration_minutes, notified_at, notified_by) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 'FAILURE_RATE', 'COH-3', 60.00, 'ACTIVE', ?, NOW(), ?)";
 
         // WHEN
         int thresholdRows;

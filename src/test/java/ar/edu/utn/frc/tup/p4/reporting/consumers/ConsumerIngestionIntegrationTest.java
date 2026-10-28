@@ -1,9 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -129,7 +129,10 @@ class ConsumerIngestionIntegrationTest {
         counterRepository.deleteAll();
         jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
                         + "VALUES ('c-1', ?) ON CONFLICT (course_id) DO NOTHING",
-                OrganizationContext.TUP_ORGANIZATION_ID);
+                TestOrganizations.ORGANIZATION_ID);
+        jdbcTemplate.update("INSERT INTO reporting.organization_status (organization_id, status, event_timestamp) "
+                + "VALUES (?, 'ACTIVE', now()) ON CONFLICT (organization_id) DO NOTHING",
+                TestOrganizations.ORGANIZATION_ID);
     }
 
     @Test
@@ -239,6 +242,7 @@ class ConsumerIngestionIntegrationTest {
                 + "\"event_version\":1,"
                 + "\"timestamp\":\"2026-10-04T15:00:00Z\","
                 + "\"producer\":\"" + producer + "\","
+                + "\"organization_id\":\"" + TestOrganizations.ORGANIZATION_ID_VALUE + "\","
                 + "\"payload\":" + payloadJson
                 + "}";
     }

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
@@ -65,7 +66,7 @@ class ReportTemplateEndpointsIntegrationTest {
 
     private static final String PROFESSOR_TWO = "4e635978-2beb-50da-afd7-f78735ed68b7";
 
-    private static final UUID ORGANIZATION_ID = OrganizationContext.TUP_ORGANIZATION_ID;
+    private static final UUID ORGANIZATION_ID = TestOrganizations.ORGANIZATION_ID;
 
     @Autowired
     private WebApplicationContext webApplicationContext;

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
@@ -97,7 +98,7 @@ class ReportRunRlsIntegrationTest {
     private static final String COURSE_B = "CURS-B";
     private static final String PROFESSOR = "b64b8c0b-0ada-53ca-a8cf-066b388eb403";
     private static final String ADMIN = "c0c5941e-b886-5f54-944d-cad965f6909f";
-    private static final UUID ORGANIZATION_A = OrganizationContext.TUP_ORGANIZATION_ID;
+    private static final UUID ORGANIZATION_A = TestOrganizations.ORGANIZATION_ID;
     private static final UUID ORGANIZATION_B = UUID.fromString("00000000-0000-4000-8000-000000000002");
     private static final LocalDate FROM = LocalDate.of(2026, 9, 1);
     private static final LocalDate TO = LocalDate.of(2026, 9, 30);

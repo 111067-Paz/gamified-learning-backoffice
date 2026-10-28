@@ -36,7 +36,7 @@ class AlertNotifyWritePermissionTest {
 
     private static final UUID USER = UUID.fromString("839ebd60-e192-525e-bbe0-246d3034e8c2");
 
-    private static final UUID ORGANIZATION = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    private static final UUID ORGANIZATION = UUID.fromString("11111111-1111-4111-8111-111111111111");
 
     private static RequirePermission ruleOf(Class<?> controller, String method, Class<?>... parameters)
             throws NoSuchMethodException {

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
@@ -102,7 +103,7 @@ class GlobalParameterServiceIntegrationTest {
     void setOrganizationContext() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
@@ -242,7 +243,7 @@ class GlobalParameterServiceIntegrationTest {
         assertThat(result.getValue()).isEqualTo(5);
 
         OrganizationParameter override = organizationParameterRepository
-                .findByOrganizationIdAndParamKey(OrganizationContext.TUP_ORGANIZATION_ID, "PAR-13").orElseThrow();
+                .findByOrganizationIdAndParamKey(TestOrganizations.ORGANIZATION_ID, "PAR-13").orElseThrow();
         assertThat(override.getVersion()).isEqualTo(result.getVersion());
         assertThat(override.getUpdatedBy()).isEqualTo("usr-admin-8831");
         assertThat(override.getUpdatedAt()).isNotNull();

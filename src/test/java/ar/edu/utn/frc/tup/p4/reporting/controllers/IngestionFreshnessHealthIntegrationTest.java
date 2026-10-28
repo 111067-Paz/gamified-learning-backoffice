@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import java.sql.Timestamp;
@@ -277,7 +278,7 @@ class IngestionFreshnessHealthIntegrationTest {
         return request
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", ADMIN_ID)
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", role);
     }
 
@@ -306,7 +307,7 @@ class IngestionFreshnessHealthIntegrationTest {
                             + " producer, occurred_at, received_at, payload, organization_id)"
                             + " VALUES (?, ?, ?, 'TEST_EVENT', 'it', now(), ?, '{}'::jsonb, ?)",
                     sourceTeam + "-" + minutesAgo + "-" + index, sourceTeam, "tests." + sourceTeam,
-                    minutesAgo(minutesAgo), OrganizationContext.TUP_ORGANIZATION_ID);
+                    minutesAgo(minutesAgo), TestOrganizations.ORGANIZATION_ID);
         }
     }
 }

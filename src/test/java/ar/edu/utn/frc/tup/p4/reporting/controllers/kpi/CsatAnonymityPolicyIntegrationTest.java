@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
@@ -73,14 +74,14 @@ class CsatAnonymityPolicyIntegrationTest {
                         .getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role)
                 .header(OrganizationContext.ORGANIZATION_HEADER,
-                        OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                        TestOrganizations.ORGANIZATION_ID.toString())
                 .accept(MediaType.APPLICATION_JSON);
     }
 
     private void registerCourse(final String courseId) {
         final CourseOrganization course = new CourseOrganization();
         course.setCourseId(courseId);
-        course.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+        course.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         courseOrganizationRepository.save(course);
     }
 
@@ -89,7 +90,7 @@ class CsatAnonymityPolicyIntegrationTest {
                             final int abstentions, final boolean closed) {
         final SurveySummary survey = new SurveySummary(
                 courseId,
-                SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID,
+                SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID,
                 oneStar,
                 twoStars,
                 threeStars,

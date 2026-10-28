@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
@@ -200,7 +200,7 @@ class AlertMetricCalculatorImplTest {
         // GIVEN
         when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID, 0, 0, 0, 8, 12, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, 8, 12, 0, true);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 
@@ -218,7 +218,7 @@ class AlertMetricCalculatorImplTest {
         // GIVEN
         when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID, 0, 0, 0, 1, 2, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, 1, 2, 0, true);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 
@@ -235,7 +235,7 @@ class AlertMetricCalculatorImplTest {
         // GIVEN
         when(minimumSampleProvider.getMinimumSample()).thenReturn(5);
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID, 5, 5, 0, 0, 10, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 5, 5, 0, 0, 10, 0, true);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 
@@ -267,7 +267,7 @@ class AlertMetricCalculatorImplTest {
     void computeMetric_withExplicitMinimumSample_computesCorrectly() {
         // GIVEN
         final SurveySummary summary = new SurveySummary(
-                COURSE_ID, SurveyDimension.COURSE, OrganizationContext.TUP_ORGANIZATION_ID, 2, 1, 0, 3, 4, 0, true);
+                COURSE_ID, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 2, 1, 0, 3, 4, 0, true);
         when(surveySummaryRepository.findByCourseIdAndDimension(COURSE_ID, SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary));
 

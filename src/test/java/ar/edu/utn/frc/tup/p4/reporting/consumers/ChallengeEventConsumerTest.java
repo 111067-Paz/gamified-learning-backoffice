@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.exceptions.DeadLetterPublishException;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
@@ -110,7 +110,7 @@ class ChallengeEventConsumerTest {
     @BeforeEach
     void setUp() {
         lenient().when(organizationResolver.resolve(any(), any()))
-                .thenReturn(OrganizationContext.TUP_ORGANIZATION_ID);
+                .thenReturn(TestOrganizations.ORGANIZATION_ID);
         lenient().when(courseOrganizationGuard.matchesKnownCourse(any(), any(UUID.class))).thenReturn(true);
         challengeEventConsumer = consumerWithT05(true);
     }
@@ -207,7 +207,7 @@ class ChallengeEventConsumerTest {
         challengeEventConsumer.onChallengeEvent(record("alu-1", ABORTED_ENVELOPE));
 
         // THEN
-        verify(processedEventRegistry).shouldProcess(OrganizationContext.TUP_ORGANIZATION_ID,
+        verify(processedEventRegistry).shouldProcess(TestOrganizations.ORGANIZATION_ID,
                 "4b1e2c3d-0006-4a5b-8c6d-000000000006", "CHALLENGE_ABORTED", TOPIC, CONSUMER_NAME);
         verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
@@ -271,7 +271,7 @@ class ChallengeEventConsumerTest {
 
         // THEN
         verify(processedEventRegistry)
-                .shouldProcess(OrganizationContext.TUP_ORGANIZATION_ID,
+                .shouldProcess(TestOrganizations.ORGANIZATION_ID,
                         "18c9d0e1-f2a3-4456-78bc-901234567890", "CHALLENGE_COMPLETED", TOPIC, CONSUMER_NAME);
     }
 

@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
@@ -15,6 +15,7 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -72,14 +73,14 @@ class SurveyIngestionServiceImplTest {
     @DisplayName("record when valid star answer invokes atomic upsert on repository")
     void record_whenValidStarAnswer_invokesUpsertAnswer() {
         // GIVEN
-        SurveyAnswered answered = new SurveyAnswered("COH-1", SurveyDimension.COURSE, 5, false);
+        SurveyAnswered answered = new SurveyAnswered("COH-1", SurveyDimension.COURSE, 5, false).withOrganizationId(TestOrganizations.ORGANIZATION_ID);
 
         // WHEN
         ingestionService.record(answered);
 
         // THEN
         InOrder inOrder = inOrder(tenantContext, repository);
-        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
+        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
         inOrder.verify(repository).upsertAnswer(answered);
     }
 
@@ -87,22 +88,33 @@ class SurveyIngestionServiceImplTest {
     @DisplayName("record when abstention answer invokes atomic upsert on repository")
     void record_whenAbstentionAnswer_invokesUpsertAnswer() {
         // GIVEN
-        SurveyAnswered answered = new SurveyAnswered("COH-2", SurveyDimension.CONTENT, 0, true);
+        SurveyAnswered answered = new SurveyAnswered("COH-2", SurveyDimension.CONTENT, 0, true).withOrganizationId(TestOrganizations.ORGANIZATION_ID);
 
         // WHEN
         ingestionService.record(answered);
 
         // THEN
         InOrder inOrder = inOrder(tenantContext, repository);
-        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
+        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
         inOrder.verify(repository).upsertAnswer(answered);
+    }
+
+    @Test
+    @DisplayName("record rejects an answer without organization instead of assigning one")
+    void record_whenAnswerHasNoOrganization_isRejected() {
+        // GIVEN
+        SurveyAnswered answered = new SurveyAnswered("COH-4", SurveyDimension.COURSE, 5, false);
+
+        // WHEN / THEN
+        assertThrows(IllegalArgumentException.class, () -> ingestionService.record(answered));
+        verifyNoInteractions(repository);
     }
 
     @Test
     @DisplayName("record when survey is closed returns 0 affected rows and completes normally")
     void record_whenSurveyIsClosed_completesNormally() {
         // GIVEN
-        SurveyAnswered answered = new SurveyAnswered("COH-3", SurveyDimension.COURSE, 4, false);
+        SurveyAnswered answered = new SurveyAnswered("COH-3", SurveyDimension.COURSE, 4, false).withOrganizationId(TestOrganizations.ORGANIZATION_ID);
         when(repository.upsertAnswer(answered)).thenReturn(0);
 
         // WHEN
@@ -110,7 +122,7 @@ class SurveyIngestionServiceImplTest {
 
         // THEN
         InOrder inOrder = inOrder(tenantContext, repository);
-        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
+        inOrder.verify(tenantContext).apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
         inOrder.verify(repository).upsertAnswer(answered);
     }
 }

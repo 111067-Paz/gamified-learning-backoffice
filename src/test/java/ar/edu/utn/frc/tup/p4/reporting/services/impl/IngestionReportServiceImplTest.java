@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
@@ -95,9 +96,9 @@ class IngestionReportServiceImplTest {
         // GIVEN
         setOrganizationContext();
         when(ingestedEventRepository.findByOrganizationIdOrderByReceivedAtDesc(
-                OrganizationContext.TUP_ORGANIZATION_ID, PageRequest.of(0, 50))).thenReturn(List.of());
+                TestOrganizations.ORGANIZATION_ID, PageRequest.of(0, 50))).thenReturn(List.of());
         when(ingestedEventRepository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
-                OrganizationContext.TUP_ORGANIZATION_ID, "T03", PageRequest.of(0, 50))).thenReturn(List.of());
+                TestOrganizations.ORGANIZATION_ID, "T03", PageRequest.of(0, 50))).thenReturn(List.of());
 
         // WHEN
         service.findLatestEvents(null, 50);
@@ -105,16 +106,16 @@ class IngestionReportServiceImplTest {
 
         // THEN
         verify(ingestedEventRepository).findByOrganizationIdOrderByReceivedAtDesc(
-                OrganizationContext.TUP_ORGANIZATION_ID, PageRequest.of(0, 50));
+                TestOrganizations.ORGANIZATION_ID, PageRequest.of(0, 50));
         verify(ingestedEventRepository).findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
-                OrganizationContext.TUP_ORGANIZATION_ID, "T03", PageRequest.of(0, 50));
+                TestOrganizations.ORGANIZATION_ID, "T03", PageRequest.of(0, 50));
         verify(ingestedEventRepository, never()).findAllByOrderByReceivedAtDesc(any());
         verify(ingestedEventRepository, never()).findBySourceTeamOrderByReceivedAtDesc(anyString(), any());
     }
 
     private static void setOrganizationContext() {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 

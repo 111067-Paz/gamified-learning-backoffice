@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
@@ -63,9 +64,6 @@ class ExportCsvSanitizationTest {
     private ExportNameResolver nameResolver;
 
     @Mock
-    private GlobalParameterHistoryRepository parameterHistoryRepository;
-
-    @Mock
     private ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository organizationHistoryRepository;
 
     private ReportDatasetFormatter formatter;
@@ -76,7 +74,7 @@ class ExportCsvSanitizationTest {
     void setUp() {
         ReportEngineProperties engineProperties = new ReportEngineProperties();
         formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver,
-                new ParameterAuditRows(parameterHistoryRepository, organizationHistoryRepository, nameResolver, engineProperties, new ObjectMapper()));
+                new ParameterAuditRows(organizationHistoryRepository, nameResolver, engineProperties, new ObjectMapper()));
     }
 
     @Test
@@ -96,7 +94,7 @@ class ExportCsvSanitizationTest {
 
         // WHEN
         byte[] bytes = generator.generateCsvBytes(formatter.getHeaders(ExportType.COHORT_SUMMARY),
-                formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT));
+                formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID));
         String csv = new String(bytes, StandardCharsets.UTF_8);
 
         // THEN

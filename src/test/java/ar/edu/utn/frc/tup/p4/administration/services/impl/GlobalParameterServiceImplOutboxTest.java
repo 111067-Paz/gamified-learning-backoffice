@@ -84,7 +84,7 @@ class GlobalParameterServiceImplOutboxTest {
 
     private GlobalParameter sampleParameter;
 
-    private static final UUID ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    private static final UUID ORGANIZATION_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
 
     @BeforeEach
     void setUp() {

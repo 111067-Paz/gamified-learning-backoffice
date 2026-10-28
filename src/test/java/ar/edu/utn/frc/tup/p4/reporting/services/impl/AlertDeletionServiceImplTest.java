@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
@@ -43,7 +44,7 @@ class AlertDeletionServiceImplTest {
     void setUp() {
         final MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
@@ -69,19 +70,19 @@ class AlertDeletionServiceImplTest {
         assertEquals(BackofficeErrorCode.BACKOFFICE_ALERT_NOT_FOUND, error.getErrorCode());
         assertEquals(String.valueOf(id), error.getParams().get("alert_id"));
         verify(scope).resolve(null);
-        verify(repository).markDeleted(eq(id), eq(OrganizationContext.TUP_ORGANIZATION_ID), any(OffsetDateTime.class));
+        verify(repository).markDeleted(eq(id), eq(TestOrganizations.ORGANIZATION_ID), any(OffsetDateTime.class));
     }
 
     @Test
     void deleteAlert_existingAlert_marksDeletedWithoutPhysicalRemoval() {
         // GIVEN
         final UUID id = UUID.randomUUID();
-        when(repository.markDeleted(eq(id), eq(OrganizationContext.TUP_ORGANIZATION_ID), any(OffsetDateTime.class))).thenReturn(1);
+        when(repository.markDeleted(eq(id), eq(TestOrganizations.ORGANIZATION_ID), any(OffsetDateTime.class))).thenReturn(1);
         // WHEN
         service.deleteAlert(id);
         // THEN
         verify(scope).resolve(null);
-        verify(repository).markDeleted(eq(id), eq(OrganizationContext.TUP_ORGANIZATION_ID), any(OffsetDateTime.class));
+        verify(repository).markDeleted(eq(id), eq(TestOrganizations.ORGANIZATION_ID), any(OffsetDateTime.class));
         verify(repository, never()).deleteById(any());
     }
 

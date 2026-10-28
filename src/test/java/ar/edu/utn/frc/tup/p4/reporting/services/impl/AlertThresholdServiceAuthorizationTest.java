@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
 import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
@@ -64,7 +65,7 @@ class AlertThresholdServiceAuthorizationTest {
 
     private static final String COURSE = "CURS-AUTH";
 
-    private static final UUID ORGANIZATION_ID = OrganizationContext.TUP_ORGANIZATION_ID;
+    private static final UUID ORGANIZATION_ID = TestOrganizations.ORGANIZATION_ID;
 
     /** Message of every denial of ReportScopeResolverImpl; it never says why. */
     private static final String DENIED_MESSAGE = "The report is not available for this course";

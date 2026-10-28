@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.configs.security;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.authz.PermissionSnapshot;
@@ -76,7 +77,7 @@ abstract class AbstractAuthorizationModeIntegrationTest {
             Set<String> permissions = STUDENT_WITH_PERMISSIONS.equals(userId)
                     ? Set.of(BackofficePermissions.AUDIT_READ, BackofficePermissions.PARAMETERS_READ)
                     : Set.of();
-            return new PermissionSnapshot(userId, OrganizationContext.TUP_ORGANIZATION_ID, 1L, permissions);
+            return new PermissionSnapshot(userId, TestOrganizations.ORGANIZATION_ID, 1L, permissions);
         }
     }
 
@@ -148,6 +149,6 @@ abstract class AbstractAuthorizationModeIntegrationTest {
                 .header("X-User-Id", userId.toString())
                 .header("X-User-Roles", role)
                 .header(OrganizationContext.ORGANIZATION_HEADER,
-                        OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                        TestOrganizations.ORGANIZATION_ID.toString());
     }
 }

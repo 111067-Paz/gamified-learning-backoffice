@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
@@ -113,7 +114,7 @@ class ReportExportAuditFiltersIntegrationTest {
 
     private void clean() {
         jdbcTemplate.update("DELETE FROM reporting.export_job");
-        jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE reason LIKE ?",
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason LIKE ?",
                 HISTORY_MARKER + "%");
     }
 
@@ -258,7 +259,7 @@ class ReportExportAuditFiltersIntegrationTest {
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {
         return request.header("X-Principal-Type", "user")
                 .header("X-User-Id", ADMIN)
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN");
     }
 
@@ -277,9 +278,9 @@ class ReportExportAuditFiltersIntegrationTest {
     }
 
     private void insertHistory(String key, int version, String reason, String updatedBy, Instant updatedAt) {
-        jdbcTemplate.update("INSERT INTO administration.global_parameter_history "
-                        + "(param_key, value, version, reason, updated_by, updated_at) "
-                        + "VALUES (?, CAST(? AS jsonb), ?, ?, ?, ?)",
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
+                        + "(organization_id, param_key, value, version, reason, updated_by, updated_at) "
+                        + "VALUES ('11111111-1111-4111-8111-111111111111', ?, CAST(? AS jsonb), ?, ?, ?, ?)",
                 key, "7", version, reason, updatedBy,
                 Timestamp.valueOf(LocalDateTime.ofInstant(updatedAt, ZoneOffset.UTC)));
     }

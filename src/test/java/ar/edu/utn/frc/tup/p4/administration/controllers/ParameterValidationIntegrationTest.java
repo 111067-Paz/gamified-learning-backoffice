@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -557,7 +558,7 @@ class ParameterValidationIntegrationTest {
     /** Overrides and their validation are organization operations: the Gateway forwards the organization. */
     private static MockHttpServletRequestBuilder inOrganization(MockHttpServletRequestBuilder builder) {
         return builder.header(OrganizationContext.ORGANIZATION_HEADER,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private static String userIdOf(String role) {

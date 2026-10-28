@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
@@ -8,7 +9,6 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertMetricCalculator;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
@@ -86,7 +86,7 @@ class AlertSystemEvaluatorImplTest {
         lenient().when(courseOrganizationRepository.findById(anyString())).thenAnswer(invocation -> {
             CourseOrganization course = new CourseOrganization();
             course.setCourseId(invocation.getArgument(0));
-            course.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+            course.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
             return Optional.of(course);
         });
         systemEvaluator = new AlertSystemEvaluatorImpl(
@@ -179,7 +179,7 @@ class AlertSystemEvaluatorImplTest {
         assertEquals(2, result.size());
         verify(tenantContext).applySystemScope();
         verify(tenantContext, times(4)).apply(ReportScope.forCourse(
-                COURSE_ID, OrganizationContext.TUP_ORGANIZATION_ID));
+                COURSE_ID, TestOrganizations.ORGANIZATION_ID));
     }
 
     @Test
@@ -388,8 +388,8 @@ class AlertSystemEvaluatorImplTest {
         // THEN
         assertNotNull(result);
         assertEquals(2, result.size());
-        verify(tenantContext, times(2)).apply(ReportScope.forCourse("C-A", OrganizationContext.TUP_ORGANIZATION_ID));
-        verify(tenantContext, times(2)).apply(ReportScope.forCourse("C-B", OrganizationContext.TUP_ORGANIZATION_ID));
+        verify(tenantContext, times(2)).apply(ReportScope.forCourse("C-A", TestOrganizations.ORGANIZATION_ID));
+        verify(tenantContext, times(2)).apply(ReportScope.forCourse("C-B", TestOrganizations.ORGANIZATION_ID));
     }
 
     private static AlertThreshold buildThreshold(final UUID id, final AlertIndicator indicator,
@@ -398,6 +398,7 @@ class AlertSystemEvaluatorImplTest {
                                                  final OffsetDateTime createdAt,
                                                  final OffsetDateTime updatedAt) {
         AlertThreshold threshold = new AlertThreshold();
+        threshold.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         threshold.setId(id);
         threshold.setIndicator(indicator);
         threshold.setCourseId(courseId);

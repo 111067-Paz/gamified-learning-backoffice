@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationSystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
@@ -105,7 +106,7 @@ class SystemSettingServiceIntegrationTest {
     void setOrganizationContext() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
@@ -192,7 +193,7 @@ class SystemSettingServiceIntegrationTest {
 
     private OrganizationSystemSetting overrideOf(String key) {
         return organizationSystemSettingRepository
-                .findByOrganizationIdAndSettingKey(OrganizationContext.TUP_ORGANIZATION_ID, key).orElseThrow();
+                .findByOrganizationIdAndSettingKey(TestOrganizations.ORGANIZATION_ID, key).orElseThrow();
     }
 
     /**

@@ -62,7 +62,7 @@ class T02CohortLivesConfigAdapterTest {
     private static final String SCOPE = "course.parameters.read";
     private static final String COHORT_ID = "11111111-1111-4111-8111-111111111111";
     private static final String CONFIG_URL = "/api/course/course-cohorts/" + COHORT_ID + "/configuration";
-    private static final String ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
+    private static final String ORGANIZATION_ID = "11111111-1111-4111-8111-111111111111";
     private static final String JSON = "application/json";
 
     private WireMockServer gateway;

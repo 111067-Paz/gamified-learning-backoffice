@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
@@ -88,13 +89,13 @@ class TeacherPanelAccessIntegrationTest {
                 .header("X-User-Id", userId)
                 .header("X-User-Roles", roles)
                 .header(OrganizationContext.ORGANIZATION_HEADER,
-                        OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                        TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private static CourseOrganization courseOrganization(String courseId) {
         CourseOrganization courseOrganization = new CourseOrganization();
         courseOrganization.setCourseId(courseId);
-        courseOrganization.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+        courseOrganization.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         return courseOrganization;
     }
 
@@ -106,7 +107,7 @@ class TeacherPanelAccessIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.course_id").value(COURSE));
         // At least once: the report applies it, and so does the lives read when the course has students.
-        verify(tenantContext, atLeastOnce()).apply(ReportScope.forCourse(COURSE, OrganizationContext.TUP_ORGANIZATION_ID));
+        verify(tenantContext, atLeastOnce()).apply(ReportScope.forCourse(COURSE, TestOrganizations.ORGANIZATION_ID));
     }
 
     @Test
@@ -114,12 +115,12 @@ class TeacherPanelAccessIntegrationTest {
     void getTeacherPanel_professorMember_returns200() throws Exception {
         // GIVEN
         when(teacherMembershipPort.isMember(COURSE, PROFESSOR,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
 
         // WHEN / THEN
         mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE))
                 .andExpect(status().isOk());
-        verify(tenantContext, atLeastOnce()).apply(ReportScope.forCourse(COURSE, OrganizationContext.TUP_ORGANIZATION_ID));
+        verify(tenantContext, atLeastOnce()).apply(ReportScope.forCourse(COURSE, TestOrganizations.ORGANIZATION_ID));
     }
 
     @Test

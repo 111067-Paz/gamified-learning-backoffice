@@ -1,11 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
-import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -23,6 +20,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -36,9 +34,6 @@ class ParameterAuditRowsOrganizationScopeTest {
     private static final UUID ORG_B = UUID.fromString("20000000-0000-4000-8000-000000000002");
 
     @Mock
-    private GlobalParameterHistoryRepository globalHistory;
-
-    @Mock
     private OrganizationParameterHistoryRepository organizationHistory;
 
     @Mock
@@ -48,32 +43,26 @@ class ParameterAuditRowsOrganizationScopeTest {
 
     @BeforeEach
     void setUp() {
-        rows = new ParameterAuditRows(globalHistory, organizationHistory, nameResolver,
+        rows = new ParameterAuditRows(organizationHistory, nameResolver,
                 new ReportEngineProperties(), new ObjectMapper());
-        lenient().when(globalHistory.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc())
-                .thenReturn(List.of(legacy("TUP-SECRET", "tup legacy value")));
-        lenient().when(globalHistory.findAll(any(Specification.class), any(Sort.class)))
-                .thenReturn(List.of(legacy("TUP-SECRET", "tup legacy value")));
         lenient().when(organizationHistory.findAll(any(Specification.class), any(Sort.class)))
                 .thenReturn(List.of(own("PAR-01", "b own change")));
     }
 
     @Test
-    @DisplayName("another organization gets its own rows and none of the legacy history of TUP")
-    void otherOrganization_getsOnlyItsOwnRows() {
+    @DisplayName("an organization gets only the rows of its own history")
+    void organization_getsOnlyItsOwnRows() {
         List<List<String>> result = rows.build(AuditHistoryFilter.NONE, ORG_B);
 
         assertEquals(1, result.size());
         assertEquals("PAR-01", result.get(0).get(0));
-        verifyNoInteractions(globalHistory);
     }
 
     @Test
-    @DisplayName("TUP gets its own rows plus the legacy history")
-    void tup_getsOwnRowsAndTheLegacyHistory() {
-        List<List<String>> result = rows.build(AuditHistoryFilter.NONE, OrganizationContext.TUP_ORGANIZATION_ID);
-
-        assertEquals(2, result.size());
+    @DisplayName("an export job without organization is rejected instead of reading any history")
+    void withoutOrganization_isRejected() {
+        assertThrows(NullPointerException.class, () -> rows.build(AuditHistoryFilter.NONE, null));
+        verifyNoInteractions(organizationHistory);
     }
 
     @Test
@@ -86,12 +75,6 @@ class ParameterAuditRowsOrganizationScopeTest {
 
         assertEquals(0, result.size());
         verify(organizationHistory, never()).findAll(any(Specification.class), any(Sort.class));
-        verifyNoInteractions(globalHistory);
-    }
-
-    private static GlobalParameterHistory legacy(String key, String value) {
-        return GlobalParameterHistory.builder().id(UUID.randomUUID()).paramKey(key).value(value).version(1)
-                .reason("legacy").updatedBy("SYSTEM_SEED").updatedAt(LocalDateTime.of(2026, 1, 1, 0, 0)).build();
     }
 
     private static OrganizationParameterHistory own(String key, String value) {

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
@@ -124,7 +125,7 @@ class ReportExportCsvIntegrationTest {
         clean();
         jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
                 + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING", courseId,
-                OrganizationContext.TUP_ORGANIZATION_ID);
+                TestOrganizations.ORGANIZATION_ID);
         insertStudent(redStudent, "RED");
         insertStudent(yellowStudent, "YELLOW");
         insertStudent(greenStudent, "GREEN");
@@ -139,7 +140,7 @@ class ReportExportCsvIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.export_job");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
-        jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE reason LIKE ?",
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason LIKE ?",
                 HISTORY_MARKER + "%");
     }
 
@@ -216,7 +217,7 @@ class ReportExportCsvIntegrationTest {
         // GIVEN a course with no students
         String emptyCourse = UUID.randomUUID().toString();
         jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
-                emptyCourse, OrganizationContext.TUP_ORGANIZATION_ID);
+                emptyCourse, TestOrganizations.ORGANIZATION_ID);
 
         // WHEN it is exported
         MockHttpServletResponse download = exportAndDownload("COHORT_SUMMARY", emptyCourse);
@@ -336,23 +337,23 @@ class ReportExportCsvIntegrationTest {
     }
 
     private void insertStudent(String studentId, String riskLevel) {
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?)",
                 courseId, studentId);
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
-                + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, 4, 3, 1, ?)",
+                + "(organization_id, course_id, student_id, attempts, passed, failed, risk_level) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 4, 3, 1, ?)",
                 courseId, studentId, riskLevel);
     }
 
     private void insertHistory(String key, int version, String jsonValue, String reason, String updatedBy) {
-        jdbcTemplate.update("INSERT INTO administration.global_parameter_history "
-                + "(param_key, value, version, reason, updated_by) VALUES (?, CAST(? AS jsonb), ?, ?, ?)",
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
+                + "(organization_id, param_key, value, version, reason, updated_by) VALUES ('11111111-1111-4111-8111-111111111111', ?, CAST(? AS jsonb), ?, ?, ?)",
                 key, jsonValue, version, reason, updatedBy);
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {
         return request.header("X-Principal-Type", "user")
                 .header("X-User-Id", ADMIN)
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", ADMIN_ROLES);
     }
 

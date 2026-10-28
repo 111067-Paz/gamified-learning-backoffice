@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
@@ -82,15 +83,15 @@ class AlertHistoryIntegrationTest {
         jdbc.update("DELETE FROM reporting.alert_threshold");
         jdbc.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
                 + "VALUES ('scoped-course', ?) ON CONFLICT (course_id) DO NOTHING",
-                OrganizationContext.TUP_ORGANIZATION_ID);
+                TestOrganizations.ORGANIZATION_ID);
         for (int index = 0; index < 13; index++) {
             final UUID threshold = UUID.randomUUID();
-            jdbc.update("INSERT INTO reporting.alert_threshold (id, indicator, course_id, enabled, max_value, created_at) "
-                    + "VALUES (?, 'FAILURE_RATE', ?, true, 30, now())", threshold,
+            jdbc.update("INSERT INTO reporting.alert_threshold (organization_id, id, indicator, course_id, enabled, max_value, created_at) "
+                    + "VALUES ('11111111-1111-4111-8111-111111111111', ?, 'FAILURE_RATE', ?, true, 30, now())", threshold,
                     index == 0 ? null : "threshold-course-" + index);
             jdbc.update("INSERT INTO reporting.alert "
-                    + "(id, threshold_id, indicator, course_id, current_value, status, triggered_at, details) "
-                    + "VALUES (?, ?, 'FAILURE_RATE', ?, 45, ?, now() - (? * interval '1 minute'), ?)",
+                    + "(organization_id, id, threshold_id, indicator, course_id, current_value, status, triggered_at, details) "
+                    + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 'FAILURE_RATE', ?, 45, ?, now() - (? * interval '1 minute'), ?)",
                     UUID.randomUUID(), threshold, index == 0 ? null : "course-1",
                     index < 8 ? "ACTIVE" : "RESOLVED", index, "Measured 45 percent");
             jdbc.update("INSERT INTO reporting.manual_alert "
@@ -171,7 +172,7 @@ class AlertHistoryIntegrationTest {
     void history_nonAdmin_returnsForbidden(final String path) throws Exception {
         // GIVEN / WHEN / THEN
         mvc.perform(get(URL + path).header("X-User-Id", "bf71fb39-c884-5276-ae96-b04038e2c1e4")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "PROFESSOR").header("X-Principal-Type", "user"))
                 .andExpect(status().isForbidden());
     }
@@ -181,7 +182,7 @@ class AlertHistoryIntegrationTest {
     void historyPage_bothPrefixes_appliesHistoryFilters(final String prefix) throws Exception {
         // GIVEN / WHEN / THEN
         mvc.perform(get(prefix + "/page?platform=true").header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
     }
@@ -192,16 +193,16 @@ class AlertHistoryIntegrationTest {
         // GIVEN
         final UUID threshold = UUID.randomUUID();
         jdbc.update("INSERT INTO reporting.alert_threshold "
-                + "(id, indicator, course_id, enabled, max_value, created_at) "
-                + "VALUES (?, 'FAILURE_RATE', 'scoped-course', true, 30, now())", threshold);
+                + "(organization_id, id, indicator, course_id, enabled, max_value, created_at) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', ?, 'FAILURE_RATE', 'scoped-course', true, 30, now())", threshold);
         jdbc.update("INSERT INTO reporting.alert "
-                + "(id, threshold_id, indicator, course_id, current_value, status, triggered_at) "
-                + "VALUES (?, ?, 'FAILURE_RATE', 'scoped-course', 45, 'ACTIVE', now())",
+                + "(organization_id, id, threshold_id, indicator, course_id, current_value, status, triggered_at) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 'FAILURE_RATE', 'scoped-course', 45, 'ACTIVE', now())",
                 UUID.randomUUID(), threshold);
 
         // WHEN / THEN
         mvc.perform(get(prefix + "/paged?courseId=scoped-course&size=6").header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content", hasSize(1)))
                 .andExpect(jsonPath("$.total_elements").value(1))
@@ -213,7 +214,7 @@ class AlertHistoryIntegrationTest {
     void scopedPage_professorWithoutCourse_cannotReadPlatform(final String prefix) throws Exception {
         // GIVEN / WHEN / THEN
         mvc.perform(get(prefix + "/paged").header("X-User-Id", "bf71fb39-c884-5276-ae96-b04038e2c1e4")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "PROFESSOR").header("X-Principal-Type", "user"))
                 .andExpect(status().isForbidden());
     }
@@ -228,7 +229,7 @@ class AlertHistoryIntegrationTest {
 
     private MockHttpServletRequestBuilder admin(final String path) {
         return get(URL + path).header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user");
     }
 
@@ -240,7 +241,7 @@ class AlertHistoryIntegrationTest {
         final UUID threshold = jdbc.queryForObject("SELECT threshold_id FROM reporting.alert WHERE id = ?", UUID.class, id);
         // WHEN
         mvc.perform(delete(prefix + "/" + id).header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isNoContent());
         // THEN
@@ -257,15 +258,15 @@ class AlertHistoryIntegrationTest {
         mvc.perform(admin("/paged?status=ACTIVE")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.total_elements").value(7));
         mvc.perform(post(URL + "/" + id + "/resolve").header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isNotFound());
         mvc.perform(post(URL + "/" + id + "/notify").header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isNotFound());
         mvc.perform(delete(URL + "/" + id).header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isNotFound());
         // Removed active rows no longer occupy the unique slot, including global alerts.
@@ -289,7 +290,7 @@ class AlertHistoryIntegrationTest {
     void deleteAlert_missing_returnsNotFound() throws Exception {
         // GIVEN / WHEN / THEN
         mvc.perform(delete(URL + "/" + UUID.randomUUID()).header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("BACKOFFICE_ALERT_NOT_FOUND"));
@@ -300,7 +301,7 @@ class AlertHistoryIntegrationTest {
     void deleteAlert_invalidUuid_returnsBadRequest(final String prefix) throws Exception {
         // GIVEN / WHEN / THEN
         mvc.perform(delete(prefix + "/not-a-uuid").header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
@@ -311,7 +312,7 @@ class AlertHistoryIntegrationTest {
     void deleteAlert_nonAdmin_returnsForbidden(final String role) throws Exception {
         // GIVEN / WHEN / THEN
         mvc.perform(delete(URL + "/" + UUID.randomUUID()).header("X-User-Id", "other")
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", role).header("X-Principal-Type", "user"))
                 .andExpect(status().isForbidden());
     }

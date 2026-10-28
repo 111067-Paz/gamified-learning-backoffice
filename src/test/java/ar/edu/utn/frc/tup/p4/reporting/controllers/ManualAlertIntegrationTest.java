@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -135,7 +136,7 @@ class ManualAlertIntegrationTest {
         for (final String course : List.of(COURSE, OTHER_COURSE, "CURS-EMPTY")) {
             jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
                     + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING", course,
-                    OrganizationContext.TUP_ORGANIZATION_ID);
+                    TestOrganizations.ORGANIZATION_ID);
         }
 
         enroll(COURSE, STUDENT_A);
@@ -524,7 +525,7 @@ class ManualAlertIntegrationTest {
         gatewayRequest.addHeader("X-User-Id", PROFESSOR_ID);
         gatewayRequest.addHeader("X-User-Roles", "PROFESSOR");
         gatewayRequest.addHeader(OrganizationContext.ORGANIZATION_HEADER,
-                OrganizationContext.TUP_ORGANIZATION_ID.toString());
+                TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(gatewayRequest));
         final ManualAlertRequestDto request = ManualAlertRequestDto.builder()
                 .courseId(COURSE).title("Recuperatorio").message(MESSAGE)
@@ -585,7 +586,7 @@ class ManualAlertIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
-                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", role);
     }
 
@@ -597,7 +598,7 @@ class ManualAlertIntegrationTest {
     }
 
     private void enroll(final String courseId, final UUID studentId) {
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id, enrolled_at) VALUES (?, ?, now())",
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id, enrolled_at) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, now())",
                 courseId, studentId.toString());
     }
 
