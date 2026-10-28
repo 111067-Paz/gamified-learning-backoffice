@@ -74,10 +74,10 @@ class GlobalParameterUpdateValidationTest {
     private GlobalParameterRepository globalParameterRepository;
 
     @Mock
-    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
+    private OrganizationParameterRepository organizationParameterRepository;
 
     @Mock
-    private OrganizationParameterRepository organizationParameterRepository;
+    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
 
     @Mock
     private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
@@ -114,7 +114,7 @@ class GlobalParameterUpdateValidationTest {
         ParameterValidationServiceImpl validation =
                 new ParameterValidationServiceImpl(strategies, parameterDefinitionRepository);
         service = new GlobalParameterServiceImpl(globalParameterRepository, organizationParameterRepository,
-                organizationParameterHistoryRepository, new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
+                globalParameterHistoryRepository, organizationParameterHistoryRepository, new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
                 administrativeAuditPublisher, validation,
                 parameterDefinitionRepository, parameterCapabilityRepository);
         org.mockito.Mockito.lenient().when(idempotencyKeyGuard.findCached(org.mockito.ArgumentMatchers.anyString(),

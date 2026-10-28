@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueExce
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
@@ -74,6 +75,9 @@ class GlobalParameterServiceImplTest {
 
     @Mock
     private OrganizationParameterRepository organizationParameterRepository;
+
+    @Mock
+    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
 
     @Mock
     private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
@@ -1041,7 +1045,7 @@ class GlobalParameterServiceImplTest {
         assertEquals("DEPRECATED", definition.getStatus());
         assertEquals("admin-1", param.getUpdatedBy());
         verify(parameterDefinitionRepository).save(definition);
-        verify(parameterChangeRecorder).record(eq(param), eq(3));
+        verify(parameterChangeRecorder).record(eq(param), eq(3), eq(ORGANIZATION_ID));
 
         ArgumentCaptor<GlobalParameterHistory> historyCaptor =
                 ArgumentCaptor.forClass(GlobalParameterHistory.class);
@@ -1054,7 +1058,7 @@ class GlobalParameterServiceImplTest {
 
         ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
                 ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
-        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture(), eq(ORGANIZATION_ID));
         assertEquals(AuditActions.PARAMETER_DELETED, auditCaptor.getValue().getAction());
         assertEquals("GlobalParameter", auditCaptor.getValue().getTarget());
         assertEquals(key, auditCaptor.getValue().getTargetKey());
