@@ -79,7 +79,8 @@ public class CsatKpiExportController {
     })
     @GetMapping("/courses/{courseId}/kpis/export")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.CSAT_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.CSAT_READ, legacyRoles = {"ADMIN", "PROFESSOR"},
+            sensitive = true)
     public ResponseEntity<byte[]> exportCourseKpis(
             @Parameter(description = "Course identifier", required = true)
             @PathVariable("courseId") final String courseId,
@@ -123,7 +124,8 @@ public class CsatKpiExportController {
     })
     @GetMapping("/platform/kpis/export")
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {"ADMIN"},
+            sensitive = true)
     public ResponseEntity<byte[]> exportPlatformKpis(
             @Parameter(description = "File format: CSV (default), PDF or XLSX")
             @RequestParam(name = "format", required = false) final String format) {

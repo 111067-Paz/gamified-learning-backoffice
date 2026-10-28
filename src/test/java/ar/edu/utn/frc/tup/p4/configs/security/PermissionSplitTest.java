@@ -69,6 +69,16 @@ class PermissionSplitTest {
     }
 
     @Test
+    @DisplayName("the CSAT downloads are sensitive operations")
+    void csatExportIsSensitive() {
+        for (final String name : new String[] {"exportCourseKpis", "exportPlatformKpis"}) {
+            final Method method = Arrays.stream(CsatKpiExportController.class.getDeclaredMethods())
+                    .filter(candidate -> candidate.getName().equals(name)).findFirst().orElseThrow();
+            assertEquals(true, method.getAnnotation(RequirePermission.class).sensitive(), name);
+        }
+    }
+
+    @Test
     @DisplayName("the CSAT export answers to the same codes as the CSAT KPIs it downloads")
     void csatExport() {
         assertEquals(Set.of("ADMIN", "PROFESSOR"),
