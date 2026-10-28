@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.export;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -34,4 +36,12 @@ public class ExportRequestDto {
 
     /** Optional filters of a PARAMETERS_AUDIT export; refused for any other type. */
     private AuditExportFiltersDto filters;
+
+    /** Saved template of a DYNAMIC_METRICS export; exclusive with config, refused for any other type. */
+    @JsonProperty("template_id")
+    private Long templateId;
+
+    /** Inline definition of a DYNAMIC_METRICS export; exclusive with template_id, refused for any other type. */
+    @Valid
+    private ReportConfigDto config;
 }
