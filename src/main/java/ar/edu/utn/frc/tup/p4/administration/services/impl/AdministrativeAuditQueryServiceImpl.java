@@ -74,7 +74,6 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     @Override
     @Transactional(readOnly = true)
     public AuditPageDto findAuditEvents(AuditQueryDto query) {
-        OrganizationContext.requirePlatformContext();
         AuditQueryDto effectiveQuery = query == null ? AuditQueryDto.builder().build() : query;
         AuditHistoryFilter filter = AuditHistoryFilter.of(effectiveQuery.getResource(),
                 effectiveQuery.getActorId(), effectiveQuery.getEventType(),

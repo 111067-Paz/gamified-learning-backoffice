@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.access.impl;
 
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
 import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
@@ -38,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -139,8 +141,8 @@ class ReportScopeResolverImplTest {
     }
 
     @Test
-    @DisplayName("An organization GESTOR gets the organization-wide report scope")
-    void resolve_organizationGestorWithoutCourse_returnsOrganizationScope() {
+    @DisplayName("The holder of the organization-wide report permission gets the organization scope")
+    void resolve_organizationReportsHolderWithoutCourse_returnsOrganizationScope() {
         // GIVEN
         signIn("manager-1", "GESTOR");
         setOrganizationContext(ORGANIZATION_A);
@@ -172,6 +174,7 @@ class ReportScopeResolverImplTest {
     @DisplayName("A professor of the course gets that course only (CA1)")
     void resolve_professorMember_returnsTheCourse() {
         // GIVEN
+        denyOrganizationReports();
         setOrganizationContext(ORGANIZATION_A);
         when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
         signIn(TEACHER, "PROFESSOR");
@@ -189,6 +192,7 @@ class ReportScopeResolverImplTest {
     @DisplayName("A professor asking for a foreign course gets 403 and no scope is applied (CA3)")
     void resolve_professorNotMember_throwsAccessDenied() {
         // GIVEN
+        denyOrganizationReports();
         setOrganizationContext(ORGANIZATION_A);
         when(courseOrganizationRepository.findById("CURS-2W3")).thenReturn(Optional.of(course(ORGANIZATION_A)));
         signIn(TEACHER, "PROFESSOR");
@@ -203,6 +207,7 @@ class ReportScopeResolverImplTest {
     @DisplayName("A professor never gets the platform scope: asking without a course is 403 (CA4)")
     void resolve_professorWithoutCourse_throwsAccessDenied() {
         // GIVEN
+        denyOrganizationReports();
         signIn(TEACHER, "PROFESSOR");
 
         // WHEN / THEN
@@ -224,15 +229,38 @@ class ReportScopeResolverImplTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"STUDENT", "MS"})
-    @DisplayName("Any role other than ADMIN, GESTOR or PROFESSOR gets 403")
+    @DisplayName("A caller without the report permission gets 403")
     void resolve_otherRoles_throwsAccessDenied(String role) {
         // GIVEN
         signIn("someone", role);
+        doThrow(new PermissionDeniedException()).when(permissionEvaluator)
+                .require(any(), eq(BackofficePermissions.REPORTS_READ), any());
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> resolver.resolve(COURSE_A));
-        verify(teacherMembershipPort, never()).isMember(anyString(), anyString());
+        verify(teacherMembershipPort, never()).isMember(anyString(), anyString(), anyString());
         verify(tenantContext, never()).apply(any());
+    }
+
+    private void denyOrganizationReports() {
+        doThrow(new PermissionDeniedException()).when(permissionEvaluator)
+                .require(any(), eq(BackofficePermissions.ORGANIZATION_REPORTS_READ), any());
+    }
+
+    @Test
+    @DisplayName("A professor asking for a course of another organization gets 404, as a missing course")
+    void resolve_professorForeignOrganizationCourse_throwsNotFound() {
+        // GIVEN
+        denyOrganizationReports();
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_B)));
+        signIn(TEACHER, "PROFESSOR");
+
+        // WHEN / THEN
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> resolver.resolve(COURSE_A));
+        assertEquals(404, exception.getStatusCode().value());
+        verifyNoInteractions(teacherMembershipPort, tenantContext);
     }
 
     private static void setOrganizationContext(UUID organizationId) {

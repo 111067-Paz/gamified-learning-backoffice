@@ -81,20 +81,21 @@ class AdministrativeAuditQueryServiceImplTest {
     }
 
     @Test
-    @DisplayName("Organization audit cannot access platform parameter history")
-    void findAuditEvents_organizationContext_throwsNotFound() {
+    @DisplayName("An organization context still reads the parameter history: the permission is the only gate")
+    void findAuditEvents_organizationContext_readsTheHistory() {
         // GIVEN
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, UUID.randomUUID().toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        when(historyRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
 
         // WHEN
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
-                () -> service.findAuditEvents(null));
+        AuditPageDto page = service.findAuditEvents(null);
 
         // THEN
-        assertThat(exception.getStatusCode().value()).isEqualTo(404);
-        verifyNoInteractions(historyRepository);
+        assertThat(page.getItems()).isEmpty();
+        verify(historyRepository).findAll(any(Specification.class), any(Pageable.class));
     }
 
     private static GlobalParameterHistory row() {

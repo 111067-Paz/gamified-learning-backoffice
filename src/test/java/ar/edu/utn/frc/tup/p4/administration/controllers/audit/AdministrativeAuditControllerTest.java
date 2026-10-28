@@ -259,9 +259,10 @@ class AdministrativeAuditControllerTest {
     }
 
     @Test
-    @DisplayName("GET audit as an organization ADMIN returns 404 without reading platform history")
-    void findAuditEvents_asOrganizationAdmin_returns404() throws Exception {
+    @DisplayName("GET audit as an organization ADMIN returns the page, as ADMIN does in develop")
+    void findAuditEvents_asOrganizationAdmin_returnsThePage() throws Exception {
         // GIVEN
+        when(auditQueryService.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
         MockHttpServletRequestBuilder request = getAuditAs("ADMIN")
                 .header(OrganizationContext.ORGANIZATION_HEADER, "74835f35-da31-47a0-afff-607eea7e6ec1");
 
@@ -269,10 +270,7 @@ class AdministrativeAuditControllerTest {
         ResultActions result = mockMvc.perform(request);
 
         // THEN
-        result.andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.message").value("Resource not found"));
-        verifyNoInteractions(auditQueryService);
+        result.andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
     }
 
     @ParameterizedTest(name = "GET audit as {0} is rejected with 403")

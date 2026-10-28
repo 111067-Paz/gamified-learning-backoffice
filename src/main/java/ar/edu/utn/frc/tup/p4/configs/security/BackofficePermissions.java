@@ -10,6 +10,9 @@ public final class BackofficePermissions {
     /** Run and view reports, templates, the teacher panel and KPIs (organization). */
     public static final String REPORTS_READ = "backoffice.reports.read";
 
+    /** Read the reports of every course of the organization, not only the own courses (organization). */
+    public static final String ORGANIZATION_REPORTS_READ = "backoffice.org-reports.read";
+
     /** Create, edit and delete templates and generate exports (organization). */
     public static final String REPORTS_WRITE = "backoffice.reports.write";
 
@@ -28,7 +31,7 @@ public final class BackofficePermissions {
     /** View the freshness and ingestion statistics (organization). */
     public static final String INGESTION_READ = "backoffice.ingestion.read";
 
-    /** View the administrative audit log (platform). */
+    /** View the administrative audit log of the active organization (organization). */
     public static final String AUDIT_READ = "backoffice.audit.read";
 
     /** Read the parameters of an organization and of its courses (organization). */

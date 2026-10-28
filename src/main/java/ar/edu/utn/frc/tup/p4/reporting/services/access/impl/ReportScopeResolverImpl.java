@@ -15,7 +15,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
@@ -24,23 +23,17 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Resolves report access from Gateway roles and organization scope. */
+/** Resolves report access from the effective permissions and the organization scope. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ReportScopeResolverImpl implements ReportScopeResolver {
 
-    /** Authority of the ADMIN role, as the Gateway filter builds it. */
-    static final String ROLE_ADMIN = "ROLE_ADMIN";
-
-    /** Authority of the GESTOR role, which has organization-wide report access. */
-    static final String ROLE_GESTOR = "ROLE_GESTOR";
-
-    /** Authority of the PROFESSOR role. */
-    static final String ROLE_PROFESSOR = "ROLE_PROFESSOR";
-
     /** Legacy roles accepted while report permissions are being adopted. */
     private static final String[] LEGACY_REPORT_ROLES = {"ADMIN", "GESTOR", "PROFESSOR"};
+
+    /** Legacy roles that read the reports of the whole organization (develop: ADMIN; GESTOR kept). */
+    private static final String[] LEGACY_ORGANIZATION_REPORT_ROLES = {"ADMIN", "GESTOR"};
 
     /** Message of every denial; it never says whether the course exists. */
     static final String DENIED_MESSAGE = "The report is not available for this course";
@@ -82,7 +75,9 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     }
 
     /**
-     * Decides the scope by role and trusted organization context.
+     * Decides the scope by permission and trusted organization context: the holder of the
+     * organization-wide code reads any course of the organization, the holder of the plain report
+     * code reads only the courses they teach.
      *
      * @param caller the authenticated caller
      * @param courseId requested course, empty for the platform
@@ -90,7 +85,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
      * @return the scope the caller may read
      */
     private ReportScope scopeFor(Authentication caller, String courseId, Optional<UUID> organizationId) {
-        if (hasAuthority(caller, ROLE_ADMIN) || hasAuthority(caller, ROLE_GESTOR)) {
+        if (holdsOrganizationReports()) {
             if (organizationId.isEmpty()) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found");
             }
@@ -101,7 +96,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
             requireCourseOrganization(courseId, orgId);
             return ReportScope.forCourse(courseId, orgId);
         }
-        if (hasAuthority(caller, ROLE_PROFESSOR) && !courseId.isEmpty() && organizationId.isPresent()) {
+        if (!courseId.isEmpty() && organizationId.isPresent()) {
             UUID orgId = organizationId.get();
             requireCourseOrganization(courseId, orgId);
             if (teacherMembershipPort.isMember(courseId, caller.getName(), orgId.toString())) {
@@ -109,6 +104,17 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
             }
         }
         return denied(caller, courseId);
+    }
+
+    private boolean holdsOrganizationReports() {
+        AuthzIdentity identity = AuthzIdentity.current(authzProperties.getHeaders());
+        try {
+            permissionEvaluator.require(identity, BackofficePermissions.ORGANIZATION_REPORTS_READ,
+                    LEGACY_ORGANIZATION_REPORT_ROLES);
+            return true;
+        } catch (PermissionDeniedException denied) {
+            return false;
+        }
     }
 
     private void requireReportPermission() {
@@ -132,18 +138,5 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     private ReportScope denied(Authentication caller, String courseId) {
         log.info("Report access denied to {} for course '{}'", caller.getName(), courseId);
         throw new AccessDeniedException(DENIED_MESSAGE);
-    }
-
-    /**
-     * Tells whether the caller holds an authority.
-     *
-     * @param caller the authenticated caller
-     * @param authority the authority, e.g. ROLE_ADMIN
-     * @return true when present
-     */
-    private static boolean hasAuthority(Authentication caller, String authority) {
-        return caller.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .anyMatch(authority::equals);
     }
 }
