@@ -40,7 +40,7 @@ class SurveySummaryMigrationIntegrationTest {
     private static final String UNIQUE_VIOLATION = "23505";
 
     /** Organization required by the multi-tenant schema. */
-    private static final String TUP_ORG = "'11111111-1111-4111-8111-111111111111'";
+    private static final String TEST_ORG = "'11111111-1111-4111-8111-111111111111'";
 
     /** Real PostgreSQL instance, same image as the project compose. */
     @Container
@@ -116,7 +116,7 @@ class SurveySummaryMigrationIntegrationTest {
     void insert_negativeCount_isRejected() {
         // GIVEN
         String sql = "INSERT INTO reporting.survey_summary (course_id, dimension, organization_id, five_stars) "
-                + "VALUES ('C-NEGATIVE', 'COURSE', " + TUP_ORG + ", -1)";
+                + "VALUES ('C-NEGATIVE', 'COURSE', " + TEST_ORG + ", -1)";
 
         // WHEN
         SQLException error = assertThrows(SQLException.class, () -> execute(sql));
@@ -167,7 +167,7 @@ class SurveySummaryMigrationIntegrationTest {
 
     private static String insert(String courseId, String dimension) {
         return "INSERT INTO reporting.survey_summary (course_id, dimension, organization_id) VALUES ('"
-                + courseId + "', '" + dimension + "', " + TUP_ORG + ")";
+                + courseId + "', '" + dimension + "', " + TEST_ORG + ")";
     }
 
     /**

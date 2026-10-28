@@ -194,6 +194,7 @@ class ReadModelProjectorReprocessingTest {
     void projectChallengeBatch_existingSummaryNewerActivity_doesNotRegressOnOlderEvent() {
         // GIVEN: Summary already saved with lastActivityAt = T-1m
         final StudentActivitySummary existing = new StudentActivitySummary();
+        existing.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         existing.setCourseId(STUDENT_A.getCourseId());
         existing.setStudentId(STUDENT_A.getStudentId());
         existing.setAttempts(5);
@@ -241,6 +242,7 @@ class ReadModelProjectorReprocessingTest {
     void projectChallengeBatch_nullCompletedAt_preservesPriorLastActivityAt() {
         // GIVEN: Pre-existing summary with known lastActivityAt
         final StudentActivitySummary existing = new StudentActivitySummary();
+        existing.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         existing.setCourseId(STUDENT_A.getCourseId());
         existing.setStudentId(STUDENT_A.getStudentId());
         existing.setAttempts(2);
@@ -297,6 +299,7 @@ class ReadModelProjectorReprocessingTest {
                 new CohortStudentId("course-B", "student-1");
 
         final StudentActivitySummary existingStudent2 = new StudentActivitySummary();
+        existingStudent2.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         existingStudent2.setCourseId(student2CourseA.getCourseId());
         existingStudent2.setStudentId(student2CourseA.getStudentId());
         existingStudent2.setAttempts(1);
@@ -349,6 +352,7 @@ class ReadModelProjectorReprocessingTest {
     void projectChallengeBatch_reprocessingWithExistingSummary_duplicatesCountsBecauseProjectorIsIncremental() {
         // GIVEN: Checkpoint reset to epoch, but student_activity_summary was NOT cleared
         final StudentActivitySummary existing = new StudentActivitySummary();
+        existing.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         existing.setCourseId(STUDENT_A.getCourseId());
         existing.setStudentId(STUDENT_A.getStudentId());
         existing.setAttempts(1);

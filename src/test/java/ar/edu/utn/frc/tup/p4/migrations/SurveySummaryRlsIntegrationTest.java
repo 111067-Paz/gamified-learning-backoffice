@@ -130,7 +130,7 @@ class SurveySummaryRlsIntegrationTest {
     @Test
     @DisplayName("An organization scope sees the surveys of every course it owns")
     void rls_allScope_seesEveryCourse() throws SQLException {
-        // GIVEN: all courses in the TUP organization
+        // GIVEN: all courses in the test organization
 
         // WHEN
         int all = visibleRows("ALL", RLS_ROLE, "");

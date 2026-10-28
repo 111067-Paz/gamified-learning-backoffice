@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.configs.MappersConfig;
@@ -107,7 +108,7 @@ class IngestionFreshnessScenariosTest {
 
     private static EventEnvelope<JsonNode> envelope(UUID eventId) {
         return new EventEnvelope<>(eventId, "CHALLENGE_COMPLETED", 1, Instant.now(),
-                "tema-03-challenges", null);
+                "tema-03-challenges", TestOrganizations.ORGANIZATION_ID, null);
     }
 
     private SourceIngestionStatsDto statsOf(String sourceTeam) {
