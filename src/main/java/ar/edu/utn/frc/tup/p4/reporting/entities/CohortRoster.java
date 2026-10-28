@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -46,7 +45,7 @@ public class CohortRoster {
 
     /** Organization that owns the course roster. */
     @Column(name = "organization_id", nullable = false, updatable = false)
-    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+    private UUID organizationId;
 
     /** Timestamp when the student was enrolled in the course. */
     @Column(name = "enrolled_at", nullable = false)
@@ -61,9 +60,6 @@ public class CohortRoster {
      */
     @PrePersist
     void prePersist() {
-        if (organizationId == null) {
-            organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
-        }
         if (enrolledAt == null) {
             enrolledAt = OffsetDateTime.now(ZoneOffset.UTC);
         }

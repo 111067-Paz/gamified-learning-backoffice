@@ -18,9 +18,6 @@ public final class OrganizationContext {
     /** Gateway header carrying the verified organization identifier. */
     public static final String ORGANIZATION_HEADER = "X-Organization-Id";
 
-    /** Organization assigned to rows created before tenant context existed. */
-    public static final UUID TUP_ORGANIZATION_ID = UUID.fromString("00000000-0000-4000-8000-000000000001");
-
     /** Principal type header value of a service credential. */
     private static final String SERVICE_PRINCIPAL_TYPE = "service";
 

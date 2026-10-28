@@ -1,29 +1,31 @@
 -- V150: isolate Backoffice reporting data and asynchronous jobs by organization.
--- Legacy rows and envelopes without organization context belong to the first organization (TUP).
+-- Every row carries the organization that owns it; there is no default, so a write without
+-- organization context fails instead of landing in another tenant.
 
+-- The parameter catalogue is platform-wide: its declarations are the only events without organization.
 ALTER TABLE reporting.processed_event
-    ADD COLUMN organization_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001';
+    ADD COLUMN organization_id UUID;
+ALTER TABLE reporting.processed_event
+    ADD CONSTRAINT ck_processed_event_organization
+        CHECK (organization_id IS NOT NULL OR event_type = 'PARAMETER_CATALOG_DECLARED');
 ALTER TABLE reporting.ingested_event
-    ADD COLUMN organization_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001';
+    ADD COLUMN organization_id UUID NOT NULL;
 ALTER TABLE reporting.cohort_roster
-    ADD COLUMN organization_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001';
+    ADD COLUMN organization_id UUID NOT NULL;
 ALTER TABLE reporting.student_activity_summary
-    ADD COLUMN organization_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001';
+    ADD COLUMN organization_id UUID NOT NULL;
 ALTER TABLE reporting.student_challenge_outcome
-    ADD COLUMN organization_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001';
+    ADD COLUMN organization_id UUID NOT NULL;
 ALTER TABLE reporting.survey_summary
-    ADD COLUMN organization_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001';
+    ADD COLUMN organization_id UUID NOT NULL;
 ALTER TABLE reporting.alert_threshold
-    ADD COLUMN organization_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001';
+    ADD COLUMN organization_id UUID NOT NULL;
 ALTER TABLE reporting.alert
-    ADD COLUMN organization_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001';
+    ADD COLUMN organization_id UUID NOT NULL;
 ALTER TABLE reporting.report_template
-    ADD COLUMN organization_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001';
+    ADD COLUMN organization_id UUID NOT NULL;
 ALTER TABLE reporting.export_job
-    ADD COLUMN organization_id UUID NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001';
-
-ALTER TABLE reporting.processed_event ALTER COLUMN organization_id DROP DEFAULT;
-ALTER TABLE reporting.ingested_event ALTER COLUMN organization_id DROP DEFAULT;
+    ADD COLUMN organization_id UUID NOT NULL;
 
 CREATE TABLE reporting.course_organization (
     course_id        VARCHAR(64) PRIMARY KEY,
@@ -38,8 +40,6 @@ CREATE TABLE reporting.organization_status (
     status VARCHAR(16) NOT NULL CHECK (status IN ('ACTIVE', 'SUSPENDED')),
     event_timestamp TIMESTAMPTZ NOT NULL
 );
-INSERT INTO reporting.organization_status (organization_id, status, event_timestamp)
-VALUES ('00000000-0000-4000-8000-000000000001', 'ACTIVE', '-infinity');
 
 ALTER TABLE administration.outbox_message ADD COLUMN organization_id UUID;
 
@@ -47,6 +47,8 @@ ALTER TABLE reporting.processed_event
     DROP CONSTRAINT uk_processed_event_consumer_event;
 ALTER TABLE reporting.processed_event
     ADD CONSTRAINT uk_processed_event_org_consumer_event UNIQUE (organization_id, consumer, event_id);
+CREATE UNIQUE INDEX ux_processed_event_platform_consumer_event
+    ON reporting.processed_event (consumer, event_id) WHERE organization_id IS NULL;
 CREATE INDEX idx_processed_event_org_aggregate
     ON reporting.processed_event (organization_id, consumer, aggregate_key, event_version);
 

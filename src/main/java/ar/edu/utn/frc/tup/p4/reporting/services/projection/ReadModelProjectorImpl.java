@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortRoster;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
@@ -542,7 +541,9 @@ public class ReadModelProjectorImpl implements ReadModelProjector {
     }
 
     private UUID organizationIdOf(IngestedEvent event) {
-        return event.getOrganizationId() == null
-                ? OrganizationContext.TUP_ORGANIZATION_ID : event.getOrganizationId();
+        if (event.getOrganizationId() == null) {
+            throw new IllegalStateException("Ingested event " + event.getEventId() + " has no organization");
+        }
+        return event.getOrganizationId();
     }
 }

@@ -1,16 +1,12 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.UUID;
 
 /**
@@ -25,20 +21,13 @@ public class KafkaOrganizationResolver {
     /** Users lifecycle status observed by this service. */
     private final OrganizationStatusRepository organizationStatusRepository;
 
-    /** Last UTC calendar date on which an event without organization uses TUP. */
-    private final LocalDate legacyNoOrganizationUntil;
-
     /**
-     * Creates the organization resolver with a configurable legacy cutoff.
+     * Creates the organization resolver.
      *
      * @param statusRepository active organizations observed from Users events
-     * @param legacyCutoffDate inclusive last date for the historic TUP fallback
      */
-    public KafkaOrganizationResolver(OrganizationStatusRepository statusRepository,
-            @Value("${reporting.kafka.organization.legacy-no-organization-until:2026-12-31}")
-            LocalDate legacyCutoffDate) {
+    public KafkaOrganizationResolver(OrganizationStatusRepository statusRepository) {
         this.organizationStatusRepository = statusRepository;
-        this.legacyNoOrganizationUntil = legacyCutoffDate;
     }
 
     /**
@@ -46,7 +35,7 @@ public class KafkaOrganizationResolver {
      *
      * @param envelope event envelope
      * @param record Kafka record containing trusted headers
-     * @return organization id, including the legacy TUP fallback
+     * @return the active organization of the event; an event without one is rejected
      */
     public UUID resolve(EventEnvelope<?> envelope, ConsumerRecord<?, ?> record) {
         UUID envelopeOrganization = envelope.organizationId();
@@ -57,10 +46,7 @@ public class KafkaOrganizationResolver {
         }
         UUID resolved = envelopeOrganization != null ? envelopeOrganization : headerOrganization;
         if (resolved == null) {
-            if (LocalDate.now(ZoneOffset.UTC).isAfter(legacyNoOrganizationUntil)) {
-                throw new IllegalArgumentException("Event has no organization after the legacy fallback deadline");
-            }
-            resolved = OrganizationContext.TUP_ORGANIZATION_ID;
+            throw new IllegalArgumentException("Event has no organization");
         }
         if (!organizationStatusRepository.isActive(resolved)) {
             throw new IllegalArgumentException("Event organization is unknown or suspended");

@@ -19,7 +19,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 
 /**
  * Event accepted from another team's topic (S7, HU08). Append-only: rows are
@@ -58,9 +57,9 @@ public class IngestedEvent {
     @Column(name = "event_id", nullable = false, length = ENVELOPE_FIELD_LENGTH)
     private String eventId;
 
-    /** Organization that owns the event; historic events map to TUP. */
+    /** Organization that owns the event. */
     @Column(name = "organization_id", nullable = false)
-    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+    private UUID organizationId;
 
     /** Team that published the event, e.g. T02 or T03. */
     @Column(name = "source_team", nullable = false, length = SOURCE_TEAM_LENGTH)
@@ -99,9 +98,6 @@ public class IngestedEvent {
      */
     @PrePersist
     void stampReceivedAt() {
-        if (organizationId == null) {
-            organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
-        }
         if (receivedAt == null) {
             receivedAt = OffsetDateTime.now(ZoneOffset.UTC);
         }

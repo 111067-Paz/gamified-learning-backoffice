@@ -1,9 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProcessedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,14 +46,45 @@ public class JpaProcessedEventRegistry implements ProcessedEventRegistry {
         if (eventId == null || eventId.isBlank() || consumer == null || consumer.isBlank()) {
             return false;
         }
-        UUID resolvedOrganizationId = organizationId == null ? OrganizationContext.TUP_ORGANIZATION_ID : organizationId;
+        if (organizationId == null) {
+            throw new IllegalArgumentException("Processed event has no organization");
+        }
         if (processedEventRepository.existsByOrganizationIdAndConsumerAndEventId(
-                resolvedOrganizationId, consumer, eventId)) {
+                organizationId, consumer, eventId)) {
             return false;
         }
 
+        return record(organizationId, eventId, eventType, sourceTopic, consumer);
+    }
+
+    /**
+     * Decides whether a platform event, one without organization, must be processed.
+     * @param eventId the unique event identifier
+     * @param eventType eventType carried by the envelope; only the parameter catalogue declaration
+     * @param sourceTopic Kafka topic the event was read from
+     * @param consumer logical name of the consumer accepting the event
+     * @return true to process the event, false if it is a duplicate
+     */
+    @Override
+    @Transactional
+    public boolean shouldProcessPlatformEvent(String eventId, String eventType,
+                                              String sourceTopic, String consumer) {
+        if (eventId == null || eventId.isBlank() || consumer == null || consumer.isBlank()) {
+            return false;
+        }
+        if (!PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
+            throw new IllegalArgumentException("Only the parameter catalogue is a platform event: " + eventType);
+        }
+        if (processedEventRepository.existsByOrganizationIdIsNullAndConsumerAndEventId(consumer, eventId)) {
+            return false;
+        }
+        return record(null, eventId, eventType, sourceTopic, consumer);
+    }
+
+    private boolean record(UUID organizationId, String eventId, String eventType,
+                           String sourceTopic, String consumer) {
         ProcessedEvent processedEvent = new ProcessedEvent();
-        processedEvent.setOrganizationId(resolvedOrganizationId);
+        processedEvent.setOrganizationId(organizationId);
         processedEvent.setConsumer(consumer);
         processedEvent.setEventId(eventId);
         processedEvent.setEventType(eventType);

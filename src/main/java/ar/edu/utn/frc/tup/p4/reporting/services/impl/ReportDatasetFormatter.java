@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
@@ -107,32 +106,7 @@ public class ReportDatasetFormatter {
                 .orElse("");
     }
 
-    /**
-     * Builds data rows for the export type and scope.
-     * @param type export type
-     * @param courseId optional course identifier
-     * @param generatedAt generation instant
-     * @return tabular data rows
-     * @throws UnsupportedOperationException for AI_CONSUMPTION_METRICS (no T07 data)
-     */
-    public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt) {
-        return getRows(type, courseId, generatedAt, AuditHistoryFilter.NONE);
-    }
-
     // The filters only apply to PARAMETERS_AUDIT; AI_CONSUMPTION_METRICS throws.
-    /**
-     * Builds data rows for the export type and scope.
-     * @param type export type
-     * @param courseId optional course identifier
-     * @param generatedAt generation instant
-     * @param auditFilter filters of a PARAMETERS_AUDIT export
-     * @return tabular data rows
-     */
-    public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt,
-                                      final AuditHistoryFilter auditFilter) {
-        return getRows(type, courseId, generatedAt, auditFilter, OrganizationContext.TUP_ORGANIZATION_ID);
-    }
-
     /**
      * @param type export type
      * @param courseId optional course identifier

@@ -2,11 +2,9 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
-import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.administration.services.impl.AuditHistorySpecifications;
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -52,9 +50,6 @@ public class ParameterAuditRows {
     private static final Sort NEWEST_FIRST = Sort.by(
             Sort.Order.desc("updatedAt"), Sort.Order.asc("paramKey"), Sort.Order.desc("version"));
 
-    /** History of every version of the global parameters: the legacy history of TUP. */
-    private final GlobalParameterHistoryRepository parameterHistoryRepository;
-
     /** History of the overrides of each organization. */
     private final OrganizationParameterHistoryRepository organizationHistoryRepository;
 
@@ -68,36 +63,23 @@ public class ParameterAuditRows {
     private final ObjectMapper objectMapper;
 
     /**
-     * Builds the rows of TUP, the organization the shared history belongs to,
-     * newest first.
-     *
-     * @return the audit rows; empty when there is no history
-     */
-    public List<List<String>> build() {
-        return build(AuditHistoryFilter.NONE, OrganizationContext.TUP_ORGANIZATION_ID);
-    }
-
-    /**
-     * Rows GET /audit shows to the organization, newest first: its overrides
-     * and, only for TUP, the shared history that predates the organizations.
+     * Rows GET /audit shows to the organization, newest first: its overrides.
      * @param filter filters of the export; null or none reads the whole history
      * @param organizationId organization of the job
      * @return the audit rows; empty when nothing matches
      */
     public List<List<String>> build(final AuditHistoryFilter filter, final UUID organizationId) {
+        Objects.requireNonNull(organizationId, "A parameter audit export needs the organization of the job");
         final AuditHistoryFilter effective = filter == null ? AuditHistoryFilter.NONE : filter;
         if (!effective.canMatch()) {
             // The history holds only changes and creations.
             return List.of();
         }
         final List<GlobalParameterHistory> histories = new ArrayList<>();
-        if (organizationId != null && effective.asksForChanges()) {
+        if (effective.asksForChanges()) {
             organizationHistoryRepository.findAll(
                     AuditHistorySpecifications.ofOrganization(effective, organizationId), NEWEST_FIRST)
                     .forEach(row -> histories.add(asHistory(row)));
-        }
-        if (OrganizationContext.TUP_ORGANIZATION_ID.equals(organizationId)) {
-            histories.addAll(readLegacyHistory(effective));
         }
         histories.sort(Comparator
                 .comparing(GlobalParameterHistory::getUpdatedAt, Comparator.nullsFirst(Comparator.naturalOrder()))
@@ -110,13 +92,6 @@ public class ParameterAuditRows {
             rows.add(buildRow(h, authorNames));
         }
         return rows;
-    }
-
-    private List<GlobalParameterHistory> readLegacyHistory(final AuditHistoryFilter filter) {
-        if (AuditHistoryFilter.NONE.equals(filter)) {
-            return parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc();
-        }
-        return parameterHistoryRepository.findAll(AuditHistorySpecifications.of(filter), NEWEST_FIRST);
     }
 
     private static GlobalParameterHistory asHistory(final OrganizationParameterHistory row) {

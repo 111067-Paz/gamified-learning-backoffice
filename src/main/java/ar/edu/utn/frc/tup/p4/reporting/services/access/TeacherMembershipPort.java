@@ -14,15 +14,4 @@ public interface TeacherMembershipPort {
      * @return true only when T02 confirms the membership
      */
     boolean isMember(String courseId, String teacherId, String organizationId);
-
-    /**
-     * Legacy TUP membership call.
-     *
-     * @param courseId course identifier
-     * @param teacherId professor identifier
-     * @return true only when the owner confirms the membership
-     */
-    default boolean isMember(String courseId, String teacherId) {
-        return isMember(courseId, teacherId, null);
-    }
 }

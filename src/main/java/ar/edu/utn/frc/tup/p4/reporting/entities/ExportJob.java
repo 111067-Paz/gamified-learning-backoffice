@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.entities.JsonValueConverter;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
@@ -70,7 +69,7 @@ public class ExportJob {
 
     /** Organization that owns this export and its generated file. */
     @Column(name = "organization_id", nullable = false, updatable = false)
-    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+    private UUID organizationId;
 
     /** Role of the user requesting the export (ADMIN or PROFESSOR). */
     @Column(name = "requester_role", nullable = false, length = REQUESTER_ROLE_LENGTH)
@@ -137,9 +136,6 @@ public class ExportJob {
      */
     @PrePersist
     void prePersist() {
-        if (organizationId == null) {
-            organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
-        }
         if (id == null) {
             id = UUID.randomUUID();
         }

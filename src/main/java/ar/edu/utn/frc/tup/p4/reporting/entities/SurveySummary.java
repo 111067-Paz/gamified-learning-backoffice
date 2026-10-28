@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.SurveyCounts;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -48,7 +47,7 @@ public class SurveySummary {
 
     /** Organization that owns the course survey aggregate. */
     @Column(name = "organization_id", nullable = false, updatable = false)
-    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+    private UUID organizationId;
 
     /** Answers with 1 star. */
     @Column(name = "one_star", nullable = false)

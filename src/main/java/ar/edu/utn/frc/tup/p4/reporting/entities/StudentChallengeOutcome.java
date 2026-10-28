@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -47,7 +46,7 @@ public class StudentChallengeOutcome {
 
     /** Organization that owns the course challenge outcome. */
     @Column(name = "organization_id", nullable = false, updatable = false)
-    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+    private UUID organizationId;
 
     /** Challenge identifier. */
     @Id

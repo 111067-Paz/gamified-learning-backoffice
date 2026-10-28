@@ -39,14 +39,6 @@ public class T02TeacherMembershipAdapter implements TeacherMembershipPort {
     private final T02ClientProperties properties;
 
     /**
-     * {@inheritDoc}
-     */
-    @Override
-    public boolean isMember(String courseId, String teacherId) {
-        return isMemberInScope(courseId, teacherId, null);
-    }
-
-    /**
      * Checks teaching membership within the organization that owns the request.
      *
      * @param courseId course identifier
@@ -70,10 +62,8 @@ public class T02TeacherMembershipAdapter implements TeacherMembershipPort {
         }
         try {
             T02TeachingMembershipDto membership = t02RestClient.get()
-                    .uri(builder -> organizationId == null
-                            ? builder.path(MEMBERSHIP_PATH).build(courseId, teacherId)
-                            : builder.path(MEMBERSHIP_PATH).queryParam("organization_id", organizationId)
-                                    .build(courseId, teacherId))
+                    .uri(builder -> builder.path(MEMBERSHIP_PATH).queryParam("organization_id", organizationId)
+                            .build(courseId, teacherId))
                     .retrieve()
                     .body(T02TeachingMembershipDto.class);
             boolean teaching = isTeachingStaff(membership);

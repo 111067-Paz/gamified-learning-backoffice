@@ -21,15 +21,6 @@ public class FailClosedTeacherMembershipAdapter implements TeacherMembershipPort
      * {@inheritDoc}
      */
     @Override
-    public boolean isMember(String courseId, String teacherId) {
-        log.debug("Teacher membership of {} in {} denied: T02 integration is disabled", teacherId, courseId);
-        return false;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    @Override
     public boolean isMember(String courseId, String teacherId, String organizationId) {
         log.debug("Teacher membership of {} in {} denied: T02 integration is disabled", teacherId, courseId);
         return false;

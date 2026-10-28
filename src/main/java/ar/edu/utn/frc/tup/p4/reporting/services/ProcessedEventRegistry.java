@@ -1,7 +1,5 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
-
 import java.util.UUID;
 
 /** Idempotency registry for reporting ingestion consumers. */
@@ -20,13 +18,14 @@ public interface ProcessedEventRegistry {
     boolean shouldProcess(UUID organizationId, String eventId, String eventType, String sourceTopic, String consumer);
 
     /**
+     * Registers an event that belongs to the platform, not to an organization. Only the parameter
+     * catalogue declarations are platform events; any other event type is rejected.
+     *
      * @param eventId event identifier
      * @param eventType event type
      * @param sourceTopic source topic
      * @param consumer logical consumer
      * @return true when this is the first accepted event
      */
-    default boolean shouldProcess(String eventId, String eventType, String sourceTopic, String consumer) {
-        return shouldProcess(OrganizationContext.TUP_ORGANIZATION_ID, eventId, eventType, sourceTopic, consumer);
-    }
+    boolean shouldProcessPlatformEvent(String eventId, String eventType, String sourceTopic, String consumer);
 }

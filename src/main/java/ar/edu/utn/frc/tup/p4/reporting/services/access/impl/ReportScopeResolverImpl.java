@@ -39,7 +39,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
      * Legacy roles that read the reports of the whole organization (develop:
      * ADMIN only).
      */
-    private static final String[] LEGACY_ORGANIZATION_REPORT_ROLES = {"ADMIN"};
+    private static final String[] ROLE_FALLBACK_ORGANIZATION_REPORTS = {"ADMIN"};
 
     /** Message of every denial; it never says whether the course exists. */
     static final String DENIED_MESSAGE = "The report is not available for this course";
@@ -114,7 +114,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
         AuthzIdentity identity = AuthzIdentity.current(authzProperties.getHeaders());
         try {
             permissionEvaluator.require(identity, BackofficePermissions.ORGANIZATION_REPORTS_READ,
-                    LEGACY_ORGANIZATION_REPORT_ROLES);
+                    ROLE_FALLBACK_ORGANIZATION_REPORTS);
             return true;
         } catch (PermissionDeniedException denied) {
             return false;

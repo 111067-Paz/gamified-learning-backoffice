@@ -16,8 +16,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
-
 /**
  * Event already processed by one of the Kafka consumers (US-08 T1).
  * One row per consumer and eventId: the unique constraint is what makes a
@@ -55,9 +53,9 @@ public class ProcessedEvent {
     @Column(name = "event_id", nullable = false, length = NAME_LENGTH)
     private String eventId;
 
-    /** Organization that owns the event; historic events map to TUP. */
-    @Column(name = "organization_id", nullable = false)
-    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
+    /** Organization that owns the event; null only for the platform-wide parameter catalogue. */
+    @Column(name = "organization_id")
+    private UUID organizationId;
 
     /** eventType carried by the envelope. */
     @Column(name = "event_type", nullable = false, length = NAME_LENGTH)
@@ -85,9 +83,6 @@ public class ProcessedEvent {
      */
     @PrePersist
     void stampProcessedAt() {
-        if (organizationId == null) {
-            organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
-        }
         if (processedAt == null) {
             processedAt = OffsetDateTime.now(ZoneOffset.UTC);
         }
