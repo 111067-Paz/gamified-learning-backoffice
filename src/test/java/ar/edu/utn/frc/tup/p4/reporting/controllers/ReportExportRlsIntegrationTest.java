@@ -121,6 +121,13 @@ class ReportExportRlsIntegrationTest {
                 .header("X-User-Roles", roles);
     }
 
+    /** A dynamic report of the risk distribution by risk level and course; no course means the platform. */
+    private static String dynamicBody(String courseId) {
+        String courseField = courseId == null ? "" : "\"course_id\":\"" + courseId + "\",";
+        return "{\"export_type\":\"DYNAMIC_METRICS\",\"config\":{" + courseField
+                + "\"metrics\":[\"RISK_DISTRIBUTION\"],\"group_by\":[\"RISK_LEVEL\",\"COURSE\"]}}";
+    }
+
     private static MockHttpServletRequestBuilder exportRequest(String body) {
         return post(EXPORTS_PATH).contentType(MediaType.APPLICATION_JSON).content(body);
     }
@@ -189,18 +196,64 @@ class ReportExportRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Scenario 1: ADMIN exports platform metrics without a course (scope ALL)")
+    @DisplayName("Scenario 1: ADMIN exports dynamic metrics without a course (scope ALL) and gets both courses")
     void requestExport_adminPlatformMetrics_returns202AndCompletes() throws Exception {
-        // GIVEN: an ADMIN asking for a report that has no course
-        String body = "{\"export_type\":\"DYNAMIC_METRICS\"}";
+        // GIVEN: an ADMIN asking for a dynamic report that has no course, grouped by risk level and course
+        String body = dynamicBody(null);
 
         // WHEN
         ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
 
-        // THEN
+        // THEN: the file has a row for each course (setUp has one student in each) and no course identifier
         response.andExpect(status().isAccepted());
         assertThat(exportJobs()).isEqualTo(1);
-        awaitCompleted(jobIdOf(response.andReturn()));
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        String csv = download(jobId, ADMIN, "ADMIN");
+        assertThat(csv.lines().count()).isEqualTo(3);
+        assertThat(csv).doesNotContain(COURSE_A, COURSE_B);
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor exports a dynamic report of the course and the file only has that course")
+    void requestExport_professorDynamicOfTheCourse_generatesOnlyThatCourse() throws Exception {
+        // GIVEN: PROFESSOR_A teaches course A, and both courses have a student
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A)).thenReturn(true);
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(dynamicBody(COURSE_A)), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN: one data row, and the row level security keeps course B out of it
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        String csv = download(jobId, PROFESSOR_A, "PROFESSOR");
+        assertThat(csv.lines().count()).isEqualTo(2);
+        assertThat(csv).contains("Curso sin nombre").doesNotContain(COURSE_A, COURSE_B);
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor asking for a dynamic report of a foreign course gets 403 and nothing is saved")
+    void requestExport_professorDynamicForeignCourse_returns403AndSavesNothing() throws Exception {
+        // GIVEN: PROFESSOR_A is not a member of course B (the mock answers false)
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(dynamicBody(COURSE_B)), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
+        assertThat(exportJobs()).isZero();
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor asking for a dynamic report of the whole platform gets 403, nothing is saved")
+    void requestExport_professorDynamicPlatform_returns403AndSavesNothing() throws Exception {
+        // GIVEN a dynamic definition with no course, which is the platform scope
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(dynamicBody(null)), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
+        assertThat(exportJobs()).isZero();
     }
 
     @Test

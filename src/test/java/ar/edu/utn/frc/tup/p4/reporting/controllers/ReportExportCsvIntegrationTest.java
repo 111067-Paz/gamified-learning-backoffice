@@ -33,8 +33,10 @@ import org.testcontainers.utility.DockerImageName;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -64,6 +66,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportExportCsvIntegrationTest {
 
     private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
+    private static final String RUN_PATH = "/api/backoffice/reports/run";
     private static final String ADMIN = "usr-admin-s3-23";
     private static final String ADMIN_ROLES = "ADMIN";
     private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
@@ -79,7 +82,12 @@ class ReportExportCsvIntegrationTest {
             + "Desafíos aprobados,Desafíos desaprobados,Vidas agotadas,Nivel de riesgo,Última actividad";
     private static final String RISK_HEADER = "Alumno,Curso,Nivel de riesgo,Intentos,Intentos aprobados,"
             + "Intentos desaprobados,Desafíos aprobados,Desafíos desaprobados,Vidas agotadas,Última actividad";
-    private static final String METRIC_HEADER = "Métrica,Curso,Valor,Generado el";
+    private static final String RISK_METRIC_HEADER = "Nivel de riesgo,Distribución de riesgo (alumnos),Período";
+    private static final String RISK_COURSE_METRIC_HEADER =
+            "Nivel de riesgo,Curso,Distribución de riesgo (alumnos),Período";
+    private static final String PERIOD_CELL = "01/10/2026 – 28/10/2026";
+    private static final Map<String, String> RISK_LABELS =
+            Map.of("RED", "Riesgo alto", "YELLOW", "Riesgo medio", "GREEN", "Riesgo bajo");
     private static final String AUDIT_HEADER = "Clave,Versión,Valor,Motivo,Modificado por,Fecha";
 
     /** Real PostgreSQL, same image as the project compose. */
@@ -224,21 +232,105 @@ class ReportExportCsvIntegrationTest {
     // ------------------------------------------------------------------
 
     @Test
-    @DisplayName("The platform metrics export names the scope in words, with or without a course")
-    void metricsExport_namesTheScopeInWords() throws Exception {
-        // GIVEN no course
-        // WHEN the metrics are exported for the whole platform
-        MockHttpServletResponse platform = exportAndDownload("DYNAMIC_METRICS", null);
-        // WHEN they are exported for a course
-        MockHttpServletResponse course = exportAndDownload("DYNAMIC_METRICS", courseId);
+    @DisplayName("A dynamic export of a course has the rows of the engine: a row per risk level, urgent first")
+    void dynamicExport_course_hasTheRowsOfTheEngine() throws Exception {
+        // GIVEN a course with one student of each risk level
+        // WHEN the risk distribution is exported as a dynamic report of that course
+        MockHttpServletResponse download = exportBodyAndDownload(
+                dynamicExportBody(courseId, "\"RISK_DISTRIBUTION\"", "\"RISK_LEVEL\""));
 
-        // THEN the scope is "Todos los cursos" for the platform and a neutral label for the course
-        assertThat(linesOf(platform).get(0)).isEqualTo(METRIC_HEADER);
-        assertThat(linesOf(platform).get(1)).contains("Todos los cursos");
-        assertThat(linesOf(course).get(1)).contains("Curso sin nombre");
-        // THEN neither file has a UUID
-        assertThat(textOf(platform)).doesNotContainPattern(UUID_SHAPE.pattern());
-        assertThat(textOf(course)).doesNotContainPattern(UUID_SHAPE.pattern());
+        // THEN the file has the readable header, a row per level and the period, and no UUID
+        assertThat(linesOf(download)).containsExactly(RISK_METRIC_HEADER,
+                "Riesgo alto,1," + PERIOD_CELL, "Riesgo medio,1," + PERIOD_CELL, "Riesgo bajo,1," + PERIOD_CELL);
+        assertThat(textOf(download)).doesNotContainPattern(UUID_SHAPE.pattern());
+    }
+
+    @Test
+    @DisplayName("A dynamic export has the same rows as POST /reports/run for the same definition")
+    void dynamicExport_sameDefinitionAsRun_hasTheSameRows() throws Exception {
+        // GIVEN one definition
+        String config = configJson(courseId, "\"RISK_DISTRIBUTION\"", "\"RISK_LEVEL\"");
+
+        // WHEN it is run as a report and exported
+        MvcResult run = mockMvc.perform(as(post(RUN_PATH).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"config\":" + config + "}")))
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpServletResponse download = exportBodyAndDownload(
+                "{\"export_type\":\"DYNAMIC_METRICS\",\"config\":" + config + "}");
+
+        // THEN every row of the run is a row of the file, in the same order (the last cell is the period)
+        JsonNode rows = objectMapper.readTree(run.getResponse().getContentAsString()).get("rows");
+        List<String> expected = new ArrayList<>();
+        for (JsonNode row : rows) {
+            expected.add(RISK_LABELS.get(row.get("dimensions").get("RISK_LEVEL").asText()) + ","
+                    + row.get("values").get("RISK_DISTRIBUTION").asText());
+        }
+        List<String> lines = linesOf(download);
+        List<String> exported = lines.subList(1, lines.size()).stream()
+                .map(line -> line.substring(0, line.lastIndexOf(',')))
+                .toList();
+        assertThat(expected).hasSize(3);
+        assertThat(exported).containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    @DisplayName("A dynamic export without a course covers the whole platform")
+    void dynamicExport_platform_coversEveryCourse() throws Exception {
+        // GIVEN the students of one course in the platform
+        // WHEN an ADMIN exports a dynamic report with no course
+        MockHttpServletResponse download = exportBodyAndDownload(
+                dynamicExportBody(null, "\"RISK_DISTRIBUTION\"", "\"RISK_LEVEL\""));
+
+        // THEN the file counts the students of the platform
+        assertThat(linesOf(download)).containsExactly(RISK_METRIC_HEADER,
+                "Riesgo alto,1," + PERIOD_CELL, "Riesgo medio,1," + PERIOD_CELL, "Riesgo bajo,1," + PERIOD_CELL);
+    }
+
+    @Test
+    @DisplayName("A dynamic export grouped by course names the course in words, never by its identifier")
+    void dynamicExport_groupedByCourse_hasNoUuid() throws Exception {
+        // GIVEN a course identified by UUID and the resolver the application runs with, which knows no names
+        // WHEN the report is grouped by risk level and course
+        MockHttpServletResponse download = exportBodyAndDownload(
+                dynamicExportBody(courseId, "\"RISK_DISTRIBUTION\"", "\"RISK_LEVEL\",\"COURSE\""));
+
+        // THEN the course has a neutral label and no UUID reaches the file
+        assertThat(linesOf(download)).containsExactly(RISK_COURSE_METRIC_HEADER,
+                "Riesgo alto,Curso sin nombre,1," + PERIOD_CELL,
+                "Riesgo medio,Curso sin nombre,1," + PERIOD_CELL,
+                "Riesgo bajo,Curso sin nombre,1," + PERIOD_CELL);
+        assertThat(textOf(download)).doesNotContainPattern(UUID_SHAPE.pattern());
+    }
+
+    @Test
+    @DisplayName("A dynamic export without a definition is refused with 400 and saves nothing")
+    void dynamicExport_withoutDefinition_answers400AndSavesNothing() throws Exception {
+        // GIVEN no config and no template
+        // WHEN an ADMIN asks for it
+        mockMvc.perform(as(exportRequest("{\"export_type\":\"DYNAMIC_METRICS\"}")))
+                // THEN it is refused when asked for, not by a failed job
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BACKOFFICE_REPORT_SOURCE_AMBIGUOUS"));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.export_job", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("A dynamic export with a period shorter than the minimum is refused with 422 and saves nothing")
+    void dynamicExport_periodTooShort_answers422AndSavesNothing() throws Exception {
+        // GIVEN a period of three days
+        String body = "{\"export_type\":\"DYNAMIC_METRICS\",\"config\":{\"course_id\":\"" + courseId
+                + "\",\"metrics\":[\"RISK_DISTRIBUTION\"],\"group_by\":[\"RISK_LEVEL\"],"
+                + "\"from\":\"2026-10-20\",\"to\":\"2026-10-22\"}}";
+
+        // WHEN an ADMIN asks for it
+        mockMvc.perform(as(exportRequest(body)))
+                // THEN the limits of the report apply when the export is asked for
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("BACKOFFICE_REPORT_PERIOD_INVALID"));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.export_job", Integer.class))
+                .isZero();
     }
 
     @Test
@@ -264,7 +356,7 @@ class ReportExportCsvIntegrationTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"COHORT_SUMMARY", "TEACHER_PANEL", "STUDENTS_AT_RISK", "DYNAMIC_METRICS"})
+    @ValueSource(strings = {"COHORT_SUMMARY", "TEACHER_PANEL", "STUDENTS_AT_RISK"})
     @DisplayName("Every course export type answers a CSV that starts with the byte order mark and has no UUID")
     void everyCourseExportType_hasNoUuid(String exportType) throws Exception {
         // GIVEN the students of the course
@@ -314,6 +406,22 @@ class ReportExportCsvIntegrationTest {
         String body = course == null
                 ? "{\"export_type\":\"" + exportType + "\"}"
                 : "{\"export_type\":\"" + exportType + "\",\"course_id\":\"" + course + "\"}";
+        return exportBodyAndDownload(body);
+    }
+
+    /** The definition of a dynamic report for the period 01/10/2026 to 28/10/2026; no course means the platform. */
+    private static String configJson(String course, String metrics, String groupBy) {
+        String courseField = course == null ? "" : "\"course_id\":\"" + course + "\",";
+        return "{" + courseField + "\"metrics\":[" + metrics + "],\"group_by\":[" + groupBy + "],"
+                + "\"from\":\"2026-10-01\",\"to\":\"2026-10-28\"}";
+    }
+
+    private static String dynamicExportBody(String course, String metrics, String groupBy) {
+        return "{\"export_type\":\"DYNAMIC_METRICS\",\"config\":" + configJson(course, metrics, groupBy) + "}";
+    }
+
+    /** Requests the export of a whole body as an ADMIN, waits for the worker and downloads the file. */
+    private MockHttpServletResponse exportBodyAndDownload(String body) throws Exception {
         MvcResult requested = mockMvc.perform(as(exportRequest(body)))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("PENDING"))
