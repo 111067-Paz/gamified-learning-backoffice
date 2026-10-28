@@ -53,4 +53,16 @@ public interface OrganizationParameterHistoryRepository extends JpaRepository<Or
             + "AND earlier.version < changed.version)")
     List<OrganizationParameterHistory> findPreviousVersionsOf(@Param("organizationId") UUID organizationId,
                                                               @Param("rowIds") Collection<UUID> rowIds);
+
+    /**
+     * Reads the latest history row of every parameter an organization ever overrode, so a catalogue
+     * read can keep the revision of a removed override.
+     *
+     * @param organizationId owning organization identifier
+     * @return the highest-version row of each parameter key
+     */
+    @Query("SELECT h FROM OrganizationParameterHistory h WHERE h.organizationId = :organizationId "
+            + "AND h.version = (SELECT MAX(x.version) FROM OrganizationParameterHistory x "
+            + "WHERE x.organizationId = :organizationId AND x.paramKey = h.paramKey)")
+    List<OrganizationParameterHistory> findLatestByOrganizationId(@Param("organizationId") UUID organizationId);
 }

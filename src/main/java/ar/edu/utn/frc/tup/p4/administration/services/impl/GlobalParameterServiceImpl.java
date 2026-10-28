@@ -132,7 +132,12 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .filter(parameter -> !SYSTEM_SETTING_PARAMETERS.contains(parameter.getParamKey()))
                 .toList();
         Map<String, OrganizationParameter> overrides = new LinkedHashMap<>();
+        Map<String, OrganizationParameterHistory> latestRevisions = new LinkedHashMap<>();
         if (organizationId.isPresent()) {
+            for (OrganizationParameterHistory latest
+                    : organizationParameterHistoryRepository.findLatestByOrganizationId(organizationId.get())) {
+                latestRevisions.put(latest.getParamKey(), latest);
+            }
             for (OrganizationParameter override
                     : organizationParameterRepository.findAllByOrganizationId(organizationId.get())) {
                 overrides.put(override.getParamKey(), override);
@@ -152,8 +157,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                     ParameterCapability capability = definition == null ? null
                             : capabilities.get(capabilityKey(definition.getOwnerMicroservice(),
                                     definition.getParamKey()));
-                    return enrich(toResponse(parameter, overrides.get(parameter.getParamKey())),
-                            definition, capability);
+                    return enrich(toResponse(parameter, overrides.get(parameter.getParamKey()),
+                            latestRevisions.get(parameter.getParamKey())), definition, capability);
                 })
                 .toList();
     }
@@ -173,7 +178,10 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .orElseThrow(() -> new ParameterNotFoundException(key));
         OrganizationParameter override = organizationId.flatMap(id -> organizationParameterRepository
                 .findByOrganizationIdAndParamKey(id, key)).orElse(null);
-        return enrich(toResponse(parameter, override));
+        OrganizationParameterHistory latest = override != null ? null : organizationId
+                .flatMap(id -> organizationParameterHistoryRepository
+                        .findTopByOrganizationIdAndParamKeyOrderByVersionDesc(id, key)).orElse(null);
+        return enrich(toResponse(parameter, override, latest));
     }
 
     /**
@@ -295,7 +303,9 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         parameterChangeRecorder.record(eventParameter, previousValue, organizationId);
         publishAuditEvent(AuditActions.PARAMETER_DELETED, eventParameter, previousValue, actorId, organizationId);
 
-        return enrich(toResponse(parameter, null));
+        OrganizationParameterHistory removal = organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyOrderByVersionDesc(organizationId, key).orElse(null);
+        return enrich(toResponse(parameter, null, removal));
     }
 
     private ParameterResponseDto enrich(ParameterResponseDto response) {
@@ -419,11 +429,21 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     }
 
     private ParameterResponseDto toResponse(GlobalParameter parameter, OrganizationParameter override) {
+        return toResponse(parameter, override, null);
+    }
+
+    // With no override, the latest revision the organization recorded (the removal of its override) keeps the
+    // version from going back to the shared default's: the value is the default's, the revision is the organization's.
+    private ParameterResponseDto toResponse(GlobalParameter parameter, OrganizationParameter override,
+                                            OrganizationParameterHistory latestRevision) {
         ParameterResponseDto response = parameterMapper.toDto(parameter);
         if (override != null) {
             response.setValue(override.getValue());
             response.setVersion(override.getVersion());
             response.setUpdatedAt(override.getUpdatedAt());
+        } else if (latestRevision != null && latestRevision.getVersion() > parameter.getVersion()) {
+            response.setVersion(latestRevision.getVersion());
+            response.setUpdatedAt(latestRevision.getUpdatedAt());
         }
         return response;
     }

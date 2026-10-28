@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.UUID;
 import java.util.Map;
 import java.util.Set;
 
@@ -128,13 +130,27 @@ public class ReportDatasetFormatter {
      */
     public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt,
                                       final AuditHistoryFilter auditFilter) {
+        return getRows(type, courseId, generatedAt, auditFilter, OrganizationContext.TUP_ORGANIZATION_ID);
+    }
+
+    /**
+     * Builds data rows for the export type, scope and organization of the job.
+     * @param type export type
+     * @param courseId optional course identifier
+     * @param generatedAt generation instant
+     * @param auditFilter filters of a PARAMETERS_AUDIT export
+     * @param organizationId organization of the job; PARAMETERS_AUDIT reads only its history
+     * @return tabular data rows
+     */
+    public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt,
+                                      final AuditHistoryFilter auditFilter, final UUID organizationId) {
         if (type == null) {
             return List.of();
         }
         return switch (type) {
             case COHORT_SUMMARY, TEACHER_PANEL -> buildCohortRows(courseId, false);
             case STUDENTS_AT_RISK -> buildCohortRows(courseId, true);
-            case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter);
+            case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter, organizationId);
             case AI_CONSUMPTION_METRICS -> throw new UnsupportedOperationException(AI_NOT_AVAILABLE);
             case DYNAMIC_METRICS -> {
                 final String targetCourse = courseId != null ? courseLabel(courseId) : ALL_COURSES;

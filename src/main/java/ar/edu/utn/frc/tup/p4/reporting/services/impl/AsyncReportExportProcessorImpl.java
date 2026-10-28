@@ -175,7 +175,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         return readTx.execute(status -> {
             tenantContext.apply(scope);
             return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
-                    filterCodec.toFilter(job.getFilters()));
+                    filterCodec.toFilter(job.getFilters()), job.getOrganizationId());
         });
     }
 

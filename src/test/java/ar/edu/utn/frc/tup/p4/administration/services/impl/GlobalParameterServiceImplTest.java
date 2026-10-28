@@ -1061,6 +1061,50 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("deleteByKey keeps the revision of the removal in the response, the event and the next reads")
+    void deleteByKey_existingOverride_keepsTheRevisionOfTheRemoval() {
+        // GIVEN: default v1, override v4
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key).name("Test param").status("CONFIRMED").value(3).version(1).build();
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID).paramKey(key).value(8).version(4).build();
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key))
+                .thenReturn(Optional.of(override));
+        // the history the removal saved is what the database returns afterwards
+        when(organizationParameterHistoryRepository.save(any(OrganizationParameterHistory.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        ParameterResponseDto deleted = globalParameterService.deleteByKey(key, "admin-1");
+
+        // THEN: response and event agree on version 5
+        ArgumentCaptor<OrganizationParameterHistory> saved =
+                ArgumentCaptor.forClass(OrganizationParameterHistory.class);
+        verify(organizationParameterHistoryRepository).save(saved.capture());
+        ArgumentCaptor<GlobalParameter> event = ArgumentCaptor.forClass(GlobalParameter.class);
+        verify(parameterChangeRecorder).record(event.capture(), eq(8), eq(ORGANIZATION_ID));
+        assertEquals(5, event.getValue().getVersion());
+        assertEquals(5, saved.getValue().getVersion());
+        assertEquals(5, deleted.getVersion());
+        assertEquals(3, deleted.getValue());
+
+        // AND: later reads keep version 5 while the override is gone
+        when(organizationParameterRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, key))
+                .thenReturn(Optional.empty());
+        when(organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyOrderByVersionDesc(ORGANIZATION_ID, key))
+                .thenReturn(Optional.of(saved.getValue()));
+        when(organizationParameterHistoryRepository.findLatestByOrganizationId(ORGANIZATION_ID))
+                .thenReturn(List.of(saved.getValue()));
+        when(globalParameterRepository.findAll()).thenReturn(List.of(param));
+        assertEquals(5, globalParameterService.findByKey(key).getVersion());
+        assertEquals(5, globalParameterService.findAll().get(0).getVersion());
+        assertEquals(3, globalParameterService.findByKey(key).getValue());
+    }
+
+    @Test
     @DisplayName("deleteByKey rejects a key that is only global with 409 and changes nothing")
     void deleteByKey_globalKeyWithoutOverride_isRejectedWithoutChanges() {
         // GIVEN

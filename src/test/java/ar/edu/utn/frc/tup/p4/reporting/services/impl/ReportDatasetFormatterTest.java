@@ -94,6 +94,9 @@ class ReportDatasetFormatterTest {
     @Mock
     private GlobalParameterHistoryRepository parameterHistoryRepository;
 
+    @Mock
+    private ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository organizationHistoryRepository;
+
     private ReportEngineProperties engineProperties;
 
     private ReportDatasetFormatter formatter;
@@ -102,7 +105,7 @@ class ReportDatasetFormatterTest {
     void setUp() {
         engineProperties = new ReportEngineProperties();
         formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver,
-                new ParameterAuditRows(parameterHistoryRepository, nameResolver, engineProperties, new ObjectMapper()));
+                new ParameterAuditRows(parameterHistoryRepository, organizationHistoryRepository, nameResolver, engineProperties, new ObjectMapper()));
     }
 
     @Test

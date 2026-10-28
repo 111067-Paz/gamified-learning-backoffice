@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.events.ParameterDefinitionCreat
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
@@ -82,6 +83,11 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     @Override
     @Transactional
     public ParameterDefinitionResponseDto createDefinition(ParameterDefinitionRequestDto request, String actorId) {
+        // The definition, its default and its history are shared by every organization.
+        if (OrganizationContext.currentOrganizationId().isPresent()) {
+            throw new BackofficeException(HttpStatus.FORBIDDEN,
+                    "Parameter definitions are shared by every organization: only the platform creates them");
+        }
         String key = request.getParamKey().trim();
 
         ParameterCapability offeredCapability = parameterCapabilityRepository
