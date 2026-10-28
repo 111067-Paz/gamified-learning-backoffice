@@ -40,6 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
@@ -142,10 +143,10 @@ class ReportScopeResolverImplTest {
     }
 
     @Test
-    @DisplayName("The holder of the organization-wide report permission gets the organization scope")
-    void resolve_organizationReportsHolderWithoutCourse_returnsOrganizationScope() {
+    @DisplayName("An organization ADMIN without a course gets the organization scope")
+    void resolve_organizationAdminWithoutCourse_returnsOrganizationScope() {
         // GIVEN
-        signIn("manager-1", "GESTOR");
+        signIn("admin-1", "ADMIN");
         setOrganizationContext(ORGANIZATION_A);
 
         // WHEN
@@ -154,6 +155,27 @@ class ReportScopeResolverImplTest {
         // THEN
         assertEquals(ReportScope.forOrganization(ORGANIZATION_A), scope);
         verify(tenantContext).apply(ReportScope.forOrganization(ORGANIZATION_A));
+    }
+
+    @Test
+    @DisplayName("A GESTOR does not get organization-wide reports, as in develop (ADMIN_OR_PROFESSOR)")
+    void resolve_gestorWithoutCourse_isDenied() {
+        // GIVEN
+        signIn("manager-1", "GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+        // The evaluator decides like the starter does while it is off: by the legacy roles of the code.
+        doAnswer(invocation -> {
+            String[] legacyRoles = invocation.getArgument(2);
+            if (BackofficePermissions.ORGANIZATION_REPORTS_READ.equals(invocation.getArgument(1))
+                    && Arrays.stream(legacyRoles).noneMatch("GESTOR"::equals)) {
+                throw new PermissionDeniedException();
+            }
+            return null;
+        }).when(permissionEvaluator).require(any(), anyString(), any());
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> resolver.resolve(null));
+        verify(tenantContext, never()).apply(any());
     }
 
     @Test

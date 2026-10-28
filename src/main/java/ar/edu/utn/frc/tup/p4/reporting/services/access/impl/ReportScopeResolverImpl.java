@@ -32,8 +32,8 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     /** Legacy roles accepted while report permissions are being adopted. */
     private static final String[] LEGACY_REPORT_ROLES = {"ADMIN", "GESTOR", "PROFESSOR"};
 
-    /** Legacy roles that read the reports of the whole organization (develop: ADMIN; GESTOR kept). */
-    private static final String[] LEGACY_ORGANIZATION_REPORT_ROLES = {"ADMIN", "GESTOR"};
+    /** Legacy roles that read the reports of the whole organization (develop: ADMIN only). */
+    private static final String[] LEGACY_ORGANIZATION_REPORT_ROLES = {"ADMIN"};
 
     /** Message of every denial; it never says whether the course exists. */
     static final String DENIED_MESSAGE = "The report is not available for this course";
