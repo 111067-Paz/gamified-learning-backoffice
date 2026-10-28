@@ -99,7 +99,11 @@ respuesta. Es para KPIs acotados, no para el dataset completo.
 
 1. Agregá el valor al enum `ExportType`.
 2. Implementá el generador en el processor (o en un writer dedicado).
-3. Definí qué consulta/read model usa y **pasala por el scope** (RLS).
+3. Definí qué consulta/read model usa y **pasala por el scope** (RLS). El job lee con el rol
+   `backoffice_rls`, que solo tiene `SELECT` sobre `reporting`: no leas `administration` ni los
+   settings (SYS-05) desde dentro del job, porque PostgreSQL aborta la transacción con
+   `permission denied`. Resolvelo al pedir el export y guardalo en el job (como el período de
+   `DYNAMIC_METRICS`).
 4. Definí el nombre del archivo (sin IDs crudos) y las columnas. Si las columnas dependen de lo que pide el
    usuario (como en `DYNAMIC_METRICS`), devolvé una `ExportTable` completa desde el formatter en lugar de
    encabezados fijos por tipo.
