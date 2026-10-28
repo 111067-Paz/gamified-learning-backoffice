@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /** Database pagination and counts; no complete history is loaded in memory. */
 @Service
@@ -35,6 +36,8 @@ import java.util.Locale;
 public class AlertHistoryServiceImpl implements AlertHistoryService {
     /** Java persistence property shared by exact and translated course filters. */
     private static final String COURSE_ID = "courseId";
+    /** Java persistence property that holds the owning organization. */
+    private static final String ORGANIZATION_ID = "organizationId";
     /** Threshold alert persistence. */
     private final AlertRepository alertRepository;
     /** Manual alert persistence. */
@@ -58,9 +61,13 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
     /** {@inheritDoc} */
     @Override
     public AlertPageDto<ManualAlertResponseDto> manual(final AlertPageQueryDto query) {
-        scope.resolve(null);
-        final Specification<ManualAlert> filter = (root, criteria, builder) -> query.getCourseId() == null
-                ? builder.conjunction() : builder.equal(root.get(COURSE_ID), query.getCourseId());
+        final UUID organizationId = scope.resolve(null).getOrganizationId();
+        final Specification<ManualAlert> filter = (root, criteria, builder) -> {
+            final Predicate ownedByOrganization = builder.equal(root.get(ORGANIZATION_ID), organizationId);
+            return query.getCourseId() == null
+                    ? ownedByOrganization
+                    : builder.and(ownedByOrganization, builder.equal(root.get(COURSE_ID), query.getCourseId()));
+        };
         final Page<ManualAlert> page = manualAlerts.findAll(filter,
                 PageRequest.of(query.getPage(), query.getSize(), Sort.by("createdAt", "id").descending()));
         final List<ManualAlertResponseDto> rows = page.getContent().stream()
@@ -71,9 +78,9 @@ public class AlertHistoryServiceImpl implements AlertHistoryService {
     /** {@inheritDoc} */
     @Override
     public AlertSummaryDto summary() {
-        scope.resolve(null);
+        final UUID organizationId = scope.resolve(null).getOrganizationId();
         final Specification<Alert> active = (root, query, builder) -> builder.equal(root.get("status"), AlertStatus.ACTIVE);
-        return new AlertSummaryDto(alertRepository.count(active), manualAlerts.count());
+        return new AlertSummaryDto(alertRepository.count(active), manualAlerts.countByOrganizationId(organizationId));
     }
 
     /**

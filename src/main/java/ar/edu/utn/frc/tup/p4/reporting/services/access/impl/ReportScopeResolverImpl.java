@@ -1,35 +1,45 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.access.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
+import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
-// Anti-comparison (HU12 CA4, D-06): a scope is always the whole platform
-// (ADMIN only, never ranked by teacher) or exactly one course; there is no
-// teacher dimension and a professor can never widen the scope, not even by
-// asking for a course literally named like the ALL marker.
+import java.util.Optional;
+import java.util.UUID;
+
 /**
- * Resolves the report scope from the Gateway roles and applies it to the
- * transaction, so the V20 policies back the 403 of a foreign course (#311).
+ * Resolves report access from the effective permissions and the organization
+ * scope.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ReportScopeResolverImpl implements ReportScopeResolver {
 
-    /** Authority of the ADMIN role, as the Gateway filter builds it. */
-    static final String ROLE_ADMIN = "ROLE_ADMIN";
+    /** Legacy roles accepted while report permissions are being adopted. */
+    private static final String[] LEGACY_REPORT_ROLES = {"ADMIN", "PROFESSOR"};
 
-    /** Authority of the PROFESSOR role. */
-    static final String ROLE_PROFESSOR = "ROLE_PROFESSOR";
+    /**
+     * Legacy roles that read the reports of the whole organization (develop:
+     * ADMIN only).
+     */
+    private static final String[] ROLE_FALLBACK_ORGANIZATION_REPORTS = {"ADMIN"};
 
     /** Message of every denial; it never says whether the course exists. */
     static final String DENIED_MESSAGE = "The report is not available for this course";
@@ -40,6 +50,15 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     /** Applies the resolved scope to the database transaction. */
     private final TenantContext tenantContext;
 
+    /** Ownership associations learned from trusted Courses events. */
+    private final CourseOrganizationRepository courseOrganizationRepository;
+
+    /** Checks the current person's effective report permission. */
+    private final PermissionEvaluator permissionEvaluator;
+
+    /** Trusted Gateway header names used to construct the authorization identity. */
+    private final AuthzProperties authzProperties;
+
     /**
      * {@inheritDoc}
      */
@@ -49,45 +68,79 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
         if (caller == null || !caller.isAuthenticated()) {
             throw new AccessDeniedException(DENIED_MESSAGE);
         }
+        requireReportPermission();
         String courseId = requestedCourseId == null ? "" : requestedCourseId.trim();
         if (TenantContext.ALL_COURSES.equalsIgnoreCase(courseId)) {
             log.warn("Caller {} asked for a course named like the platform scope marker", caller.getName());
             throw new AccessDeniedException(DENIED_MESSAGE);
         }
-        ReportScope scope = scopeFor(caller, courseId);
+        Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
+        ReportScope scope = scopeFor(caller, courseId, organizationId);
         tenantContext.apply(scope);
         return scope;
     }
 
     /**
-     * Decides the scope by role: ADMIN any, PROFESSOR only a course they teach.
-     *
+     * Scope by permission: the organization-wide code reads any course of the
+     * organization, the plain report code only the courses the caller teaches.
      * @param caller the authenticated caller
      * @param courseId requested course, empty for the platform
+     * @param organizationId trusted organization scope
      * @return the scope the caller may read
      */
-    private ReportScope scopeFor(Authentication caller, String courseId) {
-        if (hasAuthority(caller, ROLE_ADMIN)) {
-            return courseId.isEmpty() ? ReportScope.all() : ReportScope.ofCourse(courseId);
+    private ReportScope scopeFor(Authentication caller, String courseId, Optional<UUID> organizationId) {
+        if (holdsOrganizationReports()) {
+            if (organizationId.isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found");
+            }
+            UUID orgId = organizationId.get();
+            if (courseId.isEmpty()) {
+                return ReportScope.forOrganization(orgId);
+            }
+            requireCourseOrganization(courseId, orgId);
+            return ReportScope.forCourse(courseId, orgId);
         }
-        if (hasAuthority(caller, ROLE_PROFESSOR) && !courseId.isEmpty()
-                && teacherMembershipPort.isMember(courseId, caller.getName())) {
-            return ReportScope.ofCourse(courseId);
+        if (!courseId.isEmpty() && organizationId.isPresent()) {
+            UUID orgId = organizationId.get();
+            requireCourseOrganization(courseId, orgId);
+            if (teacherMembershipPort.isMember(courseId, caller.getName(), orgId.toString())) {
+                return ReportScope.forCourse(courseId, orgId);
+            }
         }
-        log.info("Report access denied to {} for course '{}'", caller.getName(), courseId);
-        throw new AccessDeniedException(DENIED_MESSAGE);
+        return denied(caller, courseId);
     }
 
-    /**
-     * Tells whether the caller holds an authority.
-     *
-     * @param caller the authenticated caller
-     * @param authority the authority, e.g. ROLE_ADMIN
-     * @return true when present
-     */
-    private static boolean hasAuthority(Authentication caller, String authority) {
-        return caller.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .anyMatch(authority::equals);
+    private boolean holdsOrganizationReports() {
+        AuthzIdentity identity = AuthzIdentity.current(authzProperties.getHeaders());
+        try {
+            permissionEvaluator.require(identity, BackofficePermissions.ORGANIZATION_REPORTS_READ,
+                    ROLE_FALLBACK_ORGANIZATION_REPORTS);
+            return true;
+        } catch (PermissionDeniedException denied) {
+            return false;
+        }
+    }
+
+    private void requireReportPermission() {
+        AuthzIdentity identity = AuthzIdentity.current(authzProperties.getHeaders());
+        try {
+            permissionEvaluator.require(identity, BackofficePermissions.REPORTS_READ, LEGACY_REPORT_ROLES);
+        } catch (PermissionDeniedException denied) {
+            throw new AccessDeniedException(DENIED_MESSAGE, denied);
+        }
+    }
+
+    private void requireCourseOrganization(String courseId, UUID organizationId) {
+        boolean belongsToOrganization = courseOrganizationRepository.findById(courseId)
+                .map(course -> organizationId.equals(course.getOrganizationId()))
+                .orElse(false);
+        if (!belongsToOrganization) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found");
+        }
+    }
+
+    private ReportScope denied(Authentication caller, String courseId) {
+        log.info("Report access denied to {} for course '{}'", caller.getName(), courseId);
+        throw new AccessDeniedException(DENIED_MESSAGE);
     }
 }

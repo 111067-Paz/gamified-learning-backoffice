@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import jakarta.persistence.criteria.Root;
@@ -14,6 +15,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Turns an {@link AuditHistoryFilter} into a query over the parameter history.
@@ -21,6 +23,12 @@ import java.util.List;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AuditHistorySpecifications {
+
+    /** Attribute holding the parameter key of a history row. */
+    private static final String PARAM_KEY = "paramKey";
+
+    /** Attribute holding the instant of a history row. */
+    private static final String UPDATED_AT = "updatedAt";
 
     /**
      * Author of the rows a migration seeded: a seed is no one's action. Every
@@ -50,7 +58,7 @@ public final class AuditHistorySpecifications {
         }
         if (filter.resource() != null) {
             String resource = filter.resource();
-            filters.add((root, criteria, builder) -> builder.equal(root.get("paramKey"), resource));
+            filters.add((root, criteria, builder) -> builder.equal(root.get(PARAM_KEY), resource));
         }
         if (filter.actorId() != null) {
             String actorId = filter.actorId();
@@ -58,11 +66,40 @@ public final class AuditHistorySpecifications {
         }
         if (filter.from() != null) {
             LocalDateTime from = toUtc(filter.from());
-            filters.add((root, criteria, builder) -> builder.greaterThanOrEqualTo(root.get("updatedAt"), from));
+            filters.add((root, criteria, builder) -> builder.greaterThanOrEqualTo(root.get(UPDATED_AT), from));
         }
         if (filter.to() != null) {
             LocalDateTime to = toUtc(filter.to());
-            filters.add((root, criteria, builder) -> builder.lessThanOrEqualTo(root.get("updatedAt"), to));
+            filters.add((root, criteria, builder) -> builder.lessThanOrEqualTo(root.get(UPDATED_AT), to));
+        }
+        return Specification.allOf(filters);
+    }
+
+    /**
+     * History of one organization only, narrowed by resource, actor, period.
+     * @param filter filters of the query
+     * @param organizationId organization whose history is read
+     * @return the combined specification
+     */
+    public static Specification<OrganizationParameterHistory> ofOrganization(AuditHistoryFilter filter,
+                                                                              UUID organizationId) {
+        List<Specification<OrganizationParameterHistory>> filters = new ArrayList<>();
+        filters.add((root, criteria, builder) -> builder.equal(root.get("organizationId"), organizationId));
+        if (filter.resource() != null) {
+            String resource = filter.resource();
+            filters.add((root, criteria, builder) -> builder.equal(root.get(PARAM_KEY), resource));
+        }
+        if (filter.actorId() != null) {
+            String actorId = filter.actorId();
+            filters.add((root, criteria, builder) -> builder.equal(root.get("updatedBy"), actorId));
+        }
+        if (filter.from() != null) {
+            LocalDateTime from = toUtc(filter.from());
+            filters.add((root, criteria, builder) -> builder.greaterThanOrEqualTo(root.get(UPDATED_AT), from));
+        }
+        if (filter.to() != null) {
+            LocalDateTime to = toUtc(filter.to());
+            filters.add((root, criteria, builder) -> builder.lessThanOrEqualTo(root.get(UPDATED_AT), to));
         }
         return Specification.allOf(filters);
     }
@@ -77,11 +114,11 @@ public final class AuditHistorySpecifications {
         return (root, criteria, builder) -> {
             Subquery<String> createdKeys = criteria.subquery(String.class);
             Root<ParameterDefinition> definition = createdKeys.from(ParameterDefinition.class);
-            createdKeys.select(definition.get("paramKey"))
+            createdKeys.select(definition.get(PARAM_KEY))
                     .where(builder.notEqual(definition.get("createdBy"), SEED_AUTHOR));
             return builder.and(
                     builder.equal(root.get("version"), INITIAL_VERSION),
-                    root.get("paramKey").in(createdKeys));
+                    root.get(PARAM_KEY).in(createdKeys));
         };
     }
 

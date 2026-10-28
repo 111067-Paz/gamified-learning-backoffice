@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
@@ -83,11 +84,18 @@ class StudentLivesConsumerIntegrationTest {
     @BeforeEach
     void clean() {
         jdbcTemplate.update("DELETE FROM reporting.student_lives_balance");
+        // The consumer resolves the organization of an event from the course it names.
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING", COURSE, TestOrganizations.ORGANIZATION_ID);
+        jdbcTemplate.update("INSERT INTO reporting.organization_status (organization_id, status, event_timestamp) "
+                + "VALUES (?, 'ACTIVE', now()) ON CONFLICT (organization_id) DO NOTHING",
+                TestOrganizations.ORGANIZATION_ID);
     }
 
     private void publish(String studentId, String eventId, String eventType, String timestamp, String payload) {
         String value = "{\"event_id\":\"" + eventId + "\",\"event_type\":\"" + eventType + "\","
                 + "\"event_version\":1,\"timestamp\":\"" + timestamp + "\",\"producer\":\"" + PRODUCER + "\","
+                + "\"organization_id\":\"" + TestOrganizations.ORGANIZATION_ID_VALUE + "\","
                 + "\"payload\":" + payload + "}";
         kafkaTemplate.send(ACCOUNTING_TOPIC, studentId + ":" + COURSE, value).join();
     }

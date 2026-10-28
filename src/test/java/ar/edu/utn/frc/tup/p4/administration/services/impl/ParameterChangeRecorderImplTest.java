@@ -118,6 +118,24 @@ class ParameterChangeRecorderImplTest {
     }
 
     @Test
+    @DisplayName("record organization change includes the organization in its envelope and row")
+    void record_organizationChange_includesTenantMetadata() throws JsonProcessingException {
+        // GIVEN
+        UUID organizationId = UUID.fromString("10000000-0000-4000-8000-000000000001");
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 3, organizationId);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        OutboxMessage row = captor.getValue();
+        assertEquals(organizationId, row.getOrganizationId());
+        assertEquals(organizationId.toString(), objectMapper.readTree(row.getPayload())
+                .get("organization_id").asText());
+    }
+
+    @Test
     @DisplayName("record should publish the fields of contratos-kafka v8 section 4.10 plus value, version and parameter_type, nothing else")
     void record_validChange_publishesSection410FieldsPlusValueVersionAndParameterType() throws JsonProcessingException {
         // GIVEN

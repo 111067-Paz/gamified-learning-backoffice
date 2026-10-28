@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
@@ -20,7 +22,6 @@ import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,20 +29,26 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Controller querying and managing internal reporting alerts (HU14).
- * Strictly internal to Backoffice: does not publish events to Kafka (D-08).
- * Access restricted to platform administrators (ADMIN).
+ * Queries and manages organization-scoped reporting alerts (HU14).
+ * Student notices go through the notification service.
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports/alerts", "/api/reports/alerts"})
 @RequiredArgsConstructor
-@Tag(name = "Alerts", description = "Query and manual resolution of Backoffice internal alerts (HU14, ADMIN only)")
+@Tag(name = "Alerts", description = "Organization-scoped Backoffice alert operations")
 public class AlertController {
+
+    /** Legacy administrator role used by the authorization advisor. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
+    /** Legacy professor role used by the authorization advisor. */
+    private static final String PROFESSOR_ROLE = "PROFESSOR";
 
     /** HTTP 200 status code string. */
     private static final String STATUS_OK = "200";
@@ -65,17 +72,23 @@ public class AlertController {
      * @return list of alerts
      */
     @Operation(summary = "List alerts",
-            description = "Retrieves internal alerts. Role: ADMIN or PROFESSOR.")
+            description = "Retrieves alerts for the active organization. ADMIN may list all its alerts; "
+                    + "PROFESSOR must request alerts for a course they teach.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "List of internal alerts",
                     content = @Content(array = @ArraySchema(
                             schema = @Schema(implementation = AlertResponseDto.class)))),
             @ApiResponse(responseCode = STATUS_FORBIDDEN,
                     description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(responseCode = STATUS_NOT_FOUND,
+                    description = "Not Found - course is outside the active organization",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.ALERTS_READ,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public List<AlertResponseDto> getAlerts(
             @RequestParam(value = "status", required = false) final AlertStatus status,
             @RequestParam(value = "courseId", required = false) final String courseId) {
@@ -97,8 +110,10 @@ public class AlertController {
                     description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/paged")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.ALERTS_READ,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public AlertPageDto<AlertResponseDto> getAlertsPage(@Valid @ParameterObject final AlertQueryDto query) {
         final Pageable pageable = PageRequest.of(query.getPage(), query.getSize());
         return alertEvaluatorService.getAlertsPage(query.getStatus(), query.getCourseId(), pageable);
@@ -110,18 +125,21 @@ public class AlertController {
      * @return list of generated or updated alerts
      */
     @Operation(summary = "Evaluate all thresholds",
-            description = "Triggers immediate threshold evaluation. Role: ADMIN only.")
+            description = "Triggers threshold evaluation for the caller's organization. Role: ADMIN only.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "Processed alerts",
                     content = @Content(array = @ArraySchema(
                             schema = @Schema(implementation = AlertResponseDto.class)))),
+            @ApiResponse(responseCode = STATUS_NOT_FOUND, description = "Organization context is required",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/evaluate")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public List<AlertResponseDto> evaluateThresholds() {
-        return alertEvaluatorService.evaluateAll();
+        return alertEvaluatorService.evaluateOrganization();
     }
 
     /**
@@ -142,8 +160,9 @@ public class AlertController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/{id}/resolve")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public AlertResponseDto resolveAlert(@PathVariable final UUID id) {
         return alertEvaluatorService.resolveAlert(id);
     }
@@ -173,8 +192,10 @@ public class AlertController {
                     description = "Forbidden - caller lacks ADMIN or PROFESSOR role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/{id}/notify")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public AlertResponseDto notifyAlert(
             @PathVariable final UUID id,
             @Valid @RequestBody(required = false) final AlertNotificationRequestDto request) {

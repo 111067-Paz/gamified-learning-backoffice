@@ -53,6 +53,10 @@ public class AlertThreshold {
     @Column(name = "indicator", nullable = false, length = INDICATOR_LENGTH)
     private AlertIndicator indicator;
 
+    /** Organization whose alert policy this threshold configures. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
     /** Course/cohort this threshold applies to, or null if it applies globally. */
     @Column(name = "course_id", length = COURSE_ID_LENGTH)
     private String courseId;
@@ -107,6 +111,5 @@ public class AlertThreshold {
     void onPreUpdate() {
         updatedAt = OffsetDateTime.now(ZoneOffset.UTC);
     }
+
 }
-
-

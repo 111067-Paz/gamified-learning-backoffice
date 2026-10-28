@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProcessedEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,6 +28,7 @@ class ProcessedEventRepositoryTest {
 
     private ProcessedEvent event(String consumer, String eventId, String aggregateKey, Integer version) {
         ProcessedEvent processedEvent = new ProcessedEvent();
+        processedEvent.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         processedEvent.setConsumer(consumer);
         processedEvent.setEventId(eventId);
         processedEvent.setEventType("IntentoDesafioFinalizado");

@@ -34,6 +34,10 @@ public final class ExportReadyEventPayload {
     @JsonProperty("requester_id")
     private String requesterId;
 
+    /** Organization that owns the export job and download. */
+    @JsonProperty("organization_id")
+    private UUID organizationId;
+
     /** Course identifier if scoped. */
     @JsonProperty("course_id")
     private String courseId;

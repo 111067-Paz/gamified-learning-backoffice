@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageQueryDto;
@@ -10,18 +12,20 @@ import ar.edu.utn.frc.tup.p4.reporting.services.AlertHistoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /** Additive endpoints: existing array contracts remain unchanged. */
 @RestController
 @RequiredArgsConstructor
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports/alerts", "/api/reports/alerts"})
-@PreAuthorize(SecurityExpressions.ADMIN)
 public class AlertHistoryController {
+    /** Legacy administrator role kept for the authorization advisor's fallback. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
     /** Scoped, read-only history queries. */
     private final AlertHistoryService history;
 
@@ -30,8 +34,10 @@ public class AlertHistoryController {
      * @param query page, size and filters
      * @return matching window
      */
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/page")
-    @Operation(summary = "Page alert history (ADMIN)")
+    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {ADMIN_ROLE})
+    @Operation(summary = "Page alert history (backoffice.alert-history.read)")
     public AlertPageDto<AlertResponseDto> alerts(@Valid @ModelAttribute final AlertPageQueryDto query) {
         return history.alerts(query);
     }
@@ -41,8 +47,10 @@ public class AlertHistoryController {
      * @param query page, size and optional course
      * @return matching window
      */
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/manual/page")
-    @Operation(summary = "Page manual alert history (ADMIN)")
+    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {ADMIN_ROLE})
+    @Operation(summary = "Page manual alert history (backoffice.alert-history.read)")
     public AlertPageDto<ManualAlertResponseDto> manual(@Valid @ModelAttribute final AlertPageQueryDto query) {
         return history.manual(query);
     }
@@ -51,8 +59,10 @@ public class AlertHistoryController {
      * Reads counters for the alert panel.
      * @return active and manual alert counts
      */
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/summary")
-    @Operation(summary = "Count alert panel badges (ADMIN)")
+    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {ADMIN_ROLE})
+    @Operation(summary = "Count alert panel badges (backoffice.alert-history.read)")
     public AlertSummaryDto summary() {
         return history.summary();
     }

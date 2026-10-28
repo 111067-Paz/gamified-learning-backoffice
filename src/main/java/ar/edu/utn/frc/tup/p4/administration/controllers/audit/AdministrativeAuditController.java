@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.audit;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -51,7 +53,7 @@ public class AdministrativeAuditController {
                     + "from 1 to 100 (50 by default). Each entry names its entity (entity_type, entity_key, "
                     + "summary_label) and carries the value before and after the change (old_value, "
                     + "new_value; old_value is null for a creation and for the first version of a seed). "
-                    + "Role: ADMIN only.")
+                    + "Role: ADMIN only (permission backoffice.audit.read, organization scope).")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Page of the history {items, total, next_offset}"),
             @ApiResponse(
@@ -67,7 +69,8 @@ public class AdministrativeAuditController {
                     description = "Role without permission",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.AUDIT_READ, legacyRoles = {"ADMIN"})
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping
     public AuditPageDto findAuditEvents(@Valid @ParameterObject AuditQueryDto query) {
         return auditQueryService.findAuditEvents(query);

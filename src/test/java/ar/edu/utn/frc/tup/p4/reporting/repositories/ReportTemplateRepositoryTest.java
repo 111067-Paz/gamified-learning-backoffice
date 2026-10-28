@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,6 +15,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -23,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Checks the mapping of the saved report templates (US-15): the definition is
- * kept as a JSON document and every query is bound to one owner.
+ * kept as a JSON document and every query is bound to one organization and owner.
  */
 @Tag("integration")
 @DataJpaTest
@@ -41,6 +43,7 @@ class ReportTemplateRepositoryTest {
 
     private static ReportTemplate template(String ownerId, String name, boolean favorite) {
         ReportTemplate template = new ReportTemplate();
+        template.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         template.setOwnerId(ownerId);
         template.setName(name);
         template.setCourseId("C-1");
@@ -135,33 +138,51 @@ class ReportTemplateRepositoryTest {
         repository.saveAndFlush(template("owner-2", "Ajena", true));
 
         // WHEN
-        List<ReportTemplate> templates = repository.findByOwnerIdOrderByFavoriteDescNameAscIdAsc("owner-1");
+        List<ReportTemplate> templates = repository.findByOrganizationIdAndOwnerIdOrderByFavoriteDescNameAscIdAsc(
+                TestOrganizations.ORGANIZATION_ID, "owner-1");
 
         // THEN
         assertEquals(List.of("Media", "Alfa", "Zeta"), templates.stream().map(ReportTemplate::getName).toList());
     }
 
     @Test
-    @DisplayName("An owner finds their template by id")
-    void findByIdAndOwnerId_ownTemplate_isFound() {
+    @DisplayName("An owner finds their template by id within the same organization")
+    void findByIdAndOrganizationIdAndOwnerId_ownTemplate_isFound() {
         // GIVEN
         ReportTemplate saved = repository.saveAndFlush(template("owner-1", "Mine", false));
 
         // WHEN
-        Optional<ReportTemplate> found = repository.findByIdAndOwnerId(saved.getId(), "owner-1");
+        Optional<ReportTemplate> found = repository.findByIdAndOrganizationIdAndOwnerId(
+                saved.getId(), TestOrganizations.ORGANIZATION_ID, "owner-1");
 
         // THEN
         assertTrue(found.isPresent());
     }
 
     @Test
-    @DisplayName("The template of someone else is not found by id: that is what makes it private")
-    void findByIdAndOwnerId_otherOwnersTemplate_isNotFound() {
+    @DisplayName("The template of another owner is not found by id")
+    void findByIdAndOrganizationIdAndOwnerId_otherOwner_isNotFound() {
         // GIVEN
         ReportTemplate saved = repository.saveAndFlush(template("owner-1", "Mine", false));
 
         // WHEN
-        Optional<ReportTemplate> found = repository.findByIdAndOwnerId(saved.getId(), "owner-2");
+        Optional<ReportTemplate> found = repository.findByIdAndOrganizationIdAndOwnerId(
+                saved.getId(), TestOrganizations.ORGANIZATION_ID, "owner-2");
+
+        // THEN
+        assertTrue(found.isEmpty());
+    }
+
+    @Test
+    @DisplayName("A template in another organization is not found even when the owner matches")
+    void findByIdAndOrganizationIdAndOwnerId_foreignOrganization_isNotFound() {
+        // GIVEN
+        ReportTemplate saved = repository.saveAndFlush(template("owner-1", "Mine", false));
+        UUID otherOrganizationId = UUID.fromString("00000000-0000-4000-8000-000000000002");
+
+        // WHEN
+        Optional<ReportTemplate> found = repository.findByIdAndOrganizationIdAndOwnerId(
+                saved.getId(), otherOrganizationId, "owner-1");
 
         // THEN
         assertTrue(found.isEmpty());

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
@@ -65,7 +67,7 @@ class CourseSurveyIngestionIntegrationTest {
 
     private static final String SOURCE_TEAM = "T02";
 
-    private static final String PRODUCER = "tema-02-courses-service";
+    private static final String PRODUCER = "tema-02-cursos";
 
     @MockitoBean
     private DeadLetterPublisher deadLetterPublisher;
@@ -85,12 +87,16 @@ class CourseSurveyIngestionIntegrationTest {
 
     private final IngestionCounterRepository counterRepository;
 
+    private final JdbcTemplate jdbcTemplate;
+
     private long offset;
 
     CourseSurveyIngestionIntegrationTest(CourseEventConsumer courseEventConsumer,
                                          SurveySummaryRepository surveySummaryRepository,
                                          ProcessedEventRepository processedEventRepository,
-                                         IngestionCounterRepository counterRepository) {
+                                         IngestionCounterRepository counterRepository,
+                                         JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
         this.courseEventConsumer = courseEventConsumer;
         this.surveySummaryRepository = surveySummaryRepository;
         this.processedEventRepository = processedEventRepository;
@@ -108,6 +114,9 @@ class CourseSurveyIngestionIntegrationTest {
     @BeforeEach
     void cleanCounters() {
         counterRepository.deleteAll();
+        jdbcTemplate.update("INSERT INTO reporting.organization_status (organization_id, status, event_timestamp) "
+                + "VALUES (?, 'ACTIVE', now()) ON CONFLICT (organization_id) DO NOTHING",
+                TestOrganizations.ORGANIZATION_ID);
     }
 
     private static String newCourse() {
@@ -121,6 +130,7 @@ class CourseSurveyIngestionIntegrationTest {
                 + "\"event_version\":1,"
                 + "\"timestamp\":\"2026-10-19T15:00:00Z\","
                 + "\"producer\":\"" + PRODUCER + "\","
+                + "\"organization_id\":\"" + TestOrganizations.ORGANIZATION_ID_VALUE + "\","
                 + "\"payload\":" + payloadJson
                 + "}";
     }
@@ -247,7 +257,7 @@ class CourseSurveyIngestionIntegrationTest {
         // GIVEN: the survey of the course already ended with two 5-star answers
         String course = newCourse();
         surveySummaryRepository.saveAndFlush(
-                new SurveySummary(course, SurveyDimension.COURSE, 0, 0, 0, 0, 2, 0, true));
+                new SurveySummary(course, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, 0, 2, 0, true));
         String eventId = UUID.randomUUID().toString();
 
         // WHEN

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -31,11 +32,14 @@ class ReportTemplateCourseGuardTest {
     @Mock
     private ReportScopeResolver reportScopeResolver;
 
+    @Mock
+    private TenantContext tenantContext;
+
     private ReportTemplateCourseGuard guard;
 
     @BeforeEach
     void setUp() {
-        guard = new ReportTemplateCourseGuard(reportScopeResolver);
+        guard = new ReportTemplateCourseGuard(reportScopeResolver, tenantContext);
     }
 
     @Test

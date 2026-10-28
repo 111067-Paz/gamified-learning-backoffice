@@ -63,7 +63,7 @@ class ObservabilityEndpointsTest {
         // GIVEN / WHEN / THEN
         mockMvc.perform(get("/actuator/prometheus")
                         .header(PRINCIPAL_TYPE, "user")
-                        .header(USER_ID, "admin-1")
+                        .header(USER_ID, "ccf4e4fa-2a1f-5a29-baa9-e869b7e8cb4f")
                         .header(USER_ROLES, "ADMIN"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("jvm_memory_used_bytes")));

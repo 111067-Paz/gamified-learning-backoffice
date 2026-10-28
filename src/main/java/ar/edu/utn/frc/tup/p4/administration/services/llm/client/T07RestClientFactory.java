@@ -12,8 +12,9 @@ import java.time.Duration;
 
 /**
  * Builds the RestClient to llm-service through the Gateway: base URL with the
- * /api/llm base path, timeouts, X-Request-Id, X-Delegated-User, service token
- * with the scope of each route group and retry of reads only. The interceptors
+ * /api/llm base path, timeouts, X-Request-Id, actor delegation, service token
+ * with the scope of each route group and retry of reads only. The actor marker
+ * is transferred into the signed token claim when configured. The interceptors
  * run in that order.
  */
 public final class T07RestClientFactory {
@@ -44,7 +45,8 @@ public final class T07RestClientFactory {
                 .requestInterceptor(new RequestIdPropagationInterceptor())
                 .requestInterceptor(new DelegatedUserInterceptor())
                 .requestInterceptor(new ServiceTokenInterceptor(tokenProvider, properties.getAudience(),
-                        new T07ScopeResolver(properties.getBasePath(), properties.getScopes())))
+                        new T07ScopeResolver(properties.getBasePath(), properties.getScopes()),
+                        properties.isOnBehalfOfEnabled()))
                 .requestInterceptor(new IdempotentRetryInterceptor(
                         properties.getMaxReadAttempts(), Duration.ofMillis(properties.getRetryBackoffMs())))
                 .build();

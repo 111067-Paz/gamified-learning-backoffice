@@ -8,10 +8,14 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -23,6 +27,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -37,11 +44,13 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.lenient;
 
 /**
  * Unit tests for {@link AlertThresholdServiceImpl}.
@@ -52,12 +61,16 @@ import static org.mockito.Mockito.when;
 class AlertThresholdServiceImplTest {
 
     private static final String COURSE_ID = "CS-101";
+    private static final UUID ORGANIZATION = UUID.fromString("10000000-0000-4000-8000-000000000001");
 
     @Mock
     private AlertThresholdRepository alertThresholdRepository;
 
     @Mock
     private AlertRepository alertRepository;
+
+    @Mock
+    private CourseOrganizationRepository courseOrganizationRepository;
 
     @Mock
     private ReportScopeResolver reportScopeResolver;
@@ -68,14 +81,32 @@ class AlertThresholdServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        lenient().when(courseOrganizationRepository.findById(anyString())).thenAnswer(invocation ->
+                Optional.of(courseOrganization(invocation.getArgument(0))));
         modelMapper = new ModelMapper();
         alertThresholdService = new AlertThresholdServiceImpl(
                 alertThresholdRepository,
                 alertRepository,
+                courseOrganizationRepository,
                 reportScopeResolver,
                 modelMapper,
                 new AlertThresholdValidator()
         );
+    }
+
+    @AfterEach
+    void cleanUpOrganizationContext() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    private static CourseOrganization courseOrganization(String courseId) {
+        CourseOrganization course = new CourseOrganization();
+        course.setCourseId(courseId);
+        course.setOrganizationId(ORGANIZATION);
+        return course;
     }
 
     @Test
@@ -912,7 +943,15 @@ class AlertThresholdServiceImplTest {
                                                  final BigDecimal maxValue, final boolean enabled,
                                                  final OffsetDateTime createdAt,
                                                  final OffsetDateTime updatedAt) {
-        return new AlertThreshold(id, indicator, courseId, minValue, maxValue,
-                enabled, null, createdAt, updatedAt, null);
+        AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(id);
+        threshold.setIndicator(indicator);
+        threshold.setCourseId(courseId);
+        threshold.setMinValue(minValue);
+        threshold.setMaxValue(maxValue);
+        threshold.setEnabled(enabled);
+        threshold.setCreatedAt(createdAt);
+        threshold.setUpdatedAt(updatedAt);
+        return threshold;
     }
 }

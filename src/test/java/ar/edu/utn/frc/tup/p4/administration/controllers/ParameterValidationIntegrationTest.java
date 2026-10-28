@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,6 +33,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -72,7 +75,7 @@ class ParameterValidationIntegrationTest {
             new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
 
     private static final String BASE_URL = "/api/backoffice/parameters";
-    private static final String ADMIN_ID = "usr-admin-s3-02";
+    private static final String ADMIN_ID = "0a7c4e52-91d3-5b68-a4f1-3c8e2d6b9f10";
     private static final String CREATED_KEY_PREFIX = "it.";
     private static final String REASON = "{\"reason\": \"Cross-testing S3-02\"}";
 
@@ -80,6 +83,10 @@ class ParameterValidationIntegrationTest {
             "SELECT version FROM administration.global_parameter WHERE param_key = ?";
     private static final String STORED_VALUE_SQL =
             "SELECT value::text FROM administration.global_parameter WHERE param_key = ?";
+    private static final String OVERRIDE_VALUE_SQL =
+            "SELECT value::text FROM administration.organization_parameter WHERE param_key = ?";
+    private static final String COUNT_OVERRIDE_HISTORY_SQL =
+            "SELECT count(*) FROM administration.organization_parameter_history WHERE param_key = ?";
     private static final String COUNT_HISTORY_SQL =
             "SELECT count(*) FROM administration.global_parameter_history WHERE param_key = ?";
     private static final String COUNT_OUTBOX_SQL =
@@ -122,6 +129,9 @@ class ParameterValidationIntegrationTest {
     void removeCreatedRows() {
         String pattern = CREATED_KEY_PREFIX + "%";
         jdbcTemplate.update("DELETE FROM administration.outbox_message WHERE aggregate_id LIKE ?", pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE param_key LIKE ?",
+                pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.parameter_definition WHERE param_key LIKE ?", pattern);
@@ -144,9 +154,11 @@ class ParameterValidationIntegrationTest {
         // THEN it answers 200 with version 2
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(2));
-        // THEN the value, the history and the outbox moved together
-        assertSameJson(number(8), storedJson(key));
-        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(2);
+        // THEN the organization override, its history and the outbox moved together; the shared default did not
+        assertSameJson(number(8), objectMapper.readTree(jdbcTemplate.queryForObject(OVERRIDE_VALUE_SQL, String.class, key)));
+        assertSameJson(number(5), storedJson(key));
+        assertThat(count(COUNT_OVERRIDE_HISTORY_SQL, key)).isEqualTo(1);
+        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
         assertThat(count(COUNT_OUTBOX_SQL, key)).isGreaterThan(outboxBefore);
     }
 
@@ -334,7 +346,7 @@ class ParameterValidationIntegrationTest {
         int versionBefore = count(VERSION_SQL, "PAR-13");
 
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/PAR-13"), role, "usr-" + role.toLowerCase())
+        ResultActions result = mockMvc.perform(inOrganization(asUser(put(BASE_URL + "/PAR-13"), role, userIdOf(role)))
                 .header("Idempotency-Key", idempotencyKey())
                 .content("{\"value\": 0}"));
 
@@ -351,7 +363,8 @@ class ParameterValidationIntegrationTest {
         String key = createDefinition("INTEGER", number(5), rules("{\"min\":1,\"max\":10}"));
 
         // WHEN the header is missing
-        ResultActions result = mockMvc.perform(asAdmin(put(BASE_URL + "/" + key)).content("{\"value\": 8}"));
+        ResultActions result = mockMvc.perform(inOrganization(asAdmin(put(BASE_URL + "/" + key)))
+                .content("{\"value\": 8}"));
 
         // THEN
         result.andExpect(status().isBadRequest());
@@ -484,13 +497,13 @@ class ParameterValidationIntegrationTest {
     }
 
     private MockHttpServletRequestBuilder updateOf(String key, String valueJson) {
-        return asAdmin(put(BASE_URL + "/" + key))
+        return inOrganization(asAdmin(put(BASE_URL + "/" + key)))
                 .header("Idempotency-Key", idempotencyKey())
                 .content("{\"value\": " + valueJson + ", \"reason\": \"Cross-testing S3-02\"}");
     }
 
     private MockHttpServletRequestBuilder validateOf(String key, String valueJson, String role) {
-        return asUser(post(BASE_URL + "/" + key + "/validate"), role, "usr-" + role.toLowerCase())
+        return inOrganization(asUser(post(BASE_URL + "/" + key + "/validate"), role, userIdOf(role)))
                 .content("{\"value\": " + valueJson + "}");
     }
 
@@ -540,5 +553,15 @@ class ParameterValidationIntegrationTest {
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
                 .header("X-User-Roles", role);
+    }
+
+    /** Overrides and their validation are organization operations: the Gateway forwards the organization. */
+    private static MockHttpServletRequestBuilder inOrganization(MockHttpServletRequestBuilder builder) {
+        return builder.header(OrganizationContext.ORGANIZATION_HEADER,
+                TestOrganizations.ORGANIZATION_ID.toString());
+    }
+
+    private static String userIdOf(String role) {
+        return UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase()).getBytes(StandardCharsets.UTF_8)).toString();
     }
 }

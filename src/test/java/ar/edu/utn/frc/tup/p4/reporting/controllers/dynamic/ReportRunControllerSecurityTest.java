@@ -74,7 +74,9 @@ class ReportRunControllerSecurityTest {
     }
 
     private static MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request, String role) {
-        return request.header("X-Principal-Type", "user").header("X-User-Id", "usr-1").header("X-User-Roles", role);
+        return request.header("X-Principal-Type", "user")
+                .header("X-User-Id", "839ebd60-e192-525e-bbe0-246d3034e8c2")
+                .header("X-User-Roles", role);
     }
 
     private static MockHttpServletRequestBuilder runRequest() {
@@ -105,7 +107,7 @@ class ReportRunControllerSecurityTest {
 
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"ADMIN", "PROFESSOR"})
-    @DisplayName("POST /reports/run - ADMIN and PROFESSOR pass the role check and reach the service")
+    @DisplayName("POST /reports/run - report roles pass the role check and reach the service")
     void run_allowedRole_returns200(String role) throws Exception {
         // GIVEN
         when(reportRunService.run(any())).thenReturn(new ReportRunResponseDto());
@@ -119,8 +121,8 @@ class ReportRunControllerSecurityTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"GESTOR", "STUDENT"})
-    @DisplayName("POST /reports/run - any other person role: 403 ErrorApi, service not called")
+    @ValueSource(strings = {"STUDENT", "GESTOR"})
+    @DisplayName("POST /reports/run - STUDENT is denied with 403 ErrorApi")
     void run_otherRole_returns403(String role) throws Exception {
         // WHEN
         ResultActions result = mockMvc.perform(asUser(runRequest(), role));
@@ -160,13 +162,14 @@ class ReportRunControllerSecurityTest {
         verifyNoInteractions(reportRunService);
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"ADMIN", "PROFESSOR"})
     @DisplayName("POST /api/reports/run - the alias of the reporting prefix runs the same report")
-    void run_aliasPath_returns200() throws Exception {
+    void run_aliasPath_returns200(String role) throws Exception {
         // GIVEN
         when(reportRunService.run(any())).thenReturn(new ReportRunResponseDto());
         MockHttpServletRequestBuilder request = asUser(post(ALIAS_URL).contentType(MediaType.APPLICATION_JSON)
-                .content(BODY), "PROFESSOR");
+                .content(BODY), role);
 
         // WHEN
         ResultActions result = mockMvc.perform(request);
@@ -177,8 +180,8 @@ class ReportRunControllerSecurityTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"GESTOR", "STUDENT"})
-    @DisplayName("POST /api/reports/run - the alias keeps the role check: 403, service not called")
+    @ValueSource(strings = {"STUDENT", "GESTOR"})
+    @DisplayName("POST /api/reports/run - STUDENT is denied by the role check")
     void run_aliasPathOtherRole_returns403(String role) throws Exception {
         // GIVEN
         MockHttpServletRequestBuilder request = asUser(post(ALIAS_URL).contentType(MediaType.APPLICATION_JSON)

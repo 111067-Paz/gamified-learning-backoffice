@@ -22,6 +22,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Consumer of {@code courses.events} (T02), US-08 T2a/T3/T4 and S7 7.1.
@@ -43,11 +44,21 @@ public class CourseEventConsumer {
     /** Source team code recorded in the ingestion counters (courses). */
     private static final String SOURCE_TEAM = "T02";
 
+    /** Producer identifiers published by current and legacy Courses contracts. */
+    private static final Set<String> COURSE_PRODUCERS = Set.of(
+            "tema-02-cursos", "tema-02-cursos-matricula");
+
     /** Envelope shape, payload left as {@link JsonNode} (schema unconfirmed). */
     private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
 
     /** JSON mapper used to parse the typed envelope. */
     private final ObjectMapper objectMapper;
+
+    /** Resolves the event organization from the envelope and Kafka metadata. */
+    private final KafkaOrganizationResolver organizationResolver;
+
+    /** Rejects course identifiers that were already attributed to another organization. */
+    private final CourseOrganizationGuard courseOrganizationGuard;
 
     /** Idempotency registry used to discard duplicate events (US-08 T3). */
     private final ProcessedEventRegistry processedEventRegistry;
@@ -90,6 +101,17 @@ public class CourseEventConsumer {
             return;
         }
 
+        try {
+            envelope = envelope.withOrganizationId(organizationResolver.resolve(envelope, record));
+        } catch (IllegalArgumentException exception) {
+            log.error("Invalid organization context on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "event organization does not match its trusted context");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
         String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
@@ -110,7 +132,18 @@ public class CourseEventConsumer {
             return;
         }
 
-        if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), CONSUMER_NAME)) {
+        if (!COURSE_PRODUCERS.contains(envelope.producer()) || record.key() == null
+                || !courseOrganizationGuard.registerCourse(record.key(), envelope.organizationId())) {
+            log.error("Course event organization conflicts with its stored course ownership on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "course event organization does not match the stored course organization");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
+        if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, eventType,
+                record.topic(), CONSUMER_NAME)) {
             log.debug("Discarded duplicate courses.events eventId={}", eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;
@@ -142,8 +175,17 @@ public class CourseEventConsumer {
             return;
         }
         Optional<SurveyAnswered> parsed = surveyParser.parse(envelope.payload());
-        if (parsed.isPresent()) {
-            surveyIngestion.record(parsed.get());
+        if (parsed.isPresent() && !parsed.get().courseId().equals(record.key())) {
+            // Only the record key was checked against the organization:
+            // a payload naming another course would write into a course
+            // this organization does not own.
+            log.error("SURVEY_SUBMITTED payload course differs from the record key on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "SURVEY_SUBMITTED course does not match the record key");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+        } else if (parsed.isPresent()) {
+            surveyIngestion.record(parsed.get().withOrganizationId(envelope.organizationId()));
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         } else {
             log.warn("Discarded unparseable SURVEY_SUBMITTED payload for eventId={}", eventId);

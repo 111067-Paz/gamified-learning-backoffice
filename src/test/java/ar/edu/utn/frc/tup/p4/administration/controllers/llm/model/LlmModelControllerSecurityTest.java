@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.p4.administration.controllers.llm.model;
 
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmModelService;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
+import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
+import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
+import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -13,13 +16,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
@@ -69,6 +69,7 @@ class LlmModelControllerSecurityTest {
     @Configuration
     @EnableWebMvc
     @EnableMethodSecurity
+    @Import(AuthzSecurityTestConfiguration.class)
     static class TestConfig {
 
         @Bean
@@ -92,7 +93,8 @@ class LlmModelControllerSecurityTest {
     private final LlmModelService modelService;
 
     LlmModelControllerSecurityTest(WebApplicationContext webApplicationContext, LlmModelService modelService) {
-        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .addFilters(webApplicationContext.getBean(GatewayAuthenticationFilter.class)).build();
         this.modelService = modelService;
     }
 
@@ -103,7 +105,7 @@ class LlmModelControllerSecurityTest {
 
     @AfterEach
     void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
     }
 
     /**
@@ -126,10 +128,9 @@ class LlmModelControllerSecurityTest {
     @DisplayName("ADMIN reaches every endpoint")
     void endpoint_adminRole_isAllowed(MockHttpServletRequestBuilder request) throws Exception {
         // GIVEN
-        authenticateAs(List.of("ROLE_ADMIN"));
-
         // WHEN / THEN
-        mockMvc.perform(request).andExpect(status().is2xxSuccessful());
+        mockMvc.perform(GatewayIdentityTestSupport.asAuthority(request, "ROLE_ADMIN"))
+                .andExpect(status().is2xxSuccessful());
     }
 
     @ParameterizedTest(name = "{0}")
@@ -137,10 +138,8 @@ class LlmModelControllerSecurityTest {
     @DisplayName("PROFESSOR gets 403 ErrorApi on every endpoint and the service is never called")
     void endpoint_professorRole_returns403WithErrorApi(MockHttpServletRequestBuilder request) throws Exception {
         // GIVEN
-        authenticateAs(List.of("ROLE_PROFESSOR"));
-
         // WHEN / THEN
-        assertForbidden(request);
+        assertForbidden(GatewayIdentityTestSupport.asAuthority(request, "ROLE_PROFESSOR"));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -149,10 +148,8 @@ class LlmModelControllerSecurityTest {
     void endpoint_serviceRoleWithReadScope_returns403WithErrorApi(MockHttpServletRequestBuilder request)
             throws Exception {
         // GIVEN
-        authenticateAs(List.of("ROLE_MS", "SCOPE_READ_PARAMS"));
-
         // WHEN / THEN
-        assertForbidden(request);
+        assertForbidden(GatewayIdentityTestSupport.asService(request, "llm-service", "READ_PARAMS"));
     }
 
     private void assertForbidden(MockHttpServletRequestBuilder request) throws Exception {
@@ -164,12 +161,4 @@ class LlmModelControllerSecurityTest {
         verifyNoInteractions(modelService);
     }
 
-    private void authenticateAs(List<String> authorities) {
-        List<GrantedAuthority> grantedAuthorities = authorities.stream()
-                .map(SimpleGrantedAuthority::new)
-                .map(GrantedAuthority.class::cast)
-                .toList();
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated("usr-1", null, grantedAuthorities));
-    }
 }

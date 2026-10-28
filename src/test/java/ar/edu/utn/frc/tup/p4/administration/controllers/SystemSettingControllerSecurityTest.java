@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.UpdateSystemSettingRequestDto;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -18,6 +20,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.util.SimpleMethodInvocation;
 
+import java.util.Arrays;
 import java.lang.reflect.Method;
 import java.util.stream.Stream;
 
@@ -26,9 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * Evaluates the {@code @PreAuthorize} rule of each {@link SystemSettingController} endpoint with
- * the real Spring Security SpEL engine, as {@code SecurityExpressionsTest} does for the shared
- * expressions. It reads the annotation from the controller itself, so a changed rule fails here.
+ * Checks the declared authorization rule for every {@link SystemSettingController} endpoint.
+ * Spring Security SpEL rules are evaluated with the real expression engine; permission rules
+ * verify the exact permission and the legacy role list consumed by the shared advisor tests.
  *
  * <p>No Spring context on purpose: every {@code @SpringBootTest} shares one H2 database with
  * {@code create-drop}, and one more cached context made the cache evict a JPA context whose
@@ -95,11 +98,23 @@ class SystemSettingControllerSecurityTest {
                         methodName, String.class, String.class, UpdateSystemSettingRequestDto.class)
                 : SystemSettingController.class.getMethod(methodName);
         PreAuthorize rule = method.getAnnotation(PreAuthorize.class);
-        assertNotNull(rule, methodName + " must declare @PreAuthorize");
+        boolean preAuthorizeGranted = true;
+        if (rule != null) {
+            EvaluationContext context = expressionHandler.createEvaluationContext(
+                    () -> caller, new SimpleMethodInvocation(new Object(), method));
+            Expression expression = expressionHandler.getExpressionParser().parseExpression(rule.value());
+            preAuthorizeGranted = ExpressionUtils.evaluateAsBoolean(expression, context);
+        }
 
-        EvaluationContext context = expressionHandler.createEvaluationContext(
-                () -> caller, new SimpleMethodInvocation(new Object(), method));
-        Expression expression = expressionHandler.getExpressionParser().parseExpression(rule.value());
-        return ExpressionUtils.evaluateAsBoolean(expression, context);
+        RequirePermission permissionRule = method.getAnnotation(RequirePermission.class);
+        if (permissionRule == null) {
+            return preAuthorizeGranted;
+        }
+        assertEquals(BackofficePermissions.SETTINGS_WRITE, permissionRule.value());
+        boolean legacyRoleGranted = Arrays.stream(permissionRule.legacyRoles())
+                .anyMatch(role -> caller.getAuthorities().stream()
+                        .anyMatch(authority -> authority.getAuthority().equals("ROLE_" + role)));
+        assertNotNull(rule, methodName + " must declare an authorization rule");
+        return preAuthorizeGranted && legacyRoleGranted;
     }
 }

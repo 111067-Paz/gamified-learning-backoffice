@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.common.web;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -44,7 +46,8 @@ class ErrorContractIT {
     private MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder builder, String role) {
         return builder
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role);
     }
 

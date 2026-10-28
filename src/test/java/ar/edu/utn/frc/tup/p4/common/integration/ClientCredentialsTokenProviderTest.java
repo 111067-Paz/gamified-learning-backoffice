@@ -121,6 +121,27 @@ public class ClientCredentialsTokenProviderTest {
     }
 
     @Test
+    @DisplayName("tokenFor adds the signed actor claim and caches tokens per actor")
+    void tokenFor_actorClaim_usesActorSpecificCacheEntries() {
+        // GIVEN
+        String firstActor = "3f2c1a9e-7b4d-4e8a-9c21-5d6f0a1b2c3d";
+        String secondActor = "8b6e4d2c-1a3f-4c5e-9d7b-0f2a4c6e8a1b";
+        stubToken("{\"access_token\":\"tok-actor\",\"expires_in\":600}");
+
+        // WHEN
+        provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE, firstActor);
+        provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE, firstActor);
+        provider.tokenFor(LLM_AUDIENCE, LLM_SCOPE, secondActor);
+
+        // THEN
+        gateway.verify(2, postRequestedFor(urlEqualTo(TOKEN_PATH)));
+        gateway.verify(1, postRequestedFor(urlEqualTo(TOKEN_PATH))
+                .withRequestBody(matchingJsonPath("$.on_behalf_of", equalTo(firstActor))));
+        gateway.verify(1, postRequestedFor(urlEqualTo(TOKEN_PATH))
+                .withRequestBody(matchingJsonPath("$.on_behalf_of", equalTo(secondActor))));
+    }
+
+    @Test
     @DisplayName("tokenFor requests a new token once inside the expiry skew")
     void tokenFor_insideExpirySkew_requestsNewToken() {
         // GIVEN

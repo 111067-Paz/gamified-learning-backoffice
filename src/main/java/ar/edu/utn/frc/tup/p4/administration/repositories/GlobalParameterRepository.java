@@ -1,7 +1,11 @@
 package ar.edu.utn.frc.tup.p4.administration.repositories;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
@@ -22,6 +26,16 @@ public interface GlobalParameterRepository extends JpaRepository<GlobalParameter
      * @return Optional con la entidad si existe, o vacío si no se encuentra
      */
     Optional<GlobalParameter> findByParamKey(String paramKey);
+
+    /**
+     * Locks a catalog row while creating the first organization override.
+     *
+     * @param paramKey global parameter key
+     * @return the locked parameter definition, if it exists
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT parameter FROM GlobalParameter parameter WHERE parameter.paramKey = :paramKey")
+    Optional<GlobalParameter> findDefinitionForUpdate(@Param("paramKey") String paramKey);
 
     /**
      * Verifica si existe un parámetro con la clave dada.

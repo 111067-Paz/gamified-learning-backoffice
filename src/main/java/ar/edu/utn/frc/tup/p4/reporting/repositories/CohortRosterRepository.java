@@ -4,10 +4,12 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.CohortRoster;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Spring Data JPA repository for managing {@link CohortRoster} entities.
@@ -56,4 +58,13 @@ public interface CohortRosterRepository extends JpaRepository<CohortRoster, Coho
      */
     @Query("select distinct e.courseId from CohortRoster e")
     List<String> findDistinctCourseIds();
+
+    /**
+     * Organizations with enrolled students in one course.
+     *
+     * @param courseId course identifier
+     * @return distinct organization identifiers with roster rows
+     */
+    @Query("select distinct e.organizationId from CohortRoster e where e.courseId = :courseId")
+    List<UUID> findDistinctOrganizationIdsByCourseId(@Param("courseId") String courseId);
 }

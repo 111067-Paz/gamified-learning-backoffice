@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import java.nio.charset.StandardCharsets;
 import ar.edu.utn.frc.tup.p4.administration.controllers.ParameterController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.audit.AdministrativeAuditController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration.LlmActiveCalibrationController;
@@ -88,7 +89,8 @@ class AuthorizationMatrixIntegrationTest {
             return switch (this) {
                 case ADMIN, GESTOR, PROFESSOR, STUDENT -> request
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-" + name().toLowerCase())
+                        .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + name().toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                         .header("X-User-Roles", name());
                 case SERVICE_WITH_MS_AND_SCOPE -> service(request, "MS,READ_PARAMS");
                 case SERVICE_WITH_SCOPE_WITHOUT_MS -> service(request, "READ_PARAMS");

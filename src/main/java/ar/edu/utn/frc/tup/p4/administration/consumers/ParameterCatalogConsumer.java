@@ -106,7 +106,8 @@ public class ParameterCatalogConsumer {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(), "too many entries");
             return;
         }
-        if (!processedEventRegistry.shouldProcess(event.getEventId(), EVENT_TYPE, record.topic(), CONSUMER_NAME)) {
+        if (!processedEventRegistry.shouldProcessPlatformEvent(
+                event.getEventId(), EVENT_TYPE, record.topic(), CONSUMER_NAME)) {
             return;
         }
         try {

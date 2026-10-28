@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -39,7 +41,8 @@ public class LlmCalibrationRunController {
      *         are none.
      */
     @GetMapping("/golden-set/runs")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<List<Map<String, Object>>> listRuns() {
         return ResponseEntity.ok(calibrationService.getRuns());
     }
@@ -52,7 +55,8 @@ public class LlmCalibrationRunController {
      * @return 202 Accepted with the answer of T07: the run is not finished yet.
      */
     @PostMapping("/golden-set/runs")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> startRun(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
         return ResponseEntity.accepted().body(calibrationService.startRun(idempotencyKey));
@@ -65,7 +69,8 @@ public class LlmCalibrationRunController {
      * @return the run with its errors by dimension.
      */
     @GetMapping("/golden-set/runs/{runId}")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<Map<String, Object>> getRun(@PathVariable("runId") UUID runId) {
         return ResponseEntity.ok(calibrationService.getRun(runId));
     }

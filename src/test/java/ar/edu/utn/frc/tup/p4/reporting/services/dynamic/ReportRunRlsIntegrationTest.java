@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportDimension;
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -43,6 +46,9 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -51,6 +57,7 @@ import org.testcontainers.utility.DockerImageName;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -58,6 +65,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -88,8 +96,10 @@ class ReportRunRlsIntegrationTest {
     private static final String RUN_PATH = "/api/backoffice/reports/run";
     private static final String COURSE_A = "CURS-A";
     private static final String COURSE_B = "CURS-B";
-    private static final String PROFESSOR = "usr-professor-a";
-    private static final String ADMIN = "usr-admin-1";
+    private static final String PROFESSOR = "b64b8c0b-0ada-53ca-a8cf-066b388eb403";
+    private static final String ADMIN = "c0c5941e-b886-5f54-944d-cad965f6909f";
+    private static final UUID ORGANIZATION_A = TestOrganizations.ORGANIZATION_ID;
+    private static final UUID ORGANIZATION_B = UUID.fromString("00000000-0000-4000-8000-000000000002");
     private static final LocalDate FROM = LocalDate.of(2026, 9, 1);
     private static final LocalDate TO = LocalDate.of(2026, 9, 30);
     private static final String INSIDE_PERIOD = "2026-09-10T15:00:00Z";
@@ -148,24 +158,29 @@ class ReportRunRlsIntegrationTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
+        setOrganizationContext(ORGANIZATION_A);
         jdbcTemplate.update("DELETE FROM reporting.report_template");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
-        insertStudent(COURSE_A, "a-1", "GREEN");
-        insertStudent(COURSE_A, "a-2", "RED");
-        insertStudent(COURSE_B, "b-1", "GREEN");
-        insertAttempt("evt-a-1", COURSE_A, "a-1");
-        insertAttempt("evt-a-2", COURSE_A, "a-1");
-        insertAttempt("evt-a-3", COURSE_A, "a-2");
-        insertAttempt("evt-a-ghost", COURSE_A, "not-in-the-read-model");
-        insertAttempt("evt-b-1", COURSE_B, "b-1");
-        insertAttempt("evt-b-2", COURSE_B, "b-1");
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        jdbcTemplate.update("DELETE FROM reporting.course_organization");
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?), (?, ?)",
+                COURSE_A, ORGANIZATION_A, COURSE_B, ORGANIZATION_B);
+        insertStudent(COURSE_A, "a-1", "GREEN", ORGANIZATION_A);
+        insertStudent(COURSE_A, "a-2", "RED", ORGANIZATION_A);
+        insertStudent(COURSE_B, "b-1", "GREEN", ORGANIZATION_B);
+        insertAttempt("evt-a-1", COURSE_A, "a-1", ORGANIZATION_A);
+        insertAttempt("evt-a-2", COURSE_A, "a-1", ORGANIZATION_A);
+        insertAttempt("evt-a-3", COURSE_A, "a-2", ORGANIZATION_A);
+        insertAttempt("evt-a-ghost", COURSE_A, "not-in-the-read-model", ORGANIZATION_A);
+        insertAttempt("evt-b-1", COURSE_B, "b-1", ORGANIZATION_B);
+        insertAttempt("evt-b-2", COURSE_B, "b-1", ORGANIZATION_B);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, ORGANIZATION_A.toString())).thenReturn(true);
         clearInvocations(tenantContext);
     }
 
     @AfterEach
     void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+        RequestContextHolder.resetRequestAttributes();
     }
 
     @Test
@@ -196,7 +211,7 @@ class ReportRunRlsIntegrationTest {
 
         // THEN
         verify(tenantContext, times(1)).apply(any());
-        verify(tenantContext).apply(ReportScope.ofCourse(COURSE_A));
+        verify(tenantContext).apply(ReportScope.forCourse(COURSE_A, ORGANIZATION_A));
     }
 
     @Test
@@ -207,7 +222,9 @@ class ReportRunRlsIntegrationTest {
         ReportRunRequestDto request = inline(weeklyActivityByCourse(COURSE_B));
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> reportRunService.run(request));
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> reportRunService.run(request));
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
         verify(tenantContext, never()).apply(any());
     }
 
@@ -223,8 +240,8 @@ class ReportRunRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("ADMIN without course reads the platform: the rows of A and of B, ordered by course")
-    void run_adminWithoutCourse_returnsEveryCourse() {
+    @DisplayName("An organization ADMIN without a course reads only that organization's rows")
+    void run_organizationAdminWithoutCourse_returnsItsCourses() {
         // GIVEN
         authenticateAs(ADMIN, "ADMIN");
 
@@ -232,10 +249,25 @@ class ReportRunRlsIntegrationTest {
         ReportRunResponseDto response = reportRunService.run(inline(weeklyActivityByCourse(null)));
 
         // THEN
-        assertEquals(List.of(COURSE_A, COURSE_B), coursesOf(response));
+        assertEquals(List.of(COURSE_A), coursesOf(response));
         assertActivity(3, response.getRows().get(0));
-        assertActivity(2, response.getRows().get(1));
-        verify(tenantContext, times(1)).apply(ReportScope.all());
+        verify(tenantContext, times(1)).apply(ReportScope.forOrganization(ORGANIZATION_A));
+    }
+
+    @Test
+    @DisplayName("A platform ADMIN without organization context cannot read organizational reports")
+    void run_platformAdminWithoutOrganization_returnsNotFound() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        authenticateAs(ADMIN, "ADMIN");
+
+        // WHEN
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> reportRunService.run(inline(weeklyActivityByCourse(null))));
+
+        // THEN
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verify(tenantContext, never()).apply(any());
     }
 
     @Test
@@ -306,7 +338,7 @@ class ReportRunRlsIntegrationTest {
         // THEN
         assertEquals(List.of(COURSE_A), coursesOf(response));
         assertActivity(3, response.getRows().get(0));
-        verify(tenantContext, times(1)).apply(ReportScope.ofCourse(COURSE_A));
+        verify(tenantContext, times(1)).apply(ReportScope.forCourse(COURSE_A, ORGANIZATION_A));
     }
 
     @Test
@@ -330,7 +362,9 @@ class ReportRunRlsIntegrationTest {
         assertEquals(missing.getStatusCode(), foreign.getStatusCode());
         assertEquals("Report template %d was not found".formatted(foreignId), foreign.getReason());
         assertEquals("Report template %d was not found".formatted(missingId), missing.getReason());
-        verify(tenantContext, never()).apply(any());
+        // Only the lookup applies the organization scope the policy of report_template needs;
+        // no course scope is applied because the run stops before the report is resolved.
+        verify(tenantContext, never()).apply(argThat(scope -> !scope.isAllCourses()));
     }
 
     @Test
@@ -339,7 +373,7 @@ class ReportRunRlsIntegrationTest {
         // GIVEN: saved while teaching A; then T02 stops confirming the membership
         authenticateAs(PROFESSOR, "PROFESSOR");
         long templateId = saveTemplate(PROFESSOR, COURSE_A);
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(false);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, ORGANIZATION_A.toString())).thenReturn(false);
         ReportRunRequestDto request = ReportRunRequestDto.builder().templateId(templateId).build();
 
         // WHEN / THEN
@@ -347,7 +381,7 @@ class ReportRunRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Over HTTP: the member gets 200 with only its course, the foreign course gets 403 in ErrorApi")
+    @DisplayName("Over HTTP: the member gets its course and a foreign organization's course gets 404")
     void postRun_professor_returnsItsCourseAndIsDeniedTheOther() throws Exception {
         // GIVEN: member of A only
 
@@ -363,8 +397,8 @@ class ReportRunRlsIntegrationTest {
                 .andExpect(jsonPath("$.unavailable_metrics.length()").value(0))
                 .andExpect(jsonPath("$.freshness.sources[0].source_team").value("T03"))
                 .andExpect(content().string(not(containsString(COURSE_B))));
-        foreign.andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.status").value(403));
+        foreign.andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
     }
 
     private static ReportConfigDto weeklyActivityByCourse(String courseId) {
@@ -406,29 +440,63 @@ class ReportRunRlsIntegrationTest {
         return post(RUN_PATH).contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
-                .header("X-User-Roles", roles);
+                .header("X-User-Roles", roles)
+                .header(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_A.toString());
     }
 
+    /** Authenticates the caller and sets the identity headers the permission evaluator reads. */
     private static void authenticateAs(String userId, String role) {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        MockHttpServletRequest request = currentRequest();
+        request.removeHeader("X-Principal-Type");
+        request.removeHeader("X-User-Id");
+        request.removeHeader("X-User-Roles");
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", userId);
+        request.addHeader("X-User-Roles", role);
     }
 
-    private void insertStudent(String courseId, String studentId, String riskLevel) {
+    /** Sets the organization of the request, keeping the identity headers of the current caller. */
+    private static void setOrganizationContext(UUID organizationId) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes previous
+                && previous.getRequest() instanceof MockHttpServletRequest previousRequest) {
+            for (String name : List.of("X-Principal-Type", "X-User-Id", "X-User-Roles")) {
+                if (previousRequest.getHeader(name) != null) {
+                    request.addHeader(name, previousRequest.getHeader(name));
+                }
+            }
+        }
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private static MockHttpServletRequest currentRequest() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                && attributes.getRequest() instanceof MockHttpServletRequest request) {
+            return request;
+        }
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        return request;
+    }
+
+    private void insertStudent(String courseId, String studentId, String riskLevel, UUID organizationId) {
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
-                        + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, 0, 0, 0, ?)",
-                courseId, studentId, riskLevel);
+                        + "(course_id, student_id, organization_id, attempts, passed, failed, risk_level) "
+                        + "VALUES (?, ?, ?, 0, 0, 0, ?)", courseId, studentId, organizationId, riskLevel);
     }
 
     // ingested_event is append-only (a trigger rejects DELETE), so the events
     // are loaded once and every later attempt to load them again is a no-op.
-    private void insertAttempt(String eventId, String courseId, String studentId) {
+    private void insertAttempt(String eventId, String courseId, String studentId, UUID organizationId) {
         String payload = "{\"id_course\": \"%s\", \"id_user\": \"%s\", \"result\": {\"status\": \"APPROVED\"}}"
                 .formatted(courseId, studentId);
         jdbcTemplate.update("INSERT INTO reporting.ingested_event "
-                        + "(event_id, source_team, topic, event_type, producer, occurred_at, payload) "
-                        + "VALUES (?, 'T03', 'challenges.events', 'CHALLENGE_COMPLETED', 'challenges-service', "
-                        + "?::timestamptz, ?::jsonb) ON CONFLICT (topic, event_id) DO NOTHING",
-                eventId, INSIDE_PERIOD, payload);
+                        + "(event_id, organization_id, source_team, topic, event_type, producer, occurred_at, payload) "
+                        + "VALUES (?, ?, 'T03', 'challenges.events', 'CHALLENGE_COMPLETED', 'challenges-service', "
+                        + "?::timestamptz, ?::jsonb) ON CONFLICT (organization_id, topic, event_id) DO NOTHING",
+                eventId, organizationId, INSIDE_PERIOD, payload);
     }
 }
