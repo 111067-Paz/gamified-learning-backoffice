@@ -12,8 +12,8 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
-import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
@@ -50,6 +50,21 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      */
     static final Set<String> SYSTEM_SETTING_PARAMETERS =
             Set.of(INSTITUTIONAL_DOMAINS_PARAMETER);
+
+    /**
+     * Status for deprecated / soft-deleted parameters.
+     */
+    private static final String STATUS_DEPRECATED = "DEPRECATED";
+
+    /**
+     * Role of the actor performing parameter updates/deletions.
+     */
+    private static final String ACTOR_ROLE_ADMIN = "ADMIN";
+
+    /**
+     * Target entity name for audit events.
+     */
+    private static final String AUDIT_TARGET_GLOBAL_PARAMETER = "GlobalParameter";
 
     /**
      * Global parameter repository.
@@ -159,17 +174,35 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .orElseThrow(() -> new ParameterNotFoundException(key));
 
         // Whole decimals (1000.0) are written as integers before the checks.
-        String valueType = parameterDefinitionRepository.findById(key)
-                .map(definition -> definition.getValueType()).orElse(null);
+        Optional<ParameterDefinition> definitionOpt = parameterDefinitionRepository.findById(key);
+        String valueType = definitionOpt.map(ParameterDefinition::getValueType).orElse(null);
         Object newValue = ParameterValueRules.normalize(key, valueType, request.getValue());
         parameterValidationService.validateOrThrow(key, newValue);
 
         Object previousValue = parameter.getValue();
 
         parameter.setValue(newValue);
+        if (request.getName() != null && !request.getName().isBlank()) {
+            parameter.setName(request.getName().trim());
+        }
+        if (request.getDescription() != null) {
+            parameter.setDescription(request.getDescription().trim());
+        }
         parameter.setUpdatedBy(actorId);
         // UTC, as the container runs: GET /audit reads this instant as UTC (FX-03).
         parameter.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+
+        // Sync metadata with definition catalog when present
+        if (definitionOpt.isPresent()) {
+            ParameterDefinition definition = definitionOpt.get();
+            if (request.getName() != null && !request.getName().isBlank()) {
+                definition.setName(request.getName().trim());
+            }
+            if (request.getDescription() != null) {
+                definition.setDescription(request.getDescription().trim());
+            }
+            parameterDefinitionRepository.save(definition);
+        }
 
         // Flush so Hibernate bumps @Version before building history and outbox.
         GlobalParameter saved = globalParameterRepository.saveAndFlush(parameter);
@@ -188,13 +221,50 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
         // Outbox and cross-team audit in the same transaction
         parameterChangeRecorder.record(saved, previousValue);
-        publishAuditEvent(saved, previousValue, actorId);
+        publishAuditEvent(AuditActions.PARAMETER_CHANGED, saved, previousValue, actorId);
 
         ParameterResponseDto response = enrich(parameterMapper.toDto(saved));
         if (idempotencyKey != null) {
             idempotencyKeyGuard.remember(idempotencyKey, key, response);
         }
         return response;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public ParameterResponseDto deleteByKey(String key, String actorId) {
+        GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
+                .orElseThrow(() -> new ParameterNotFoundException(key));
+
+        Object previousValue = parameter.getValue();
+        parameter.setStatus(STATUS_DEPRECATED);
+        parameter.setUpdatedBy(actorId);
+        parameter.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+
+        parameterDefinitionRepository.findById(key).ifPresent(definition -> {
+            definition.setStatus(STATUS_DEPRECATED);
+            parameterDefinitionRepository.save(definition);
+        });
+
+        GlobalParameter saved = globalParameterRepository.saveAndFlush(parameter);
+
+        GlobalParameterHistory history = GlobalParameterHistory.builder()
+                .paramKey(saved.getParamKey())
+                .value(saved.getValue())
+                .version(saved.getVersion())
+                .reason("DEPRECATED")
+                .updatedBy(actorId)
+                .updatedAt(saved.getUpdatedAt())
+                .build();
+        globalParameterHistoryRepository.save(history);
+
+        parameterChangeRecorder.record(saved, previousValue);
+        publishAuditEvent(AuditActions.PARAMETER_DELETED, saved, previousValue, actorId);
+
+        return enrich(parameterMapper.toDto(saved));
     }
 
     private ParameterResponseDto enrich(ParameterResponseDto response) {
@@ -232,23 +302,17 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         return owner + "|" + paramKey;
     }
 
-    /**
-     * Emits the parameter changed audit event towards
-     * Tema 01 through the transactional outbox.
-     *
-     * @param saved the saved parameter entity
-     * @param previousValue the value prior to update
-     * @param actorId identifier of the actor
-     */
-    private void publishAuditEvent(GlobalParameter saved, Object previousValue, String actorId) {
+    // Emits the parameter changed or deleted audit event towards
+    // Tema 01 through the transactional outbox.
+    private void publishAuditEvent(String action, GlobalParameter saved, Object previousValue, String actorId) {
         AdministrativeAuditEventDto auditPayload = AdministrativeAuditEventDto.builder()
-                .action(AuditActions.PARAMETER_CHANGED)
-                .target("GlobalParameter")
+                .action(action)
+                .target(AUDIT_TARGET_GLOBAL_PARAMETER)
                 .targetKey(saved.getParamKey())
                 .oldValue(previousValue == null ? null : toSnapshot(previousValue))
                 .newValue(toSnapshot(saved.getValue()))
                 .actorId(actorId)
-                .actorRole("ADMIN")
+                .actorRole(ACTOR_ROLE_ADMIN)
                 .build();
 
         administrativeAuditPublisher.publish(auditPayload);
