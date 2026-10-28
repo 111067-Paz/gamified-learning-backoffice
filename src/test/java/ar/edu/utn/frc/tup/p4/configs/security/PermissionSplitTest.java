@@ -68,6 +68,13 @@ class PermissionSplitTest {
     }
 
     @Test
+    @DisplayName("reports.read serves ADMIN and PROFESSOR only, as develop does")
+    void reportsRead() {
+        assertEquals(Set.of("ADMIN", "PROFESSOR"), rolesOf(ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic
+                .ReportMetricController.class, "listMetrics", BackofficePermissions.REPORTS_READ));
+    }
+
+    @Test
     @DisplayName("report contracts are ADMIN only under their own code")
     void contracts() {
         for (final Method method : ReadContractController.class.getDeclaredMethods()) {

@@ -30,7 +30,7 @@ import java.util.UUID;
 public class ReportScopeResolverImpl implements ReportScopeResolver {
 
     /** Legacy roles accepted while report permissions are being adopted. */
-    private static final String[] LEGACY_REPORT_ROLES = {"ADMIN", "GESTOR", "PROFESSOR"};
+    private static final String[] LEGACY_REPORT_ROLES = {"ADMIN", "PROFESSOR"};
 
     /** Legacy roles that read the reports of the whole organization (develop: ADMIN only). */
     private static final String[] LEGACY_ORGANIZATION_REPORT_ROLES = {"ADMIN"};

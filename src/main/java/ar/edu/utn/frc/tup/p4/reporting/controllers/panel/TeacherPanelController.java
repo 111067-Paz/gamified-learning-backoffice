@@ -69,7 +69,7 @@ public class TeacherPanelController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/courses/{courseId}/teacher")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
     public ResponseEntity<TeacherPanelResponseDto> getTeacherPanel(
             @Parameter(description = "Course identifier", required = true)
             @PathVariable("courseId") final String courseId) {

@@ -62,7 +62,7 @@ public class ReportMetricController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/metrics")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "GESTOR", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
     public ResponseEntity<List<ReportMetricInfoDto>> listMetrics() {
         return ResponseEntity.ok(reportMetricCatalogService.listMetrics());
     }
