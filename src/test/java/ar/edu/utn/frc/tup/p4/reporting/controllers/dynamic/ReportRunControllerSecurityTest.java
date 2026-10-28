@@ -106,7 +106,7 @@ class ReportRunControllerSecurityTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"ADMIN", "GESTOR", "PROFESSOR"})
+    @ValueSource(strings = {"ADMIN", "PROFESSOR"})
     @DisplayName("POST /reports/run - report roles pass the role check and reach the service")
     void run_allowedRole_returns200(String role) throws Exception {
         // GIVEN
@@ -121,7 +121,7 @@ class ReportRunControllerSecurityTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"STUDENT"})
+    @ValueSource(strings = {"STUDENT", "GESTOR"})
     @DisplayName("POST /reports/run - STUDENT is denied with 403 ErrorApi")
     void run_otherRole_returns403(String role) throws Exception {
         // WHEN
@@ -163,7 +163,7 @@ class ReportRunControllerSecurityTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ADMIN", "GESTOR", "PROFESSOR"})
+    @ValueSource(strings = {"ADMIN", "PROFESSOR"})
     @DisplayName("POST /api/reports/run - the alias of the reporting prefix runs the same report")
     void run_aliasPath_returns200(String role) throws Exception {
         // GIVEN
@@ -180,7 +180,7 @@ class ReportRunControllerSecurityTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"STUDENT"})
+    @ValueSource(strings = {"STUDENT", "GESTOR"})
     @DisplayName("POST /api/reports/run - STUDENT is denied by the role check")
     void run_aliasPathOtherRole_returns403(String role) throws Exception {
         // GIVEN
