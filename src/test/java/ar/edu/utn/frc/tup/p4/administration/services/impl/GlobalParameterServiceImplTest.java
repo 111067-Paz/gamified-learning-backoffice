@@ -997,10 +997,9 @@ class GlobalParameterServiceImplTest {
                 .reason("Updating metadata")
                 .build();
 
-        when(idempotencyKeyGuard.findCached("idem-meta")).thenReturn(Optional.empty());
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
         when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+        when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         // WHEN
