@@ -41,6 +41,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -243,7 +244,7 @@ class ReportScopeResolverImplTest {
     }
 
     private void denyOrganizationReports() {
-        doThrow(new PermissionDeniedException()).when(permissionEvaluator)
+        lenient().doThrow(new PermissionDeniedException()).when(permissionEvaluator)
                 .require(any(), eq(BackofficePermissions.ORGANIZATION_REPORTS_READ), any());
     }
 

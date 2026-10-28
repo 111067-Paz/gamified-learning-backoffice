@@ -15,6 +15,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -51,7 +52,7 @@ public class AdministrativeAuditController {
                     + "from 1 to 100 (50 by default). Each entry names its entity (entity_type, entity_key, "
                     + "summary_label) and carries the value before and after the change (old_value, "
                     + "new_value; old_value is null for a creation and for the first version of a seed). "
-                    + "Role: ADMIN only.")
+                    + "Role: ADMIN only (permission backoffice.audit.read, organization scope).")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Page of the history {items, total, next_offset}"),
             @ApiResponse(
@@ -68,6 +69,7 @@ public class AdministrativeAuditController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @RequirePermission(value = BackofficePermissions.AUDIT_READ, legacyRoles = {"ADMIN"})
+    @PreAuthorize("!hasRole('MS')")
     @GetMapping
     public AuditPageDto findAuditEvents(@Valid @ParameterObject AuditQueryDto query) {
         return auditQueryService.findAuditEvents(query);
