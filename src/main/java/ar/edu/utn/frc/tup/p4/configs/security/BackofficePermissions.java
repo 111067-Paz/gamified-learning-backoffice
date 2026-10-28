@@ -19,11 +19,23 @@ public final class BackofficePermissions {
     /** List the performance alerts of the organization (organization). */
     public static final String ALERTS_READ = "backoffice.alerts.read";
 
-    /** Resolve and notify alerts and edit their thresholds (organization). */
+    /** Notify an alert and create manual alerts, ADMIN and PROFESSOR (organization). */
     public static final String ALERTS_WRITE = "backoffice.alerts.write";
+
+    /** View the administrative alert history and badges, ADMIN only (organization). */
+    public static final String ALERT_HISTORY_READ = "backoffice.alert-history.read";
+
+    /** Evaluate, resolve and delete alerts and edit their thresholds, ADMIN only (organization). */
+    public static final String ALERT_MANAGEMENT_WRITE = "backoffice.alert-management.write";
 
     /** View the satisfaction indicators (organization). */
     public static final String CSAT_READ = "backoffice.csat.read";
+
+    /** View the platform-wide satisfaction indicators, ADMIN only (organization). */
+    public static final String CSAT_PLATFORM_READ = "backoffice.csat-platform.read";
+
+    /** Read the report data contracts, ADMIN only (organization). */
+    public static final String REPORT_CONTRACTS_READ = "backoffice.report-contracts.read";
 
     /** View the platform overview of the organization (organization). */
     public static final String OVERVIEW_READ = "backoffice.overview.read";

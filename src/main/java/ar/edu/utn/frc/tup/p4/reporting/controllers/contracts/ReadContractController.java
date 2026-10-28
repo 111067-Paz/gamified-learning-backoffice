@@ -53,7 +53,7 @@ public class ReadContractController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.REPORT_CONTRACTS_READ, legacyRoles = {"ADMIN"})
     @GetMapping("/contracts")
     public List<ReadContractResponseDto> findAll() {
         return readContractService.findAll();

@@ -37,7 +37,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * Security tests for {@link AlertHistoryController}: the three reads are decided by the
- * {@code backoffice.alerts.read} code, not by a class-level ADMIN role expression, so a GESTOR whose
+ * {@code backoffice.alert-history.read} code, not by a class-level ADMIN role expression, so a GESTOR whose
  * pack holds the code is not turned away before the report scope resolver runs.
  */
 @Tag("security")
@@ -82,7 +82,7 @@ class AlertHistoryControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("the three reads require backoffice.alerts.read and the persons-only policy")
+    @DisplayName("the three reads require backoffice.alert-history.read and the persons-only policy")
     void reads_declareAlertsRead() {
         // GIVEN
         final List<String> names = List.of("alerts", "manual", "summary");
@@ -95,7 +95,7 @@ class AlertHistoryControllerSecurityTest {
             }
             final RequirePermission rule = method.getAnnotation(RequirePermission.class);
             assertNotNull(rule, method.getName());
-            assertEquals(BackofficePermissions.ALERTS_READ, rule.value(), method.getName());
+            assertEquals(BackofficePermissions.ALERT_HISTORY_READ, rule.value(), method.getName());
             assertArrayEquals(new String[]{"ADMIN"}, rule.legacyRoles(), method.getName());
             assertEquals(SecurityExpressions.PERSONS_ONLY, method.getAnnotation(PreAuthorize.class).value(), method.getName());
         }

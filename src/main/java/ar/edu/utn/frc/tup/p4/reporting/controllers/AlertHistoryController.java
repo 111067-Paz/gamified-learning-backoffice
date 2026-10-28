@@ -36,8 +36,8 @@ public class AlertHistoryController {
      */
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/page")
-    @RequirePermission(value = BackofficePermissions.ALERTS_READ, legacyRoles = {ADMIN_ROLE})
-    @Operation(summary = "Page alert history (backoffice.alerts.read)")
+    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {ADMIN_ROLE})
+    @Operation(summary = "Page alert history (backoffice.alert-history.read)")
     public AlertPageDto<AlertResponseDto> alerts(@Valid @ModelAttribute final AlertPageQueryDto query) {
         return history.alerts(query);
     }
@@ -49,8 +49,8 @@ public class AlertHistoryController {
      */
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/manual/page")
-    @RequirePermission(value = BackofficePermissions.ALERTS_READ, legacyRoles = {ADMIN_ROLE})
-    @Operation(summary = "Page manual alert history (backoffice.alerts.read)")
+    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {ADMIN_ROLE})
+    @Operation(summary = "Page manual alert history (backoffice.alert-history.read)")
     public AlertPageDto<ManualAlertResponseDto> manual(@Valid @ModelAttribute final AlertPageQueryDto query) {
         return history.manual(query);
     }
@@ -61,8 +61,8 @@ public class AlertHistoryController {
      */
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/summary")
-    @RequirePermission(value = BackofficePermissions.ALERTS_READ, legacyRoles = {ADMIN_ROLE})
-    @Operation(summary = "Count alert panel badges (backoffice.alerts.read)")
+    @RequirePermission(value = BackofficePermissions.ALERT_HISTORY_READ, legacyRoles = {ADMIN_ROLE})
+    @Operation(summary = "Count alert panel badges (backoffice.alert-history.read)")
     public AlertSummaryDto summary() {
         return history.summary();
     }

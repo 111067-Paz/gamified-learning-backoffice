@@ -83,7 +83,7 @@ public class AlertThresholdController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<AlertThresholdResponseDto> createThreshold(
             @Valid @RequestBody final AlertThresholdRequestDto request) {
         final AlertThresholdResponseDto response = alertThresholdService.createThreshold(request);
@@ -107,7 +107,7 @@ public class AlertThresholdController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public List<AlertThresholdResponseDto> getThresholds(
             @RequestParam(value = "courseId", required = false) final String courseId) {
         return alertThresholdService.getThresholds(courseId);
@@ -131,7 +131,7 @@ public class AlertThresholdController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{id}")
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public AlertThresholdResponseDto getThresholdById(@PathVariable final UUID id) {
         return alertThresholdService.getThresholdById(id);
     }
@@ -157,7 +157,7 @@ public class AlertThresholdController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PutMapping("/{id}")
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public AlertThresholdResponseDto updateThreshold(
             @PathVariable final UUID id,
             @Valid @RequestBody final AlertThresholdRequestDto request) {
@@ -181,7 +181,7 @@ public class AlertThresholdController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/{id}")
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<Void> deleteThreshold(@PathVariable final UUID id) {
         alertThresholdService.deleteThreshold(id);
         return ResponseEntity.noContent().build();

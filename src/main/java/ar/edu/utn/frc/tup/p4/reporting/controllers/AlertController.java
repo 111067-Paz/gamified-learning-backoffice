@@ -137,7 +137,7 @@ public class AlertController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/evaluate")
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public List<AlertResponseDto> evaluateThresholds() {
         return alertEvaluatorService.evaluateOrganization();
     }
@@ -162,7 +162,7 @@ public class AlertController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/{id}/resolve")
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {ADMIN_ROLE})
     public AlertResponseDto resolveAlert(@PathVariable final UUID id) {
         return alertEvaluatorService.resolveAlert(id);
     }

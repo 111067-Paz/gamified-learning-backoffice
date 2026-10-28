@@ -115,7 +115,7 @@ public class CsatKpiController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/platform")
-    @RequirePermission(value = BackofficePermissions.CSAT_READ, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {"ADMIN"})
     public ResponseEntity<List<CsatKpiDto>> getPlatformKpis() {
         return ResponseEntity.ok(csatKpiService.getPlatformKpis());
     }

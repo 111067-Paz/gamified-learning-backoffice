@@ -50,7 +50,7 @@ public class AlertDeletionController {
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
-    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {"ADMIN"})
+    @RequirePermission(value = BackofficePermissions.ALERT_MANAGEMENT_WRITE, legacyRoles = {"ADMIN"})
     public void deleteAlert(@PathVariable final UUID id) {
         alertDeletionService.deleteAlert(id);
     }
