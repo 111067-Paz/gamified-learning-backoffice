@@ -172,6 +172,18 @@ class AdministrativeAuditQueryServiceImplTest {
                 .build();
     }
 
+    private static GlobalParameterHistory version(String key, int version, Object value, LocalDateTime updatedAt) {
+        return GlobalParameterHistory.builder()
+                .id(UUID.randomUUID())
+                .paramKey(key)
+                .value(value)
+                .version(version)
+                .reason("change " + version)
+                .updatedBy("usr-admin-1")
+                .updatedAt(updatedAt)
+                .build();
+    }
+
     private static GlobalParameterHistory version(String key, int version, Object value) {
         return GlobalParameterHistory.builder()
                 .id(UUID.randomUUID())
@@ -205,9 +217,9 @@ class AdministrativeAuditQueryServiceImplTest {
     @DisplayName("findAuditEvents tells the creation of a definition from a change of a seeded parameter")
     void findAuditEvents_firstVersions_tellCreationsFromSeeds() {
         // GIVEN: PAR-30 was created from the catalogue, PAR-01 was seeded by a migration
-        GlobalParameterHistory createdV1 = version("PAR-30", 1, 250);
+        GlobalParameterHistory createdV1 = version("PAR-30", 1, 250, LocalDateTime.of(2026, 10, 6, 15, 29, 0));
         GlobalParameterHistory createdV2 = version("PAR-30", 2, 300);
-        GlobalParameterHistory seededV1 = version("PAR-01", 1, 10);
+        GlobalParameterHistory seededV1 = version("PAR-01", 1, 10, LocalDateTime.of(2026, 10, 6, 15, 28, 0));
         givenHistory(List.of(createdV2, createdV1, seededV1), 3);
         when(historyRepository.findPreviousVersionsOf(any())).thenReturn(List.of(createdV1));
         when(definitionRepository.findAllById(any())).thenReturn(List.of(

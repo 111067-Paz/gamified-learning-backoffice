@@ -14,10 +14,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.OffsetLimitRequest;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
-import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
-import jakarta.persistence.criteria.Root;
-import jakarta.persistence.criteria.Subquery;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -208,7 +205,12 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
                 .build();
     }
 
-    /** A history row of either source, tagged so its previous version is read from the same scope. */
+    /**
+     * A history row of either source, tagged so its previous version is read from the same scope.
+     *
+     * @param row parameter history row
+     * @param organizational whether it belongs to the organization scope
+     */
     private record Candidate(GlobalParameterHistory row, boolean organizational) {
     }
 
