@@ -133,13 +133,13 @@ public class ReportDatasetFormatter {
         return getRows(type, courseId, generatedAt, auditFilter, OrganizationContext.TUP_ORGANIZATION_ID);
     }
 
-    /** Builds data rows for the export type, scope and organization of the job.
+    /**
      * @param type export type
      * @param courseId optional course identifier
      * @param generatedAt generation instant
      * @param auditFilter filters of a PARAMETERS_AUDIT export
      * @param organizationId organization of the job
-     * @return tabular data rows
+     * @return the data rows of the export type, scope and organization
      */
     public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt,
                                       final AuditHistoryFilter auditFilter, final UUID organizationId) {

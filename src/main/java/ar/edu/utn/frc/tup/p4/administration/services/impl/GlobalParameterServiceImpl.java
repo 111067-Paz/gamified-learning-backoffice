@@ -254,8 +254,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     }
 
     /**
-     * Removes the override of the active organization, so the parameter falls
-     * back to the shared default; the shared rows are never touched.
+     * Removes the organization's override; the shared default stays untouched.
      * @param key parameter key
      * @param actorId actor identifier
      * @return the parameter as the organization sees it after the removal
