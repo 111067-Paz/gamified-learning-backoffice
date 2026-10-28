@@ -575,6 +575,49 @@ class ManualAlertIntegrationTest {
         assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.manual_alert", Integer.class));
     }
 
+    @Test
+    @DisplayName("An ADMIN of another organization lists none of the manual alerts of this one")
+    void getManualAlerts_adminOfAnotherOrganization_listsNothing() throws Exception {
+        // GIVEN an alert of the first organization
+        mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).header("Idempotency-Key", "key-org-a")
+                .content(body(COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
+
+        // WHEN an ADMIN of another organization lists the platform scope
+        final ResultActions otherOrganization = mockMvc.perform(get(URL)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", ADMIN_ID)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.OTHER_ORGANIZATION_ID.toString())
+                .header("X-User-Roles", "ADMIN"));
+
+        // THEN the explicit organization filter hides it even where row level security does not apply
+        otherOrganization.andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    @DisplayName("Under row level security the platform scope of one organization never reads the alerts of another")
+    void manualAlert_underRowLevelSecurity_isolatesTheOrganizations() {
+        // GIVEN an alert of each organization, stored as the superuser of the container
+        insertAlertOf(TestOrganizations.ORGANIZATION_ID, COURSE, "key-rls-org-a");
+        insertAlertOf(TestOrganizations.OTHER_ORGANIZATION_ID, OTHER_COURSE, "key-rls-org-b");
+        createApplicationRole();
+
+        // WHEN the application role reads with the all-courses scope of the first organization
+        final List<String> visible = writeTransaction.execute(status -> {
+            enterCourseScopeAsApplicationRole("ALL");
+            return jdbcTemplate.queryForList("SELECT idempotency_key FROM reporting.manual_alert", String.class);
+        });
+
+        // THEN only the alert of that organization is visible
+        assertEquals(List.of("key-rls-org-a"), visible);
+    }
+
+    private void insertAlertOf(final UUID organizationId, final String courseId, final String key) {
+        jdbcTemplate.update("INSERT INTO reporting.manual_alert (id, idempotency_key, organization_id, course_id, "
+                + "title, message, recipients, notices_count, created_by, created_at, request_hash) VALUES "
+                + "(gen_random_uuid(), ?, ?, ?, 'Aviso', 'Aviso', 'ALL_COURSE', 1, ?, now(), ?)",
+                key, organizationId, courseId, ADMIN_ID, "1".repeat(64));
+    }
+
     private void enterCourseScopeAsApplicationRole(final String courseId) {
         jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
         jdbcTemplate.queryForObject("SELECT set_config('app.current_course', ?, true)", String.class, courseId);
