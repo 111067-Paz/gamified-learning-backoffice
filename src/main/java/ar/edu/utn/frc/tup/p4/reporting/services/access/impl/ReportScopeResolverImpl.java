@@ -81,11 +81,8 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     }
 
     /**
-     * Decides the scope by permission and trusted organization context: the
-     * holder of the organization-wide code reads any course of the
-     * organization, the holder of the plain report code reads only the courses
-     * they teach.
-     *
+     * Scope by permission: the organization-wide code reads any course of the
+     * organization, the plain report code only the courses the caller teaches.
      * @param caller the authenticated caller
      * @param courseId requested course, empty for the platform
      * @param organizationId trusted organization scope

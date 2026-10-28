@@ -78,11 +78,8 @@ public class ParameterAuditRows {
     }
 
     /**
-     * Builds one row per history version of an organization that matches the
-     * filters, newest first. They are the rows GET /audit shows to that
-     * organization: its own overrides and, only for TUP, the shared history
-     * that predates the organizations.
-     *
+     * Rows GET /audit shows to the organization, newest first: its overrides
+     * and, only for TUP, the shared history that predates the organizations.
      * @param filter filters of the export; null or none reads the whole history
      * @param organizationId organization of the job
      * @return the audit rows; empty when nothing matches
