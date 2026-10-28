@@ -61,15 +61,44 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V56")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV56() {
+    @DisplayName("Every migration applies on an empty database, up to V57")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV57() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("56", migrateResult.targetSchemaVersion);
+        assertEquals("57", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V57 adds the optional JSONB report definition of the dynamic export jobs")
+    void migrate_v57_addsTheNullableJsonbReportDefinitionOfTheExportJobs() throws SQLException {
+        // GIVEN
+        String columnSql = "SELECT data_type, is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'reporting' AND table_name = 'export_job' "
+                + "AND column_name = 'report_definition'";
+        String insertSql = "INSERT INTO reporting.export_job (id, requester_id, requester_role, export_type, format, "
+                + "status, expires_at, created_at, report_definition) VALUES (gen_random_uuid(), 'admin-v57', 'ADMIN', "
+                + "'DYNAMIC_METRICS', 'CSV', 'PENDING', now(), now(), "
+                + "'{\"metrics\":[\"APPROVAL_RATE\"],\"from\":\"2026-10-01\",\"to\":\"2026-10-28\"}'::jsonb) "
+                + "RETURNING report_definition -> 'metrics' ->> 0 AS metric";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(columnSql)) {
+                assertTrue(resultSet.next(), "V57 must add reporting.export_job.report_definition");
+                assertEquals("jsonb", resultSet.getString("data_type"));
+                assertEquals("YES", resultSet.getString("is_nullable"));
+            }
+            try (ResultSet resultSet = statement.executeQuery(insertSql)) {
+                assertTrue(resultSet.next());
+                assertEquals("APPROVAL_RATE", resultSet.getString("metric"));
+            }
+            statement.executeUpdate("DELETE FROM reporting.export_job WHERE requester_id = 'admin-v57'");
+        }
     }
 
     @Test
