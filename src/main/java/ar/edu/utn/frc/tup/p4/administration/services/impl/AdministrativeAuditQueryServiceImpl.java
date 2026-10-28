@@ -98,7 +98,8 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
         int limit = normalizeLimit(effectiveQuery.getLimit());
         int offset = normalizeOffset(effectiveQuery.getOffset());
         UUID organizationId = OrganizationContext.requireOrganizationId();
-        // Both sources are read up to the end of the requested window and merged, newest first.
+        // Both sources are read up to the end of the requested window and
+        // merged, newest first.
         Pageable window = new OffsetLimitRequest(0, offset + limit, NEWEST_FIRST);
         List<Candidate> candidates = new ArrayList<>();
         long total = 0;
@@ -109,7 +110,8 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
             organizational.getContent().forEach(row -> candidates.add(new Candidate(asHistory(row), true)));
         }
         if (OrganizationContext.TUP_ORGANIZATION_ID.equals(organizationId)) {
-            // The shared history predates the organizations: only TUP, the one that existed, shows it.
+            // The shared history predates the organizations: only TUP, the one
+            // that existed, shows it.
             Page<GlobalParameterHistory> legacy = historyRepository.findAll(
                     AuditHistorySpecifications.of(filter), window);
             total += legacy.getTotalElements();
@@ -132,7 +134,8 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     }
 
     /**
-     * Maps the organizational rows of the slice with the previous version of the same organization.
+     * Maps the organizational rows of the slice with the previous version of
+     * the same organization.
      *
      * @param organizationId organization whose history is read
      * @param slice rows of the page
@@ -188,7 +191,8 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     }
 
     /**
-     * Gives an organizational row the shape of a shared history row, so one mapper serves both.
+     * Gives an organizational row the shape of a shared history row, so one
+     * mapper serves both.
      *
      * @param row organizational history row
      * @return the same version as a shared history row
@@ -206,10 +210,12 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     }
 
     /**
-     * A history row of either source, tagged so its previous version is read from the same scope.
+     * A history row of either source, tagged so its previous version is read
+     * from the same scope.
      *
      * @param row the history row
-     * @param organizational true when the row comes from the organization history
+     * @param organizational true when the row comes from the organization
+     *     history
      */
     private record Candidate(GlobalParameterHistory row, boolean organizational) {
     }

@@ -45,8 +45,8 @@ public class StoredReportTemplateLookup implements ReportTemplateLookup {
     @Transactional(readOnly = true)
     public Optional<ReportConfigDto> findOwnedConfig(long templateId, String ownerId) {
         UUID organizationId = OrganizationContext.requireOrganizationId();
-        // The policy of V150 reads app.current_organization: without it a role without BYPASSRLS
-        // sees no template at all, not even the caller's own.
+        // The policy of V150 reads app.current_organization: without it a role
+        // without BYPASSRLS sees no template at all, not even the caller's own.
         tenantContext.apply(ReportScope.forOrganization(organizationId));
         return reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
                 templateId, organizationId, ownerId).map(this::configOf);

@@ -139,7 +139,8 @@ public class ReportDatasetFormatter {
      * @param courseId optional course identifier
      * @param generatedAt generation instant
      * @param auditFilter filters of a PARAMETERS_AUDIT export
-     * @param organizationId organization of the job; PARAMETERS_AUDIT reads only its history
+     * @param organizationId organization of the job; PARAMETERS_AUDIT reads
+     *     only its history
      * @return tabular data rows
      */
     public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt,

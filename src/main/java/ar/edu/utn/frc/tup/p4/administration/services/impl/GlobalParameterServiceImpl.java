@@ -142,8 +142,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 overrides.put(override.getParamKey(), override);
             }
         }
-        // Every team polls this list: one query for the definitions and one for the capabilities,
-        // instead of two per parameter.
+        // Every team polls this list: one query for the definitions and one for
+        // the capabilities, instead of two per parameter.
         Map<String, ParameterDefinition> definitions = parameterDefinitionRepository.findAll().stream()
                 .collect(Collectors.toMap(ParameterDefinition::getParamKey, definition -> definition,
                         (first, second) -> first));
@@ -211,7 +211,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .findForUpdate(organizationId, key).orElse(null);
         Object previousValue = override == null ? parameter.getValue() : override.getValue();
         LocalDateTime updatedAt = LocalDateTime.now(ZoneOffset.UTC);
-        // A removed override keeps its history rows, so the next version must clear them as well.
+        // A removed override keeps its history rows, so the next version must
+        // clear them as well.
         int latestRecorded = organizationParameterHistoryRepository
                 .findTopByOrganizationIdAndParamKeyOrderByVersionDesc(organizationId, key)
                 .map(OrganizationParameterHistory::getVersion).orElse(0);
@@ -253,15 +254,17 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     }
 
     /**
-     * Removes the active organization's override so the parameter falls back to the shared
-     * default. The shared {@code global_parameter} and {@code parameter_definition} rows are never
-     * touched: they are read by every other organization.
+     * Removes the active organization's override so the parameter falls back to
+     * the shared default. The shared {@code global_parameter} and {@code
+     * parameter_definition} rows are never touched: they are read by every
+     * other organization.
      *
      * @param key parameter key
      * @param actorId actor identifier
      * @return the parameter as the organization sees it after the removal
      * @throws ParameterNotFoundException if the key does not exist
-     * @throws BackofficeException with 409 when the organization holds no override of the key
+     * @throws BackofficeException with 409 when the organization holds no
+     *     override of the key
      */
     @Override
     @Transactional
@@ -430,8 +433,10 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         return toResponse(parameter, override, null);
     }
 
-    // With no override, the latest revision the organization recorded (the removal of its override) keeps the
-    // version from going back to the shared default's: the value is the default's, the revision is the organization's.
+    // With no override, the latest revision the organization recorded (the
+    // removal of its override) keeps the version from going back to the shared
+    // default's: the value is the default's, the revision is the
+    // organization's.
     private ParameterResponseDto toResponse(GlobalParameter parameter, OrganizationParameter override,
                                             OrganizationParameterHistory latestRevision) {
         ParameterResponseDto response = parameterMapper.toDto(parameter);

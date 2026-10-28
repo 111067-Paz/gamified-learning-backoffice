@@ -70,8 +70,9 @@ public final class AuditHistorySpecifications {
     }
 
     /**
-     * Builds the query over the history of one organization: its own rows only, narrowed by the
-     * resource, actor and period filters. Organizations record changes, never definition creations.
+     * Builds the query over the history of one organization: its own rows only,
+     * narrowed by the resource, actor and period filters. Organizations record
+     * changes, never definition creations.
      *
      * @param filter filters of the query
      * @param organizationId organization whose history is read

@@ -10,7 +10,10 @@ public final class BackofficePermissions {
     /** Run and view reports, templates, the teacher panel and KPIs (organization). */
     public static final String REPORTS_READ = "backoffice.reports.read";
 
-    /** Read the reports of every course of the organization, not only the own courses (organization). */
+    /**
+     * Read the reports of every course of the organization, not only the own
+     * courses (organization).
+     */
     public static final String ORGANIZATION_REPORTS_READ = "backoffice.org-reports.read";
 
     /** Create, edit and delete templates and generate exports (organization). */
@@ -25,7 +28,10 @@ public final class BackofficePermissions {
     /** View the administrative alert history and badges, ADMIN only (organization). */
     public static final String ALERT_HISTORY_READ = "backoffice.alert-history.read";
 
-    /** Evaluate, resolve and delete alerts and edit their thresholds, ADMIN only (organization). */
+    /**
+     * Evaluate, resolve and delete alerts and edit their thresholds, ADMIN only
+     * (organization).
+     */
     public static final String ALERT_MANAGEMENT_WRITE = "backoffice.alert-management.write";
 
     /** View the satisfaction indicators (organization). */

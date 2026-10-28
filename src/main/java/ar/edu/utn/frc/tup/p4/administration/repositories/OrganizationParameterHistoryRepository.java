@@ -55,8 +55,9 @@ public interface OrganizationParameterHistoryRepository extends JpaRepository<Or
                                                               @Param("rowIds") Collection<UUID> rowIds);
 
     /**
-     * Reads the latest history row of every parameter an organization ever overrode, so a catalogue
-     * read can keep the revision of a removed override.
+     * Reads the latest history row of every parameter an organization ever
+     * overrode, so a catalogue read can keep the revision of a removed
+     * override.
      *
      * @param organizationId owning organization identifier
      * @return the highest-version row of each parameter key

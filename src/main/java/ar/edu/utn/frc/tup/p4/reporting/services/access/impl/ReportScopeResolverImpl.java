@@ -23,7 +23,10 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Resolves report access from the effective permissions and the organization scope. */
+/**
+ * Resolves report access from the effective permissions and the organization
+ * scope.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -32,7 +35,10 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     /** Legacy roles accepted while report permissions are being adopted. */
     private static final String[] LEGACY_REPORT_ROLES = {"ADMIN", "PROFESSOR"};
 
-    /** Legacy roles that read the reports of the whole organization (develop: ADMIN only). */
+    /**
+     * Legacy roles that read the reports of the whole organization (develop:
+     * ADMIN only).
+     */
     private static final String[] LEGACY_ORGANIZATION_REPORT_ROLES = {"ADMIN"};
 
     /** Message of every denial; it never says whether the course exists. */
@@ -75,9 +81,10 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     }
 
     /**
-     * Decides the scope by permission and trusted organization context: the holder of the
-     * organization-wide code reads any course of the organization, the holder of the plain report
-     * code reads only the courses they teach.
+     * Decides the scope by permission and trusted organization context: the
+     * holder of the organization-wide code reads any course of the
+     * organization, the holder of the plain report code reads only the courses
+     * they teach.
      *
      * @param caller the authenticated caller
      * @param courseId requested course, empty for the platform

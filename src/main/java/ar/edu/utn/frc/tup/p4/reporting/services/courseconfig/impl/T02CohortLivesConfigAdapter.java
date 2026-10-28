@@ -26,12 +26,11 @@ import java.util.UUID;
 // report transaction (see GlobalLivesConfigReader).
 /**
  * Effective PAR-12 of a cohort read from course-service (T02) through the
- * Gateway with GET {course-config-path}?organization_id={org}. The Gateway
- * does not forward X-Organization-Id for a service token, so the organization
- * of the request travels as a query parameter; without it T02 cannot scope the
- * cohort and the call is not made. Any failure (no organization, 4xx, 5xx,
- * timeout, unreadable body, PAR-12 missing or invalid) falls back to the
- * global PAR-12.
+ * Gateway with GET {course-config-path}?organization_id={org}. The Gateway does
+ * not forward X-Organization-Id for a service token, so the organization of the
+ * request travels as a query parameter; without it T02 cannot scope the cohort
+ * and the call is not made. Any failure (no organization, 4xx, 5xx, timeout,
+ * unreadable body, PAR-12 missing or invalid) falls back to the global PAR-12.
  */
 @Slf4j
 @Component

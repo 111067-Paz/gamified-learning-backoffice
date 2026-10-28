@@ -101,7 +101,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         }
 
         try {
-            // 2. The requester must still hold the permission now, not only when the job was enqueued
+            // 2. The requester must still hold the permission now, not only
+            // when the job was enqueued
             revalidateRequester(job);
             // 2b. Read rows under the job's scope; build the bytes outside transactions
             final OffsetDateTime generatedAt = OffsetDateTime.now(ZoneOffset.UTC);
@@ -145,8 +146,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         }
     }
 
-    // The worker has no JWT of the person: it asks the evaluator with the actor and the organization the
-    // job persisted, in sensitive mode, so a stale cache grace or a Users outage denies instead of allowing.
+    // The worker has no JWT of the person: it asks the evaluator with the actor
+    // and the organization the job persisted, in sensitive mode, so a stale
+    // cache grace or a Users outage denies instead of allowing.
     private void revalidateRequester(final ExportJob job) {
         UUID requesterId = parseUuid(job.getRequesterId());
         AuthzIdentity identity = new AuthzIdentity(requesterId, job.getOrganizationId(),

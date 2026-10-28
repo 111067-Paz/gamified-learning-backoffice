@@ -68,7 +68,8 @@ public class ParameterAuditRows {
     private final ObjectMapper objectMapper;
 
     /**
-     * Builds the rows of TUP, the organization the shared history belongs to, newest first.
+     * Builds the rows of TUP, the organization the shared history belongs to,
+     * newest first.
      *
      * @return the audit rows; empty when there is no history
      */
@@ -77,9 +78,10 @@ public class ParameterAuditRows {
     }
 
     /**
-     * Builds one row per history version of an organization that matches the filters, newest
-     * first. They are the rows GET /audit shows to that organization: its own overrides and,
-     * only for TUP, the shared history that predates the organizations.
+     * Builds one row per history version of an organization that matches the
+     * filters, newest first. They are the rows GET /audit shows to that
+     * organization: its own overrides and, only for TUP, the shared history
+     * that predates the organizations.
      *
      * @param filter filters of the export; null or none reads the whole history
      * @param organizationId organization of the job
