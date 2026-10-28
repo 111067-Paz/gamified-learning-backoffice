@@ -132,7 +132,7 @@ class ManualAlertIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.notice_dispatch");
         jdbcTemplate.update("DELETE FROM reporting.manual_alert");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
-        for (final String course : List.of(COURSE, OTHER_COURSE)) {
+        for (final String course : List.of(COURSE, OTHER_COURSE, "CURS-EMPTY")) {
             jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
                     + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING", course,
                     OrganizationContext.TUP_ORGANIZATION_ID);

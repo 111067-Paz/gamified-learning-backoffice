@@ -215,6 +215,8 @@ class ReportExportCsvIntegrationTest {
     void cohortExport_courseWithoutStudents_hasOnlyTheHeader() throws Exception {
         // GIVEN a course with no students
         String emptyCourse = UUID.randomUUID().toString();
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
+                emptyCourse, OrganizationContext.TUP_ORGANIZATION_ID);
 
         // WHEN it is exported
         MockHttpServletResponse download = exportAndDownload("COHORT_SUMMARY", emptyCourse);
