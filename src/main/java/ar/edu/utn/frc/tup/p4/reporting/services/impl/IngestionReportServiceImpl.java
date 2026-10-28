@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionHealthStatus;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionScope;
@@ -29,6 +30,8 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -76,6 +79,10 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     // Deliberately not @Transactional: a missing PAR-23 makes findByKey throw
     // inside its own transaction, which marks any enclosing one rollback-only;
     // the fallback to 15 would then end in UnexpectedRollbackException (500).
+    // The counters are the health of each source team, shared by every
+    // organization and already shown in their reports (findStatsForReport):
+    // backoffice.ingestion.read is an organization permission, so an
+    // organization ADMIN reads them too. They carry no event or course data.
     /**
      * Counters and freshness of every source team, sorted by team.
      *
@@ -83,6 +90,18 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
      */
     @Override
     public List<SourceIngestionStatsDto> findAllSourceStats() {
+        return sourceStats();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public List<SourceIngestionStatsDto> findStatsForReport() {
+        return sourceStats();
+    }
+
+    private List<SourceIngestionStatsDto> sourceStats() {
         int thresholdMinutes = freshnessThresholdMinutes();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         Map<String, Long> eventsLastHour = ingestedEventRepository
@@ -95,7 +114,8 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     }
 
     /**
-     * Latest accepted events, newest first.
+     * Latest accepted events, newest first. An organization caller only sees
+     * the events of its organization; the platform sees every event.
      *
      * @param sourceTeam team to filter by; null or blank returns every team
      * @param limit maximum number of events, between 1 and 200
@@ -108,12 +128,27 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
             throw new IllegalArgumentException("limit debe estar entre 1 y " + MAX_EVENTS_LIMIT);
         }
         PageRequest page = PageRequest.of(0, limit);
-        List<IngestedEvent> events = sourceTeam == null || sourceTeam.isBlank()
-                ? ingestedEventRepository.findAllByOrderByReceivedAtDesc(page)
-                : ingestedEventRepository.findBySourceTeamOrderByReceivedAtDesc(sourceTeam.trim(), page);
+        String team = sourceTeam == null || sourceTeam.isBlank() ? null : sourceTeam.trim();
+        Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
+        List<IngestedEvent> events = organizationId
+                .map(orgId -> organizationEvents(orgId, team, page))
+                .orElseGet(() -> platformEvents(team, page));
         return events.stream()
                 .map(this::toDto)
                 .toList();
+    }
+
+    private List<IngestedEvent> organizationEvents(UUID organizationId, String team, PageRequest page) {
+        return team == null
+                ? ingestedEventRepository.findByOrganizationIdOrderByReceivedAtDesc(organizationId, page)
+                : ingestedEventRepository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+                        organizationId, team, page);
+    }
+
+    private List<IngestedEvent> platformEvents(String team, PageRequest page) {
+        return team == null
+                ? ingestedEventRepository.findAllByOrderByReceivedAtDesc(page)
+                : ingestedEventRepository.findBySourceTeamOrderByReceivedAtDesc(team, page);
     }
 
     /**

@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.CourseParameterDefau
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.services.CourseParameterService;
+import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
+import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -15,13 +17,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -40,6 +39,7 @@ class CourseParameterControllerSecurityTest {
 
     @Configuration
     @EnableMethodSecurity
+    @Import(AuthzSecurityTestConfiguration.class)
     static class TestConfig {
 
         @Bean
@@ -66,16 +66,11 @@ class CourseParameterControllerSecurityTest {
 
     @AfterEach
     void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
     }
 
     private void authenticateWith(String... authorities) {
-        List<SimpleGrantedAuthority> granted = new ArrayList<>();
-        for (String authority : authorities) {
-            granted.add(new SimpleGrantedAuthority(authority));
-        }
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated("usr-1", null, granted));
+        GatewayIdentityTestSupport.authenticateWith(authorities);
     }
 
     private ValidateParameterRequestDto request() {

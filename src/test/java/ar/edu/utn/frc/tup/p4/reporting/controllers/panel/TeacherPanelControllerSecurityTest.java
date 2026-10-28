@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.TeacherPanelService;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
+import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -12,11 +15,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import java.util.List;
@@ -43,6 +43,7 @@ class TeacherPanelControllerSecurityTest {
      */
     @Configuration
     @EnableMethodSecurity
+    @Import(AuthzSecurityTestConfiguration.class)
     static class TestConfig {
 
         @Bean
@@ -69,13 +70,11 @@ class TeacherPanelControllerSecurityTest {
 
     @AfterEach
     void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
     }
 
     private void authenticateAs(String role) {
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(
-                        "user-1", null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        GatewayIdentityTestSupport.authenticateWith("ROLE_" + role);
     }
 
     @Test
@@ -109,14 +108,14 @@ class TeacherPanelControllerSecurityTest {
     void getTeacherPanel_student_isDenied() {
         authenticateAs("STUDENT");
 
-        assertThrows(AccessDeniedException.class, () -> controller.getTeacherPanel(COURSE_ID));
+        assertThrows(PermissionDeniedException.class, () -> controller.getTeacherPanel(COURSE_ID));
         verifyNoInteractions(teacherPanelService);
     }
 
     @Test
     @DisplayName("Usuario anonimo no autenticado es rechazado")
     void getTeacherPanel_anonymous_isDenied() {
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
 
         assertThrows(Exception.class, () -> controller.getTeacherPanel(COURSE_ID));
         verifyNoInteractions(teacherPanelService);

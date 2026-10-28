@@ -7,4 +7,5 @@ backoffice-service:
   - llm.golden-set.manage
   - llm.institutional-calibration.manage
   - course.teaching-membership.read
+  - course.parameters.read
   - accounting.account.read

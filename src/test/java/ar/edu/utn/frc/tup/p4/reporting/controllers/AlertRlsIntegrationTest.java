@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
@@ -106,7 +108,12 @@ class AlertRlsIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.alert_threshold");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
+        jdbcTemplate.update("DELETE FROM reporting.course_organization");
 
+        registerCourse(COURSE_A);
+        registerCourse(COURSE_B);
+        registerCourse(COURSE_EVAL);
+        registerCourse("CURS-HTTP-1");
         insertThreshold(null, AlertIndicator.FAILURE_RATE, BigDecimal.valueOf(30));
         insertThreshold(COURSE_A, AlertIndicator.FAILURE_RATE, BigDecimal.valueOf(25));
         insertThreshold(COURSE_B, AlertIndicator.HIGH_RISK_STUDENTS_RATE, BigDecimal.valueOf(20));
@@ -122,7 +129,7 @@ class AlertRlsIntegrationTest {
     void findAll_scopeAll_seesGlobalAndAllCourses() {
         readOnlyTransaction.executeWithoutResult(status -> {
             // GIVEN
-            tenantContext.apply(ReportScope.all());
+            tenantContext.apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
 
             // WHEN
             final List<AlertThreshold> results = alertThresholdRepository.findAll();
@@ -133,18 +140,19 @@ class AlertRlsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Scope Course A: sees only Course A thresholds and hides global and Course B")
-    void findAll_scopeCourseA_seesOnlyCourseA() {
+    @DisplayName("Scope Course A: sees the global and Course A thresholds, but hides Course B")
+    void findAll_scopeCourseA_seesGlobalAndCourseA() {
         readOnlyTransaction.executeWithoutResult(status -> {
             // GIVEN
-            tenantContext.apply(ReportScope.ofCourse(COURSE_A));
+            tenantContext.apply(ReportScope.forCourse(COURSE_A, TestOrganizations.ORGANIZATION_ID));
 
             // WHEN
             final List<AlertThreshold> results = alertThresholdRepository.findAll();
 
             // THEN
-            assertEquals(1, results.size());
-            assertEquals(COURSE_A, results.get(0).getCourseId());
+            assertEquals(2, results.size());
+            assertTrue(results.stream().anyMatch(result -> COURSE_A.equals(result.getCourseId())));
+            assertTrue(results.stream().anyMatch(result -> result.getCourseId() == null));
         });
     }
 
@@ -263,12 +271,12 @@ class AlertRlsIntegrationTest {
         // GIVEN: Read model data with 80% failure rate (8 failed of 10 settled challenges;
         // FAILURE_RATE reads the challenge counters of V30)
         jdbcTemplate.update(
-                "INSERT INTO reporting.student_activity_summary (course_id, student_id, attempts, failed, "
-                        + "challenges_passed, challenges_failed, risk_level) VALUES (?, 's1', 10, 8, 2, 8, 'RED')",
+                "INSERT INTO reporting.student_activity_summary (organization_id, course_id, student_id, attempts, failed, "
+                        + "challenges_passed, challenges_failed, risk_level) VALUES ('11111111-1111-4111-8111-111111111111', ?, 's1', 10, 8, 2, 8, 'RED')",
                 COURSE_EVAL);
         jdbcTemplate.update(
-                "INSERT INTO reporting.cohort_roster (course_id, student_id, enrolled_at) "
-                        + "VALUES (?, 's1', now())",
+                "INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id, enrolled_at) "
+                        + "VALUES ('11111111-1111-4111-8111-111111111111', ?, 's1', now())",
                 COURSE_EVAL);
 
         // Threshold for COURSE_EVAL with max_value 20%
@@ -327,15 +335,21 @@ class AlertRlsIntegrationTest {
     private static MockHttpServletRequestBuilder asAdmin(final MockHttpServletRequestBuilder builder) {
         return builder
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-admin-1")
-                .header("X-User-Roles", "ADMIN");
+                .header("X-User-Id", "c0c5941e-b886-5f54-944d-cad965f6909f")
+                .header("X-User-Roles", "ADMIN")
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private void insertThreshold(final String courseId, final AlertIndicator indicator, final BigDecimal maxValue) {
         final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         jdbcTemplate.update(
-                "INSERT INTO reporting.alert_threshold (id, indicator, course_id, min_value, max_value, enabled, created_at, updated_at) "
-                        + "VALUES (?, ?, ?, ?, ?, true, ?, ?)",
+                "INSERT INTO reporting.alert_threshold (organization_id, id, indicator, course_id, min_value, max_value, enabled, created_at, updated_at) "
+                        + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, ?, true, ?, ?)",
                 UUID.randomUUID(), indicator.name(), courseId, BigDecimal.ZERO, maxValue, now, now);
+    }
+
+    private void registerCourse(final String courseId) {
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
+                courseId, TestOrganizations.ORGANIZATION_ID);
     }
 }

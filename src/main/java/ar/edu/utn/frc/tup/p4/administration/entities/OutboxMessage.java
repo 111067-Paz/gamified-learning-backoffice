@@ -93,4 +93,8 @@ public class OutboxMessage {
      */
     @Column(name = "topic")
     private String topic;
+
+    /** Organization associated with the event, null for platform-wide events. */
+    @Column(name = "organization_id")
+    private UUID organizationId;
 }

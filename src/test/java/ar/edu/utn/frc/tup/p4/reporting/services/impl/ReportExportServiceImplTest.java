@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.AuditExportFiltersDto;
@@ -16,6 +18,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.InvalidReportDefinitionException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -30,11 +33,14 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
@@ -65,6 +71,8 @@ class ReportExportServiceImplTest {
     private static final String COURSE_ID = "CS-101";
     private static final String USER_ADMIN = "admin-1";
     private static final String USER_PROF = "prof-1";
+    private static final UUID ORGANIZATION_A = UUID.fromString("10000000-0000-4000-8000-000000000001");
+    private static final UUID ORGANIZATION_B = UUID.fromString("20000000-0000-4000-8000-000000000002");
     private static final String AI_NOT_AVAILABLE =
             "AI_CONSUMPTION_METRICS export is not available yet: AI consumption data from T07 is not integrated";
 
@@ -78,6 +86,12 @@ class ReportExportServiceImplTest {
     private ReportScopeResolver reportScopeResolver;
 
     @Mock
+    private TenantContext tenantContext;
+
+    @Mock
+    private ExpiredExportContentPurger expiredExportContentPurger;
+
+    @Mock
     private DynamicExportDefinitionCodec definitionCodec;
 
     private ModelMapper modelMapper;
@@ -86,12 +100,15 @@ class ReportExportServiceImplTest {
     @BeforeEach
     void setUp() {
         modelMapper = new ModelMapper();
+        setOrganizationContext(ORGANIZATION_A);
         reportExportService = new ReportExportServiceImpl(
                 exportJobRepository,
                 asyncProcessor,
                 Optional.of(reportScopeResolver),
                 modelMapper,
                 new ExportAccessGuard(),
+                tenantContext,
+                expiredExportContentPurger,
                 fileWriters(),
                 filterCodec(),
                 definitionCodec
@@ -125,6 +142,7 @@ class ReportExportServiceImplTest {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        RequestContextHolder.resetRequestAttributes();
     }
 
     @Test
@@ -436,7 +454,8 @@ class ReportExportServiceImplTest {
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         UUID jobId = UUID.randomUUID();
         ExportJobSummaryProjection projection = createMockProjection(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
-        when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.of(projection));
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_A))
+                .thenReturn(Optional.of(projection));
 
         // WHEN
         ExportJobResponseDto response = reportExportService.getExportJob(jobId);
@@ -454,7 +473,8 @@ class ReportExportServiceImplTest {
         setAuth("other-prof", "ROLE_PROFESSOR");
         UUID jobId = UUID.randomUUID();
         ExportJobSummaryProjection projection = createMockProjection(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
-        when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.of(projection));
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_A))
+                .thenReturn(Optional.of(projection));
 
         // WHEN
         Executable action = () -> reportExportService.getExportJob(jobId);
@@ -469,14 +489,47 @@ class ReportExportServiceImplTest {
         // GIVEN
         setAuth(USER_ADMIN, "ROLE_ADMIN");
         UUID jobId = UUID.randomUUID();
-        when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.empty());
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_A)).thenReturn(Optional.empty());
 
         // WHEN
         Executable action = () -> reportExportService.getExportJob(jobId);
 
         // THEN
-        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        BackofficeException ex = assertThrows(BackofficeException.class, action);
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("An administrator in organization B cannot read an export job from organization A")
+    void getExportJob_foreignOrganization_throwsNotFound() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        setOrganizationContext(ORGANIZATION_B);
+        UUID jobId = UUID.randomUUID();
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_B)).thenReturn(Optional.empty());
+
+        // WHEN / THEN
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> reportExportService.getExportJob(jobId));
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verify(exportJobRepository).findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_B);
+    }
+
+    @Test
+    @DisplayName("An administrator in organization B cannot download an export job from organization A")
+    void downloadExport_foreignOrganization_throwsNotFound() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        setOrganizationContext(ORGANIZATION_B);
+        UUID jobId = UUID.randomUUID();
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_B)).thenReturn(Optional.empty());
+
+        // WHEN / THEN
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> reportExportService.downloadExport(jobId));
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verify(exportJobRepository).findByIdAndOrganizationId(jobId, ORGANIZATION_B);
     }
 
     @Test
@@ -490,7 +543,7 @@ class ReportExportServiceImplTest {
         job.setFileContent(expectedContent);
         job.setFileName("test.csv");
 
-        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_A)).thenReturn(Optional.of(job));
 
         // WHEN
         ExportDownloadDto download = reportExportService.downloadExport(jobId);
@@ -512,7 +565,7 @@ class ReportExportServiceImplTest {
         job.setFormat(ExportFormat.PDF);
         job.setFileName("test.pdf");
         job.setFileContent("%PDF-1.4".getBytes(StandardCharsets.UTF_8));
-        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_A)).thenReturn(Optional.of(job));
 
         // WHEN
         ExportDownloadDto download = reportExportService.downloadExport(jobId);
@@ -533,7 +586,7 @@ class ReportExportServiceImplTest {
         job.setFormat(ExportFormat.XLSX);
         job.setFileName("test.xlsx");
         job.setFileContent("PK...".getBytes(StandardCharsets.UTF_8));
-        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_A)).thenReturn(Optional.of(job));
 
         // WHEN
         ExportDownloadDto download = reportExportService.downloadExport(jobId);
@@ -553,15 +606,16 @@ class ReportExportServiceImplTest {
         ExportJob job = createMockJob(jobId, USER_PROF, ExportStatus.COMPLETED, -1);
         job.setFileContent("dummy".getBytes(StandardCharsets.UTF_8));
 
-        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_A)).thenReturn(Optional.of(job));
 
         // WHEN
         Executable action = () -> reportExportService.downloadExport(jobId);
 
         // THEN
-        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        BackofficeException ex = assertThrows(BackofficeException.class, action);
         assertEquals(HttpStatus.GONE, ex.getStatusCode());
-        verify(exportJobRepository).purgeExpiredJobContent(jobId);
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_EXPIRED, ex.getCode());
+        verify(expiredExportContentPurger).purge(jobId, ORGANIZATION_A);
     }
 
     @Test
@@ -572,7 +626,7 @@ class ReportExportServiceImplTest {
         UUID jobId = UUID.randomUUID();
         ExportJob job = createMockJob(jobId, USER_PROF, ExportStatus.PENDING, 24);
 
-        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_A)).thenReturn(Optional.of(job));
 
         // WHEN
         Executable action = () -> reportExportService.downloadExport(jobId);
@@ -588,14 +642,15 @@ class ReportExportServiceImplTest {
         // GIVEN
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         UUID jobId = UUID.randomUUID();
-        when(exportJobRepository.findById(jobId)).thenReturn(Optional.empty());
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_A)).thenReturn(Optional.empty());
 
         // WHEN
         Executable action = () -> reportExportService.downloadExport(jobId);
 
         // THEN
-        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        BackofficeException ex = assertThrows(BackofficeException.class, action);
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
+        assertEquals(BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND, ex.getCode());
     }
 
     @Test
@@ -607,7 +662,7 @@ class ReportExportServiceImplTest {
         ExportJob job = createMockJob(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
         job.setFileContent(null);
 
-        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.findByIdAndOrganizationId(jobId, ORGANIZATION_A)).thenReturn(Optional.of(job));
 
         // WHEN
         Executable action = () -> reportExportService.downloadExport(jobId);
@@ -624,7 +679,7 @@ class ReportExportServiceImplTest {
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
                 exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
-                fileWriters(), filterCodec(), definitionCodec);
+                tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec);
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
         stubDefinition(USER_PROF, definition(null));
 
@@ -642,7 +697,7 @@ class ReportExportServiceImplTest {
         setAuth(USER_ADMIN, "ROLE_ADMIN");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
                 exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
-                fileWriters(), filterCodec(), definitionCodec);
+                tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec);
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
         stubDefinition(USER_ADMIN, definition(null));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -663,7 +718,7 @@ class ReportExportServiceImplTest {
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
                 exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
-                fileWriters(), filterCodec(), definitionCodec);
+                tenantContext, expiredExportContentPurger, fileWriters(), filterCodec(), definitionCodec);
         ExportRequestDto request = ExportRequestDto.builder()
                 .exportType(ExportType.DYNAMIC_METRICS).courseId(COURSE_ID).build();
         stubDefinition(USER_PROF, definition(COURSE_ID));
@@ -685,7 +740,8 @@ class ReportExportServiceImplTest {
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         UUID jobId = UUID.randomUUID();
         ExportJobSummaryProjection projection = createMockProjection(jobId, USER_PROF, ExportStatus.COMPLETED, -1);
-        when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.of(projection));
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_A))
+                .thenReturn(Optional.of(projection));
 
         // WHEN
         ExportJobResponseDto response = reportExportService.getExportJob(jobId);
@@ -702,7 +758,8 @@ class ReportExportServiceImplTest {
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         UUID jobId = UUID.randomUUID();
         ExportJobSummaryProjection projection = createMockProjection(jobId, USER_PROF, ExportStatus.EXPIRED, -1);
-        when(exportJobRepository.findSummaryById(jobId)).thenReturn(Optional.of(projection));
+        when(exportJobRepository.findSummaryByIdAndOrganizationId(jobId, ORGANIZATION_A))
+                .thenReturn(Optional.of(projection));
 
         // WHEN
         ExportJobResponseDto response = reportExportService.getExportJob(jobId);
@@ -751,6 +808,7 @@ class ReportExportServiceImplTest {
         ArgumentCaptor<ExportJob> saved = ArgumentCaptor.forClass(ExportJob.class);
         verify(exportJobRepository).save(saved.capture());
         assertEquals(COURSE_ID, saved.getValue().getCourseId());
+        assertEquals(ORGANIZATION_A, saved.getValue().getOrganizationId());
         assertEquals(column, saved.getValue().getReportDefinition());
         assertEquals(COURSE_ID, response.getCourseId());
         verify(reportScopeResolver).resolve(COURSE_ID);
@@ -813,13 +871,13 @@ class ReportExportServiceImplTest {
     }
 
     @Test
-    @DisplayName("requestExport for a dynamic export of the whole platform is denied to a professor, no job")
-    void requestExport_dynamicProfessorPlatform_isDeniedAndCreatesNoJob() {
+    @DisplayName("requestExport for a dynamic export with no course is denied to a professor, no job")
+    void requestExport_dynamicProfessorWithoutCourse_isDeniedAndCreatesNoJob() {
         // GIVEN
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
         stubDefinition(USER_PROF, definition(null));
-        when(reportScopeResolver.resolve(null)).thenThrow(new AccessDeniedException("Platform scope is for admins"));
+        when(reportScopeResolver.resolve(null)).thenThrow(new AccessDeniedException("Organization scope is for admins"));
 
         // WHEN
         Executable action = () -> reportExportService.requestExport(request);
@@ -870,6 +928,12 @@ class ReportExportServiceImplTest {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(username, null, List.of(new SimpleGrantedAuthority(role)))
         );
+    }
+
+    private static void setOrganizationContext(UUID organizationId) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
     private ExportJob createMockJob(UUID jobId, String requesterId, ExportStatus status, int hoursToExpire) {

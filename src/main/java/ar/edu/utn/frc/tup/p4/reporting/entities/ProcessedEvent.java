@@ -26,8 +26,8 @@ import java.util.UUID;
         name = "processed_event",
         schema = "reporting",
         uniqueConstraints = @UniqueConstraint(
-                name = "uk_processed_event_consumer_event",
-                columnNames = {"consumer", "event_id"}))
+                name = "uk_processed_event_org_consumer_event",
+                columnNames = {"organization_id", "consumer", "event_id"}))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -52,6 +52,10 @@ public class ProcessedEvent {
     /** eventId carried by the envelope. */
     @Column(name = "event_id", nullable = false, length = NAME_LENGTH)
     private String eventId;
+
+    /** Organization of the event; null only for the parameter catalogue. */
+    @Column(name = "organization_id")
+    private UUID organizationId;
 
     /** eventType carried by the envelope. */
     @Column(name = "event_type", nullable = false, length = NAME_LENGTH)

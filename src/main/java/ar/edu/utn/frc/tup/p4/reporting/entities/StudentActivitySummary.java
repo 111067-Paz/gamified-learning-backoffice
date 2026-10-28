@@ -15,6 +15,7 @@ import lombok.Setter;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.UUID;
 
 /**
  * Read model entity for student activity metrics and risk level.
@@ -46,6 +47,10 @@ public class StudentActivitySummary {
     @Id
     @Column(name = "student_id", nullable = false, length = ID_LENGTH)
     private String studentId;
+
+    /** Organization that owns the course activity summary. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
 
     /** Instant of the last recorded activity or challenge submission. */
     @Column(name = "last_activity_at")
@@ -123,4 +128,5 @@ public class StudentActivitySummary {
             livesExhausted = 0;
         }
     }
+
 }

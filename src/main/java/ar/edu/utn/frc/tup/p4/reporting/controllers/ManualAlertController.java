@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
@@ -14,9 +16,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -31,12 +33,20 @@ import java.util.List;
  * Manual alerts (#11865, HU23): a teacher or ADMIN writes a message for the
  * students of one course, and each student gets a notice through the outbox,
  * with the event of "Notificar alumnos" (MANUAL_STUDENT_NOTICE_REQUESTED).
+ * Catalogue permissions gate the endpoints; the course scope of a non-ADMIN
+ * caller is still checked by the service through the report scope resolver.
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports/alerts/manual", "/api/reports/alerts/manual"})
 @RequiredArgsConstructor
 @Tag(name = "Manual alerts", description = "Alerts a teacher or ADMIN sends to students of one course (HU23)")
 public class ManualAlertController {
+
+    /** Legacy administrator role used by the authorization advisor. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
+    /** Legacy professor role used by the authorization advisor. */
+    private static final String PROFESSOR_ROLE = "PROFESSOR";
 
     /** HTTP 400 status code string. */
     private static final String STATUS_BAD_REQUEST = "400";
@@ -46,7 +56,7 @@ public class ManualAlertController {
     private static final String STATUS_CONFLICT = "409";
     /** Description for HTTP 403 responses. */
     private static final String DESC_FORBIDDEN =
-            "Forbidden - caller lacks ADMIN or PROFESSOR role, or does not teach the course";
+            "Forbidden - caller lacks the alerts permission, or does not teach the course";
 
     /** Service creating and listing manual alerts. */
     private final ManualAlertService manualAlertService;
@@ -61,7 +71,8 @@ public class ManualAlertController {
     @Operation(summary = "Create a manual alert",
             description = "Stores the alert and queues one MANUAL_STUDENT_NOTICE_REQUESTED per student in the "
                     + "outbox, in one transaction. Students receive only the message; the title names the "
-                    + "alert in the Backoffice list. Role: ADMIN, or PROFESSOR of the course.")
+                    + "alert in the Backoffice list. Permission: backoffice.alerts.read (as notify); a caller without "
+                    + "organization-wide report access must teach the course.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "201", description = "Alert created and notices queued",
                     content = @Content(schema = @Schema(implementation = ManualAlertResponseDto.class))),
@@ -78,8 +89,10 @@ public class ManualAlertController {
                             + "(another course, title, message or recipients)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public ResponseEntity<ManualAlertResponseDto> createManualAlert(
             @RequestHeader("Idempotency-Key") final String idempotencyKey,
             @Valid @RequestBody final ManualAlertRequestDto request) {
@@ -90,11 +103,13 @@ public class ManualAlertController {
     /**
      * Lists manual alerts newest first.
      *
-     * @param courseId course to list; omitted, every course (ADMIN only)
+     * @param courseId course to list; omitted, every course of the organization
+     *                 (callers with organization-wide report access only)
      * @return the alerts
      */
     @Operation(summary = "List manual alerts",
-            description = "Newest first. A PROFESSOR must name a course they teach. Role: ADMIN or PROFESSOR.")
+            description = "Newest first. A caller without organization-wide report access must name a "
+                    + "course they teach. Permission: backoffice.alerts.read.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Manual alerts",
                     content = @Content(array = @ArraySchema(
@@ -102,8 +117,10 @@ public class ManualAlertController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.ALERTS_READ,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public List<ManualAlertResponseDto> getManualAlerts(
             @RequestParam(value = "courseId", required = false) final String courseId) {
         return manualAlertService.list(courseId);

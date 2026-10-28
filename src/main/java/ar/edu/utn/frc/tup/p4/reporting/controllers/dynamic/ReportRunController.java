@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRunResponseDto;
@@ -14,7 +17,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -42,7 +44,8 @@ public class ReportRunController {
     @Operation(
             operationId = "runReport",
             summary = "Run a dynamic report",
-            description = "Roles: `ADMIN`, `PROFESSOR` (own courses only; the platform scope is for ADMIN). "
+            description = "Roles: `ADMIN` (active organization required), `PROFESSOR` (own courses only in the "
+                    + "active organization). The organization is taken from the trusted Gateway context. "
                     + "Send either `templateId` or `config`, never both. Rows are ordered by their dimensions, "
                     + "never by a metric. Without dates the period is the last 30 days; it may cover up to 180. "
                     + "Metrics that cannot be computed today come back in `unavailableMetrics`, without a column.")
@@ -66,7 +69,8 @@ public class ReportRunController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "404",
-                    description = "Not Found - the template does not exist or belongs to someone else",
+                    description = "Not Found - the course is outside the active organization, or the template "
+                            + "does not exist or belongs to someone else",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "422",
@@ -75,7 +79,8 @@ public class ReportRunController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/run")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
     public ResponseEntity<ReportRunResponseDto> run(@Valid @RequestBody ReportRunRequestDto request) {
         return ResponseEntity.ok(reportRunService.run(request));
     }

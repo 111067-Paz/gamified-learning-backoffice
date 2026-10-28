@@ -11,21 +11,14 @@ import jakarta.validation.constraints.Min;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
-import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-// The no-args constructor is marked as the creator, so a body that omits
-// page or size is read with their defaults instead of failing (see
-// ReportConfigDto).
-/**
- * Request to run a dynamic report (US-15). It carries either a saved
- * template or an inline configuration, never both.
- */
+/** Request to run a saved or inline dynamic report. */
 @Getter
 @Setter
-@NoArgsConstructor(onConstructor_ = @JsonCreator)
 @AllArgsConstructor
 @Builder
+@SuppressWarnings("PMD.UnusedAssignment")
 public class ReportRunRequestDto {
 
     /** Smallest page size accepted. */
@@ -57,10 +50,16 @@ public class ReportRunRequestDto {
     @Builder.Default
     private int size = DEFAULT_PAGE_SIZE;
 
+    /** Jackson creator that retains the pagination default. */
+    @JsonCreator
+    public ReportRunRequestDto() {
+        this.size = DEFAULT_PAGE_SIZE;
+    }
+
     /**
-     * Tells whether the request names exactly one source to run.
+     * Checks that exactly one report source is present.
      *
-     * @return true when either the template id or the config is present, not both
+     * @return true when either template id or config is present, but not both
      */
     @JsonIgnore
     @Schema(hidden = true)

@@ -63,6 +63,7 @@ public class DomainEventOutboxImpl implements DomainEventOutbox {
         message.setRequestId(MDC.get(GatewayAuthenticationFilter.MDC_REQUEST_ID));
         message.setTraceparent(MDC.get(GatewayAuthenticationFilter.MDC_TRACEPARENT));
         message.setTopic(StringUtils.hasText(event.getTopic()) ? event.getTopic() : null);
+        message.setOrganizationId(event.getOrganizationId());
 
         outboxMessageRepository.save(message);
     }
@@ -107,6 +108,9 @@ public class DomainEventOutboxImpl implements DomainEventOutbox {
         envelope.put("event_version", EVENT_VERSION);
         envelope.put("timestamp", Instant.now().toString());
         envelope.put("producer", PRODUCER);
+        if (event.getOrganizationId() != null) {
+            envelope.put("organization_id", event.getOrganizationId());
+        }
         envelope.put("payload", event.getPayload());
         try {
             return objectMapper.writeValueAsString(envelope);

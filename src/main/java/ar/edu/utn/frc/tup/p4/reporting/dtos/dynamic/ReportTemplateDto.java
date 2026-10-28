@@ -10,15 +10,11 @@ import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
-import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-// The no-args constructor is marked as the creator, so a body that omits
-// favorite is read with false instead of failing (see ReportConfigDto).
-/** Saved report template (US-15). Only its owner can read or change it. */
+/** Saved report template. Only its owner can read or change it. */
 @Getter
 @Setter
-@NoArgsConstructor(onConstructor_ = @JsonCreator)
 @AllArgsConstructor
 @Builder
 public class ReportTemplateDto {
@@ -29,7 +25,7 @@ public class ReportTemplateDto {
     /** Maximum character length of the course identifier. */
     public static final int COURSE_ID_MAX_LENGTH = 64;
 
-    /** Template identifier, null before it is saved. The server assigns it. */
+    /** Template identifier, assigned when saved. */
     @Schema(accessMode = Schema.AccessMode.READ_ONLY)
     private Long id;
 
@@ -48,6 +44,13 @@ public class ReportTemplateDto {
     @Valid
     private ReportConfigDto config;
 
-    /** True when the owner marked the template as favorite. */
+    /** True when the owner marked this template as a favorite. */
     private boolean favorite;
+
+    /** Jackson creator for persisted and HTTP representations. */
+    @JsonCreator
+    @SuppressWarnings("PMD.UnnecessaryConstructor")
+    public ReportTemplateDto() {
+        // Jackson requires this explicit no-args creator.
+    }
 }

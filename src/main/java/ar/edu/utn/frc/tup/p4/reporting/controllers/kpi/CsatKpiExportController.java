@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.kpi;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
@@ -76,7 +78,9 @@ public class CsatKpiExportController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/courses/{courseId}/kpis/export")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.CSAT_READ, legacyRoles = {"ADMIN", "PROFESSOR"},
+            sensitive = true)
     public ResponseEntity<byte[]> exportCourseKpis(
             @Parameter(description = "Course identifier", required = true)
             @PathVariable("courseId") final String courseId,
@@ -119,7 +123,9 @@ public class CsatKpiExportController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/platform/kpis/export")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.CSAT_PLATFORM_READ, legacyRoles = {"ADMIN"},
+            sensitive = true)
     public ResponseEntity<byte[]> exportPlatformKpis(
             @Parameter(description = "File format: CSV (default), PDF or XLSX")
             @RequestParam(name = "format", required = false) final String format) {

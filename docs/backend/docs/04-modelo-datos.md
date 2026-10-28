@@ -118,7 +118,7 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | V35–V38 | Definiciones dinámicas, SYS-01..05, alertas con duración y `notice_dispatch` |
 | V39–V42 | Integración Git global, flujo de instalación, SYS-06 |
 | V43–V48 | PAR-27, SYS-07, formatos/tipos de exportación, alertas manuales, capacidades de catálogo y filtros de exportación |
-| V57 | `export_job.report_definition`: definición (con el período resuelto) de un export `DYNAMIC_METRICS` |
+| V155 | `export_job.report_definition`: definición (con el período resuelto) de un export `DYNAMIC_METRICS` |
 
 ## Reglas de datos que no se negocian
 

@@ -84,8 +84,8 @@ class StudentRiskAlertIntegrationTest {
         jdbcTemplate.update("DELETE FROM administration.outbox_message WHERE event_type = ?", EVENT_TYPE);
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id, enrolled_at) "
-                + "VALUES (?, ?, ?)", COURSE, STUDENT, Timestamp.from(NOW.minusDays(30).toInstant()));
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id, enrolled_at) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?)", COURSE, STUDENT, Timestamp.from(NOW.minusDays(30).toInstant()));
     }
 
     @AfterEach
@@ -192,9 +192,9 @@ class StudentRiskAlertIntegrationTest {
     // passed and failed are settled challenges: the risk rule reads the
     // challenge counters (V30), and the attempt ones match them here.
     private void insertEvaluatedSummary(String riskLevel, int passed, int failed) {
-        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (course_id, student_id, "
+        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (organization_id, course_id, student_id, "
                         + "last_activity_at, attempts, passed, failed, challenges_passed, challenges_failed, "
-                        + "risk_level, risk_computed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "risk_level, risk_computed_at) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 COURSE, STUDENT, Timestamp.from(NOW.minusDays(1).toInstant()), passed + failed, passed, failed,
                 passed, failed, riskLevel, Timestamp.from(NOW.minusDays(1).toInstant()));
     }

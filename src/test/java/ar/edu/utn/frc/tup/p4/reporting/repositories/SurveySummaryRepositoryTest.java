@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
 import org.junit.jupiter.api.DisplayName;
@@ -28,14 +29,14 @@ class SurveySummaryRepositoryTest {
 
     private static SurveySummary summary(String courseId, SurveyDimension dimension, int fourStars,
                                          int fiveStars, boolean surveyClosed) {
-        return new SurveySummary(courseId, dimension, 0, 0, 0, fourStars, fiveStars, 0, surveyClosed);
+        return new SurveySummary(courseId, dimension, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, fourStars, fiveStars, 0, surveyClosed);
     }
 
     @Test
     @DisplayName("A summary keeps every count, the abstentions and the closed flag")
     void saveAndFlush_summary_roundTripsCountsAbstentionsAndClosedFlag() {
         // GIVEN
-        repository.saveAndFlush(new SurveySummary("C-1", SurveyDimension.COURSE, 1, 2, 3, 4, 5, 6, true));
+        repository.saveAndFlush(new SurveySummary("C-1", SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 1, 2, 3, 4, 5, 6, true));
 
         // WHEN
         SurveySummary reloaded = repository.findByCourseIdAndDimension("C-1", SurveyDimension.COURSE)

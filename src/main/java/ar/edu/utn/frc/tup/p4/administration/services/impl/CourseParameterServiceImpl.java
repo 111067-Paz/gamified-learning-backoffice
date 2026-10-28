@@ -6,13 +6,16 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationError;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.CourseParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.strategies.ValidationErrorCode;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -20,8 +23,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.UUID;
 
 /**
  * Implementation of {@link CourseParameterService} (S3-05). Reuses the
@@ -45,6 +50,9 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     /** Repository of current global values. */
     private final GlobalParameterRepository globalParameterRepository;
 
+    /** Organization-specific parameter values. */
+    private final OrganizationParameterRepository organizationParameterRepository;
+
     /** Maps entities to response DTOs. */
     private final GlobalParameterMapper parameterMapper;
 
@@ -55,6 +63,8 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     @Override
     @Transactional(readOnly = true)
     public List<CourseParameterDefaultDto> getCourseDefaults() {
+        // The Courses cache refresh (a service without organization) reads globals.
+        Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
         List<ParameterDefinition> definitions = parameterDefinitionRepository
                 .findByParameterTypeAndStatusOrderByParamKeyAsc(COURSE_TYPE, STATUS_ACTIVE);
         if (definitions.isEmpty()) {
@@ -63,10 +73,15 @@ public class CourseParameterServiceImpl implements CourseParameterService {
         List<String> keys = definitions.stream().map(ParameterDefinition::getParamKey).toList();
         Map<String, GlobalParameter> globalsByKey = globalParameterRepository.findByParamKeyIn(keys).stream()
                 .collect(Collectors.toMap(GlobalParameter::getParamKey, Function.identity()));
+        Map<String, OrganizationParameter> overrides = organizationId
+                .map(organizationParameterRepository::findAllByOrganizationId)
+                .orElseGet(List::of).stream()
+                .collect(Collectors.toMap(OrganizationParameter::getParamKey, Function.identity()));
 
         return definitions.stream()
                 .filter(definition -> hasGlobalValue(definition, globalsByKey))
-                .map(definition -> toCourseDefault(definition, globalsByKey.get(definition.getParamKey())))
+                .map(definition -> toCourseDefault(definition, globalsByKey.get(definition.getParamKey()),
+                        overrides.get(definition.getParamKey())))
                 .toList();
     }
 
@@ -83,19 +98,25 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     @Override
     @Transactional(readOnly = true)
     public CourseParameterDefaultDto getCourseDefault(String paramKey) {
+        Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
         ParameterDefinition definition = findCourseDefinition(paramKey);
         GlobalParameter global = globalParameterRepository.findByParamKey(paramKey)
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
-        return toCourseDefault(definition, global);
+        OrganizationParameter override = organizationId.flatMap(id -> organizationParameterRepository
+                .findByOrganizationIdAndParamKey(id, paramKey)).orElse(null);
+        return toCourseDefault(definition, global, override);
     }
 
     /** {@inheritDoc} */
     @Override
     @Transactional(readOnly = true)
     public ValidationResult validateCourseOverride(String paramKey, Object value) {
+        UUID organizationId = OrganizationContext.requireOrganizationId();
         ParameterDefinition definition = findCourseDefinition(paramKey);
         GlobalParameter global = globalParameterRepository.findByParamKey(paramKey)
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
+        OrganizationParameter override = organizationParameterRepository
+                .findByOrganizationIdAndParamKey(organizationId, paramKey).orElse(null);
 
         ValidationResult result = parameterValidationService.validate(definition, value);
         List<ValidationError> errors = result.getErrors().stream()
@@ -105,7 +126,7 @@ public class CourseParameterServiceImpl implements CourseParameterService {
         return ValidationResult.builder()
                 .valid(errors.isEmpty())
                 .errors(errors)
-                .globalVersion(global.getVersion())
+                .globalVersion(override == null ? global.getVersion() : override.getVersion())
                 .build();
     }
 
@@ -131,8 +152,14 @@ public class CourseParameterServiceImpl implements CourseParameterService {
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
     }
 
-    private CourseParameterDefaultDto toCourseDefault(ParameterDefinition definition, GlobalParameter global) {
+    private CourseParameterDefaultDto toCourseDefault(ParameterDefinition definition, GlobalParameter global,
+                                                       OrganizationParameter override) {
         ParameterResponseDto base = parameterMapper.toDto(global);
+        if (override != null) {
+            base.setValue(override.getValue());
+            base.setVersion(override.getVersion());
+            base.setUpdatedAt(override.getUpdatedAt());
+        }
         CourseParameterDefaultDto dto = new CourseParameterDefaultDto();
         dto.setKey(base.getKey());
         dto.setName(base.getName());

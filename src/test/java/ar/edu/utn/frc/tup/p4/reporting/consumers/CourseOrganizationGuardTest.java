@@ -1,0 +1,54 @@
+package ar.edu.utn.frc.tup.p4.reporting.consumers;
+
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class CourseOrganizationGuardTest {
+
+    @Mock
+    private CourseOrganizationRepository repository;
+
+    @Test
+    void matchesKnownCourse_unknownCourse_rejectsEvent() throws Exception {
+        // GIVEN
+        UUID organizationId = UUID.randomUUID();
+        JsonNode payload = new ObjectMapper().readTree("{\"course_id\":\"course-1\"}");
+        when(repository.findById("course-1")).thenReturn(Optional.empty());
+
+        // WHEN
+        boolean accepted = new CourseOrganizationGuard(repository).matchesKnownCourse(payload, organizationId);
+
+        // THEN
+        assertFalse(accepted);
+    }
+
+    @Test
+    void matchesKnownCourse_knownOwner_acceptsEvent() throws Exception {
+        // GIVEN
+        UUID organizationId = UUID.randomUUID();
+        JsonNode payload = new ObjectMapper().readTree("{\"course_id\":\"course-1\"}");
+        CourseOrganization course = new CourseOrganization();
+        course.setOrganizationId(organizationId);
+        when(repository.findById("course-1")).thenReturn(Optional.of(course));
+
+        // WHEN
+        boolean accepted = new CourseOrganizationGuard(repository).matchesKnownCourse(payload, organizationId);
+
+        // THEN
+        assertTrue(accepted);
+    }
+}
