@@ -331,6 +331,25 @@ class CourseEventConsumerTest {
     }
 
     @Test
+    @DisplayName("SURVEY_SUBMITTED whose payload names another course than the record key routes to DLT")
+    void onCourseEvent_surveySubmitted_whenPayloadCourseDiffersFromKey_routesToDlt() {
+        // GIVEN a survey that names a course the record key (the one checked against the organization) is not
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        SurveyAnswered foreign = new SurveyAnswered("cur-of-another-organization", SurveyDimension.COURSE, 5, false);
+        when(surveyParser.parse(any())).thenReturn(Optional.of(foreign));
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE));
+
+        // THEN nothing is ingested and the event goes to the DLT
+        verifyNoInteractions(surveyIngestion);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUBMITTED_ENVELOPE), anyString());
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+
+    @Test
     @DisplayName("SURVEY_SUBMITTED with feature enabled but invalid payload routes to DLT")
     void onCourseEvent_surveySubmitted_whenEnabledAndInvalid_routesToDlt() {
         // GIVEN

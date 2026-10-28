@@ -175,7 +175,16 @@ public class CourseEventConsumer {
             return;
         }
         Optional<SurveyAnswered> parsed = surveyParser.parse(envelope.payload());
-        if (parsed.isPresent()) {
+        if (parsed.isPresent() && !parsed.get().courseId().equals(record.key())) {
+            // Only the record key was checked against the organization:
+            // a payload naming another course would write into a course
+            // this organization does not own.
+            log.error("SURVEY_SUBMITTED payload course differs from the record key on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "SURVEY_SUBMITTED course does not match the record key");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+        } else if (parsed.isPresent()) {
             surveyIngestion.record(parsed.get().withOrganizationId(envelope.organizationId()));
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         } else {
