@@ -2,8 +2,13 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
@@ -33,10 +38,13 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -80,6 +88,9 @@ class AsyncReportExportProcessorImplTest {
     @Mock
     private TenantContext tenantContext;
 
+    @Mock
+    private DynamicExportDefinitionCodec definitionCodec;
+
     private AsyncReportExportProcessorImpl asyncProcessor;
 
     @BeforeEach
@@ -114,7 +125,8 @@ class AsyncReportExportProcessorImplTest {
                 transactionManager,
                 tenantContext,
                 notificationProperties(),
-                new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule()))
+                new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule())),
+                definitionCodec
         );
     }
 
@@ -180,7 +192,7 @@ class AsyncReportExportProcessorImplTest {
         ExportJob job = new ExportJob();
         job.setId(jobId);
         job.setStatus(ExportStatus.PENDING);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
 
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         // A real JPA save returns the entity; null would read as "job not found"
@@ -206,7 +218,7 @@ class AsyncReportExportProcessorImplTest {
         ExportJob job = new ExportJob();
         job.setId(jobId);
         job.setStatus(ExportStatus.PENDING);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.CSV);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -228,7 +240,7 @@ class AsyncReportExportProcessorImplTest {
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
         job.setId(jobId);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.CSV);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -270,7 +282,7 @@ class AsyncReportExportProcessorImplTest {
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
         job.setId(jobId);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.XLSX);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -308,7 +320,7 @@ class AsyncReportExportProcessorImplTest {
         ExportJob job = new ExportJob();
         job.setId(jobId);
         job.setStatus(ExportStatus.PENDING);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
 
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class)))
@@ -358,7 +370,7 @@ class AsyncReportExportProcessorImplTest {
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
         job.setId(jobId);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.CSV);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -427,7 +439,7 @@ class AsyncReportExportProcessorImplTest {
         ExportJob job = new ExportJob();
         job.setId(jobId);
         job.setRequesterId("user-1");
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.CSV);
         job.setExpiresAt(OffsetDateTime.now(ZoneOffset.UTC).plusHours(24));
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
@@ -509,5 +521,142 @@ class AsyncReportExportProcessorImplTest {
         assertTrue(job.getFileName().endsWith(".xlsx"));
         verify(excelStreamGenerator).generateExcelBytes(anyList(), anyList());
         verify(csvStreamGenerator, never()).generateCsvBytes(anyList(), anyList());
+    }
+
+    private static ReportConfigDto dynamicDefinition() {
+        return ReportConfigDto.builder().courseId(COURSE_ID).metrics(List.of(ReportMetric.APPROVAL_RATE))
+                .from(LocalDate.of(2026, 10, 1)).to(LocalDate.of(2026, 10, 28)).build();
+    }
+
+    private static ExportJob dynamicJob(final UUID jobId, final ExportFormat format) {
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setRequesterId("user-1");
+        job.setCourseId(COURSE_ID);
+        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setFormat(format);
+        job.setStatus(ExportStatus.PENDING);
+        job.setExpiresAt(OffsetDateTime.now(ZoneOffset.UTC).plusHours(24));
+        job.setReportDefinition(Map.of("course_id", COURSE_ID));
+        return job;
+    }
+
+    @Test
+    @DisplayName("processExportAsync for a dynamic export writes the table of its definition under the course scope")
+    void processExportAsync_dynamicJob_writesTheTableOfItsDefinition() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = dynamicJob(jobId, ExportFormat.CSV);
+        ReportConfigDto definition = dynamicDefinition();
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
+        when(datasetFormatter.getDynamicTable(definition, ReportScope.ofCourse(COURSE_ID)))
+                .thenReturn(ExportTable.of(List.of("Tasa de aprobación (%)", "Período"),
+                        List.of(List.of("42.50", "01/10/2026 - 28/10/2026"))));
+        when(datasetFormatter.getCourseFileLabel(COURSE_ID)).thenReturn("programacion-iv");
+        when(csvStreamGenerator.generateCsvBytes(List.of("Tasa de aprobación (%)", "Período"),
+                List.of(List.of("42.50", "01/10/2026 - 28/10/2026")))).thenReturn(new byte[] {1});
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
+        verify(tenantContext).apply(ReportScope.ofCourse(COURSE_ID));
+        verify(datasetFormatter, never()).getRows(any(), any(), any(), any());
+        assertTrue(job.getFileName().startsWith("export_dynamic_metrics_programacion-iv_"), job.getFileName());
+    }
+
+    @Test
+    @DisplayName("processExportAsync for a dynamic Excel export keeps the numeric columns of its table")
+    void processExportAsync_dynamicJobXlsx_passesTheNumericColumns() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = dynamicJob(jobId, ExportFormat.XLSX);
+        ReportConfigDto definition = dynamicDefinition();
+        ExportTable table = new ExportTable(List.of("Alumnos activos", "Período"),
+                List.of(List.of("3", "01/10/2026 - 28/10/2026")), Set.of(0));
+        byte[] fakeXlsx = "PK...fake-excel".getBytes(StandardCharsets.UTF_8);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
+        when(datasetFormatter.getDynamicTable(definition, ReportScope.ofCourse(COURSE_ID))).thenReturn(table);
+        when(excelStreamGenerator.generateExcelBytes(table.headers(), table.rows(), Set.of(0))).thenReturn(fakeXlsx);
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
+        assertArrayEquals(fakeXlsx, job.getFileContent());
+        assertTrue(job.getFileName().endsWith(".xlsx"));
+    }
+
+    @Test
+    @DisplayName("processExportAsync ends FAILED, without building a table, when a dynamic export has no definition")
+    void processExportAsync_dynamicJobWithoutDefinition_marksFailed() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = dynamicJob(jobId, ExportFormat.CSV);
+        job.setReportDefinition(null);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(definitionCodec.toDefinition(null))
+                .thenThrow(new IllegalStateException("The export job has no report definition"));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals("Export failed", job.getErrorMessage());
+        verify(datasetFormatter, never()).getDynamicTable(any(), any());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("processExportAsync tells the user what to change when the report is too large")
+    void processExportAsync_reportTooLarge_storesTheBusinessMessage() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = dynamicJob(jobId, ExportFormat.CSV);
+        ReportConfigDto definition = dynamicDefinition();
+        String message = "The report covers more than 20000 attempts; narrow its period or its course";
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
+        when(datasetFormatter.getDynamicTable(definition, ReportScope.ofCourse(COURSE_ID)))
+                .thenThrow(new BusinessRuleViolationException(BackofficeErrorCode.BACKOFFICE_REPORT_TOO_LARGE,
+                        Map.of("limit", 20000, "matched", 20001), message));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals(message, job.getErrorMessage());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("processExportAsync cuts a long business message to the size of the error column")
+    void processExportAsync_longBusinessMessage_isCutTo500() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = dynamicJob(jobId, ExportFormat.CSV);
+        ReportConfigDto definition = dynamicDefinition();
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
+        when(datasetFormatter.getDynamicTable(definition, ReportScope.ofCourse(COURSE_ID)))
+                .thenThrow(new BusinessRuleViolationException("x".repeat(2000)));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals(500, job.getErrorMessage().length());
     }
 }
