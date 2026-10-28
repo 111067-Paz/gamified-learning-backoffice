@@ -51,7 +51,7 @@
 | `alert` | Alerta disparada | `threshold_id`, `indicator`, `course_id`, `current_value`, `status`, `triggered_at`, `resolved_at`, `details`, `notified_at`, `notified_by`, `dispatched_notices_count` |
 | `manual_alert` | Alerta manual de un docente | `course_id`, `title`, `message`, `recipients`, `notices_count`, `created_by`, `idempotency_key`, `request_hash` |
 | `notice_dispatch` | Aviso individual enviado a un alumno | `id`, `idempotency_key`, `course_id`, `student_id`, `reason`, `requested_by`, `created_at` |
-| `export_job` | Exportación asíncrona | `id`, `requester_id`, `requester_role`, `course_id`, `export_type`, `format`, `status`, `filters` JSONB, `file_content` BYTEA, `file_name`, `download_url`, `expires_at`, `error_message` |
+| `export_job` | Exportación asíncrona | `id`, `requester_id`, `requester_role`, `course_id`, `export_type`, `format`, `status`, `filters` JSONB, `report_definition` JSONB, `file_content` BYTEA, `file_name`, `download_url`, `expires_at`, `error_message` |
 
 ### RLS en `reporting`
 
@@ -118,6 +118,7 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | V35–V38 | Definiciones dinámicas, SYS-01..05, alertas con duración y `notice_dispatch` |
 | V39–V42 | Integración Git global, flujo de instalación, SYS-06 |
 | V43–V48 | PAR-27, SYS-07, formatos/tipos de exportación, alertas manuales, capacidades de catálogo y filtros de exportación |
+| V57 | `export_job.report_definition`: definición (con el período resuelto) de un export `DYNAMIC_METRICS` |
 
 ## Reglas de datos que no se negocian
 

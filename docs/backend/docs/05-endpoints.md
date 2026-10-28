@@ -199,7 +199,36 @@ Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDE
 | GET | `/reports/exports/{id}` | `ADMIN_OR_PROFESSOR` | — | `ExportJobResponseDto` | 200 / 404 |
 | GET | `/reports/exports/{id}/download` | `ADMIN_OR_PROFESSOR` | — | bytes + `Content-Disposition` | 200 / 404 / 409 / 410 |
 
-**`ExportRequestDto`**: `export_type`, `format`, `course_id`, `filters` (`AuditExportFiltersDto`).
+**`ExportRequestDto`**: `export_type`, `format`, `course_id`, `filters` (`AuditExportFiltersDto`, solo
+`PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DYNAMIC_METRICS`).
+
+**Export `DYNAMIC_METRICS`**: ejecuta el motor de `POST /reports/run` con la definición del pedido y escribe
+**todas** sus filas (sin paginar) en CSV, PDF o Excel. El pedido lleva **exactamente una** de dos fuentes, con
+los mismos nombres y reglas que `/reports/run`:
+
+```json
+{ "export_type": "DYNAMIC_METRICS", "format": "CSV",
+  "config": { "course_id": "COH-2026-2W2", "metrics": ["APPROVAL_RATE"], "group_by": ["WEEK"],
+              "from": "2026-10-01", "to": "2026-10-28" } }
+```
+```json
+{ "export_type": "DYNAMIC_METRICS", "format": "XLSX", "template_id": 12 }
+```
+
+- El curso sale de la definición: sin `course_id` es toda la plataforma (solo ADMIN). Un `course_id` del
+  pedido solo puede repetir el de la definición.
+- La plantilla es la del usuario que pide el export (otra o inexistente: 404). Se resuelve al pedirlo.
+- Las reglas de la definición y los límites del período (SYS-05) se juzgan **al pedir el export**: un error
+  responde 400, 403, 404 o 422 y no crea el job. El período queda resuelto (`from` y `to`) en
+  `export_job.report_definition`.
+- Columnas: una por dimensión del `group_by`, una por métrica que se puede calcular hoy (con su unidad) y
+  `Período`. Una métrica no calculable no tiene columna; si no queda ninguna, 400
+  `BACKOFFICE_REPORT_METRIC_REQUIRED`. Sin dato es una celda vacía, nunca `0`.
+- Sin `config` ni `template_id`, o con las dos: 400 `BACKOFFICE_REPORT_SOURCE_AMBIGUOUS`. `config` y
+  `template_id` en otro tipo de export: 400.
+- Un reporte que supera los intentos permitidos (`reporting.dynamic.max-facts`) deja el job en `FAILED` con
+  el mensaje del error de negocio en `error_message`.
+
 **`ExportType`**: `COHORT_SUMMARY`, `TEACHER_PANEL`, `DYNAMIC_METRICS`, `PARAMETERS_AUDIT`,
 `AI_CONSUMPTION_METRICS`, `STUDENTS_AT_RISK`.
 **`ExportFormat`**: `CSV`, `PDF`, `XLSX`.

@@ -45,6 +45,30 @@ POST /api/backoffice/reports/exports
 - `course_id` es obligatorio salvo en los tipos de plataforma.
 - El job nace `PENDING` con `requester_id` y `requester_role` del contexto.
 
+**`DYNAMIC_METRICS`** exporta un reporte dinámico: el pedido lleva su definición, con los mismos nombres
+y reglas que `POST /reports/run`, y **exactamente una** de estas dos fuentes (`DynamicExportDefinitionCodec`):
+
+```json
+{
+  "export_type": "DYNAMIC_METRICS",
+  "format": "XLSX",
+  "config": {
+    "course_id": "COH-2026-2W2",
+    "metrics": ["APPROVAL_RATE", "ACTIVE_STUDENTS"],
+    "group_by": ["WEEK", "RISK_LEVEL"],
+    "from": "2026-10-01",
+    "to": "2026-10-28"
+  }
+}
+```
+
+- Con `template_id` en lugar de `config` se exporta una plantilla del propio usuario (404 si es ajena o no
+  existe). `config` y `template_id` en otro tipo de export son un 400.
+- El curso sale de la definición (sin curso: plataforma, solo ADMIN) y pasa por `ReportScopeResolver`.
+- La definición se valida **al pedir el export** (mismas reglas y mismo límite de período, SYS-05, que
+  `/reports/run`): si algo falla responde 400, 403, 404 o 422 y no se crea el job. El período queda
+  resuelto en `export_job.report_definition`.
+
 ### 2. Procesamiento
 
 - `AsyncReportExportProcessor` toma el job: `PENDING → PROCESSING → COMPLETED | FAILED`.
@@ -53,7 +77,11 @@ POST /api/backoffice/reports/exports
 - Al terminar, publica `EXPORT_READY` por el **outbox** hacia `notifications.events`, con
   `partition_key = course_id` (o `export_id` si no hay curso).
 - Un fallo guarda `error_message` y deja el job `FAILED`; no reintentes a mano sin cambiar el
-  estado.
+  estado. El mensaje es genérico (`Export failed`), salvo el de un error de negocio del motor (por
+  ejemplo un reporte con demasiados intentos), que dice qué acotar y no lleva datos.
+- `DYNAMIC_METRICS` lee `report_definition` y ejecuta el motor (`DynamicReportRows`) dentro de la misma
+  transacción de solo lectura y con el mismo alcance (RLS) que los demás tipos. Sus columnas dependen de
+  la definición (dimensiones, métricas calculables hoy y período), por eso no tiene encabezados por tipo.
 
 ### 3. Consultar y descargar
 
@@ -72,7 +100,9 @@ respuesta. Es para KPIs acotados, no para el dataset completo.
 1. Agregá el valor al enum `ExportType`.
 2. Implementá el generador en el processor (o en un writer dedicado).
 3. Definí qué consulta/read model usa y **pasala por el scope** (RLS).
-4. Definí el nombre del archivo (sin IDs crudos) y las columnas.
+4. Definí el nombre del archivo (sin IDs crudos) y las columnas. Si las columnas dependen de lo que pide el
+   usuario (como en `DYNAMIC_METRICS`), devolvé una `ExportTable` completa desde el formatter en lugar de
+   encabezados fijos por tipo.
 5. Actualizá `docs/backend/docs/05-endpoints.md` y la tabla de `04-modelo-datos.md` si cambia el
    esquema.
 6. Tests: job completo (CSV y PDF), job fallido, descarga vencida y descarga de otro usuario/curso.
