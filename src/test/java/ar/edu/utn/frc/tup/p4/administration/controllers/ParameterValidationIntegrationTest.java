@@ -82,6 +82,10 @@ class ParameterValidationIntegrationTest {
             "SELECT version FROM administration.global_parameter WHERE param_key = ?";
     private static final String STORED_VALUE_SQL =
             "SELECT value::text FROM administration.global_parameter WHERE param_key = ?";
+    private static final String OVERRIDE_VALUE_SQL =
+            "SELECT value::text FROM administration.organization_parameter WHERE param_key = ?";
+    private static final String COUNT_OVERRIDE_HISTORY_SQL =
+            "SELECT count(*) FROM administration.organization_parameter_history WHERE param_key = ?";
     private static final String COUNT_HISTORY_SQL =
             "SELECT count(*) FROM administration.global_parameter_history WHERE param_key = ?";
     private static final String COUNT_OUTBOX_SQL =
@@ -149,9 +153,11 @@ class ParameterValidationIntegrationTest {
         // THEN it answers 200 with version 2
         result.andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(2));
-        // THEN the value, the history and the outbox moved together
-        assertSameJson(number(8), storedJson(key));
-        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(2);
+        // THEN the organization override, its history and the outbox moved together; the shared default did not
+        assertSameJson(number(8), objectMapper.readTree(jdbcTemplate.queryForObject(OVERRIDE_VALUE_SQL, String.class, key)));
+        assertSameJson(number(5), storedJson(key));
+        assertThat(count(COUNT_OVERRIDE_HISTORY_SQL, key)).isEqualTo(1);
+        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
         assertThat(count(COUNT_OUTBOX_SQL, key)).isGreaterThan(outboxBefore);
     }
 
