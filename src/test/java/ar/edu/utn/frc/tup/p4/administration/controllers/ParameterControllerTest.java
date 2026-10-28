@@ -31,6 +31,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -378,5 +379,47 @@ public class ParameterControllerTest {
                 .andExpect(jsonPath("$.errors[0].params.min").value(1))
                 .andExpect(jsonPath("$.errors[0].params.max").value(100))
                 .andExpect(jsonPath("$.errors[0].message").value("Value must be between 1 and 100"));
+    }
+    /**
+     * DELETE /{key} returns 200 with the deprecated parameter response.
+     */
+    @Test
+    @DisplayName("deleteByKey returns 200 with DEPRECATED status")
+    public void deleteByKey_existingKey_returns200WithDeprecatedStatus() throws Exception {
+        // GIVEN
+        ParameterResponseDto response = ParameterResponseDto.builder()
+                .key("PAR-13")
+                .status("DEPRECATED")
+                .value(3)
+                .version(2)
+                .build();
+        when(parameterService.deleteByKey("PAR-13", "admin-1")).thenReturn(response);
+
+        // WHEN / THEN
+        mockMvc.perform(delete(BASE_URL + "/PAR-13")
+                        .header(USER_ID_HEADER, "admin-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.key").value("PAR-13"))
+                .andExpect(jsonPath("$.status").value("DEPRECATED"))
+                .andExpect(jsonPath("$.version").value(2));
+        verify(parameterService).deleteByKey("PAR-13", "admin-1");
+    }
+
+    /**
+     * DELETE /{key} returns 404 when key is not found.
+     */
+    @Test
+    @DisplayName("deleteByKey returns 404 when key is not found")
+    public void deleteByKey_nonExistingKey_returns404NotFound() throws Exception {
+        // GIVEN
+        when(parameterService.deleteByKey("PAR-99", "admin-1"))
+                .thenThrow(new ParameterNotFoundException("PAR-99"));
+
+        // WHEN / THEN
+        mockMvc.perform(delete(BASE_URL + "/PAR-99")
+                        .header(USER_ID_HEADER, "admin-1"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404))
+                .andExpect(jsonPath("$.message").value("Parameter not found with key: PAR-99"));
     }
 }
