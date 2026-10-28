@@ -282,7 +282,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         organizationParameterRepository.delete(override);
         organizationParameterRepository.flush();
 
-        organizationParameterHistoryRepository.save(OrganizationParameterHistory.builder()
+        OrganizationParameterHistory removal = OrganizationParameterHistory.builder()
                 .organizationId(organizationId)
                 .paramKey(key)
                 .value(parameter.getValue())
@@ -290,7 +290,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .reason(REASON_OVERRIDE_REMOVED)
                 .updatedBy(actorId)
                 .updatedAt(removedAt)
-                .build());
+                .build();
+        organizationParameterHistoryRepository.save(removal);
 
         GlobalParameter eventParameter = GlobalParameter.builder()
                 .paramKey(key)
@@ -303,8 +304,6 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         parameterChangeRecorder.record(eventParameter, previousValue, organizationId);
         publishAuditEvent(AuditActions.PARAMETER_DELETED, eventParameter, previousValue, actorId, organizationId);
 
-        OrganizationParameterHistory removal = organizationParameterHistoryRepository
-                .findTopByOrganizationIdAndParamKeyOrderByVersionDesc(organizationId, key).orElse(null);
         return enrich(toResponse(parameter, null, removal));
     }
 
