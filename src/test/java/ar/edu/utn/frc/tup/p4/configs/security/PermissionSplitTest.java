@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.reporting.controllers.AlertThresholdController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.ManualAlertController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.contracts.ReadContractController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiController;
+import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiExportController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -65,6 +66,15 @@ class PermissionSplitTest {
                 rolesOf(CsatKpiController.class, "getCourseKpis", BackofficePermissions.CSAT_READ));
         assertEquals(Set.of("ADMIN"),
                 rolesOf(CsatKpiController.class, "getPlatformKpis", BackofficePermissions.CSAT_PLATFORM_READ));
+    }
+
+    @Test
+    @DisplayName("the CSAT export answers to the same codes as the CSAT KPIs it downloads")
+    void csatExport() {
+        assertEquals(Set.of("ADMIN", "PROFESSOR"),
+                rolesOf(CsatKpiExportController.class, "exportCourseKpis", BackofficePermissions.CSAT_READ));
+        assertEquals(Set.of("ADMIN"), rolesOf(CsatKpiExportController.class, "exportPlatformKpis",
+                BackofficePermissions.CSAT_PLATFORM_READ));
     }
 
     @Test
