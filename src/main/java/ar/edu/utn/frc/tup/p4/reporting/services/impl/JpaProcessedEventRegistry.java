@@ -49,18 +49,15 @@ public class JpaProcessedEventRegistry implements ProcessedEventRegistry {
         if (organizationId == null) {
             throw new IllegalArgumentException("Processed event has no organization");
         }
-        if (processedEventRepository.existsByOrganizationIdAndConsumerAndEventId(
-                organizationId, consumer, eventId)) {
-            return false;
-        }
-
-        return record(organizationId, eventId, eventType, sourceTopic, consumer);
+        return !processedEventRepository.existsByOrganizationIdAndConsumerAndEventId(
+                organizationId, consumer, eventId)
+                && record(organizationId, eventId, eventType, sourceTopic, consumer);
     }
 
     /**
      * Decides whether a platform event, one without organization, must be processed.
      * @param eventId the unique event identifier
-     * @param eventType eventType carried by the envelope; only the parameter catalogue declaration
+     * @param eventType envelope event type; only the catalogue declaration
      * @param sourceTopic Kafka topic the event was read from
      * @param consumer logical name of the consumer accepting the event
      * @return true to process the event, false if it is a duplicate
@@ -75,10 +72,9 @@ public class JpaProcessedEventRegistry implements ProcessedEventRegistry {
         if (!PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
             throw new IllegalArgumentException("Only the parameter catalogue is a platform event: " + eventType);
         }
-        if (processedEventRepository.existsByOrganizationIdIsNullAndConsumerAndEventId(consumer, eventId)) {
-            return false;
-        }
-        return record(null, eventId, eventType, sourceTopic, consumer);
+        return !processedEventRepository.existsByOrganizationIdIsNullAndConsumerAndEventId(
+                consumer, eventId)
+                && record(null, eventId, eventType, sourceTopic, consumer);
     }
 
     private boolean record(UUID organizationId, String eventId, String eventType,

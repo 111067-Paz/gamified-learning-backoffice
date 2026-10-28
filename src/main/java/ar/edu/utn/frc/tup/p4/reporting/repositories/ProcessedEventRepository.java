@@ -35,7 +35,8 @@ public interface ProcessedEventRepository extends JpaRepository<ProcessedEvent, 
     boolean existsByOrganizationIdAndConsumerAndEventId(UUID organizationId, String consumer, String eventId);
 
     /**
-     * Tells whether the consumer already processed a platform event, one that has no organization.
+     * Tells whether the consumer already processed a platform event, one
+     * that has no organization.
      *
      * @param consumer logical consumer name
      * @param eventId event identifier

@@ -30,9 +30,9 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Serves GET /audit from the parameter history of the caller's organization (FX-03).
- * Each row is a PARAMETER_CHANGED. Instants are
- * read as UTC, the zone the history is written in.
+ * Serves GET /audit from the parameter history of the caller's organization
+ * (FX-03). Each row is a PARAMETER_CHANGED. Instants are read as UTC, the zone
+ * the history is written in.
  */
 @Service
 @RequiredArgsConstructor

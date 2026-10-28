@@ -53,7 +53,7 @@ public class ProcessedEvent {
     @Column(name = "event_id", nullable = false, length = NAME_LENGTH)
     private String eventId;
 
-    /** Organization that owns the event; null only for the platform-wide parameter catalogue. */
+    /** Organization of the event; null only for the parameter catalogue. */
     @Column(name = "organization_id")
     private UUID organizationId;
 

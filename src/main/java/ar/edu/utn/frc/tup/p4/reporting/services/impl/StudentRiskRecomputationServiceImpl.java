@@ -107,7 +107,7 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
                 .findByCourseIdAndStudentId(trimmedCourseId, trimmedStudentId);
         boolean isFirstComputation = firstEvaluation || stored.isEmpty();
 
-        // 2. Lookup enrollment info; it is also where a new summary takes its organization from
+        // 2. Lookup enrollment info (a new summary takes its organization here)
         Optional<CohortRoster> rosterRecord = cohortRosterRepository
                 .findByCourseIdAndStudentId(trimmedCourseId, trimmedStudentId);
 
@@ -237,13 +237,11 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
 
     /**
      * Creates an initial default activity summary for an enrolled student.
-     *
      * @param courseId course identifier
      * @param studentId student identifier
      * @param now reference timestamp
      * @param organizationId organization of the student's roster entry
      * @return initialized student activity summary
-     * @throws IllegalStateException when the student has no roster entry to take the organization from
      */
     private StudentActivitySummary createInitialSummary(String courseId, String studentId, OffsetDateTime now,
             UUID organizationId) {
