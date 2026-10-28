@@ -401,7 +401,7 @@ class CourseParameterEndpointsIntegrationTest {
 
     private static MockHttpServletRequestBuilder as(String caller, MockHttpServletRequestBuilder builder) {
         String[] parts = caller.split(":", 2);
-        return "service".equals(parts[0]) ? asService(builder, parts[1]) : asUser(builder, parts[1]);
+        return "service".equals(parts[0]) ? asServiceOfOrganization(builder, parts[1]) : asUser(builder, parts[1]);
     }
 
     private static MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder builder, String role) {

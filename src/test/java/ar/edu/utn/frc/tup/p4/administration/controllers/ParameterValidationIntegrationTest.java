@@ -122,6 +122,9 @@ class ParameterValidationIntegrationTest {
     void removeCreatedRows() {
         String pattern = CREATED_KEY_PREFIX + "%";
         jdbcTemplate.update("DELETE FROM administration.outbox_message WHERE aggregate_id LIKE ?", pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE param_key LIKE ?",
+                pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.parameter_definition WHERE param_key LIKE ?", pattern);

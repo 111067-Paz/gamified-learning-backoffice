@@ -121,6 +121,10 @@ class ParameterDefinitionCatalogIntegrationTest {
             "SELECT count(*) FROM administration.parameter_definition WHERE param_key = ?";
     private static final String COUNT_HISTORY_SQL =
             "SELECT count(*) FROM administration.global_parameter_history WHERE param_key = ?";
+    private static final String STORED_OVERRIDE_SQL =
+            "SELECT value::text FROM administration.organization_parameter WHERE param_key = ?";
+    private static final String COUNT_ORGANIZATION_HISTORY_SQL =
+            "SELECT count(*) FROM administration.organization_parameter_history WHERE param_key = ?";
     private static final String STORED_DEFAULT_SQL =
             "SELECT default_value::text FROM administration.parameter_definition WHERE param_key = ?";
     private static final String STORED_RULES_SQL =
@@ -177,6 +181,9 @@ class ParameterDefinitionCatalogIntegrationTest {
     void removeCreatedRows() {
         String pattern = CREATED_KEY_PREFIX + "%";
         jdbcTemplate.update("DELETE FROM administration.outbox_message WHERE aggregate_id LIKE ?", pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE param_key LIKE ?",
+                pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.parameter_definition WHERE param_key LIKE ?", pattern);
@@ -705,11 +712,12 @@ class ParameterDefinitionCatalogIntegrationTest {
                 .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                 .content("{\"value\": 8, \"reason\": \"Cross-testing S3-03\"}"));
 
-        // THEN it moves to version 2 and the history grows
-        accepted.andExpect(status().isOk())
-                .andExpect(jsonPath("$.version").value(2));
-        assertSameJson(objectMapper.getNodeFactory().numberNode(8), storedJson(STORED_VALUE_SQL, key));
-        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(2);
+        // THEN the organization override is written and the shared default keeps its value and history
+        accepted.andExpect(status().isOk());
+        assertSameJson(objectMapper.getNodeFactory().numberNode(8), storedJson(STORED_OVERRIDE_SQL, key));
+        assertSameJson(objectMapper.getNodeFactory().numberNode(5), storedJson(STORED_VALUE_SQL, key));
+        assertThat(count(COUNT_ORGANIZATION_HISTORY_SQL, key)).isEqualTo(1);
+        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
     }
 
     // ------------------------------------------------------------------
