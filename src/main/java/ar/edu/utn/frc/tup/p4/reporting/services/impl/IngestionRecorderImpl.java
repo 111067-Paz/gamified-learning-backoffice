@@ -1,10 +1,14 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
+import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionFailure;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionFailureRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureReport;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -17,8 +21,9 @@ import java.time.ZoneOffset;
 
 /**
  * JPA-backed {@link IngestionRecorder} (S7, HU08): stores accepted events in
- * {@code reporting.ingested_event} and keeps the per-team counters in
- * {@code reporting.ingestion_counter}.
+ * {@code reporting.ingested_event}, keeps the per-team counters in
+ * {@code reporting.ingestion_counter} and, since V57, one row per failed
+ * record in {@code reporting.ingestion_failure}.
  */
 @Service
 @RequiredArgsConstructor
@@ -30,8 +35,17 @@ public class IngestionRecorderImpl implements IngestionRecorder {
     /** Append-only store of the accepted events. */
     private final IngestedEventRepository ingestedEventRepository;
 
+    /** Column length of the envelope identifiers in ingestion_failure. */
+    static final int ENVELOPE_FIELD_LENGTH = 100;
+
+    /** Column length of the topic and the record key in ingestion_failure. */
+    static final int KEY_LENGTH = 150;
+
     /** Per-team running totals. */
     private final IngestionCounterRepository ingestionCounterRepository;
+
+    /** Records that could not be ingested. */
+    private final IngestionFailureRepository ingestionFailureRepository;
 
     /**
      * Stores the event when processed and adds one to the outcome's counter.
@@ -52,6 +66,51 @@ public class IngestionRecorderImpl implements IngestionRecorder {
             case DEAD_LETTERED -> ingestionCounterRepository.incrementDeadLettered(sourceTeam);
             default -> throw new IllegalArgumentException("Unsupported ingestion outcome: " + outcome);
         }
+    }
+
+    // Same transaction as the consumer's: if the DLT send or anything after it
+    // fails, the row goes away with the rolled back counter, and the retry
+    // records it again. Only a processing failure leaves dead_lettered alone:
+    // that record never reached the DLT.
+    /**
+     * Stores the failed record and counts it as dead-lettered when it went to the DLT.
+     *
+     * @param report what is kept of the failed record
+     */
+    @Override
+    @Transactional
+    public void recordFailure(IngestionFailureReport report) {
+        ensureCounter(report.sourceTeam());
+        if (report.deadLettered()) {
+            ingestionCounterRepository.incrementDeadLettered(report.sourceTeam());
+        }
+        IngestionFailure failure = new IngestionFailure();
+        failure.setSourceTeam(report.sourceTeam());
+        failure.setTopic(cut(report.topic(), KEY_LENGTH));
+        failure.setKafkaPartition(report.partition());
+        failure.setKafkaOffset(report.offset());
+        failure.setRecordKey(cut(report.recordKey(), KEY_LENGTH));
+        failure.setEventId(cut(report.eventId(), ENVELOPE_FIELD_LENGTH));
+        failure.setEventType(cut(report.eventType(), ENVELOPE_FIELD_LENGTH));
+        failure.setProducer(cut(report.producer(), ENVELOPE_FIELD_LENGTH));
+        failure.setConsumer(cut(report.consumer(), ENVELOPE_FIELD_LENGTH));
+        failure.setReasonCode(report.reason());
+        failure.setStage(report.reason().stage());
+        failure.setDetail(cut(report.detail(), IngestionFailure.DETAIL_LENGTH));
+        failure.setDeadLettered(report.deadLettered());
+        failure.setAttempts(Math.max(1, report.attempts()));
+        failure.setStatus(IngestionFailureStatus.FAILED);
+        failure.setFailedAt(OffsetDateTime.now(ZoneOffset.UTC));
+        ingestionFailureRepository.save(failure);
+    }
+
+    // A producer controls these values: one longer than its column must not
+    // turn a recorded failure into a second, unrecorded one.
+    private static String cut(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength);
     }
 
     /**
@@ -83,6 +142,8 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         ingestedEventRepository.save(ingestedEvent);
 
         ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
+        ingestionFailureRepository.markRecovered(sourceTeam, ingestedEvent.getEventId(), receivedAt,
+                IngestionFailureStatus.RECOVERED);
     }
 
     // An invalid timestamp never gets here: the envelope parse fails and the

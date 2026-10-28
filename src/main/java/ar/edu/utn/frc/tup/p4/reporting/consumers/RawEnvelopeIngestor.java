@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureReport;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
@@ -114,16 +116,16 @@ public class RawEnvelopeIngestor {
         try {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
-            rejectUnreadable(record, sourceTeam, null, acceptedEventTypes, "malformed envelope",
-                    e.getOriginalMessage());
+            rejectUnreadable(record, sourceTeam, consumerName, null, acceptedEventTypes,
+                    IngestionFailureReason.MALFORMED_ENVELOPE, e.getOriginalMessage());
             return;
         }
 
         String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
-            rejectUnreadable(record, sourceTeam, envelope, acceptedEventTypes,
-                    "envelope without eventId/eventType", null);
+            rejectUnreadable(record, sourceTeam, consumerName, envelope, acceptedEventTypes,
+                    IngestionFailureReason.MISSING_IDENTIFIERS, null);
             return;
         }
 
@@ -153,7 +155,8 @@ public class RawEnvelopeIngestor {
                     record.topic(), eventType, eventId);
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "unusable " + eventType + " payload");
-            ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(sourceTeam, consumerName, record,
+                    envelope, IngestionFailureReason.INVALID_PAYLOAD, "unusable " + eventType + " payload"));
             return;
         }
 
@@ -181,8 +184,12 @@ public class RawEnvelopeIngestor {
     // is a single WARN without the parser detail, which may quote the payload.
     // A source without filter keeps the ERROR and the DLT, as before. The
     // envelope is null when it could not be read; detail may be null.
-    private void rejectUnreadable(ConsumerRecord<String, String> record, String sourceTeam,
-            EventEnvelope<JsonNode> envelope, Set<String> acceptedEventTypes, String reason, String detail) {
+    private void rejectUnreadable(ConsumerRecord<String, String> record, String sourceTeam, String consumerName,
+            EventEnvelope<JsonNode> envelope, Set<String> acceptedEventTypes, IngestionFailureReason reasonCode,
+            String detail) {
+        String reason = reasonCode == IngestionFailureReason.MALFORMED_ENVELOPE
+                ? "malformed envelope"
+                : "envelope without eventId/eventType";
         if (!acceptedEventTypes.isEmpty()) {
             log.warn("Dropped unreadable {} record partition={} offset={} without dead-lettering: {}",
                     record.topic(), record.partition(), record.offset(), reason);
@@ -193,7 +200,8 @@ public class RawEnvelopeIngestor {
         log.error("Dead-lettered {} record partition={} offset={}: {}",
                 record.topic(), record.partition(), record.offset(), fullReason);
         deadLetterPublisher.publish(record.topic(), record.key(), record.value(), fullReason);
-        ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+        ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(sourceTeam, consumerName, record,
+                envelope, reasonCode, detail));
     }
 
     // One registered counter per team and reason, reused for every drop.

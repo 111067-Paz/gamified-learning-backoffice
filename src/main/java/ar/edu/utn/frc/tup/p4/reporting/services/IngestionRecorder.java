@@ -21,4 +21,12 @@ public interface IngestionRecorder {
      * @param outcome what the consumer did with the event
      */
     void record(String sourceTeam, String topic, EventEnvelope<JsonNode> envelope, IngestionOutcome outcome);
+
+    /**
+     * Records a record that could not be ingested (V57): one row with its
+     * reason, and one more in the team's DLT counter when it went to the DLT.
+     *
+     * @param report what is kept of the failed record
+     */
+    void recordFailure(IngestionFailureReport report);
 }

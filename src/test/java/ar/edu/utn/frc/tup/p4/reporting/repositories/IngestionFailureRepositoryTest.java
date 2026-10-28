@@ -1,0 +1,235 @@
+package ar.edu.utn.frc.tup.p4.reporting.repositories;
+
+import ar.edu.utn.frc.tup.p4.reporting.consumers.IngestionListenerProbe;
+import ar.edu.utn.frc.tup.p4.reporting.consumers.IngestionSourceCatalog;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureQueryDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureStage;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureStatus;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionHistoryQueryDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionPageDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
+import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionFailure;
+import ar.edu.utn.frc.tup.p4.reporting.mappers.IngestionMonitorMapper;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.IngestionMonitorServiceImpl;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EventCourseResolver;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.modelmapper.ModelMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.Mockito.mock;
+
+/**
+ * Checks the queries of the ingestion monitor (V57) over a real database: the
+ * recovery of a failure, the period counts and the filters of the lists.
+ */
+@DataJpaTest
+class IngestionFailureRepositoryTest {
+
+    private static final Instant NOW = Instant.parse("2026-10-28T12:00:00Z");
+    private static final OffsetDateTime NOW_UTC = OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC);
+
+    @Autowired
+    private IngestionFailureRepository failureRepository;
+
+    @Autowired
+    private IngestedEventRepository eventRepository;
+
+    @Autowired
+    private IngestionCounterRepository counterRepository;
+
+    private IngestionMonitorServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        service = new IngestionMonitorServiceImpl(mock(IngestionSourceCatalog.class),
+                mock(IngestionListenerProbe.class), counterRepository, eventRepository, failureRepository,
+                new IngestionMonitorMapper(new ModelMapper(), mock(EventCourseResolver.class)),
+                Clock.fixed(NOW, ZoneId.of("UTC")));
+    }
+
+    private IngestionFailure failure(String team, String eventId, IngestionFailureReason reason,
+            boolean deadLettered, OffsetDateTime failedAt, String detail) {
+        IngestionFailure failure = new IngestionFailure();
+        failure.setSourceTeam(team);
+        failure.setTopic("challenges.events");
+        failure.setKafkaPartition(0);
+        failure.setKafkaOffset(1L);
+        failure.setEventId(eventId);
+        failure.setEventType("CHALLENGE_COMPLETED");
+        failure.setConsumer("challenges-results-consumer");
+        failure.setReasonCode(reason);
+        failure.setStage(reason.stage());
+        failure.setDetail(detail);
+        failure.setDeadLettered(deadLettered);
+        failure.setAttempts(1);
+        failure.setStatus(IngestionFailureStatus.FAILED);
+        failure.setFailedAt(failedAt);
+        return failureRepository.saveAndFlush(failure);
+    }
+
+    private IngestedEvent event(String team, String eventId, String type, String producer,
+            OffsetDateTime receivedAt) {
+        IngestedEvent event = new IngestedEvent();
+        event.setEventId(eventId);
+        event.setSourceTeam(team);
+        event.setTopic(team + ".topic");
+        event.setEventType(type);
+        event.setProducer(producer);
+        event.setOccurredAt(receivedAt);
+        event.setReceivedAt(receivedAt);
+        return eventRepository.saveAndFlush(event);
+    }
+
+    @Test
+    @DisplayName("Processing an event recovers only the open failures of its eventId and team")
+    void markRecovered_recoversOnlyTheOpenFailuresOfTheEvent() {
+        // GIVEN
+        IngestionFailure sameEvent = failure("T03", "evt-1", IngestionFailureReason.INVALID_PAYLOAD, true,
+                NOW_UTC.minusHours(2), null);
+        IngestionFailure otherTeam = failure("T05", "evt-1", IngestionFailureReason.INVALID_PAYLOAD, true,
+                NOW_UTC.minusHours(2), null);
+        IngestionFailure otherEvent = failure("T03", "evt-2", IngestionFailureReason.INVALID_PAYLOAD, true,
+                NOW_UTC.minusHours(2), null);
+
+        // WHEN
+        int recovered = failureRepository.markRecovered("T03", "evt-1", NOW_UTC,
+                IngestionFailureStatus.RECOVERED);
+
+        // THEN
+        assertEquals(1, recovered);
+        IngestionFailure reloaded = failureRepository.findById(sameEvent.getId()).orElseThrow();
+        assertEquals(IngestionFailureStatus.RECOVERED, reloaded.getStatus());
+        assertNotNull(reloaded.getRecoveredAt());
+        assertEquals(IngestionFailureStatus.FAILED,
+                failureRepository.findById(otherTeam.getId()).orElseThrow().getStatus());
+        assertEquals(IngestionFailureStatus.FAILED,
+                failureRepository.findById(otherEvent.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("The period counts split each team by status and leave out failures outside [from, to)")
+    void countBySourceTeamAndStatus_countsOnlyThePeriod() {
+        // GIVEN
+        failure("T03", "a", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC.minusHours(1), null);
+        failure("T03", "b", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC.minusHours(2), null);
+        failure("T03", "c", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC.minusDays(3), null);
+        failure("T03", "d", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC, null);
+        failureRepository.markRecovered("T03", "b", NOW_UTC, IngestionFailureStatus.RECOVERED);
+
+        // WHEN
+        List<SourceFailureCount> counts = failureRepository.countBySourceTeamAndStatus(NOW_UTC.minusDays(1), NOW_UTC);
+
+        // THEN
+        Map<IngestionFailureStatus, Long> byStatus = counts.stream()
+                .collect(Collectors.toMap(SourceFailureCount::getStatus, SourceFailureCount::getFailures));
+        assertEquals(Map.of(IngestionFailureStatus.FAILED, 1L, IngestionFailureStatus.RECOVERED, 1L), byStatus);
+    }
+
+    @Test
+    @DisplayName("Only the failures that went to the DLT count against ingestion_counter.dead_lettered")
+    void countDeadLetteredBySourceTeam_leavesOutProcessingFailures() {
+        // GIVEN
+        failure("T02", "a", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC, null);
+        failure("T02", "b", IngestionFailureReason.PROCESSING_ERROR, false, NOW_UTC, null);
+
+        // WHEN
+        List<SourceDeadLetterCount> counts = failureRepository.countDeadLetteredBySourceTeam();
+
+        // THEN
+        assertEquals(1, counts.size());
+        assertEquals("T02", counts.get(0).getSourceTeam());
+        assertEquals(1L, counts.get(0).getFailures());
+    }
+
+    @Test
+    @DisplayName("Accepted events of the period are counted per team and type")
+    void countBySourceTeamAndEventType_groupsThePeriod() {
+        // GIVEN
+        event("T02", "e1", "COURSE_CREATED", "tema-02", NOW_UTC.minusHours(1));
+        event("T02", "e2", "COURSE_CREATED", "tema-02", NOW_UTC.minusHours(2));
+        event("T02", "e3", "COURSE_CLOSED", "tema-02", NOW_UTC.minusHours(3));
+        event("T02", "e4", "COURSE_CREATED", "tema-02", NOW_UTC.minusDays(2));
+
+        // WHEN
+        List<SourceEventTypeCount> counts = eventRepository.countBySourceTeamAndEventType(NOW_UTC.minusDays(1),
+                NOW_UTC);
+
+        // THEN
+        Map<String, Long> byType = counts.stream()
+                .collect(Collectors.toMap(SourceEventTypeCount::getEventType, SourceEventTypeCount::getEvents));
+        assertEquals(Map.of("COURSE_CREATED", 2L, "COURSE_CLOSED", 1L), byType);
+    }
+
+    @Test
+    @DisplayName("The failures list filters by team, status and stage and searches the detail ignoring case")
+    void failures_filtersAndSearch() {
+        // GIVEN
+        failure("T03", "x-1", IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(5),
+                "Cannot deserialize COURSE_ID");
+        failure("T03", "x-2", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC.minusMinutes(4),
+                "Unexpected character");
+        failure("T02", "x-3", IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(3),
+                "Cannot deserialize course_id");
+
+        // WHEN
+        IngestionPageDto<IngestionFailureDto> page = service.failures(IngestionFailureQueryDto.builder()
+                .sourceTeam("T03").stage(IngestionFailureStage.PAYLOAD).status(IngestionFailureStatus.FAILED)
+                .q("course_id").build());
+
+        // THEN
+        assertEquals(1, page.getTotalElements());
+        assertEquals("x-1", page.getContent().get(0).getEventId());
+    }
+
+    @Test
+    @DisplayName("A % or _ typed in the search matches itself, not any character")
+    void history_searchWithWildcards_isLiteral() {
+        // GIVEN
+        event("T03", "evt_50%", "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusMinutes(2));
+        event("T03", "evtX50Y", "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusMinutes(1));
+
+        // WHEN
+        IngestionPageDto<IngestedEventDto> page = service.history(IngestionHistoryQueryDto.builder()
+                .q("_50%").build());
+
+        // THEN
+        assertEquals(1, page.getTotalElements());
+        assertEquals("evt_50%", page.getContent().get(0).getEventId());
+    }
+
+    @Test
+    @DisplayName("The history pages newest first and filters by team and type")
+    void history_pagesNewestFirst() {
+        // GIVEN
+        event("T03", "old", "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusHours(3));
+        event("T03", "new", "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusHours(1));
+        event("T03", "aborted", "CHALLENGE_ABORTED", "tema-03", NOW_UTC.minusHours(2));
+        event("T02", "course", "CHALLENGE_COMPLETED", "tema-02", NOW_UTC.minusHours(2));
+
+        // WHEN
+        IngestionPageDto<IngestedEventDto> page = service.history(IngestionHistoryQueryDto.builder()
+                .sourceTeam("T03").eventType("CHALLENGE_COMPLETED").size(1).build());
+
+        // THEN
+        assertEquals(2, page.getTotalElements());
+        assertEquals(2, page.getTotalPages());
+        assertEquals("new", page.getContent().get(0).getEventId());
+    }
+}

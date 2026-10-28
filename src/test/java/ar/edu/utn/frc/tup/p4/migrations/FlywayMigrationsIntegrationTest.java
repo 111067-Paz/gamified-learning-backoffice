@@ -61,15 +61,35 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V56")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV56() {
+    @DisplayName("Every migration applies on an empty database, up to V57")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV57() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("56", migrateResult.targetSchemaVersion);
+        assertEquals("57", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V57 rejects a recovered failure without its recovery instant and a stage outside the list")
+    void migrate_v57_ingestionFailureChecksItsStatusAndStage() throws SQLException {
+        // GIVEN
+        final String insert = "INSERT INTO reporting.ingestion_failure (source_team, topic, kafka_partition, "
+                + "kafka_offset, consumer, stage, reason_code, dead_lettered, attempts, status, failed_at, "
+                + "recovered_at) VALUES ('T03', 'challenges.events', 0, 1, 'c', '%s', 'MALFORMED_ENVELOPE', "
+                + "TRUE, 1, '%s', now(), %s)";
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            assertEquals(1, statement.executeUpdate(String.format(insert, "ENVELOPE", "FAILED", "NULL")));
+            assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(String.format(insert, "ENVELOPE", "RECOVERED", "NULL")));
+            assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(String.format(insert, "QUEUE", "FAILED", "NULL")));
+            statement.executeUpdate("DELETE FROM reporting.ingestion_failure");
+        }
     }
 
     @Test

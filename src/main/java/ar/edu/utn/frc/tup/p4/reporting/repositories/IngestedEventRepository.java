@@ -2,8 +2,11 @@ package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProjectionCheckpoint;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -17,7 +20,36 @@ import java.util.UUID;
  * Append-only store of the events accepted from other teams (S7, HU08).
  */
 @Repository
-public interface IngestedEventRepository extends JpaRepository<IngestedEvent, UUID> {
+public interface IngestedEventRepository
+        extends JpaRepository<IngestedEvent, UUID>, JpaSpecificationExecutor<IngestedEvent> {
+
+    /**
+     * Events matching a filter, in the order of the page (ingestion history).
+     *
+     * @param spec filter built by the service
+     * @param pageable page and sort
+     * @return the page of events
+     */
+    @Override
+    Page<IngestedEvent> findAll(Specification<IngestedEvent> spec, Pageable pageable);
+
+    // Backed by idx_ingested_event_team_type_received_at (V57). Teams and types
+    // without events in the period are absent.
+    /**
+     * Accepted events per team and event type received in a period.
+     *
+     * @param from start of the period, inclusive
+     * @param to end of the period, exclusive
+     * @return one row per team and type with events in the period
+     */
+    @Query("""
+            select e.sourceTeam as sourceTeam, e.eventType as eventType, count(e) as events
+              from IngestedEvent e
+             where e.receivedAt >= :from and e.receivedAt < :to
+             group by e.sourceTeam, e.eventType
+            """)
+    List<SourceEventTypeCount> countBySourceTeamAndEventType(@Param("from") OffsetDateTime from,
+            @Param("to") OffsetDateTime to);
 
     /**
      * Latest events of every source team, newest first.
