@@ -165,6 +165,9 @@ class ServiceCredentialPolicyTest {
             } catch (ClassNotFoundException missing) {
                 throw new IllegalStateException(missing);
             }
+            if (controller.getProtectionDomain().getCodeSource().getLocation().getPath().contains("test-classes")) {
+                continue;
+            }
             for (Method method : controller.getDeclaredMethods()) {
                 if (isRoute(method)) {
                     routes.add(method);

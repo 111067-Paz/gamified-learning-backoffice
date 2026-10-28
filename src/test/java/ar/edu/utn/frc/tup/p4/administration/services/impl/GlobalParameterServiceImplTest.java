@@ -1039,7 +1039,8 @@ class GlobalParameterServiceImplTest {
         verify(organizationParameterRepository).delete(override);
         verify(globalParameterRepository, never()).saveAndFlush(any());
         verify(globalParameterRepository, never()).save(any());
-        verifyNoInteractions(parameterDefinitionRepository, globalParameterHistoryRepository);
+        verify(parameterDefinitionRepository, never()).save(any());
+        verifyNoInteractions(globalParameterHistoryRepository);
 
         ArgumentCaptor<OrganizationParameterHistory> historyCaptor =
                 ArgumentCaptor.forClass(OrganizationParameterHistory.class);

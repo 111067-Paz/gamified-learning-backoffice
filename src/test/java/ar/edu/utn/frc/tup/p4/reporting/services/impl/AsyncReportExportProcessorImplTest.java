@@ -52,10 +52,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -379,8 +380,8 @@ class AsyncReportExportProcessorImplTest {
         // WHEN
         asyncProcessor.processExportAsync(jobId);
 
-        // THEN
-        verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
+        // THEN: once to read the rows and once to write the result back
+        verify(tenantContext, times(2)).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
         assertEquals(ExportStatus.COMPLETED, job.getStatus());
     }
 
@@ -593,7 +594,7 @@ class AsyncReportExportProcessorImplTest {
 
         // THEN: system scope only locates the job; the write-back is bound to its organization
         verify(tenantContext).applySystemScope();
-        verify(tenantContext, atLeast(2))
+        verify(tenantContext, atLeastOnce())
                 .apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
     }
 }

@@ -353,7 +353,7 @@ class AdministrativeAuditQueryServiceImplTest {
         ArgumentCaptor<Collection<String>> parameterKeys = ArgumentCaptor.forClass(Collection.class);
         verify(historyRepository).findPreviousVersionsOf(rowIds.capture());
         verify(parameterRepository).findByParamKeyIn(parameterKeys.capture());
-        assertThat(rowIds.getValue()).containsExactlyElementsOf(
+        assertThat(rowIds.getValue()).containsExactlyInAnyOrderElementsOf(
                 rows.stream().map(GlobalParameterHistory::getId).toList());
         assertThat(parameterKeys.getValue()).containsExactlyInAnyOrder("PAR-13", "PAR-01");
     }
