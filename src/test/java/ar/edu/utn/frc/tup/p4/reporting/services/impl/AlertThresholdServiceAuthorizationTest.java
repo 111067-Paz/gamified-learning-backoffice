@@ -1,7 +1,11 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
 import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import java.util.Arrays;
 import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
@@ -40,6 +44,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -99,6 +104,16 @@ class AlertThresholdServiceAuthorizationTest {
                         permissionEvaluator, authzProperties),
                 new ModelMapper(),
                 new AlertThresholdValidator());
+        // The evaluator decides like the starter does while it is off: the legacy roles of the code.
+        lenient().doAnswer(invocation -> {
+            AuthzIdentity identity = invocation.getArgument(0);
+            String[] legacyRoles = invocation.getArgument(2);
+            if (BackofficePermissions.ORGANIZATION_REPORTS_READ.equals(invocation.getArgument(1))
+                    && Arrays.stream(legacyRoles).noneMatch(identity.roles()::contains)) {
+                throw new PermissionDeniedException();
+            }
+            return null;
+        }).when(permissionEvaluator).require(any(), anyString(), any());
         // A professor of the course: even then, the administration is ADMIN only.
         lenient().when(teacherMembershipPort.isMember(COURSE, "usr-professor", ORGANIZATION_ID.toString()))
                 .thenReturn(true);
