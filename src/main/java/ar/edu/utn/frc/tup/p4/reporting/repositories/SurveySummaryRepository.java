@@ -61,6 +61,7 @@ public interface SurveySummaryRepository extends JpaRepository<SurveySummary, Su
             + "four_stars = reporting.survey_summary.four_stars + EXCLUDED.four_stars, "
             + "five_stars = reporting.survey_summary.five_stars + EXCLUDED.five_stars, "
             + "abstentions = reporting.survey_summary.abstentions + EXCLUDED.abstentions "
-            + "WHERE reporting.survey_summary.survey_closed = false", nativeQuery = true)
+            + "WHERE reporting.survey_summary.survey_closed = false "
+            + "AND reporting.survey_summary.organization_id = EXCLUDED.organization_id", nativeQuery = true)
     int upsertAnswer(@Param("answered") SurveyAnswered answered);
 }
