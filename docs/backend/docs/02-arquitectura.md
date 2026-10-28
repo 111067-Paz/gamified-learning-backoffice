@@ -1,6 +1,6 @@
 # 02 — Arquitectura del Backend
 
-> Describe la arquitectura **implementada** en `develop` (`b59b61eb`, 23/10/2026).
+> Describe la arquitectura **implementada** en `develop` (`303c837a`, 27/10/2026).
 
 ## Estilo
 
@@ -38,7 +38,9 @@ backoffice-service (Spring Boot 4, Java 21)
         ├── Eureka (registro como backoffice-service)
         ├── T01 Identity (token de servicio, auditoría)
         ├── T02 Courses (pertenencia docente, configuración de cohorte)
-        └── T07 LLM (fachada ADMIN de calibración y modelos)
+        ├── T07 LLM (fachada ADMIN de calibración y modelos)
+        ├── T08 Accounting (siembra REST de vidas en segundo plano)
+        └── T05 Prácticos (verificación de la instalación Git global)
 ```
 
 ## Capas y paquetes
@@ -112,7 +114,7 @@ poder operar sin T07 levantado (`app.integration.t07.enabled=false`).
 - `ddl-auto=validate`: Hibernate valida, no crea ni altera.
 - Dev: `baseline-on-migrate=true` y `out-of-order=true`.
 - Prod: ambos en `false`; una migración fuera de orden detiene el arranque.
-- 42 migraciones (`V1`..`V48`, con números salteados) y 23 tablas. Ver
+- 49 migraciones (`V1`..`V56`, sin `V9`..`V13` ni `V16` ni `V49`) y 28 tablas. Ver
   [`04-modelo-datos.md`](04-modelo-datos.md).
 
 ## Consistencia e idempotencia
@@ -182,3 +184,12 @@ cátedra. Ver [`skills/SKILL-error-problemdetail.md`](../skills/SKILL-error-prob
   `requestId` en el patrón de log).
 - Access log en prod con duración del request y `rid`.
 - Sin exponer detalles de health (`show-details=never`).
+
+## Lectura de vidas sin bloquear el panel
+
+`LivesAwareTeacherPanelService` decora el panel por curso y completa `current_lives` desde
+`reporting.student_lives_balance` bajo RLS. Encola la siembra REST en un pool independiente
+(2 hilos, cola de 20, un trabajo por curso en vuelo); el request no espera a T08 ni retiene una
+conexión mientras responde ese servicio. Lo sembrado aparece en el próximo refresco.
+`StudentLivesEventProjection` mantiene el saldo desde `accounting.events`; un evento prevalece
+sobre la siembra. La migración real es V51, aunque descripciones iniciales de PR citan V49.

@@ -53,8 +53,11 @@ acción administrativa.
   target, valores anterior y nuevo sanitizados.
 - `GET /api/backoffice/audit` con filtros por tipo de evento y entidad, y DTO enriquecido
   (`entity_type`, `summary_label`, `old_value`, `new_value`) para el diff visual.
+- SYS-08: favicon institucional nullable, sembrado en V53.
 - Integración global de GitHub (issue #199): `git_integration`, `git_installation_flow` y
   `git_integration_idempotency`, con callback público y `state` de TTL corto.
+- Verificación de instalación global por Prácticos (V54) y dispatcher del callback compartido
+  hacia Cursos para estados ajenos (#281).
 
 **Historias.** US-03 (borde de seguridad e identidades) · HU de auditoría (SL-04) · git
 integration (#199).
@@ -142,7 +145,7 @@ exportación.
 **Implementado.**
 
 - Read model: `cohort_roster`, `student_activity_summary`, `student_challenge_outcome`,
-  `survey_summary`, `projection_checkpoint`.
+  `survey_summary`, `projection_checkpoint`, `student_lives_balance` (V51).
 - Proyección cada 60 s desde `ingested_event`, por lotes, con checkpoint y tolerancia a fallos.
 - Riesgo por alumno (`VERDE`/`AMARILLO`/`ROJO`) con refresco periódico; la transición a RED emite
   `STUDENT_AT_HIGH_RISK` por el outbox.
@@ -152,12 +155,18 @@ exportación.
   fail-closed: `PROFESSOR` recibe 403 y `ADMIN` lee todo.
 - PAR-12 efectivo por cohorte desde T02 detrás de `reporting.access.t02-course-config-enabled`,
   con fallback al global.
+- `current_lives` por alumno en el panel de curso: eventos de T08 y siembra REST en segundo
+  plano, con flags independientes; `null` sin dato y sin limitar al máximo actual de PAR-12.
+- Resumen global ADMIN en `/reports/platform/overview`: riesgo, actividad, aprobación y alertas,
+  con estados de disponibilidad, muestra mínima PAR-18 y sin identidades.
 - Reportes dinámicos: plantillas (`report_template`), ejecución (`ReportRunController`) y
   métricas (`ReportMetricController`), con período mínimo y resolución de fechas.
 - CSAT anónimo: con menos de 5 respuestas el backend responde `INSUFFICIENT_SAMPLE` y suprime
   promedios; no se oculta solo en el frontend.
 - Alertas: umbrales (`alert_threshold`), alertas calculadas (`alert`), alertas manuales
-  (`manual_alert`) y evaluador cada 15 minutos (`ALERT_EVALUATOR_CRON`).
+  (`manual_alert`) y evaluador cada 15 minutos (`ALERT_EVALUATOR_CRON`). Paginación en servidor
+  y baja lógica de alertas de monitoreo (V56). La ventana sostenida de `duration_minutes` sigue
+  sin implementarse (#282); la frecuencia del scheduler no la reemplaza.
 - Avisos manuales: `notice_dispatch` con `idempotency_key` propia y evento
   `MANUAL_STUDENT_NOTICE_REQUESTED`.
 - Exportación asíncrona: `export_job`, workers con pool propio, descarga autenticada y
@@ -186,3 +195,10 @@ RLS por `app.current_course` · PAR-23 (frescura) · PAR-12 (vidas).
 
 Ver también: `02-arquitectura.md` (multitenancy y RLS), `12-riesgo-read-model.md` (límites del
 read model) y `13-calibracion-par14-veredicto.md` (caso de calibración).
+
+## Evolución posterior al corte
+
+Multi-organización/permisos (#232), KPIs de encuestas de esa rama (#243), edición integral y
+baja lógica de parámetros (#288), y panel docente de plataforma (#290) siguen pendientes de
+merge. No forman parte del alcance implementado descrito arriba.
+Ver [avances y pendientes](14-avances-y-pendientes.md) para evidencia y dependencias.

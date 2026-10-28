@@ -37,7 +37,8 @@ de cambiar nada.
     gobernanza/analítica.
 15. **Borrado:** no se borra historia académica. Los borrados permitidos están acotados y
     documentados: plantillas de reporte, umbrales de alerta (baja lógica con `deleted_at`), catálogo
-    de LLM (lo borra T07) y limpieza del read model durante una reproyección.
+    de LLM (lo borra T07), alertas de monitoreo (baja lógica con `deleted_at`, V56) y limpieza
+    del read model durante una reproyección.
 16. **Los flags de integración no se fuerzan en código.** Una fuente apagada por contrato abierto
     sigue apagada hasta que el contrato cierre.
 17. **Trazabilidad:** toda petición conserva `X-Request-Id` y `traceparent`; los eventos los llevan

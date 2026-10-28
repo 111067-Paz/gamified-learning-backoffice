@@ -82,7 +82,7 @@ No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega 
 | Parámetros (lectura, definiciones, capabilities, defaults, validate) | ✅ | ✅ | ✅ (`parameters.read`) |
 | Parámetros (escritura, historial) | ✅ | ❌ | ❌ |
 | Definiciones de parámetros (alta) | ✅ | ❌ | ❌ |
-| System settings (lectura) | ✅ | ✅ | ✅ |
+| System settings (lectura) | ✅ | ✅ | ✅ (sin scope específico) |
 | System settings (escritura) | ✅ | ❌ | ❌ |
 | Git global (gestión) | ✅ | ❌ | ❌ |
 | Git global (`/resolved`) | ✅ | ❌ | ✅ (`git.global-repository.read`) |
@@ -90,9 +90,15 @@ No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega 
 | LLM (todo) | ✅ | ❌ | ❌ |
 | Contratos, frescura, ingesta | ✅ | ❌ | ❌ |
 | Reportes, plantillas, panel, CSAT, exportaciones | ✅ | ✅ | ❌ |
+| `GET /reports/platform/overview` | ✅ | ❌ | ❌ |
+| Baja lógica de alertas de monitoreo | ✅ | ❌ | ❌ |
 | `GET /reports/platform` y su export | ✅ | ❌ | ❌ |
 | Alertas (consulta, notificar, manuales) | ✅ | ✅ | ❌ |
 | Umbrales de alerta | ✅ | ❌ | ❌ |
+
+`SystemSettingController.SETTINGS_READERS` usa `isAuthenticated()`: GESTOR y STUDENT también
+pueden leer los settings para inicializar la interfaz. Esa excepción no habilita gestión,
+reportes ni la lectura de parámetros.
 
 ## RLS para reportes
 
@@ -142,3 +148,16 @@ operaciones.
 - `csrf` deshabilitado y sesiones `STATELESS`: no hay cookies de sesión en este servicio.
 - CORS no se configura acá: el navegador habla con el Gateway/Frontend, no directo con el
   Backoffice.
+
+## Integraciones recientes y límite de alcance
+
+- La siembra de vidas usa el Gateway y `accounting.account.read`, audiencia
+  `accounting-service`. Está declarada en `tpi-integration.yml`; hay que comprobar el grant
+  efectivo del despliegue antes de encender `REPORTING_T08_LIVES_ENABLED`.
+- Git global verifica la instalación por Prácticos con
+  `practical-challenge.github.installation.verify`; la organización proviene del verificador.
+  Reenviar callbacks ajenos a Cursos es un `302` del navegador, no una llamada M2M ni un scope
+  nuevo. Solo Cursos consume y valida su propio `state`.
+- El aislamiento vigente es por curso. Multi-organización, `X-Organization-Id`,
+  `@RequirePermission` y permisos `backoffice.*` siguen en la PR #232 abierta; no están
+  operativos en este corte de `develop`. `GESTOR` tampoco habilita el resumen global.

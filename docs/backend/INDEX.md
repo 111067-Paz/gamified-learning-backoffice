@@ -3,6 +3,12 @@
 > **LEELO PRIMERO.** Este mapa te dice qué archivo leer según la tarea. No leas todo: buscá tu tarea
 > y entrá al/los archivo(s) indicado(s).
 
+## Corte de la documentación
+
+Estado contrastado con `develop` al **27/10/2026**, commit `303c837a`. El merge no acredita
+que una funcionalidad esté desplegada ni que sus flags estén activos. El registro de avances,
+brechas y PR pendientes está en [`docs/14-avances-y-pendientes.md`](docs/14-avances-y-pendientes.md).
+
 ## Contexto rápido
 
 - **Stack:** Java 21 · Spring Boot 4.0.0 · Maven **mono-módulo** · PostgreSQL 16 (1 datasource,
@@ -41,6 +47,7 @@
 | Épicas e historias: diseño por épica | `docs/11-epicas-historias.md` |
 | Riesgo por cohorte y read model (HU11) | `docs/12-riesgo-read-model.md` |
 | Calibración del evaluador, PAR-14 y veredicto (HU07) | `docs/13-calibracion-par14-veredicto.md` |
+| Avances desde la última actualización y pendientes de implementación | `docs/14-avances-y-pendientes.md` |
 | Compilar, testear, ejecutar | `skills/SKILL-build-test.md` |
 | Reglas que NUNCA se deben violar | `rules/RULES-invariantes.md` (leer siempre) |
 

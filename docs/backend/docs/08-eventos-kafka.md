@@ -1,6 +1,6 @@
 # 08 — Eventos con Kafka
 
-> Topics, grupos y eventos **reales** al 23/10/2026. Kafka (y su catálogo de topics) lo provee
+> Topics, grupos y eventos **reales** al 27/10/2026 (`303c837a`). Kafka (y su catálogo de topics) lo provee
 > **T11**; el Backoffice no crea topics.
 
 ## Sobre canónico
@@ -33,7 +33,7 @@ acordado con T11:
 | `administration.events` | `GLOBAL_CONFIGURATION_CHANGED` | `param_key` | Cambio de un parámetro global |
 | `administration.events` | `PARAMETER_DEFINITION_CREATED` | `param_key` | Alta de una definición dinámica |
 | `identity.audit.events` | `PARAMETER_CHANGED` | `actor_id` | Cambio de parámetro (incluye seeds) |
-| `identity.audit.events` | `SYSTEM_SETTING_CHANGED` | `actor_id` | Cambio de SYS-01..07 |
+| `identity.audit.events` | `SYSTEM_SETTING_CHANGED` | `actor_id` | Cambio de SYS-01..08 |
 | `notifications.events` | `EXPORT_READY` | `course_id` (o `export_id` si no hay curso) | Exportación terminada |
 | `notifications.events` | `STUDENT_AT_HIGH_RISK` | `course_id` | Transición de un alumno a RED |
 | `notifications.events` | `MANUAL_STUDENT_NOTICE_REQUESTED` | `student_id` | Aviso manual a un alumno |
@@ -87,7 +87,7 @@ acordado con T11:
 |---|---|---|---|
 | `ChallengeEventConsumer` | `challenges.events` | `tema-12-backoffice-group` | Guarda intentos/resultados de desafíos |
 | `CourseEventConsumer` | `courses.events` | `tema-12-backoffice-group` | Padrón y encuestas (C3) |
-| `EconomyTransactionConsumer` | `accounting.events` | `tema-12-backoffice-group` | Transacciones de T08 |
+| `EconomyTransactionConsumer` | `accounting.events` | `tema-12-backoffice-group` | Eventos de T08; `LIFE_CREDITED` / `LIFE_DEBITED` actualizan vidas |
 | `RoadmapEventConsumer` | `roadmap.events` | `tema-12-backoffice-group` | Progreso, promoción y abandono |
 | `LlmEventConsumer` | `llm.events` | `tema-12-backoffice-group` | Solo `SCORE_CALCULATED` y `SCORE_DEFERRED` |
 | `ReferenceConfigConsumer` | `administration.events` | `tema-12-backoffice-group` | Refresca la configuración de referencia local al cambiar un parámetro |
@@ -115,7 +115,8 @@ parameters.catalog.topics=users.events,courses.events,challenges.events,llm.even
 
 | Flag | Default | Efecto |
 |---|---|---|
-| `ingestion.sources.t08.enabled` | `false` | Habilita `accounting.events` |
+| `ingestion.sources.t08.enabled` | `false` | Habilita `accounting.events` y la proyección de vidas |
+| `reporting.t08-lives.enabled` | `false` | Siembra REST de vidas en segundo plano; no registra un consumidor Kafka |
 | `ingestion.sources.t07.enabled` | `false` | Habilita `llm.events` |
 | `ingestion.sources.t10.enabled` | `false` | Habilita `roadmap.events` |
 | `ingestion.sources.t05.enabled` | `false` | Habilita eventos de T05 que llegan por `challenges.events` |
@@ -124,7 +125,8 @@ parameters.catalog.topics=users.events,courses.events,challenges.events,llm.even
 | `reporting.ingestion.t02-survey-enabled` | `false` | Habilita `SURVEY_SUBMITTED` de T02 |
 | `parameters.catalog.consumer.enabled` | `false` | Habilita el catálogo declarado |
 
-Apagado, el consumidor no se registra; los eventos de esa fuente no se ingieren ni se cuentan.
+Los flags de consumidores controlan su registro; T05 comparte el consumidor de desafíos y se
+filtra dentro de él. La siembra REST tiene su propio flag y no depende del registro de un listener.
 
 Para recibir catálogos, habilitar `PARAMETERS_CATALOG_CONSUMER_ENABLED=true` en el entorno del despliegue. En `.tpi/platform` el compose lo deja encendido por defecto (`true`); definirlo en `false` en el `.env` del servicio lo apaga. Fuera de ese compose, el default de la aplicación sigue siendo `false`. `PARAMETERS_CATALOG_TOPICS` permite acotar los topics escuchados, por ejemplo `llm.events` para una verificación limitada a T07; todos los topics configurados deben estar provisionados por T11, ya que el broker no crea topics automáticamente.
 
@@ -202,3 +204,32 @@ T03 publica CHALLENGE_COMPLETED
       · student_challenge_outcome + student_activity_summary
       · si pasa a RED: outbox STUDENT_AT_HIGH_RISK → notifications.events
 ```
+
+## Vidas actuales de T08 (HU24, V51)
+
+`RawEnvelopeIngestor` aplica `StudentLivesEventProjection` a `LIFE_CREDITED` y
+`LIFE_DEBITED`. Lee curso, alumno y `current_lives` (admite los alias camelCase del contrato
+anterior); guarda el saldo después del movimiento, sin sumar deltas ni descontar
+`reserved_lives`. Valida IDs, saldo y timestamp antes de reservar la deduplicación; un payload
+inutilizable se deriva a DLT. Entre eventos prevalece el de timestamp más reciente y un evento
+gana sobre cualquier siembra REST. `event_version` sigue siendo versión del esquema.
+
+## Catálogo declarado: compatibilidad vigente
+
+- V52 autoriza los producers `market-service` y `tema-09-market-service` para T09.
+- V55 cambia el owner y la clave de catálogo de T08 a `T08_ACCOUNTING`, conservando las
+  autorizaciones anteriores y agregando `tema-08-accounting-service`.
+- Contratos de T02 usan `snake_case`: `course_cohort_id`, `global_version`,
+  `based_on_global_version`, `updated_by`, `updated_at`; `mode` es `DEFAULT` u
+  `OVERRIDDEN`. Ver [contrato de parámetros dinámicos](../../Contracts/CONTRATOS_PARAMETROS_DINAMICOS.md).
+
+## Scoring de T07: contrato registrado, activación separada
+
+La PR #280 registra el acuerdo del 25/10 para `llm.events`: producer
+`tema-07-llm-service`, key `attempt_id`, sobre snake_case v1.
+`SCORE_CALCULATED` lleva intento, cohorte, alumno, rúbrica, score 0..100, dimensiones y
+evaluador; `SCORE_DEFERRED` lleva intento, cohorte, alumno, motivo y `retry_from`.
+Un diferido puede repetirse y un cálculo posterior cierra el diferido; el consumidor actual
+solo acepta esos dos tipos, no `SCORE_DEFERRED_RETRY_EXHAUSTED`.
+El acuerdo no enciende `INGESTION_T07_ENABLED` ni acredita un E2E desplegado.
+Detalle: [respuesta de T07, §7](../../Contracts/CONTRATOS_T07_RESPUESTA.md).

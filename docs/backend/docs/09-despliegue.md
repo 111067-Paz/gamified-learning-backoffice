@@ -1,6 +1,6 @@
 # 09 — Despliegue, empaquetado y entornos
 
-> Estado al 23/10/2026 (`develop`). Un solo microservicio, un solo artefacto y tres formas de
+> Estado al 27/10/2026 (`develop`, `303c837a`). Un solo microservicio, un solo artefacto y tres formas de
 > correrlo: IDE con perfil `dev`, `.compose` (infra local) y `.tpi/platform` (red de la
 > plataforma).
 
@@ -123,7 +123,7 @@ tienen default en el código.
 | `APP_INSTANCE_ID` | `backoffice-service:<port>` | `eureka.instance.instance-id` |
 | `GATEWAY_URL` | `http://localhost:8080` | Base del Gateway para llamadas salientes |
 | `GATEWAY_SHARED_SECRET` | vacío | Activa el chequeo de origen del Gateway |
-| `DB_POOL_MAX_SIZE` | `30` | Pool de Hikari |
+| `DB_POOL_MAX_SIZE` | `32` | Pool de Hikari |
 | `SCHEDULING_POOL_SIZE` | `5` | Hilos de tareas programadas |
 | `ACCESS_LOG_ENABLED` | `true` (prod) | Access log de Tomcat |
 
@@ -151,6 +151,11 @@ tienen default en el código.
 | `REPORTING_RLS_ENABLED` | `true` | Aplica RLS por curso en cada transacción de reportes |
 | `REPORTING_RLS_ROLE` | `backoffice_rls` | Rol usado por la RLS |
 | `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Pertenencia docente contra T02 (exige secreto de servicio) |
+| `REPORTING_T08_LIVES_ENABLED` | `false` | Siembra REST de vidas; independiente de `INGESTION_T08_ENABLED` |
+| `REPORTING_T08_LIVES_MAX_SEEDS` | `10` | Máximo de alumnos consultados a T08 por ejecución |
+| `REPORTING_T08_LIVES_RESEED_AFTER` | `6h` | Reconsulta de siembras o alumnos rechazados |
+| `REPORTING_T08_LIVES_NO_ACCOUNT_RETRY_AFTER` | `10m` | Reconsulta de alumnos sin cuenta |
+| `REPORTING_T08_LIVES_FAILURE_BACKOFF` | `5m` | Pausa del curso ante falla de T08 |
 | `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | PAR-12 efectivo por cohorte desde T02 |
 | `SERVICE_CLIENT_ID` / `APP_CLIENT_ID` | `backoffice-service` | Client credentials |
 | `SERVICE_CLIENT_SECRET` / `APP_CLIENT_SECRET` | vacío | Secreto de servicio (Vault) |
@@ -165,8 +170,8 @@ tienen default en el código.
 ## Flyway
 
 - `spring.flyway.schemas=administration,reporting`, `default-schema=administration`.
-- `locations=classpath:db/migration`, migraciones `V1..V48` con huecos (no hay V-sin-uso
-  renumeradas; ver `04-modelo-datos.md`).
+- `locations=classpath:db/migration`, 49 migraciones hasta `V56`, con huecos `V9..V13`, `V16` y `V49`
+  (la tabla de vidas se integró como V51; ver `04-modelo-datos.md`).
 - La historia de migraciones debe ser **la misma en todos los entornos**. Por eso `prod` prohíbe
   `out-of-order`: una migración con versión menor a la última aplicada **falla el arranque** en
   vez de colarse.
@@ -232,7 +237,14 @@ backoffice-service:
   - llm.golden-set.manage
   - llm.institutional-calibration.manage
   - course.teaching-membership.read
+  - accounting.account.read
 ```
+
+La siembra de vidas consulta por Gateway `/api/accounting/courses/{courseId}/accounts/{studentId}/lives-availability`,
+audiencia `accounting-service`, scope `accounting.account.read`, timeouts de conexión/lectura de
+1000/1500 ms y un intento por defecto (`T08_*` en `application.properties`). Verificar grant y
+conectividad en el entorno antes de activar el flag: que el scope figure en `needs` no prueba
+que ya esté concedido.
 
 ## Build y calidad
 
@@ -275,9 +287,10 @@ Reglas de nombre de rama:
   refresco de riesgo, limpieza de exports, evaluador de alertas).
 - **Shutdown ordenado**: `spring.task.scheduling.shutdown.await-termination=true` con 30 s; el
   contenedor debe dar más margen (`stop_grace_period: 40s`).
-- **Pool de conexiones**: la regla es `pool >= tareas programadas + workers de export + listeners
-  + 10` (hoy 5 + 8 + 5 + 10 = 28, con `DB_POOL_MAX_SIZE=30`). Al agregar una tarea o un
-  consumidor hay que subirlo.
+- **Pool de conexiones**: la regla es `pool >= tareas programadas + workers de export + siembra
+  de vidas + listeners + 10` (5 + 8 + 2 + 7 + 10 = 32, con `DB_POOL_MAX_SIZE=32`). El pool
+  de siembra tiene 2 hilos y cola de 20 trabajos; al agregar consumidores o workers hay que
+  revisar el presupuesto.
 - **Vault**: `spring.config.import=optional:file:/run/secrets/app.env[.properties]` permite correr
   sin Vault en local y tomar los secretos renderizados por el Agent en la plataforma.
 
@@ -293,3 +306,16 @@ Reglas de nombre de rama:
   Con réplicas haría falta reservar filas (`FOR UPDATE SKIP LOCKED`) o un lock distribuido.
 - El compose local corre el perfil `prod` con Flyway permisivo; no es un compose de producción.
 - Los secretos de `.compose/.env` son de desarrollo.
+
+## Despliegue de los cambios del 24–27/10
+
+- Aplicar V51..V56 junto con el código que las usa. V56 reconstruye el índice de alertas
+  activas para excluir filas eliminadas; requiere considerar el lock según el volumen.
+  Volver a código sin la restricción de borrado vuelve a mostrar esas filas.
+- El catálogo viene encendido en la plantilla `.tpi/platform` (#285), pero el default de la
+  aplicación sigue apagado. Comprobar valor efectivo, topics, offsets y DLT en cada entorno.
+- Para el callback compartido de la GitHub App, configurar `GIT_COURSE_CALLBACK_URL` con el
+  callback público de Cursos. La instalación propia se verifica por Prácticos; confirmar el
+  grant `practical-challenge.github.installation.verify` en plataforma.
+- `release/2.1.0` (#289) sigue abierta hacia `main`. Este relevamiento de `develop` no
+  acredita publicación de imagen ni despliegue de la versión.

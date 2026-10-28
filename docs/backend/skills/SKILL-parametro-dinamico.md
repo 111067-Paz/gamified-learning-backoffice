@@ -98,3 +98,17 @@ endpoint.
 - [ ] Si siembra: `global_parameter` + `global_parameter_history` en la misma migración.
 - [ ] Tests de la estrategia y del endpoint (`400`, `404` de `SYSTEM` en course-defaults).
 - [ ] `docs/backend/docs/04-modelo-datos.md` y `05-endpoints.md` actualizados.
+
+## Estado del catálogo al 27/10/2026
+
+- `GET /parameters` omite PAR-26: SYS-06 es la superficie de edición. La lectura/escritura
+  por clave, historial y eventos de PAR-26 se conservan.
+- PAR-09 admite 1..10 niveles consecutivos y exige el primero en 0 XP (RF-NIV-04).
+- El owner vigente de T08 es `T08_ACCOUNTING` (V55). T09 admite `market-service` y
+  `tema-09-market-service` como producers (V52).
+- SYS-08 es el favicon institucional: JSON `null` o data URL base64 SVG/PNG/ICO/WebP ≤ 512 KiB.
+- La edición integral de nombre/descripción y baja lógica de parámetros sigue en #288 abierta:
+  no documentar `DELETE /parameters/{key}` como disponible.
+- El consumidor del catálogo está encendido por defecto en `.tpi/platform`; el default de la
+  aplicación sigue apagado. Verificar configuración efectiva y la respuesta de
+  `GET /parameters/capabilities?owner=T08_ACCOUNTING` antes de afirmar disponibilidad.

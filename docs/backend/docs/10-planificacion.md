@@ -1,6 +1,6 @@
 # 10 — Planificación, sprints y estado del backlog
 
-> Estado al 23/10/2026. La planificación **viva** no está en este archivo: está en `docs/Task/`
+> Estado al 27/10/2026 (`303c837a`). La planificación **viva** no está en este archivo: está en `docs/Task/`
 > (Sprint 1), `docs/sprint02/` (Sprint 2) y `docs/sprint03/` (Sprint 3), más las tarjetas de
 > Taiga. Acá queda el mapa: qué se planificó, qué se entregó y dónde está el detalle.
 
@@ -85,15 +85,22 @@ Taiga). Cada slice tiene tareas `SL-xx.Tn` con criterios de aceptación y DoD pr
 | Slice | Responsable | Alcance | Migración |
 |---|---|---|---|
 | SL-01 | Luciano Paz | Rutas docentes, shell de navegación y permisos | — |
-| SL-02 | Team Member 05 | Motor dinámico de parámetros (catálogo, creación, validación) | `V34` |
-| SL-03 | Team Member 02 | Parámetros de sistema `SYS-01..07` y `core/format` | `V35` |
+| SL-02 | Team Member 05 | Motor dinámico de parámetros (catálogo, creación, validación) | `V35` |
+| SL-03 | Team Member 02 | Parámetros de sistema `SYS-01..08` y `core/format` | `V36`, `V41–V44`, `V53` |
 | SL-04 | Team Member 01 | Auditoría de negocio con diff antes/después | — |
 | SL-05 | Team Member 07 | Monitoreo de ingesta y dashboard de sistemas | — |
 | SL-06 | Team Member 03 | Dashboard de cursos, fechas default y exportación | — |
-| SL-07 | Team Member 06 | Alertas configurables y acción "Notificar" | `V36` |
-| SL-08 | Team Member 04 | Panel docente (vidas, XP, riesgo), CSAT y avisos manuales | `V37` |
+| SL-07 | Team Member 06 | Alertas configurables y acción "Notificar" | `V37`, `V56` |
+| SL-08 | Team Member 04 | Panel docente (vidas y riesgo), CSAT y avisos manuales; XP desde su tema dueño | `V38`, `V46`, `V51` |
 
-Todas las migraciones `V34..V37` y las posteriores hasta `V48` están aplicadas en `develop`.
+La tabla cita versiones reales del repositorio, que difieren de las reservas del plan original.
+Hay 49 archivos de migración hasta V56 en `develop` (sin V49). La aplicación de cada migración
+se verifica por entorno, no se deduce de su merge.
+
+Desde la actualización general #261 (24/10) se integraron **22 PRs**: 76 commits y 189 archivos
+cambiados hasta `303c837a`. Son medidas del cambio, no un porcentaje de cumplimiento del backlog.
+El detalle funcional y los pendientes están en
+[`14-avances-y-pendientes.md`](14-avances-y-pendientes.md).
 
 ## Capacidad y estimación
 
@@ -131,3 +138,10 @@ En la práctica, todo lo marcado Must del S1/S2 está entregado; las historias C
   (T05, T07, T08, T10 y el padrón de T02). Ver `08-eventos-kafka.md`.
 - La verificación automática (`verify.yml`) no corre en PRs a `develop`; ver `09-despliegue.md`.
 - Los riesgos técnicos abiertos y el análisis del read model están en `12-riesgo-read-model.md`.
+- Duración sostenida de alertas: el campo existe, falta la ventana persistente de infracción (#282).
+- Resolver de nombres en exportaciones: sigue `NoOpExportNameResolver` y un IT deshabilitado (#254).
+- Multi-organización/permisos (#232), KPIs de encuestas dependientes de esa rama (#243), edición
+  integral y baja lógica de parámetros (#288), panel docente de plataforma (#290): PR abiertas.
+- No usar una issue abierta como prueba única de falta de implementación: #252 ya tiene fix
+  integrado; #253 ya tiene normalización por tipo en producción, aunque su IT sigue deshabilitado.
+  Ver el registro de evidencias en el capítulo 14.

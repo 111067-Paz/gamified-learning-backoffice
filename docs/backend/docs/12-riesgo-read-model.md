@@ -2,7 +2,7 @@
 
 > Tarea: **#307** (documentación) · Historia: **HU11 #25** · Fuente: `docs/sprint02/tareas-sprint2.md` §6.1 ·
 > Código: #303/#304 (Team Member 05) · #305 (Team Member 02) · #306 (Team Member 06) · #308 (Team Member 01).
-> **Estado:** implementado y en `develop` (23/10/2026). Las migraciones `V19` y `V20` están
+> **Estado:** implementado y en `develop` (27/10/2026, `303c837a`). Las migraciones `V19` y `V20` están
 > aplicadas; este documento describe el comportamiento real del read model y de la regla.
 
 ## Objetivo
@@ -152,3 +152,34 @@ la migración; acá se resume la estructura.
   · `docs/sprint02/revision-pr.md`.
 - Taiga: #303, #304, #305, #306, #307, #308, #310, #311, #312, #313.
 - Contrato del evento: `docs/Contracts/CONTRATOS_JSON.md` §2.3 y `docs/Contracts/CONTRATOS_T11_SOLICITUD.md`.
+
+## Vidas actuales en el panel (HU24, C3-03, V51)
+
+El saldo actual vive en `reporting.student_lives_balance`, separado de
+`student_activity_summary.lives_exhausted` (contador histórico). La clave es
+`(course_id, student_id)`, con `ENABLE` y `FORCE ROW LEVEL SECURITY`.
+`LivesAwareTeacherPanelService` completa `StudentActivitySummaryDto.current_lives` solo en el
+panel por curso; sin saldo válido devuelve `null`. Un saldo de 0 es real. El saldo puede superar
+`lives_config.max_lives` cuando PAR-12 baja; no se recorta ni se restan vidas reservadas.
+
+- Eventos: `LIFE_CREDITED` / `LIFE_DEBITED` de T08 copian `current_lives` y su timestamp.
+  Entre eventos gana el más reciente; un evento gana sobre cualquier siembra.
+- Siembra: consulta por alumno a `lives-availability` de T08 en segundo plano, sin bloquear el
+  panel. Lo sembrado se observa en el próximo refresco. Orígenes: `EVENT`, `SEED`,
+  `NO_ACCOUNT`, `LOOKUP_FAILED`.
+- Flags independientes, ambos apagados por defecto: `INGESTION_T08_ENABLED` (eventos) y
+  `REPORTING_T08_LIVES_ENABLED` (REST). La siembra necesita `accounting.account.read` en
+  plataforma; declararlo en `tpi-integration.yml` no confirma el grant efectivo.
+- Este saldo no modifica por sí solo las reglas ni el flag
+  `reporting.risk.lives-exhausted.enabled` del semáforo.
+
+La PR #262 se integró el 24/10. Su descripción conserva referencias iniciales a V49; el archivo
+que existe en `develop` es `V51__reporting_student_lives_balance.sql`.
+
+## Agregación de riesgo de plataforma (B3)
+
+`GET /reports/platform/overview` cuenta inscripciones por nivel: un mismo alumno en dos cursos
+cuenta dos veces para riesgo. La actividad cuenta alumnos distintos. Con menos alumnos que
+PAR-18, riesgo/actividad/aprobación se suprimen con `INSUFFICIENT_SAMPLE`; sin base de cálculo,
+`NO_DATA`. Son agregados para ADMIN, sin identidades. No equivalen al panel docente global
+de #290, aún pendiente de merge.

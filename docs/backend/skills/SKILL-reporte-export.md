@@ -85,3 +85,16 @@ respuesta. Es para KPIs acotados, no para el dataset completo.
 - [ ] Sin PII innecesaria ni IDs técnicos en el archivo.
 - [ ] CSAT suprimido si `N < 5`.
 - [ ] `EXPORT_READY` no lleva datos de alumnos, solo metadatos del archivo.
+
+## Comportamiento vigente y pendientes (27/10/2026)
+
+- El período se toma de SYS-05 en cada request; no fijar 7/30/180 como límites invariables.
+  Son el respaldo de settings; `reporting.dynamic.*` se usa si el servicio no existe o falla.
+- `PARAMETERS_AUDIT` persiste los filtros del pedido en `export_job.filters` (V48).
+- El resolver conectado sigue siendo `NoOpExportNameResolver`: usa etiquetas neutras como
+  «Alumno N» y «Curso sin nombre». El adaptador real de nombres está pendiente (#254) y su IT
+  sigue deshabilitado; no confundirlo con cobertura ejecutada.
+- El panel por curso agrega `current_lives` desde V51; no asumir que ese enriquecimiento se
+  ejecuta para cualquier exportación.
+- El resumen global agregado `/reports/platform/overview` está integrado (#260), solo ADMIN.
+  El panel docente global de #290 y los estados nuevos de KPIs de #243 aún no están en `develop`.

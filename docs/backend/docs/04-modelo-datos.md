@@ -1,7 +1,7 @@
 # 04 — Modelo de datos
 
-> Estado real al 23/10/2026 (`b59b61eb`): **42 migraciones Flyway** (`V1`..`V48`, con números
-> salteados) y **27 tablas** repartidas en dos esquemas.
+> Estado real al 27/10/2026 (`303c837a`): **49 migraciones Flyway** (`V1`..`V56`, sin
+> `V9`..`V13`, `V16` ni `V49`) y **28 tablas** repartidas en dos esquemas.
 
 ## Convenciones
 
@@ -26,14 +26,14 @@
 | `parameter_capability` | Parámetros que un tema declara poder leer | `owner_microservice`, `param_key`, `readiness` (`READY`/`PLANNED`), `status` (`OFFERED`/`DEPRECATED`), `drift`, `catalog_version` |
 | `parameter_catalog_producer` | Productor del catálogo por tema | `owner_microservice`, `producer` |
 | `parameter_catalog_snapshot` | Último catálogo aceptado y rechazos | `owner_microservice` (PK), `catalog_version`, `rejected` JSONB |
-| `system_setting` | Parámetros de sistema SYS-01..07 | `setting_key` (PK), `value` TEXT, `value_type` (`TEXT`/`JSON`), `version`, `updated_by` |
+| `system_setting` | Parámetros de sistema SYS-01..08 | `setting_key` (PK), `value` TEXT, `value_type` (`TEXT`/`JSON`), `version`, `updated_by` |
 | `outbox_message` | Transactional Outbox | `id`, `aggregate_type`, `aggregate_id`, `param_key` (partition key), `event_type`, `payload`, `status`, `created_at`, `published_at`, `next_attempt_at`, `attempts`, `request_id`, `traceparent` |
 | `idempotency_key` | Respuesta cacheada por `Idempotency-Key` | `id` (PK), `param_key`, `response_body`, `created_at` |
 | `git_integration` | Repositorio Git global (GitHub App) | `scope`, `provider`, `organization`, `api_base_url`, `installation_id`, `enabled`, `status`, `version` |
-| `git_installation_flow` | Flujo OAuth de instalación | `state_hash`, `requested_organization`, `expires_at`, `consumed_at`, `installation_id` |
+| `git_installation_flow` | Flujo OAuth de instalación | `state_hash`, `requested_organization`, `expires_at`, `consumed_at`, `installation_id`, `verification_installation_id` (binding V54) |
 | `git_integration_idempotency` | Idempotencia del `PUT` de configuración | `id` (PK), `request_hash`, `created_at` |
 
-## Esquema `reporting` (15 tablas)
+## Esquema `reporting` (16 tablas)
 
 | Tabla | Para qué | Columnas clave |
 |---|---|---|
@@ -43,19 +43,20 @@
 | `processed_event` | Deduplicación por consumidor | `consumer`, `event_id`, `event_type`, `source_topic`, `aggregate_key`, `event_version`, `processed_at` (único por consumidor + evento) |
 | `cohort_roster` | Padrón por curso | `course_id`, `student_id`, `enrolled_at`, `source` (único `course_id + student_id`) |
 | `student_activity_summary` | Read model por alumno | `course_id`, `student_id`, `last_activity_at`, `attempts`, `passed`, `failed`, `challenges_passed`, `challenges_failed`, `lives_exhausted`, `risk_level`, `risk_factors`, `risk_computed_at`, `previous_risk_level` |
+| `student_lives_balance` | Saldo actual de vidas desde T08, con RLS por curso | PK (`course_id`, `student_id`), `current_lives` nullable, `source` (`EVENT`/`SEED`/`NO_ACCOUNT`/`LOOKUP_FAILED`), `as_of`, `last_event_id`, `updated_at` |
 | `student_challenge_outcome` | Resultado por desafío | `course_id`, `student_id`, `challenge_id`, `status`, `decided_at` |
 | `projection_checkpoint` | Posición de la proyección | `projector` (PK), `last_received_at`, `last_event_row_id`, `updated_at` |
 | `report_template` | Plantillas de reportes dinámicos | `id` BIGSERIAL, `owner_id`, `name`, `course_id`, `config` JSONB, `is_favorite` |
 | `survey_summary` | Agregado CSAT por curso y dimensión | `course_id`, `dimension`, `one_star`..`five_stars`, `abstentions`, `survey_closed` |
 | `alert_threshold` | Umbral configurable por indicador | `indicator`, `course_id` (null = global), `min_value`, `max_value`, `enabled`, `duration_minutes`, `deleted_at` |
-| `alert` | Alerta disparada | `threshold_id`, `indicator`, `course_id`, `current_value`, `status`, `triggered_at`, `resolved_at`, `details`, `notified_at`, `notified_by`, `dispatched_notices_count` |
+| `alert` | Alerta disparada | `threshold_id`, `indicator`, `course_id`, `current_value`, `status`, `triggered_at`, `resolved_at`, `details`, `notified_at`, `notified_by`, `dispatched_notices_count`, `deleted_at` |
 | `manual_alert` | Alerta manual de un docente | `course_id`, `title`, `message`, `recipients`, `notices_count`, `created_by`, `idempotency_key`, `request_hash` |
 | `notice_dispatch` | Aviso individual enviado a un alumno | `id`, `idempotency_key`, `course_id`, `student_id`, `reason`, `requested_by`, `created_at` |
 | `export_job` | Exportación asíncrona | `id`, `requester_id`, `requester_role`, `course_id`, `export_type`, `format`, `status`, `filters` JSONB, `file_content` BYTEA, `file_name`, `download_url`, `expires_at`, `error_message` |
 
 ### RLS en `reporting`
 
-`V20`, `V30` y `V46` habilitan `ENABLE` **y** `FORCE ROW LEVEL SECURITY` en las tablas de
+`V20`, `V30`, `V46` y `V51` habilitan `ENABLE` **y** `FORCE ROW LEVEL SECURITY` en las tablas de
 reportes. Cada transacción fija `app.current_course`; ADMIN usa `ALL`. Requiere que la aplicación
 se conecte con un rol sin `SUPERUSER` ni `BYPASSRLS` (por defecto `backoffice_rls`).
 
@@ -81,8 +82,8 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | PAR-13 | Máximo de reintentos | `3` | T03 |
 | PAR-14 | Tolerancia de calibración | `{"average":5,"dimension":10}` | T07 |
 | PAR-15 | Recalibración periódica | `"mensual"` | T07 |
-| PAR-16 | Retención académica | `5` (años) | T01 |
-| PAR-17 | Preaviso de retención | `90` (días) | T01 |
+| PAR-16 | Retención académica | `5` (años) | T01, T08 |
+| PAR-17 | Preaviso de retención | `90` (días) | T01, T08 |
 | PAR-18 | Mínimo de respuestas para encuesta | `5` | T02 |
 | PAR-19 | Penalidad por entrega tardía | `30` | T05 |
 | PAR-20 | Ventana de gracia para entrega tardía | `48` (horas) | T05 |
@@ -92,6 +93,11 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | PAR-26 | Dominios de mail institucional | `["frc.utn.edu.ar"]` | T01 |
 | PAR-27 | Máximo de dispositivos de confianza | `5` (0 desactiva) | T01 |
 
+> Los 25 parámetros siguen sembrados; `GET /parameters` omite PAR-26 y devuelve 24 de semilla.
+> PAR-26 conserva lectura/escritura por clave e historial como respaldo de SYS-06. V55 migra el
+> owner de T08 de `T08_BANK` a `T08_ACCOUNTING`, preservando los producers autorizados.
+> PAR-09 acepta 1..10 niveles consecutivos; el primero exige 0 XP (RF-NIV-04).
+>
 > `PAR-12` usa claves `snake_case` desde `V31`; `PAR-14` usa `average` (no `promedio`) desde `V24`.
 
 ## Catálogo de sistema (SYS)
@@ -105,6 +111,7 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | SYS-05 | Límites del período de reportes | JSON | `{"min_days":7,"default_days":30,"max_days":180}` |
 | SYS-06 | Dominios institucionales | JSON (array) | `["frc.utn.edu.ar"]` |
 | SYS-07 | Logotipo institucional | JSON | `null` o data URL (SVG/PNG/WebP ≤ 512 KiB) |
+| SYS-08 | Favicon institucional | JSON | `null` o data URL base64 (SVG/PNG/ICO/WebP ≤ 512 KiB) |
 
 ## Migraciones relevantes
 
@@ -118,6 +125,16 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | V35–V38 | Definiciones dinámicas, SYS-01..05, alertas con duración y `notice_dispatch` |
 | V39–V42 | Integración Git global, flujo de instalación, SYS-06 |
 | V43–V48 | PAR-27, SYS-07, formatos/tipos de exportación, alertas manuales, capacidades de catálogo y filtros de exportación |
+| V50 | Agrega T08 a consumidores de PAR-16 y PAR-17 |
+| V51 | `student_lives_balance`, restricciones y RLS para vidas actuales |
+| V52 | Autoriza también `market-service` como producer del catálogo de T09 |
+| V53 | Siembra SYS-08 (favicon institucional) |
+| V54 | Vincula y verifica la instalación Git global |
+| V55 | Migra owner `T08_BANK` a `T08_ACCOUNTING` sin perder producers |
+| V56 | Baja lógica de alertas; unicidad activa solo sobre filas no eliminadas |
+
+V49 no existe en el árbol actual; la migración de vidas se integró como V51. Esta lista describe
+archivos versionados: su aplicación efectiva se comprueba en el historial Flyway de cada entorno.
 
 ## Reglas de datos que no se negocian
 

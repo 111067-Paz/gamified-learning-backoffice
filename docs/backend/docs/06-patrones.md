@@ -48,11 +48,19 @@ con Criteria API, sin concatenar SQL.
 | `LlmAdminClient` | `T07LlmAdminClient` | `DefaultLlmAdminClient` (stub) |
 | `LlmProviderClient` | `T07LlmProviderClient` | `DefaultLlmProviderClient` (stub) |
 | `LlmCalibrationClient` | `T07LlmCalibrationClient` | `DefaultLlmCalibrationClient` (stub) |
+| `StudentLivesLookupPort` | `T08LivesAvailabilityAdapter` | Sin siembra REST si el flag está apagado |
 | `IdentityAuditClient` | `IdentityAuditClientImpl` | — |
 
 El adaptador se elige por configuración (`app.integration.t07.enabled`,
 `reporting.access.t02-membership-enabled`, `reporting.access.t02-course-config-enabled`). Los
 stubs permiten levantar el servicio y correr tests sin T07/T02.
+
+## Decorator — vidas del panel docente
+
+`LivesAwareTeacherPanelService` (`@Primary`) envuelve al servicio del panel por curso y completa
+`current_lives` desde el read model V51. Encola la consulta REST de alumnos sin saldo o con
+siembra vencida, sin bloquear el request. `StudentLivesEventProjection` actualiza por eventos:
+se copia el saldo completo y un evento prevalece sobre cualquier siembra.
 
 ## Facade — gobernanza LLM
 
@@ -128,6 +136,7 @@ disponible se informa en `unavailable_metrics` en lugar de inventar un valor.
 | `reporting.projection.enabled` | Activa la proyección al read model |
 | `reporting.access.t02-membership-enabled` | Verifica pertenencia docente en T02 |
 | `reporting.access.t02-course-config-enabled` | Lee PAR-12 efectivo desde T02 |
+| `reporting.t08-lives.enabled` | Siembra REST de vidas en segundo plano, independiente de la ingesta Kafka |
 | `app.integration.t07.enabled` | Usa clientes reales de T07 o stubs |
 | `parameters.catalog.consumer.enabled` | Activa el consumidor del catálogo declarado |
 
