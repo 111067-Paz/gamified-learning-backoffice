@@ -2,14 +2,20 @@ package ar.edu.utn.frc.tup.p4.administration.repositories;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Repository for organization-specific parameter history. */
 @Repository
-public interface OrganizationParameterHistoryRepository extends JpaRepository<OrganizationParameterHistory, UUID> {
+public interface OrganizationParameterHistoryRepository extends JpaRepository<OrganizationParameterHistory, UUID>,
+        JpaSpecificationExecutor<OrganizationParameterHistory> {
 
     /**
      * Reads one organization's history in ascending version order.
@@ -20,4 +26,31 @@ public interface OrganizationParameterHistoryRepository extends JpaRepository<Or
      */
     List<OrganizationParameterHistory> findAllByOrganizationIdAndParamKeyOrderByVersionAsc(
             UUID organizationId, String paramKey);
+
+    /**
+     * Reads the most recent history row of one organization's parameter.
+     *
+     * @param organizationId owning organization identifier
+     * @param paramKey global parameter key
+     * @return the highest-version row, if any
+     */
+    Optional<OrganizationParameterHistory> findTopByOrganizationIdAndParamKeyOrderByVersionDesc(
+            UUID organizationId, String paramKey);
+
+    /**
+     * Reads the version right before each given row, in the scope of the same
+     * organization and parameter, so a page of the audit grows one query only.
+     *
+     * @param organizationId owning organization identifier
+     * @param rowIds ids of the history rows of one page
+     * @return the previous version of each row that has one
+     */
+    @Query("SELECT DISTINCT prior FROM OrganizationParameterHistory prior, OrganizationParameterHistory changed "
+            + "WHERE changed.id IN :rowIds AND prior.organizationId = :organizationId "
+            + "AND changed.organizationId = :organizationId AND prior.paramKey = changed.paramKey "
+            + "AND prior.version = (SELECT MAX(earlier.version) FROM OrganizationParameterHistory earlier "
+            + "WHERE earlier.organizationId = :organizationId AND earlier.paramKey = changed.paramKey "
+            + "AND earlier.version < changed.version)")
+    List<OrganizationParameterHistory> findPreviousVersionsOf(@Param("organizationId") UUID organizationId,
+                                                              @Param("rowIds") Collection<UUID> rowIds);
 }

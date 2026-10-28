@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import jakarta.persistence.criteria.Root;
@@ -14,6 +15,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Turns an {@link AuditHistoryFilter} into a query over the parameter history.
@@ -48,6 +50,37 @@ public final class AuditHistorySpecifications {
             Specification<GlobalParameterHistory> definitionCreations = definitionCreations();
             filters.add(creations ? definitionCreations : Specification.not(definitionCreations));
         }
+        if (filter.resource() != null) {
+            String resource = filter.resource();
+            filters.add((root, criteria, builder) -> builder.equal(root.get("paramKey"), resource));
+        }
+        if (filter.actorId() != null) {
+            String actorId = filter.actorId();
+            filters.add((root, criteria, builder) -> builder.equal(root.get("updatedBy"), actorId));
+        }
+        if (filter.from() != null) {
+            LocalDateTime from = toUtc(filter.from());
+            filters.add((root, criteria, builder) -> builder.greaterThanOrEqualTo(root.get("updatedAt"), from));
+        }
+        if (filter.to() != null) {
+            LocalDateTime to = toUtc(filter.to());
+            filters.add((root, criteria, builder) -> builder.lessThanOrEqualTo(root.get("updatedAt"), to));
+        }
+        return Specification.allOf(filters);
+    }
+
+    /**
+     * Builds the query over the history of one organization: its own rows only, narrowed by the
+     * resource, actor and period filters. Organizations record changes, never definition creations.
+     *
+     * @param filter filters of the query
+     * @param organizationId organization whose history is read
+     * @return the combined specification
+     */
+    public static Specification<OrganizationParameterHistory> ofOrganization(AuditHistoryFilter filter,
+                                                                              UUID organizationId) {
+        List<Specification<OrganizationParameterHistory>> filters = new ArrayList<>();
+        filters.add((root, criteria, builder) -> builder.equal(root.get("organizationId"), organizationId));
         if (filter.resource() != null) {
             String resource = filter.resource();
             filters.add((root, criteria, builder) -> builder.equal(root.get("paramKey"), resource));

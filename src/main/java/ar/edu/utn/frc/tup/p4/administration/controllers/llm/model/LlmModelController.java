@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmModelService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -41,7 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class LlmModelController {
 
     /** Shared method-security rule that excludes service principals. */
-    private static final String HUMAN_PRINCIPAL_ONLY = "!hasRole('MS')";
+    private static final String HUMAN_PRINCIPAL_ONLY = SecurityExpressions.PERSONS_ONLY;
 
     /** Legacy role permitted to manage LLM models. */
     private static final String ADMIN_ROLE = "ADMIN";

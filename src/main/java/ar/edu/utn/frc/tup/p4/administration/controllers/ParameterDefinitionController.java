@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.catalog.ParameterCatalogRespons
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterCatalogService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -61,7 +62,7 @@ public class ParameterDefinitionController {
     })
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("!hasRole('MS')")
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     public ParameterDefinitionResponseDto createDefinition(
             @Valid @RequestBody ParameterDefinitionRequestDto request,

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateFavoriteRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportTemplateService;
@@ -17,6 +18,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -76,6 +78,7 @@ public class ReportTemplateController {
                     description = "Forbidden - insufficient role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/templates")
     @RequirePermission(value = BackofficePermissions.REPORTS_READ,
             legacyRoles = {ADMIN_ROLE, "GESTOR", PROFESSOR_ROLE})
@@ -110,6 +113,7 @@ public class ReportTemplateController {
                     description = "Forbidden - the caller may not use the course, or insufficient role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/templates")
     @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
             legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
@@ -152,6 +156,7 @@ public class ReportTemplateController {
                     description = "Not Found - the template does not exist or is not the caller's",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PutMapping("/templates/{id}")
     @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
             legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
@@ -184,6 +189,7 @@ public class ReportTemplateController {
                     description = "Not Found - the template does not exist or is not the caller's",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/templates/{id}")
     @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
             legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
@@ -223,6 +229,7 @@ public class ReportTemplateController {
                     description = "Not Found - the template does not exist or is not the caller's",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PatchMapping("/templates/{id}/favorite")
     @RequirePermission(value = BackofficePermissions.REPORTS_READ,
             legacyRoles = {ADMIN_ROLE, "GESTOR", PROFESSOR_ROLE})

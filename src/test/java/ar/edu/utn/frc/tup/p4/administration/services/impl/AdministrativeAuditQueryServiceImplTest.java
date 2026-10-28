@@ -5,13 +5,16 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -46,6 +49,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -64,6 +69,9 @@ class AdministrativeAuditQueryServiceImplTest {
     private GlobalParameterHistoryRepository historyRepository;
 
     @Mock
+    private OrganizationParameterHistoryRepository organizationHistoryRepository;
+
+    @Mock
     private GlobalParameterRepository parameterRepository;
 
     @Mock
@@ -75,27 +83,81 @@ class AdministrativeAuditQueryServiceImplTest {
     @InjectMocks
     private AdministrativeAuditQueryServiceImpl service;
 
+    @BeforeEach
+    @SuppressWarnings("unchecked")
+    void actAsTheFirstOrganization() {
+        actAsOrganization(OrganizationContext.TUP_ORGANIZATION_ID);
+        lenient().when(organizationHistoryRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+    }
+
+    private static void actAsOrganization(UUID organizationId) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
     @AfterEach
     void clearRequest() {
         RequestContextHolder.resetRequestAttributes();
     }
 
+    private static OrganizationParameterHistory organizationRow(UUID organizationId, String key, int version,
+                                                                Object value, LocalDateTime at) {
+        return OrganizationParameterHistory.builder()
+                .id(UUID.randomUUID())
+                .organizationId(organizationId)
+                .paramKey(key)
+                .value(value)
+                .version(version)
+                .reason("org change")
+                .updatedBy("usr-org-admin")
+                .updatedAt(at)
+                .build();
+    }
+
     @Test
-    @DisplayName("An organization context still reads the parameter history: the permission is the only gate")
-    void findAuditEvents_organizationContext_readsTheHistory() {
+    @DisplayName("Another organization reads its own history and never the shared legacy history of TUP")
+    @SuppressWarnings("unchecked")
+    void findAuditEvents_otherOrganization_readsOnlyItsOwnHistory() {
         // GIVEN
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, UUID.randomUUID().toString());
-        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
-        when(historyRepository.findAll(any(Specification.class), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of()));
+        UUID organizationB = UUID.randomUUID();
+        actAsOrganization(organizationB);
+        OrganizationParameterHistory change = organizationRow(organizationB, "PAR-13", 4, 9,
+                LocalDateTime.of(2026, 10, 7, 10, 0, 0));
+        OrganizationParameterHistory before = organizationRow(organizationB, "PAR-13", 3, 6,
+                LocalDateTime.of(2026, 10, 6, 10, 0, 0));
+        when(organizationHistoryRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(change)));
+        when(organizationHistoryRepository.findPreviousVersionsOf(eq(organizationB), any()))
+                .thenReturn(List.of(before));
 
         // WHEN
         AuditPageDto page = service.findAuditEvents(null);
 
         // THEN
-        assertThat(page.getItems()).isEmpty();
-        verify(historyRepository).findAll(any(Specification.class), any(Pageable.class));
+        assertThat(page.getItems()).extracting(AuditEntryDto::getEntityKey, AuditEntryDto::getOldValue,
+                AuditEntryDto::getNewValue).containsExactly(tuple("PAR-13", 6, 9));
+        verifyNoInteractions(historyRepository);
+    }
+
+    @Test
+    @DisplayName("TUP sees its own changes merged, newest first, with the legacy shared history")
+    void findAuditEvents_firstOrganization_mergesOwnAndLegacyHistory() {
+        // GIVEN
+        OrganizationParameterHistory recent = organizationRow(OrganizationContext.TUP_ORGANIZATION_ID, "PAR-13",
+                4, 9, LocalDateTime.of(2026, 10, 7, 10, 0, 0));
+        when(organizationHistoryRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(recent)));
+        givenHistory(List.of(row()), 1);
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(null);
+
+        // THEN
+        assertThat(page.getTotal()).isEqualTo(2L);
+        assertThat(page.getItems()).extracting(AuditEntryDto::getEventId)
+                .containsExactly(recent.getId().toString(), ROW_ID.toString());
     }
 
     private static GlobalParameterHistory row() {
@@ -315,7 +377,7 @@ class AdministrativeAuditQueryServiceImplTest {
     @DisplayName("findAuditEvents points next_offset to the following page while rows remain")
     void findAuditEvents_moreRowsThanThePage_returnsNextOffset() {
         // GIVEN
-        givenHistory(List.of(row(), row()), 5);
+        givenHistory(List.of(row(), row(), row()), 5);
         AuditQueryDto query = AuditQueryDto.builder().limit(2).offset(1).build();
 
         // WHEN
@@ -342,12 +404,12 @@ class AdministrativeAuditQueryServiceImplTest {
         assertThat(sort.getOrderFor("id")).isEqualTo(Sort.Order.desc("id"));
     }
 
-    @ParameterizedTest(name = "limit={0}, offset={1} reads {2} rows from {3}")
+    @ParameterizedTest(name = "limit={0}, offset={1} reads a window of {2} rows from {3}")
     @CsvSource(nullValues = "null", value = {
             "null, null, 50, 0",
             "0, -5, 50, 0",
-            "1, 7, 1, 7",
-            "100, 40, 100, 40",
+            "1, 7, 8, 0",
+            "100, 40, 140, 0",
             "250, 0, 100, 0"})
     @DisplayName("findAuditEvents normalizes limit and offset like the T01 client did")
     void findAuditEvents_limitAndOffset_areNormalized(Integer limit, Integer offset, int pageSize, long start) {

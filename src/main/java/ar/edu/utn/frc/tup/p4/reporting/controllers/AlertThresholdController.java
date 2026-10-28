@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertThresholdService;
@@ -15,6 +16,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -79,6 +81,7 @@ public class AlertThresholdController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping
     @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<AlertThresholdResponseDto> createThreshold(
@@ -102,6 +105,7 @@ public class AlertThresholdController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping
     @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public List<AlertThresholdResponseDto> getThresholds(
@@ -125,6 +129,7 @@ public class AlertThresholdController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{id}")
     @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public AlertThresholdResponseDto getThresholdById(@PathVariable final UUID id) {
@@ -150,6 +155,7 @@ public class AlertThresholdController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PutMapping("/{id}")
     @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public AlertThresholdResponseDto updateThreshold(
@@ -173,6 +179,7 @@ public class AlertThresholdController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/{id}")
     @RequirePermission(value = BackofficePermissions.ALERTS_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<Void> deleteThreshold(@PathVariable final UUID id) {

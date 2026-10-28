@@ -5,11 +5,13 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OffsetLimitRequest;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
@@ -19,10 +21,13 @@ import jakarta.persistence.criteria.Subquery;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,8 +58,19 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     private static final Sort NEWEST_FIRST = Sort.by(
             Sort.Order.desc("updatedAt"), Sort.Order.desc("version"), Sort.Order.desc("id"));
 
-    /** History of every version of the global parameters. */
+    /** Newest change first across both sources; version and id keep the order stable. */
+    private static final Comparator<Candidate> NEWEST_CANDIDATE_FIRST = Comparator
+            .comparing((Candidate candidate) -> candidate.row().getUpdatedAt(),
+                    Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparing(candidate -> candidate.row().getVersion())
+            .thenComparing(candidate -> candidate.row().getId(), Comparator.nullsFirst(Comparator.naturalOrder()))
+            .reversed();
+
+    /** History of every version of the global parameters (the legacy history of TUP). */
     private final GlobalParameterHistoryRepository historyRepository;
+
+    /** History of the overrides of each organization. */
+    private final OrganizationParameterHistoryRepository organizationHistoryRepository;
 
     /** Current parameters, read for their names. */
     private final GlobalParameterRepository parameterRepository;
@@ -84,16 +100,116 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
         }
         int limit = normalizeLimit(effectiveQuery.getLimit());
         int offset = normalizeOffset(effectiveQuery.getOffset());
-        Page<GlobalParameterHistory> page = historyRepository.findAll(
-                AuditHistorySpecifications.of(filter), new OffsetLimitRequest(offset, limit, NEWEST_FIRST));
-        List<AuditEntryDto> items = toEntries(page.getContent(), filter.asksForChanges(),
-                filter.asksForCreations());
+        UUID organizationId = OrganizationContext.requireOrganizationId();
+        // Both sources are read up to the end of the requested window and merged, newest first.
+        Pageable window = new OffsetLimitRequest(0, offset + limit, NEWEST_FIRST);
+        List<Candidate> candidates = new ArrayList<>();
+        long total = 0;
+        if (filter.asksForChanges()) {
+            Page<OrganizationParameterHistory> organizational = organizationHistoryRepository.findAll(
+                    AuditHistorySpecifications.ofOrganization(filter, organizationId), window);
+            total += organizational.getTotalElements();
+            organizational.getContent().forEach(row -> candidates.add(new Candidate(asHistory(row), true)));
+        }
+        if (OrganizationContext.TUP_ORGANIZATION_ID.equals(organizationId)) {
+            // The shared history predates the organizations: only TUP, the one that existed, shows it.
+            Page<GlobalParameterHistory> legacy = historyRepository.findAll(
+                    AuditHistorySpecifications.of(filter), window);
+            total += legacy.getTotalElements();
+            legacy.getContent().forEach(row -> candidates.add(new Candidate(row, false)));
+        }
+        candidates.sort(NEWEST_CANDIDATE_FIRST);
+        List<Candidate> slice = candidates.stream().skip(offset).limit(limit).toList();
+        Map<UUID, AuditEntryDto> organizationalEntries = toOrganizationEntries(organizationId, slice);
+        Map<UUID, AuditEntryDto> legacyEntries = toLegacyEntries(slice, filter);
+        List<AuditEntryDto> items = slice.stream()
+                .map(candidate -> (candidate.organizational() ? organizationalEntries : legacyEntries)
+                        .get(candidate.row().getId()))
+                .toList();
         long nextOffset = (long) offset + items.size();
         return AuditPageDto.builder()
                 .items(items)
-                .total(page.getTotalElements())
-                .nextOffset(nextOffset < page.getTotalElements() ? (int) nextOffset : null)
+                .total(total)
+                .nextOffset(nextOffset < total ? (int) nextOffset : null)
                 .build();
+    }
+
+    /**
+     * Maps the organizational rows of the slice with the previous version of the same organization.
+     *
+     * @param organizationId organization whose history is read
+     * @param slice rows of the page
+     * @return the entry of each organizational row, by row id
+     */
+    private Map<UUID, AuditEntryDto> toOrganizationEntries(UUID organizationId, List<Candidate> slice) {
+        List<UUID> rowIds = slice.stream().filter(Candidate::organizational)
+                .map(candidate -> candidate.row().getId()).toList();
+        if (rowIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, List<OrganizationParameterHistory>> priorByKey = organizationHistoryRepository
+                .findPreviousVersionsOf(organizationId, rowIds).stream()
+                .collect(Collectors.groupingBy(OrganizationParameterHistory::getParamKey));
+        Set<String> keys = slice.stream().filter(Candidate::organizational)
+                .map(candidate -> candidate.row().getParamKey()).collect(Collectors.toSet());
+        Map<String, String> names = new HashMap<>();
+        for (GlobalParameter parameter : parameterRepository.findByParamKeyIn(keys)) {
+            names.put(parameter.getParamKey(), parameter.getName());
+        }
+        Map<UUID, AuditEntryDto> entries = new HashMap<>();
+        for (Candidate candidate : slice) {
+            if (!candidate.organizational()) {
+                continue;
+            }
+            GlobalParameterHistory row = candidate.row();
+            GlobalParameterHistory previous = priorByKey.getOrDefault(row.getParamKey(), List.of()).stream()
+                    .filter(prior -> prior.getVersion() < row.getVersion())
+                    .max(Comparator.comparing(OrganizationParameterHistory::getVersion))
+                    .map(AdministrativeAuditQueryServiceImpl::asHistory)
+                    .orElse(null);
+            entries.put(row.getId(), auditEntryMapper.toEntry(row, previous, names.get(row.getParamKey())));
+        }
+        return entries;
+    }
+
+    /**
+     * Maps the rows of the shared history in the slice.
+     *
+     * @param slice rows of the page
+     * @param filter filters of the query
+     * @return the entry of each shared row, by row id
+     */
+    private Map<UUID, AuditEntryDto> toLegacyEntries(List<Candidate> slice, AuditHistoryFilter filter) {
+        List<GlobalParameterHistory> rows = slice.stream().filter(candidate -> !candidate.organizational())
+                .map(Candidate::row).toList();
+        List<AuditEntryDto> entries = toEntries(rows, filter.asksForChanges(), filter.asksForCreations());
+        Map<UUID, AuditEntryDto> byId = new HashMap<>();
+        for (int index = 0; index < rows.size(); index++) {
+            byId.put(rows.get(index).getId(), entries.get(index));
+        }
+        return byId;
+    }
+
+    /**
+     * Gives an organizational row the shape of a shared history row, so one mapper serves both.
+     *
+     * @param row organizational history row
+     * @return the same version as a shared history row
+     */
+    private static GlobalParameterHistory asHistory(OrganizationParameterHistory row) {
+        return GlobalParameterHistory.builder()
+                .id(row.getId())
+                .paramKey(row.getParamKey())
+                .value(row.getValue())
+                .version(row.getVersion())
+                .reason(row.getReason())
+                .updatedBy(row.getUpdatedBy())
+                .updatedAt(row.getUpdatedAt())
+                .build();
+    }
+
+    /** A history row of either source, tagged so its previous version is read from the same scope. */
+    private record Candidate(GlobalParameterHistory row, boolean organizational) {
     }
 
     /**

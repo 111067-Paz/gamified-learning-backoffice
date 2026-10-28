@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
+import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
+import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
@@ -26,6 +29,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -67,6 +71,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     /** Reads back the filters an audit export stored. */
     private final AuditExportFilterCodec filterCodec;
 
+    /** Revalidates the permission of the requester when the job runs. */
+    private final PermissionEvaluator permissionEvaluator;
+
     /**
      * {@inheritDoc}
      */
@@ -94,7 +101,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         }
 
         try {
-            // 2. Read rows under the job's scope; build the bytes outside transactions
+            // 2. The requester must still hold the permission now, not only when the job was enqueued
+            revalidateRequester(job);
+            // 2b. Read rows under the job's scope; build the bytes outside transactions
             final OffsetDateTime generatedAt = OffsetDateTime.now(ZoneOffset.UTC);
             final String timestamp = generatedAt.format(FILE_TS_FORMATTER);
             final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
@@ -109,7 +118,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
             // 3. Atomically persist completed status, binary content, and domain outbox event
             tx.executeWithoutResult(status -> {
-                tenantContext.applySystemScope();
+                tenantContext.apply(ReportScope.forOrganization(job.getOrganizationId()));
                 final ExportJob completedJob = exportJobRepository.findById(jobId).orElse(job);
                 completedJob.setFileContent(fileBytes);
                 completedJob.setFileName(fileName);
@@ -123,7 +132,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
             log.error("Failed to execute background export job {}", jobId, ex);
             try {
                 tx.executeWithoutResult(status -> {
-                    tenantContext.applySystemScope();
+                    tenantContext.apply(ReportScope.forOrganization(job.getOrganizationId()));
                     final ExportJob failedJob = exportJobRepository.findById(jobId).orElse(job);
                     failedJob.setStatus(ExportStatus.FAILED);
                     failedJob.setErrorMessage(GENERIC_FAILURE);
@@ -133,6 +142,24 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
             } catch (Exception persistenceEx) {
                 log.error("Failed to persist FAILED status for export job {}", jobId, persistenceEx);
             }
+        }
+    }
+
+    // The worker has no JWT of the person: it asks the evaluator with the actor and the organization the
+    // job persisted, in sensitive mode, so a stale cache grace or a Users outage denies instead of allowing.
+    private void revalidateRequester(final ExportJob job) {
+        UUID requesterId = parseUuid(job.getRequesterId());
+        AuthzIdentity identity = new AuthzIdentity(requesterId, job.getOrganizationId(),
+                job.getRequesterRole() == null ? Set.of() : Set.of(job.getRequesterRole()), false, requesterId != null, null, null, null);
+        permissionEvaluator.require(identity, BackofficePermissions.REPORTS_WRITE,
+                new String[] {"ADMIN", "PROFESSOR"}, true);
+    }
+
+    private static UUID parseUuid(final String value) {
+        try {
+            return value == null ? null : UUID.fromString(value);
+        } catch (IllegalArgumentException notAUuid) {
+            return null;
         }
     }
 

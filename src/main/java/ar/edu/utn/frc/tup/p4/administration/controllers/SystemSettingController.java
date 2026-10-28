@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.settings.UpdateSystemSettingReq
 import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -108,7 +109,7 @@ public class SystemSettingController {
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("!hasRole('MS')")
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.SETTINGS_WRITE, legacyRoles = {"ADMIN"})
     @PutMapping("/{key}")
     public SystemSettingResponseDto update(

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertSummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertHistoryService;
 import org.junit.jupiter.api.AfterEach;
@@ -81,7 +82,7 @@ class AlertHistoryControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("the three reads require backoffice.alerts.read and no role expression")
+    @DisplayName("the three reads require backoffice.alerts.read and the persons-only policy")
     void reads_declareAlertsRead() {
         // GIVEN
         final List<String> names = List.of("alerts", "manual", "summary");
@@ -96,7 +97,7 @@ class AlertHistoryControllerSecurityTest {
             assertNotNull(rule, method.getName());
             assertEquals(BackofficePermissions.ALERTS_READ, rule.value(), method.getName());
             assertArrayEquals(new String[]{"ADMIN"}, rule.legacyRoles(), method.getName());
-            assertNull(method.getAnnotation(PreAuthorize.class), method.getName());
+            assertEquals(SecurityExpressions.PERSONS_ONLY, method.getAnnotation(PreAuthorize.class).value(), method.getName());
         }
     }
 

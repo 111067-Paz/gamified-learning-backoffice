@@ -35,6 +35,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -973,8 +975,8 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update with name and description syncs entity and parameter definition")
-    void update_withNameAndDescription_syncsEntityAndDefinition() {
+    @DisplayName("update with name and description leaves the shared parameter and definition untouched")
+    void update_withNameAndDescription_doesNotChangeTheSharedCatalogue() {
         // GIVEN
         String key = "PAR-13";
         GlobalParameter param = GlobalParameter.builder()
@@ -1007,62 +1009,76 @@ class GlobalParameterServiceImplTest {
 
         // THEN
         assertNotNull(response);
-        assertEquals("New name", param.getName());
-        assertEquals("New description", param.getDescription());
-        assertEquals("New name", definition.getName());
-        assertEquals("New description", definition.getDescription());
-        verify(parameterDefinitionRepository).save(definition);
+        assertEquals("Old name", param.getName());
+        assertEquals("Old description", param.getDescription());
+        assertEquals("Old name", definition.getName());
+        assertEquals("Old description", definition.getDescription());
+        verify(parameterDefinitionRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("deleteByKey marks parameter and definition as DEPRECATED and audits event")
-    void deleteByKey_existingKey_marksDeprecatedAndPublishesAudit() {
+    @DisplayName("deleteByKey removes only the organization override and never touches the shared catalogue")
+    void deleteByKey_existingOverride_removesOnlyTheOverride() {
         // GIVEN
         String key = "PAR-13";
         GlobalParameter param = GlobalParameter.builder()
-                .paramKey(key)
-                .name("Test param")
-                .status("CONFIRMED")
-                .value(3)
-                .version(1)
-                .build();
-        ParameterDefinition definition = ParameterDefinition.builder()
-                .paramKey(key)
-                .status("ACTIVE")
-                .build();
-
+                .paramKey(key).name("Test param").status("CONFIRMED").value(3).version(1).build();
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID).paramKey(key).value(8).version(4).build();
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
-        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key))
+                .thenReturn(Optional.of(override));
 
         // WHEN
         ParameterResponseDto response = globalParameterService.deleteByKey(key, "admin-1");
 
-        // THEN
+        // THEN: the shared rows keep their status and are never saved
         assertNotNull(response);
-        assertEquals("DEPRECATED", param.getStatus());
-        assertEquals("DEPRECATED", definition.getStatus());
-        assertEquals("admin-1", param.getUpdatedBy());
-        verify(parameterDefinitionRepository).save(definition);
-        verify(parameterChangeRecorder).record(eq(param), eq(3), eq(ORGANIZATION_ID));
+        assertEquals("CONFIRMED", param.getStatus());
+        assertEquals(3, response.getValue());
+        verify(organizationParameterRepository).delete(override);
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+        verify(globalParameterRepository, never()).save(any());
+        verifyNoInteractions(parameterDefinitionRepository, globalParameterHistoryRepository);
 
-        ArgumentCaptor<GlobalParameterHistory> historyCaptor =
-                ArgumentCaptor.forClass(GlobalParameterHistory.class);
-        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
-        GlobalParameterHistory recordedHistory = historyCaptor.getValue();
-        assertEquals(key, recordedHistory.getParamKey());
-        assertEquals(3, recordedHistory.getValue());
-        assertEquals("DEPRECATED", recordedHistory.getReason());
-        assertEquals("admin-1", recordedHistory.getUpdatedBy());
+        ArgumentCaptor<OrganizationParameterHistory> historyCaptor =
+                ArgumentCaptor.forClass(OrganizationParameterHistory.class);
+        verify(organizationParameterHistoryRepository).save(historyCaptor.capture());
+        OrganizationParameterHistory recorded = historyCaptor.getValue();
+        assertEquals(ORGANIZATION_ID, recorded.getOrganizationId());
+        assertEquals(5, recorded.getVersion());
+        assertEquals(3, recorded.getValue());
+        assertEquals("OVERRIDE_REMOVED", recorded.getReason());
 
+        verify(parameterChangeRecorder).record(any(GlobalParameter.class), eq(8), eq(ORGANIZATION_ID));
         ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
                 ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
         verify(administrativeAuditPublisher).publish(auditCaptor.capture(), eq(ORGANIZATION_ID));
         assertEquals(AuditActions.PARAMETER_DELETED, auditCaptor.getValue().getAction());
-        assertEquals("GlobalParameter", auditCaptor.getValue().getTarget());
-        assertEquals(key, auditCaptor.getValue().getTargetKey());
-        assertEquals(Map.of("value", 3), auditCaptor.getValue().getOldValue());
+        assertEquals("OrganizationParameter", auditCaptor.getValue().getTarget());
+        assertEquals(Map.of("value", 8), auditCaptor.getValue().getOldValue());
+    }
+
+    @Test
+    @DisplayName("deleteByKey rejects a key that is only global with 409 and changes nothing")
+    void deleteByKey_globalKeyWithoutOverride_isRejectedWithoutChanges() {
+        // GIVEN
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key).name("Test param").status("CONFIRMED").value(3).version(1).build();
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key)).thenReturn(Optional.empty());
+
+        // WHEN
+        BackofficeException rejection = assertThrows(BackofficeException.class,
+                () -> globalParameterService.deleteByKey(key, "admin-1"));
+
+        // THEN
+        assertEquals(HttpStatus.CONFLICT, rejection.getStatusCode());
+        assertEquals("CONFIRMED", param.getStatus());
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+        verify(organizationParameterRepository, never()).delete(any());
+        verifyNoInteractions(parameterDefinitionRepository, administrativeAuditPublisher, parameterChangeRecorder);
     }
 
     @Test

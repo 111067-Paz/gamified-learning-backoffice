@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualAlertService;
@@ -32,7 +33,6 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -101,7 +101,7 @@ class ManualAlertControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("createManualAlert requires backoffice.alerts.read and no role expression")
+    @DisplayName("createManualAlert requires backoffice.alerts.write and the persons-only policy")
     void createManualAlert_declaresAlertsRead() throws NoSuchMethodException {
         // GIVEN
         final Method method = ManualAlertController.class.getMethod(
@@ -112,13 +112,13 @@ class ManualAlertControllerSecurityTest {
 
         // THEN
         assertNotNull(rule);
-        assertEquals(BackofficePermissions.ALERTS_READ, rule.value());
+        assertEquals(BackofficePermissions.ALERTS_WRITE, rule.value());
         assertArrayEquals(new String[]{"ADMIN", "PROFESSOR"}, rule.legacyRoles());
-        assertNull(method.getAnnotation(PreAuthorize.class));
+        assertEquals(SecurityExpressions.PERSONS_ONLY, method.getAnnotation(PreAuthorize.class).value());
     }
 
     @Test
-    @DisplayName("getManualAlerts requires backoffice.alerts.read and no role expression")
+    @DisplayName("getManualAlerts requires backoffice.alerts.read and the persons-only policy")
     void getManualAlerts_declaresAlertsRead() throws NoSuchMethodException {
         // GIVEN
         final Method method = ManualAlertController.class.getMethod("getManualAlerts", String.class);
@@ -130,7 +130,7 @@ class ManualAlertControllerSecurityTest {
         assertNotNull(rule);
         assertEquals(BackofficePermissions.ALERTS_READ, rule.value());
         assertArrayEquals(new String[]{"ADMIN", "PROFESSOR"}, rule.legacyRoles());
-        assertNull(method.getAnnotation(PreAuthorize.class));
+        assertEquals(SecurityExpressions.PERSONS_ONLY, method.getAnnotation(PreAuthorize.class).value());
     }
 
     @Test

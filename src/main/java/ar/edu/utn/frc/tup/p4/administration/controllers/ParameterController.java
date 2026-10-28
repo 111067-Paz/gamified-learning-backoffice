@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterReque
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -167,7 +168,7 @@ public class ParameterController {
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("!hasRole('MS')")
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     @PutMapping("/{key}")
     public ParameterResponseDto update(
@@ -206,7 +207,7 @@ public class ParameterController {
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("!hasRole('MS')")
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     @GetMapping("/{key}/history")
     public List<ParameterHistoryResponseDto> findHistoryByKey(
@@ -239,7 +240,7 @@ public class ParameterController {
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("!hasRole('MS')")
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     @DeleteMapping("/{key}")
     public ParameterResponseDto deleteByKey(

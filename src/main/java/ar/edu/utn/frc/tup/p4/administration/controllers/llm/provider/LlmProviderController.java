@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderSer
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
@@ -24,6 +25,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -80,6 +82,7 @@ public class LlmProviderController {
                     description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/providers")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<List<ProviderSummaryDto>> listProviders() {
@@ -114,6 +117,7 @@ public class LlmProviderController {
                     description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/provider-credentials")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<List<ProviderCredentialSummaryDto>> listCredentials() {
@@ -155,6 +159,7 @@ public class LlmProviderController {
                     description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/provider-credentials")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<ProviderCredentialSummaryDto> createCredential(
@@ -195,6 +200,7 @@ public class LlmProviderController {
                     description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/provider-credentials/{credentialId}")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<Void> disableCredential(
@@ -235,6 +241,7 @@ public class LlmProviderController {
                     description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/provider-credentials/{credentialId}/discover-models")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<List<DiscoveredModelDto>> discoverModels(
@@ -276,6 +283,7 @@ public class LlmProviderController {
                     description = OpenApiResponses.UPSTREAM_UNAVAILABLE_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/provider-credentials/{credentialId}/test-model")
     @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<TestModelResponseDto> testModel(

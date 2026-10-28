@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 /** Additive endpoints: existing array contracts remain unchanged. */
 @RestController
@@ -32,6 +34,7 @@ public class AlertHistoryController {
      * @param query page, size and filters
      * @return matching window
      */
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/page")
     @RequirePermission(value = BackofficePermissions.ALERTS_READ, legacyRoles = {ADMIN_ROLE})
     @Operation(summary = "Page alert history (backoffice.alerts.read)")
@@ -44,6 +47,7 @@ public class AlertHistoryController {
      * @param query page, size and optional course
      * @return matching window
      */
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/manual/page")
     @RequirePermission(value = BackofficePermissions.ALERTS_READ, legacyRoles = {ADMIN_ROLE})
     @Operation(summary = "Page manual alert history (backoffice.alerts.read)")
@@ -55,6 +59,7 @@ public class AlertHistoryController {
      * Reads counters for the alert panel.
      * @return active and manual alert counts
      */
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/summary")
     @RequirePermission(value = BackofficePermissions.ALERTS_READ, legacyRoles = {ADMIN_ROLE})
     @Operation(summary = "Count alert panel badges (backoffice.alerts.read)")

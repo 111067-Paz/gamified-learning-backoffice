@@ -7,13 +7,17 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
 import ar.edu.utn.frc.tup.p4.reporting.mappers.ReportTemplateMapper;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ReportTemplateRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ReportTemplateLookup;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 // Privacy rests on both organization and owner filters: a template outside
 // either boundary reads exactly like a missing one and the engine answers 404.
@@ -31,13 +35,21 @@ public class StoredReportTemplateLookup implements ReportTemplateLookup {
     /** Rebuilds the definition from its stored JSON document. */
     private final ReportTemplateMapper reportTemplateMapper;
 
+    /** Sets the organization the row level security of report_template filters by. */
+    private final TenantContext tenantContext;
+
     /**
      * {@inheritDoc}
      */
     @Override
+    @Transactional(readOnly = true)
     public Optional<ReportConfigDto> findOwnedConfig(long templateId, String ownerId) {
+        UUID organizationId = OrganizationContext.requireOrganizationId();
+        // The policy of V150 reads app.current_organization: without it a role without BYPASSRLS
+        // sees no template at all, not even the caller's own.
+        tenantContext.apply(ReportScope.forOrganization(organizationId));
         return reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
-                templateId, OrganizationContext.requireOrganizationId(), ownerId).map(this::configOf);
+                templateId, organizationId, ownerId).map(this::configOf);
     }
 
     // The mapper is strict: a stored value that left the allow-list fails.

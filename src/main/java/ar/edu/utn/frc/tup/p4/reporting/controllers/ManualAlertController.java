@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.ManualAlertService;
@@ -15,6 +16,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -87,8 +89,9 @@ public class ManualAlertController {
                             + "(another course, title, message or recipients)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping
-    @RequirePermission(value = BackofficePermissions.ALERTS_READ,
+    @RequirePermission(value = BackofficePermissions.ALERTS_WRITE,
             legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public ResponseEntity<ManualAlertResponseDto> createManualAlert(
             @RequestHeader("Idempotency-Key") final String idempotencyKey,
@@ -114,6 +117,7 @@ public class ManualAlertController {
             @ApiResponse(responseCode = STATUS_FORBIDDEN, description = DESC_FORBIDDEN,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping
     @RequirePermission(value = BackofficePermissions.ALERTS_READ,
             legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})

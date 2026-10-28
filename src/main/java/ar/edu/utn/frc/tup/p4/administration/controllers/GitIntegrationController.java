@@ -49,6 +49,7 @@ public class GitIntegrationController {
                     + "The body is optional and ignored: absent, {}, or the legacy organization are accepted, "
                     + "and the canonical organization comes from the verified installation.")
     @LegacyGitInstallationBody
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.GIT_WRITE, legacyRoles = {"ADMIN"})
     @PostMapping("/installations")
     @ResponseStatus(HttpStatus.CREATED)
@@ -64,6 +65,7 @@ public class GitIntegrationController {
      * @return the current configuration
      */
     @Operation(summary = "Read the global Git integration", description = "Role: ADMIN. 404 if never configured.")
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.GIT_WRITE, legacyRoles = {"ADMIN"})
     @GetMapping
     public GitIntegrationResponseDto find() {
@@ -79,6 +81,7 @@ public class GitIntegrationController {
      */
     @Operation(summary = "Enable or disable the global Git integration",
             description = "Role: ADMIN. Only enabled can change. The same Idempotency-Key with another body is a 409.")
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.GIT_WRITE, legacyRoles = {"ADMIN"})
     @PutMapping
     public GitIntegrationResponseDto update(

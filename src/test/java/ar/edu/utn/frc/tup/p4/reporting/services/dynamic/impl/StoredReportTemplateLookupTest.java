@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
 import ar.edu.utn.frc.tup.p4.reporting.mappers.ReportTemplateMapper;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ReportTemplateRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -16,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
@@ -33,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.when;
 
 @Tag("unit")
@@ -53,6 +57,9 @@ class StoredReportTemplateLookupTest {
     @Mock
     private ReportTemplateRepository reportTemplateRepository;
 
+    @Mock
+    private TenantContext tenantContext;
+
     private StoredReportTemplateLookup lookup;
 
     @BeforeEach
@@ -61,7 +68,8 @@ class StoredReportTemplateLookupTest {
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         // The real mapper: the adapter must read what the template store writes.
-        lookup = new StoredReportTemplateLookup(reportTemplateRepository, new ReportTemplateMapper(objectMapper));
+        lookup = new StoredReportTemplateLookup(reportTemplateRepository, new ReportTemplateMapper(objectMapper),
+                tenantContext);
     }
 
     @AfterEach
@@ -98,6 +106,23 @@ class StoredReportTemplateLookupTest {
         assertEquals(List.of(), config.getRiskLevels());
         assertEquals(LocalDate.of(2026, 9, 1), config.getFrom());
         assertEquals(LocalDate.of(2026, 9, 30), config.getTo());
+    }
+
+    @Test
+    @DisplayName("findOwnedConfig - applies the organization scope of the row level security before the lookup")
+    void findOwnedConfig_ownTemplate_appliesTheOrganizationScopeBeforeQuerying() {
+        // GIVEN
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(
+                TEMPLATE_ID, OrganizationContext.TUP_ORGANIZATION_ID, OWNER)).thenReturn(Optional.empty());
+
+        // WHEN
+        lookup.findOwnedConfig(TEMPLATE_ID, OWNER);
+
+        // THEN
+        InOrder order = inOrder(tenantContext, reportTemplateRepository);
+        order.verify(tenantContext).apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
+        order.verify(reportTemplateRepository).findByIdAndOrganizationIdAndOwnerId(
+                TEMPLATE_ID, OrganizationContext.TUP_ORGANIZATION_ID, OWNER);
     }
 
     @Test

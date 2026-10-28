@@ -5,21 +5,29 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.TestConstructor;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -41,11 +49,15 @@ class AdministrativeAuditQueryServiceIntegrationTest {
 
     private final ParameterDefinitionRepository definitionRepository;
 
+    private final OrganizationParameterHistoryRepository organizationRepository;
+
     private AdministrativeAuditQueryServiceImpl service;
 
     AdministrativeAuditQueryServiceIntegrationTest(GlobalParameterHistoryRepository repository,
                                                    GlobalParameterRepository parameterRepository,
-                                                   ParameterDefinitionRepository definitionRepository) {
+                                                   ParameterDefinitionRepository definitionRepository,
+                                                   OrganizationParameterHistoryRepository organizationRepository) {
+        this.organizationRepository = organizationRepository;
         this.repository = repository;
         this.parameterRepository = parameterRepository;
         this.definitionRepository = definitionRepository;
@@ -54,7 +66,9 @@ class AdministrativeAuditQueryServiceIntegrationTest {
     @BeforeEach
     void setUp() {
         service = new AdministrativeAuditQueryServiceImpl(
-                repository, parameterRepository, definitionRepository, new AuditEntryMapper());
+                repository, organizationRepository, parameterRepository, definitionRepository,
+                new AuditEntryMapper());
+        actAsOrganization(OrganizationContext.TUP_ORGANIZATION_ID);
         // Only PAR-13 has a current parameter: PAR-01 must fall back to its key.
         parameterRepository.saveAndFlush(GlobalParameter.builder()
                 .paramKey("PAR-13")
@@ -68,6 +82,57 @@ class AdministrativeAuditQueryServiceIntegrationTest {
         save("PAR-13", 1, "SYSTEM_SEED", BASE.plusMinutes(1));
         save("PAR-13", 2, "usr-admin-1", BASE.plusDays(1));
         save("PAR-13", 3, "usr-admin-2", BASE.plusDays(2));
+    }
+
+    @AfterEach
+    void clearRequest() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    private static void actAsOrganization(UUID organizationId) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private void saveOrganizational(UUID organizationId, String key, int version, LocalDateTime at) {
+        organizationRepository.saveAndFlush(OrganizationParameterHistory.builder()
+                .organizationId(organizationId)
+                .paramKey(key)
+                .value(version * 10)
+                .version(version)
+                .reason("org change " + version)
+                .updatedBy("usr-org-admin")
+                .updatedAt(at)
+                .build());
+    }
+
+    @Test
+    @DisplayName("A change recorded for organization A is audited by A and by no other organization")
+    void findAuditEvents_organizationalChange_isVisibleOnlyToItsOrganization() {
+        // GIVEN
+        UUID organizationA = UUID.randomUUID();
+        UUID organizationB = UUID.randomUUID();
+        saveOrganizational(organizationA, "PAR-13", 4, BASE.plusDays(3));
+        saveOrganizational(organizationA, "PAR-13", 5, BASE.plusDays(4));
+
+        // WHEN
+        actAsOrganization(organizationA);
+        AuditPageDto pageOfA = service.findAuditEvents(AuditQueryDto.builder().build());
+        actAsOrganization(organizationB);
+        AuditPageDto pageOfB = service.findAuditEvents(AuditQueryDto.builder().build());
+        actAsOrganization(OrganizationContext.TUP_ORGANIZATION_ID);
+        AuditPageDto pageOfTup = service.findAuditEvents(AuditQueryDto.builder().build());
+
+        // THEN: A sees its two changes (with the previous value of its own scope) and no legacy rows
+        assertThat(resourcesAndVersions(pageOfA)).containsExactly("PAR-13#5", "PAR-13#4");
+        assertThat(pageOfA.getItems().get(0).getOldValue()).isEqualTo(40);
+        assertThat(pageOfA.getItems().get(0).getNewValue()).isEqualTo(50);
+        assertThat(pageOfA.getItems().get(1).getOldValue()).isNull();
+        assertThat(pageOfB.getItems()).isEmpty();
+        assertThat(pageOfB.getTotal()).isZero();
+        // TUP keeps the history that predates the organizations and does not see A's changes
+        assertThat(resourcesAndVersions(pageOfTup)).containsExactly("PAR-13#3", "PAR-13#2", "PAR-13#1", "PAR-01#1");
     }
 
     private void save(String key, int version, String author, LocalDateTime at) {

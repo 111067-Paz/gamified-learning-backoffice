@@ -2,6 +2,10 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
+import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
+import ar.edu.utn.frc.tup.p4.authz.UsersUnavailableException;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
@@ -48,8 +52,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -80,6 +87,9 @@ class AsyncReportExportProcessorImplTest {
 
     @Mock
     private TenantContext tenantContext;
+
+    @Mock
+    private PermissionEvaluator permissionEvaluator;
 
     private AsyncReportExportProcessorImpl asyncProcessor;
 
@@ -115,7 +125,8 @@ class AsyncReportExportProcessorImplTest {
                 transactionManager,
                 tenantContext,
                 notificationProperties(),
-                new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule()))
+                new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule())),
+                permissionEvaluator
         );
     }
 
@@ -510,5 +521,79 @@ class AsyncReportExportProcessorImplTest {
         assertTrue(job.getFileName().endsWith(".xlsx"));
         verify(excelStreamGenerator).generateExcelBytes(anyList(), anyList());
         verify(csvStreamGenerator, never()).generateCsvBytes(anyList(), anyList());
+    }
+
+    private ExportJob pendingJobOfRequester(UUID jobId) {
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setRequesterId("7c1f3a52-2b8e-4c0f-9a51-6d0c0b2f1a10");
+        job.setRequesterRole("PROFESSOR");
+        job.setOrganizationId(OrganizationContext.TUP_ORGANIZATION_ID);
+        job.setCourseId(COURSE_ID);
+        job.setExportType(ExportType.COHORT_SUMMARY);
+        job.setFormat(ExportFormat.CSV);
+        job.setStatus(ExportStatus.PENDING);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        return job;
+    }
+
+    @Test
+    @DisplayName("processExportAsync revalidates the persisted requester, in sensitive mode, before reading rows")
+    void processExportAsync_revokedRequester_failsWithoutFileNorEvent() {
+        // GIVEN: the permission was revoked between the enqueue and the execution
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = pendingJobOfRequester(jobId);
+        doThrow(new PermissionDeniedException()).when(permissionEvaluator)
+                .require(any(AuthzIdentity.class), eq("backoffice.reports.write"), any(String[].class), eq(true));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        ArgumentCaptor<AuthzIdentity> identity = ArgumentCaptor.forClass(AuthzIdentity.class);
+        verify(permissionEvaluator).require(identity.capture(), eq("backoffice.reports.write"),
+                any(String[].class), eq(true));
+        assertEquals(UUID.fromString(job.getRequesterId()), identity.getValue().userId());
+        assertEquals(OrganizationContext.TUP_ORGANIZATION_ID, identity.getValue().organizationId());
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals(null, job.getFileContent());
+        verifyNoInteractions(datasetFormatter, domainEventOutbox);
+    }
+
+    @Test
+    @DisplayName("processExportAsync fails closed when Users cannot confirm the permission of the requester")
+    void processExportAsync_usersUnavailable_failsWithoutFileNorEvent() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = pendingJobOfRequester(jobId);
+        doThrow(new UsersUnavailableException()).when(permissionEvaluator)
+                .require(any(AuthzIdentity.class), any(String.class), any(String[].class), eq(true));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        verifyNoInteractions(datasetFormatter, domainEventOutbox);
+    }
+
+    @Test
+    @DisplayName("processExportAsync stores the result under the scope of the job's organization")
+    void processExportAsync_validJob_storesTheResultUnderTheOrganizationScope() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        pendingJobOfRequester(jobId);
+        when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h"));
+        when(datasetFormatter.getRows(any(), any(), any(), any())).thenReturn(List.of(List.of("v")));
+        when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenReturn(new byte[] {1});
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN: system scope only locates the job; the write-back is bound to its organization
+        verify(tenantContext).applySystemScope();
+        verify(tenantContext, atLeast(2))
+                .apply(ReportScope.forOrganization(OrganizationContext.TUP_ORGANIZATION_ID));
     }
 }
