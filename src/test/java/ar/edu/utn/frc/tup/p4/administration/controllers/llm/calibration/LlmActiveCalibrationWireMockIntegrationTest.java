@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -118,7 +119,8 @@ class LlmActiveCalibrationWireMockIntegrationTest extends T07WireMockIntegration
     }
 
     private ResultActions getCalibrationAsAdmin() throws Exception {
-        return mockMvc.perform(asAdmin(MockMvcRequestBuilders.get(FACADE_PATH)));
+        return mockMvc.perform(asAdmin(MockMvcRequestBuilders.get(FACADE_PATH))
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString()));
     }
 
     @Test
