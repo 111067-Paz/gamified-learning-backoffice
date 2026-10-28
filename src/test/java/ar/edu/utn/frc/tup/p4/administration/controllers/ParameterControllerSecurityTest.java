@@ -4,6 +4,9 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResp
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
+import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -14,13 +17,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,6 +46,7 @@ public class ParameterControllerSecurityTest {
      */
     @Configuration
     @EnableMethodSecurity
+    @Import(AuthzSecurityTestConfiguration.class)
     static class TestConfig {
 
         /**
@@ -93,28 +94,21 @@ public class ParameterControllerSecurityTest {
      */
     @AfterEach
     public void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
     }
 
     /**
      * Helper to authenticate the current thread with a single role.
      */
     private void authenticateAs(String role) {
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(
-                        "usr-1", null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        GatewayIdentityTestSupport.authenticateWith("ROLE_" + role);
     }
 
     /**
      * Helper to authenticate the current thread with raw authorities.
      */
     private void authenticateWith(String... authorities) {
-        List<SimpleGrantedAuthority> granted = new ArrayList<>();
-        for (String authority : authorities) {
-            granted.add(new SimpleGrantedAuthority(authority));
-        }
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated("svc-1", null, granted));
+        GatewayIdentityTestSupport.authenticateWith(authorities);
     }
 
     /**
@@ -134,7 +128,7 @@ public class ParameterControllerSecurityTest {
         authenticateAs("PROFESSOR");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class,
+        assertThrows(PermissionDeniedException.class,
                 () -> controller.update("PAR-13", "idem-1", "usr-1", validRequest()));
         verifyNoInteractions(parameterService);
     }
@@ -149,7 +143,7 @@ public class ParameterControllerSecurityTest {
         authenticateAs("STUDENT");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class,
+        assertThrows(PermissionDeniedException.class,
                 () -> controller.update("PAR-13", "idem-1", "usr-1", validRequest()));
         verifyNoInteractions(parameterService);
     }
@@ -365,7 +359,7 @@ public class ParameterControllerSecurityTest {
         authenticateAs("PROFESSOR");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
+        assertThrows(PermissionDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
         verifyNoInteractions(parameterService);
     }
 
@@ -379,7 +373,7 @@ public class ParameterControllerSecurityTest {
         authenticateAs("STUDENT");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
+        assertThrows(PermissionDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
         verifyNoInteractions(parameterService);
     }
 

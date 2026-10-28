@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories.dynamic;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.AttemptFact;
@@ -47,6 +48,7 @@ class ReportAttemptEventRepositoryTest {
 
     private void save(String eventId, String sourceTeam, String eventType, OffsetDateTime occurredAt) {
         IngestedEvent event = new IngestedEvent();
+        event.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         event.setEventId(eventId);
         event.setSourceTeam(sourceTeam);
         event.setTopic("challenges.events");

@@ -1,17 +1,26 @@
 package ar.edu.utn.frc.tup.p4.administration.services;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -66,6 +75,11 @@ class GlobalParameterServiceIntegrationTest {
     private final GlobalParameterRepository globalParameterRepository;
 
     /**
+     * Repository used to verify the override stored for the organization.
+     */
+    private final OrganizationParameterRepository organizationParameterRepository;
+
+    /**
      * Constructor injection follows the strict injection standard of the
      * project; JUnit needs the {@code @Autowired} for the SpringExtension.
      *
@@ -74,9 +88,28 @@ class GlobalParameterServiceIntegrationTest {
      */
     @Autowired
     GlobalParameterServiceIntegrationTest(GlobalParameterService parameterService,
-                                         GlobalParameterRepository globalParameterRepository) {
+                                         GlobalParameterRepository globalParameterRepository,
+                                         OrganizationParameterRepository organizationParameterRepository) {
         this.parameterService = parameterService;
         this.globalParameterRepository = globalParameterRepository;
+        this.organizationParameterRepository = organizationParameterRepository;
+    }
+
+    /**
+     * Runs every test as the Gateway would call an organization user: the organization header
+     * of the request decides which configuration the service reads and writes.
+     */
+    @BeforeEach
+    void setOrganizationContext() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER,
+                TestOrganizations.ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    @AfterEach
+    void clearOrganizationContext() {
+        RequestContextHolder.resetRequestAttributes();
     }
 
     /**
@@ -199,21 +232,25 @@ class GlobalParameterServiceIntegrationTest {
     void update_validRequest_incrementsVersionAndPersists() {
         // GIVEN a seeded parameter and its current version
         String idempotencyKey = "idem-us-01-inc-" + UUID.randomUUID();
-        ParameterResponseDto before = parameterService.findByKey("PAR-13");
+        GlobalParameter sharedBefore = globalParameterRepository.findByParamKey("PAR-13").orElseThrow();
 
         // WHEN an ADMIN updates PAR-13 with a valid request
         ParameterResponseDto result = parameterService.update("PAR-13", request(5), idempotencyKey,
                 "usr-admin-8831");
 
-        // THEN the version is incremented and the change is persisted
+        // THEN the change is stored as the override of the organization and the shared row stays as it was
         assertThat(result.getKey()).isEqualTo("PAR-13");
         assertThat(result.getValue()).isEqualTo(5);
-        assertThat(result.getVersion()).isEqualTo(before.getVersion() + 1);
 
-        GlobalParameter persisted = globalParameterRepository.findByParamKey("PAR-13").orElseThrow();
-        assertThat(persisted.getVersion()).isEqualTo(result.getVersion());
-        assertThat(persisted.getUpdatedBy()).isEqualTo("usr-admin-8831");
-        assertThat(persisted.getUpdatedAt()).isNotNull();
+        OrganizationParameter override = organizationParameterRepository
+                .findByOrganizationIdAndParamKey(TestOrganizations.ORGANIZATION_ID, "PAR-13").orElseThrow();
+        assertThat(override.getVersion()).isEqualTo(result.getVersion());
+        assertThat(override.getUpdatedBy()).isEqualTo("usr-admin-8831");
+        assertThat(override.getUpdatedAt()).isNotNull();
+
+        GlobalParameter shared = globalParameterRepository.findByParamKey("PAR-13").orElseThrow();
+        assertThat(shared.getValue()).isEqualTo(sharedBefore.getValue());
+        assertThat(shared.getVersion()).isEqualTo(sharedBefore.getVersion());
     }
 
     /**

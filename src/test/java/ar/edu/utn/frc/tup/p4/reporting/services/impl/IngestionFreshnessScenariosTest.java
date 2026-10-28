@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.configs.MappersConfig;
@@ -26,6 +27,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -81,6 +83,8 @@ class IngestionFreshnessScenariosTest {
 
     @BeforeEach
     void setUp() {
+        // Platform-only read: a request left bound by an earlier test would carry an organization.
+        RequestContextHolder.resetRequestAttributes();
         when(globalParameterService.findByKey(IngestionReportServiceImpl.FRESHNESS_PARAMETER_KEY))
                 .thenReturn(ParameterResponseDto.builder()
                         .key(IngestionReportServiceImpl.FRESHNESS_PARAMETER_KEY)
@@ -104,7 +108,7 @@ class IngestionFreshnessScenariosTest {
 
     private static EventEnvelope<JsonNode> envelope(UUID eventId) {
         return new EventEnvelope<>(eventId, "CHALLENGE_COMPLETED", 1, Instant.now(),
-                "tema-03-challenges", null);
+                "tema-03-challenges", TestOrganizations.ORGANIZATION_ID, null);
     }
 
     private SourceIngestionStatsDto statsOf(String sourceTeam) {

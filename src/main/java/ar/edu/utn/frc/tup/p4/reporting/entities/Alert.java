@@ -70,6 +70,10 @@ public class Alert {
     @Column(name = "indicator", nullable = false, length = INDICATOR_LENGTH)
     private AlertIndicator indicator;
 
+    /** Organization whose reporting data triggered this alert. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
     /** Course/cohort where the breach occurred, or null if global. */
     @Column(name = "course_id", length = COURSE_ID_LENGTH)
     private String courseId;
@@ -133,4 +137,5 @@ public class Alert {
             status = AlertStatus.ACTIVE;
         }
     }
+
 }

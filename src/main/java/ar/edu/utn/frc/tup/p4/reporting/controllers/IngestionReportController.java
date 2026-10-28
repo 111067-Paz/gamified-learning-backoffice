@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
@@ -14,11 +17,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 import java.util.List;
 
@@ -29,7 +32,7 @@ import java.util.List;
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports", "/api/reports"})
 @RequiredArgsConstructor
-@Tag(name = "Ingestion", description = "Monitor de ingesta y frescura por tema")
+@Tag(name = "Ingestion", description = "Ingestion and freshness monitor by source team")
 public class IngestionReportController {
 
     /** Default size of the latest-events page. */
@@ -46,28 +49,29 @@ public class IngestionReportController {
      * @return one entry per source team, sorted by team
      */
     @Operation(
-            summary = "Frescura y contadores por tema",
-            description = "Devuelve por tema el ultimo evento, los contadores de procesados, duplicados y DLT, "
-                    + "y si esta desactualizado segun PAR-23 (15 minutos si no esta configurado). Suma los "
-                    + "eventos aceptados en la ultima hora, el ratio de errores (DLT sobre procesados + DLT, "
-                    + "sin duplicados) y el semaforo health_status: STALE si esta desactualizado; si no, "
-                    + "DEGRADED con error_ratio mayor a 0.05; si no, HEALTHY. Rol: solo ADMIN.")
+            summary = "Freshness and counters by source team",
+            description = "Returns each source team's latest event, processed, duplicate, and DLT counts, "
+                    + "accepted-event totals for the last hour, the DLT error ratio (excluding duplicates), and "
+                    + "health_status: STALE when overdue, DEGRADED when error_ratio exceeds 0.05, otherwise "
+                    + "HEALTHY. PAR-23 defaults to 15 minutes. "
+                    + "The counters are platform-wide: every organization sees the same source team health.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
-                    description = "Frescura por tema",
+                    description = "Freshness by source team",
                     content = @Content(
                             array = @ArraySchema(schema = @Schema(implementation = SourceIngestionStatsDto.class)))),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Rol sin permiso",
+                    description = "Forbidden - caller lacks the ADMIN role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {"ADMIN"})
     @GetMapping("/health/freshness")
     public List<SourceIngestionStatsDto> findFreshness() {
         return ingestionStatsQuery.findAllSourceStats();
@@ -80,30 +84,31 @@ public class IngestionReportController {
      * @return the events
      */
     @Operation(
-            summary = "Ultimos eventos ingeridos",
-            description = "Devuelve los ultimos eventos aceptados, del mas nuevo al mas viejo, opcionalmente "
-                    + "filtrados por tema. Rol: solo ADMIN.")
+            summary = "Latest ingested events",
+            description = "Returns the latest accepted events, newest first, optionally filtered by source team. "
+                    + "An organization caller only receives the events of its organization.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Ultimos eventos"),
+            @ApiResponse(responseCode = "200", description = "Latest accepted events"),
             @ApiResponse(
                     responseCode = "400",
-                    description = "limit fuera de rango (1 a 200)",
+                    description = "Bad Request - limit is outside 1 to 200",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Rol sin permiso",
+                    description = "Forbidden - caller lacks the ADMIN role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {"ADMIN"})
     @GetMapping("/ingestion/events")
     public List<IngestedEventDto> findLatestEvents(
-            @Parameter(description = "Tema a filtrar; sin valor devuelve todos", example = "T03")
+            @Parameter(description = "Source team filter; omit to return all teams", example = "T03")
             @RequestParam(value = "sourceTeam", required = false) String sourceTeam,
-            @Parameter(description = "Cantidad maxima de eventos (1 a 200)", example = "50")
+            @Parameter(description = "Maximum events to return (1 to 200)", example = "50")
             @RequestParam(value = "limit", defaultValue = DEFAULT_EVENTS_LIMIT) int limit) {
         return ingestedEventQuery.findLatestEvents(sourceTeam, limit);
     }

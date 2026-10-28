@@ -79,6 +79,28 @@ class ParameterDefinitionServiceImplTest {
     }
 
     @Test
+    @DisplayName("createDefinition is rejected for an organization request before any shared write")
+    void createDefinition_organizationRequest_isForbiddenBeforeAnyWrite() {
+        org.springframework.mock.web.MockHttpServletRequest http = new org.springframework.mock.web.MockHttpServletRequest();
+        http.addHeader("X-Organization-Id", "10000000-0000-4000-8000-000000000001");
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(http));
+        try {
+            ParameterDefinitionRequestDto request = ParameterDefinitionRequestDto.builder()
+                    .paramKey("DYN-01").name("Dyn").ownerMicroservice("users").build();
+
+            BackofficeException ex = org.junit.jupiter.api.Assertions.assertThrows(BackofficeException.class,
+                    () -> service.createDefinition(request, "admin-user"));
+
+            org.junit.jupiter.api.Assertions.assertEquals(HttpStatus.FORBIDDEN.value(), ex.getStatusCode().value());
+            org.mockito.Mockito.verifyNoInteractions(parameterDefinitionRepository, globalParameterRepository,
+                    globalParameterHistoryRepository, domainEventOutbox);
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
     @DisplayName("createDefinition should save definition and sync global parameter on happy path")
     void createDefinition_validRequest_savesAndReturnsDto() {
         // GIVEN

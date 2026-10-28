@@ -6,6 +6,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.UUID;
+
 /**
  * Domain event to be written into the Transactional Outbox by {@code
  * DomainEventOutbox}. The outbox wraps the payload in the six-field platform
@@ -41,4 +43,7 @@ public class OutboxEventRequestDto {
 
     /** Destination topic; null means the default administration topic. */
     private String topic;
+
+    /** Organization associated with the event, null for platform-wide events. */
+    private UUID organizationId;
 }

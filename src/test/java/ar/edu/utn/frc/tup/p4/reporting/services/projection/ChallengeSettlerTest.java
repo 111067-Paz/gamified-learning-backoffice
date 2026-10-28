@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ChallengeOutcomeStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.StudentActivitySummary;
 import ar.edu.utn.frc.tup.p4.reporting.entities.StudentChallengeId;
@@ -58,6 +59,7 @@ class ChallengeSettlerTest {
     @BeforeEach
     void setUp() {
         summary = new StudentActivitySummary();
+        summary.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         summary.setCourseId("c-1");
         summary.setStudentId("u-1");
         settled = new LinkedHashMap<>();
@@ -118,7 +120,7 @@ class ChallengeSettlerTest {
     void settle_passOnStoredFailure_movesItToApproved() {
         // GIVEN: a previous batch failed ch-1 for good
         summary.setChallengesFailed(1);
-        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", "ch-1",
+        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", TestOrganizations.ORGANIZATION_ID, "ch-1",
                 ChallengeOutcomeStatus.FAILED, CLOSED_AT.minusDays(2));
         when(studentChallengeOutcomeRepository.findById(KEY)).thenReturn(Optional.of(stored));
 
@@ -139,7 +141,7 @@ class ChallengeSettlerTest {
     void settle_anyAttemptOnStoredPass_changesNothing(ChallengeVerdict verdict, boolean lastAttempt) {
         // GIVEN
         summary.setChallengesPassed(1);
-        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", "ch-1",
+        StudentChallengeOutcome stored = new StudentChallengeOutcome("c-1", "u-1", TestOrganizations.ORGANIZATION_ID, "ch-1",
                 ChallengeOutcomeStatus.APPROVED, CLOSED_AT.minusDays(2));
         when(studentChallengeOutcomeRepository.findById(KEY)).thenReturn(Optional.of(stored));
 
@@ -174,7 +176,7 @@ class ChallengeSettlerTest {
     @DisplayName("save - stores every outcome the batch touched")
     void save_batchOutcomes_savesThemAll() {
         // GIVEN
-        StudentChallengeOutcome outcome = new StudentChallengeOutcome("c-1", "u-1", "ch-1",
+        StudentChallengeOutcome outcome = new StudentChallengeOutcome("c-1", "u-1", TestOrganizations.ORGANIZATION_ID, "ch-1",
                 ChallengeOutcomeStatus.APPROVED, CLOSED_AT);
         settled.put(KEY, outcome);
 

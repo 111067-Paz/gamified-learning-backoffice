@@ -1,9 +1,15 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -59,15 +65,18 @@ class AlertThresholdEndpointsIntegrationTest {
     private final WebApplicationContext webApplicationContext;
     private final AlertThresholdRepository alertThresholdRepository;
     private final AlertRepository alertRepository;
+    private final CourseOrganizationRepository courseOrganizationRepository;
 
     private MockMvc mockMvc;
 
     AlertThresholdEndpointsIntegrationTest(WebApplicationContext webApplicationContext,
                                            AlertThresholdRepository alertThresholdRepository,
-                                           AlertRepository alertRepository) {
+                                           AlertRepository alertRepository,
+                                           CourseOrganizationRepository courseOrganizationRepository) {
         this.webApplicationContext = webApplicationContext;
         this.alertThresholdRepository = alertThresholdRepository;
         this.alertRepository = alertRepository;
+        this.courseOrganizationRepository = courseOrganizationRepository;
     }
 
     @BeforeEach
@@ -75,6 +84,11 @@ class AlertThresholdEndpointsIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
         alertRepository.deleteAll();
         alertThresholdRepository.deleteAll();
+        courseOrganizationRepository.deleteAll();
+        CourseOrganization courseOrganization = new CourseOrganization();
+        courseOrganization.setCourseId(COURSE);
+        courseOrganization.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+        courseOrganizationRepository.save(courseOrganization);
     }
 
     @Test
@@ -217,12 +231,15 @@ class AlertThresholdEndpointsIntegrationTest {
         return builder
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
-                .header("X-User-Roles", role);
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
+                .header("X-User-Roles", role)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private static AlertThreshold threshold() {
         AlertThreshold threshold = new AlertThreshold();
+        threshold.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         threshold.setIndicator(AlertIndicator.FAILURE_RATE);
         threshold.setCourseId(COURSE);
         threshold.setMinValue(BigDecimal.ZERO);

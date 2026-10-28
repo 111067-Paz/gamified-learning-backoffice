@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateFavoriteRequestDto;
@@ -16,8 +18,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -42,6 +44,12 @@ import java.util.List;
 @RequiredArgsConstructor
 @Tag(name = "Dynamic reports", description = "US-15 - metric catalog and saved templates")
 public class ReportTemplateController {
+
+    /** Legacy administrator role used by the authorization advisor. */
+    private static final String ADMIN_ROLE = "ADMIN";
+
+    /** Legacy professor role used by the authorization advisor. */
+    private static final String PROFESSOR_ROLE = "PROFESSOR";
 
     /** Response code of a caller without the role or without access to the course. */
     private static final String FORBIDDEN = "403";
@@ -70,8 +78,10 @@ public class ReportTemplateController {
                     description = "Forbidden - insufficient role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/templates")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public ResponseEntity<List<ReportTemplateDto>> list(@Parameter(hidden = true) final Principal principal) {
         return ResponseEntity.ok(reportTemplateService.list(principal.getName()));
     }
@@ -103,8 +113,10 @@ public class ReportTemplateController {
                     description = "Forbidden - the caller may not use the course, or insufficient role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping("/templates")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public ResponseEntity<ReportTemplateDto> create(
             @Valid @RequestBody final ReportTemplateDto request,
             @Parameter(hidden = true) final Principal principal,
@@ -144,8 +156,10 @@ public class ReportTemplateController {
                     description = "Not Found - the template does not exist or is not the caller's",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PutMapping("/templates/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public ResponseEntity<ReportTemplateDto> update(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Valid @RequestBody final ReportTemplateDto request,
@@ -175,8 +189,10 @@ public class ReportTemplateController {
                     description = "Not Found - the template does not exist or is not the caller's",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @DeleteMapping("/templates/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public ResponseEntity<Void> delete(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Parameter(hidden = true) final Principal principal) {
@@ -213,8 +229,10 @@ public class ReportTemplateController {
                     description = "Not Found - the template does not exist or is not the caller's",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PatchMapping("/templates/{id}/favorite")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ,
+            legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE})
     public ResponseEntity<ReportTemplateDto> updateFavorite(
             @Parameter(description = "Template identifier", required = true) @PathVariable("id") final Long id,
             @Valid @RequestBody final ReportTemplateFavoriteRequestDto request,
