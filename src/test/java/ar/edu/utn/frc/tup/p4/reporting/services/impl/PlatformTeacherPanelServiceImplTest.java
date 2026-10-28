@@ -4,25 +4,35 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
 class PlatformTeacherPanelServiceImplTest {
+
+    @Mock
+    private ReportScopeResolver reportScopeResolver;
 
     @Mock
     private CohortSummaryQuery cohortSummaryQuery;
@@ -84,17 +94,29 @@ class PlatformTeacherPanelServiceImplTest {
     }
 
     @Test
-    @DisplayName("getPlatformPanel - Given the query answers null, then treats it as no enrollment")
-    void getPlatformPanel_queryAnswersNull_answersEmptyPanel() {
+    @DisplayName("getPlatformPanel - Then applies the platform scope before reading, or RLS lets no row through")
+    void getPlatformPanel_always_resolvesThePlatformScopeBeforeReading() {
         // GIVEN
-        when(cohortSummaryQuery.getPlatformSummary()).thenReturn(null);
+        when(cohortSummaryQuery.getPlatformSummary()).thenReturn(List.of());
 
         // WHEN
-        TeacherPanelResponseDto panel = service.getPlatformPanel();
+        service.getPlatformPanel();
 
-        // THEN
-        assertTrue(panel.getStudents().isEmpty());
-        assertNull(panel.getCourseApprovalRate());
+        // THEN: null asks the resolver for the whole platform (ALL)
+        InOrder order = inOrder(reportScopeResolver, cohortSummaryQuery);
+        order.verify(reportScopeResolver).resolve(null);
+        order.verify(cohortSummaryQuery).getPlatformSummary();
+    }
+
+    @Test
+    @DisplayName("getPlatformPanel - Given a caller the resolver denies, then reads nothing")
+    void getPlatformPanel_scopeDenied_readsNothing() {
+        // GIVEN
+        when(reportScopeResolver.resolve(null)).thenThrow(new AccessDeniedException("not ADMIN"));
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> service.getPlatformPanel());
+        verify(cohortSummaryQuery, never()).getPlatformSummary();
     }
 
     @Test

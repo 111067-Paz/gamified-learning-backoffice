@@ -104,14 +104,14 @@ class CohortSummaryQueryImplTest {
     }
 
     @Test
-    @DisplayName("getPlatformSummary - Given enrollments of several courses, then maps every one of them")
-    void getPlatformSummary_enrollmentsOfSeveralCourses_returnsEveryMappedDto() {
+    @DisplayName("getPlatformSummary - Given enrollments of several courses, then maps every one in the order read")
+    void getPlatformSummary_enrollmentsOfSeveralCourses_returnsEveryMappedDtoInOrder() {
         // GIVEN: the same student in two courses is one summary per enrollment
         StudentActivitySummary first = new StudentActivitySummary(
                 COURSE_ID, STUDENT_ID, FIXED_NOW, 10, 8, 2, 3, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
         StudentActivitySummary second = new StudentActivitySummary(
                 "course-102", STUDENT_ID, FIXED_NOW, 4, 1, 3, 1, 2, 1, RiskLevel.RED, null, FIXED_NOW, null);
-        when(studentActivitySummaryRepository.findAll()).thenReturn(List.of(first, second));
+        when(studentActivitySummaryRepository.findAllByOrderByCourseIdAscStudentIdAsc()).thenReturn(List.of(first, second));
 
         // WHEN
         List<StudentActivitySummaryDto> result = cohortSummaryQuery.getPlatformSummary();
@@ -123,13 +123,16 @@ class CohortSummaryQueryImplTest {
         assertEquals("course-102", result.get(1).getCourseId());
         assertEquals(STUDENT_ID, result.get(1).getStudentId());
         assertEquals(RiskLevel.RED, result.get(1).getRiskLevel());
+        // The order comes from the query, so a refresh of the panel never reorders it.
+        verify(studentActivitySummaryRepository).findAllByOrderByCourseIdAscStudentIdAsc();
+        verify(studentActivitySummaryRepository, never()).findAll();
     }
 
     @Test
     @DisplayName("getPlatformSummary - Given no enrollment, then returns an empty list, never null")
     void getPlatformSummary_noEnrollments_returnsEmptyList() {
         // GIVEN
-        when(studentActivitySummaryRepository.findAll()).thenReturn(List.of());
+        when(studentActivitySummaryRepository.findAllByOrderByCourseIdAscStudentIdAsc()).thenReturn(List.of());
 
         // WHEN
         List<StudentActivitySummaryDto> result = cohortSummaryQuery.getPlatformSummary();

@@ -15,8 +15,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Teacher panel of one course (HU12): students with their risk level and
- * the course aggregates. It never contains data from other courses.
+ * Teacher panel (HU12): students with their risk level and the aggregates.
+ * For one course it never contains data from other courses. For the whole
+ * platform (ADMIN only) it holds every enrollment, each row with its course,
+ * and {@code courseId} and {@code livesConfig} are null.
  */
 @Getter
 @Setter

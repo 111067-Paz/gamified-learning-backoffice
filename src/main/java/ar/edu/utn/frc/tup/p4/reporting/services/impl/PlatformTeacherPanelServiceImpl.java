@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.PlatformTeacherPanelService;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -12,8 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 
-// Access is decided by the controller (ADMIN only): there is no course to scope,
-// so ReportScopeResolver has nothing to resolve here.
+// The controller lets only ADMIN in, but that does not reach PostgreSQL: V20 forces
+// RLS on student_activity_summary, so the ALL scope is applied in this same
+// transaction before reading, as PlatformOverviewQueryImpl does.
 /**
  * Implementation of {@link PlatformTeacherPanelService}: the panel of every course,
  * counted the same way as the panel of one course.
@@ -24,6 +26,9 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class PlatformTeacherPanelServiceImpl implements PlatformTeacherPanelService {
 
+    /** Decides and applies the scope of the caller: the whole platform for ADMIN. */
+    private final ReportScopeResolver reportScopeResolver;
+
     /** Read model query port for student activity summaries. */
     private final CohortSummaryQuery cohortSummaryQuery;
 
@@ -32,8 +37,8 @@ public class PlatformTeacherPanelServiceImpl implements PlatformTeacherPanelServ
      */
     @Override
     public TeacherPanelResponseDto getPlatformPanel() {
-        final List<StudentActivitySummaryDto> rawStudents = cohortSummaryQuery.getPlatformSummary();
-        final List<StudentActivitySummaryDto> students = rawStudents != null ? rawStudents : List.of();
+        reportScopeResolver.resolve(null);
+        final List<StudentActivitySummaryDto> students = cohortSummaryQuery.getPlatformSummary();
         final BigDecimal approvalRate = TeacherPanelAggregates.approvalRate(students);
 
         log.debug("Built teacher panel of the platform: {} enrollments, rate: {}", students.size(), approvalRate);

@@ -22,7 +22,9 @@ public interface CohortSummaryQuery {
 
     /**
      * Gets the student activity summaries of every course of the platform: one per
-     * enrollment, so a student enrolled in two courses appears twice.
+     * enrollment, so a student enrolled in two courses appears twice. They come ordered by
+     * course and student. The caller applies the {@code ALL} report scope first: without it,
+     * RLS lets no row through.
      *
      * @return list of student activity summaries, never null
      */

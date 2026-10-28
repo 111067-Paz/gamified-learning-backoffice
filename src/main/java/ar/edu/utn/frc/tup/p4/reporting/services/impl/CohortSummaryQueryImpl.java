@@ -51,7 +51,7 @@ public class CohortSummaryQueryImpl implements CohortSummaryQuery {
      */
     @Override
     public List<StudentActivitySummaryDto> getPlatformSummary() {
-        return studentActivitySummaryRepository.findAll().stream()
+        return studentActivitySummaryRepository.findAllByOrderByCourseIdAscStudentIdAsc().stream()
                 .map(entity -> modelMapper.map(entity, StudentActivitySummaryDto.class))
                 .toList();
     }
