@@ -37,11 +37,11 @@ public class ExportRequestDto {
     /** Optional filters of a PARAMETERS_AUDIT export; refused for any other type. */
     private AuditExportFiltersDto filters;
 
-    /** Saved template of a DYNAMIC_METRICS export; exclusive with config, refused for any other type. */
+    /** Saved template (DYNAMIC_METRICS only); excludes config. */
     @JsonProperty("template_id")
     private Long templateId;
 
-    /** Inline definition of a DYNAMIC_METRICS export; exclusive with template_id, refused for any other type. */
+    /** Inline definition (DYNAMIC_METRICS only); excludes template_id. */
     @Valid
     private ReportConfigDto config;
 }

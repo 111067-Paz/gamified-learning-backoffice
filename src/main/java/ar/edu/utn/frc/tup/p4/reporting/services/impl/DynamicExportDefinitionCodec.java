@@ -57,16 +57,12 @@ public class DynamicExportDefinitionCodec {
     private final ObjectMapper objectMapper;
 
     /**
-     * Resolves the definition of the export, and refuses one on an export that
-     * does not take it.
-     *
+     * Resolves the definition of a DYNAMIC_METRICS export; null for other types.
      * @param type type of the export
      * @param request request of the export
-     * @param requesterId user who asks for the export, the owner of the template
-     * @return the validated definition with its period resolved; null when the type is not DYNAMIC_METRICS
-     * @throws InvalidReportDefinitionException 400 when a rule of the definition is broken
-     * @throws ResourceNotFoundException 404 when the template does not exist or belongs to someone else
-     * @throws ResponseStatusException 400 on a definition for another type or a course that does not match
+     * @param requesterId user who asks for it, the owner of the template
+     * @return the definition with its period resolved, or null
+     * @throws InvalidReportDefinitionException when a rule of the report breaks
      */
     public ReportConfigDto resolve(final ExportType type, final ExportRequestDto request, final String requesterId) {
         if (type != ExportType.DYNAMIC_METRICS) {
@@ -156,7 +152,7 @@ public class DynamicExportDefinitionCodec {
         }
     }
 
-    // The course lives in the definition; a course_id of the request may only repeat it.
+    // The course lives in the definition; the request may only repeat it.
     private static void checkCourse(final String requestedCourseId, final String definitionCourseId) {
         if (StringUtils.hasText(requestedCourseId) && !requestedCourseId.trim().equals(definitionCourseId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

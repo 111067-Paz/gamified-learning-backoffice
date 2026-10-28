@@ -682,7 +682,9 @@ class ReportDatasetFormatterTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @EnumSource(value = ExportType.class, mode = EnumSource.Mode.EXCLUDE, names = "AI_CONSUMPTION_METRICS")
+    // DYNAMIC_METRICS has no rows by type: DynamicReportRowsTest covers its cells.
+    @EnumSource(value = ExportType.class, mode = EnumSource.Mode.EXCLUDE,
+            names = {"AI_CONSUMPTION_METRICS", "DYNAMIC_METRICS"})
     @DisplayName("getRows never writes an identifier in any cell")
     void getRows_everyExportType_neverContainsAnUuid(ExportType type) {
         // GIVEN: the identifiers are UUIDs and no name is known

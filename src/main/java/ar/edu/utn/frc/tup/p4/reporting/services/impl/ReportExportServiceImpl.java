@@ -69,7 +69,7 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** Checks the filters of an audit export and keeps them in the job. */
     private final AuditExportFilterCodec filterCodec;
 
-    /** Resolves the report definition of a dynamic metrics export and keeps it in the job. */
+    /** Resolves the report definition of a dynamic export for its job. */
     private final DynamicExportDefinitionCodec definitionCodec;
 
     /**
@@ -90,7 +90,8 @@ public class ReportExportServiceImpl implements ReportExportService {
         final String requesterId = caller.getName();
         final boolean isAdmin = accessGuard.isAdmin(caller);
         final String requesterRole = isAdmin ? "ADMIN" : "PROFESSOR";
-        // A dynamic export takes its course from the definition it carries; null for every other type.
+        // A dynamic export takes its course from its definition;
+        // the definition is null for every other type.
         final ReportConfigDto definition = definitionCodec.resolve(type, request, requesterId);
         final String courseId = definition != null
                 ? definition.getCourseId() : resolveCourseId(type, request.getCourseId());

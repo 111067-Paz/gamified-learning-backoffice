@@ -162,10 +162,10 @@ public class DynamicReportRows {
     private static List<String> headersOf(final List<ReportDimension> dimensions, final List<ReportMetric> metrics) {
         final List<String> headers = new ArrayList<>(dimensions.size() + metrics.size() + 1);
         for (ReportDimension dimension : dimensions) {
-            headers.add(dimensionHeader(dimension));
+            headers.add(DynamicReportLabels.dimensionHeader(dimension));
         }
         for (ReportMetric metric : metrics) {
-            headers.add(metricHeader(metric));
+            headers.add(DynamicReportLabels.metricHeader(metric));
         }
         headers.add(PERIOD_HEADER);
         return headers;
@@ -199,36 +199,5 @@ public class DynamicReportRows {
     // The metrics are the columns right after the dimensions.
     private static Set<Integer> numericColumns(final int firstColumn, final int count) {
         return IntStream.range(firstColumn, firstColumn + count).boxed().collect(Collectors.toSet());
-    }
-
-    private static String dimensionHeader(final ReportDimension dimension) {
-        return switch (dimension) {
-            case WEEK -> "Semana";
-            case CHALLENGE -> "Desafío";
-            case RISK_LEVEL -> "Nivel de riesgo";
-            case COURSE -> "Curso";
-        };
-    }
-
-    // Names are the ones of the report builder, with the unit of the value when it has one.
-    private static String metricHeader(final ReportMetric metric) {
-        return switch (metric) {
-            case ACTIVE_STUDENTS -> "Alumnos activos";
-            case WEEKLY_ACTIVITY -> "Actividad semanal (intentos)";
-            case RESOLUTION_PACE -> "Ritmo de resolución (desafíos por alumno por semana)";
-            case APPROVAL_RATE -> "Tasa de aprobación (%)";
-            case FAILURE_RATE -> "Tasa de reprobación (%)";
-            case AVG_RESOLUTION_TIME -> "Tiempo promedio de resolución (segundos)";
-            case AI_TUTOR_USAGE -> "Uso del tutor IA (%)";
-            case XP_EARNED -> "XP ganada";
-            case RISK_DISTRIBUTION -> "Distribución de riesgo (alumnos)";
-            case CSAT_SATISFIED_PCT -> "CSAT: satisfechos (%)";
-            case CSAT_DETRACTOR_PCT -> "CSAT: detractores (%)";
-            case SURVEY_RESPONSES -> "Respuestas de encuesta";
-            case SURVEY_ABSTENTIONS -> "Abstenciones de encuesta";
-            case PROMOTION_RATE -> "Tasa de promoción (%)";
-            case DROPOUT_RATE -> "Tasa de abandono (%)";
-            case LATE_SUBMISSIONS -> "Entregas tardías";
-        };
     }
 }

@@ -43,7 +43,7 @@ public class ReportDatasetFormatter {
     static final String AI_NOT_AVAILABLE =
             "AI_CONSUMPTION_METRICS export is not available yet: AI consumption data from T07 is not integrated";
 
-    /** Why the dynamic metrics export has no rows by type: its columns depend on the definition. */
+    /** Why DYNAMIC_METRICS has no rows by type. */
     static final String DYNAMIC_NEEDS_DEFINITION =
             "DYNAMIC_METRICS export is built from its report definition: use getDynamicTable";
 
@@ -121,8 +121,7 @@ public class ReportDatasetFormatter {
      * @param courseId optional course identifier
      * @param generatedAt generation instant
      * @return tabular data rows
-     * @throws UnsupportedOperationException for AI_CONSUMPTION_METRICS (no T07 data) and for
-     *         DYNAMIC_METRICS, which is built by {@link #getDynamicTable}
+     * @throws UnsupportedOperationException for types with no rows by type
      */
     public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt) {
         return getRows(type, courseId, generatedAt, AuditHistoryFilter.NONE);
