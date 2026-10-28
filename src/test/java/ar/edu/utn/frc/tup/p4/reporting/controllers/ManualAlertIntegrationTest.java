@@ -565,10 +565,11 @@ class ManualAlertIntegrationTest {
         final DataAccessException denied = assertThrows(DataAccessException.class,
                 () -> writeTransaction.executeWithoutResult(status -> {
                     enterCourseScopeAsApplicationRole(COURSE);
-                    jdbcTemplate.update("INSERT INTO reporting.manual_alert (id, idempotency_key, course_id, title, "
-                            + "message, recipients, notices_count, created_by, created_at, request_hash) VALUES "
-                            + "(gen_random_uuid(), 'key-rls-c', ?, 'Aviso', 'Aviso', 'ALL_COURSE', 1, ?, now(), ?)",
-                            OTHER_COURSE, ADMIN_ID, "0".repeat(64));
+                    jdbcTemplate.update("INSERT INTO reporting.manual_alert (id, idempotency_key, organization_id, "
+                            + "course_id, title, message, recipients, notices_count, created_by, created_at, "
+                            + "request_hash) VALUES (gen_random_uuid(), 'key-rls-c', ?, ?, 'Aviso', 'Aviso', "
+                            + "'ALL_COURSE', 1, ?, now(), ?)",
+                            TestOrganizations.ORGANIZATION_ID, OTHER_COURSE, ADMIN_ID, "0".repeat(64));
                 }));
         assertThat(denied.getMostSpecificCause().getMessage()).contains("row-level security");
         assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.manual_alert", Integer.class));
@@ -577,6 +578,8 @@ class ManualAlertIntegrationTest {
     private void enterCourseScopeAsApplicationRole(final String courseId) {
         jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
         jdbcTemplate.queryForObject("SELECT set_config('app.current_course', ?, true)", String.class, courseId);
+        jdbcTemplate.queryForObject("SELECT set_config('app.current_organization', ?, true)", String.class,
+                TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private static MockHttpServletRequestBuilder asUser(final MockHttpServletRequestBuilder builder,

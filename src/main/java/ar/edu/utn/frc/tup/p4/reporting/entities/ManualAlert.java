@@ -58,6 +58,10 @@ public class ManualAlert {
     @Column(name = "idempotency_key", nullable = false, updatable = false, length = IDEMPOTENCY_KEY_MAX_LENGTH)
     private String idempotencyKey;
 
+    /** Organization that owns the alert, taken from the resolved scope. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
     /** Course whose students receive the alert. */
     @Column(name = "course_id", nullable = false, updatable = false, length = IDENTIFIER_LENGTH)
     private String courseId;

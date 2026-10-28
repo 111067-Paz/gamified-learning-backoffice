@@ -95,11 +95,12 @@ class AlertHistoryIntegrationTest {
                     UUID.randomUUID(), threshold, index == 0 ? null : "course-1",
                     index < 8 ? "ACTIVE" : "RESOLVED", index, "Measured 45 percent");
             jdbc.update("INSERT INTO reporting.manual_alert "
-                    + "(id, idempotency_key, course_id, title, message, recipients, notices_count, "
-                    + "created_by, created_at, request_hash) "
-                    + "VALUES (?, ?, 'course-1', 'Reminder', 'Exam tomorrow', 'ALL_COURSE', 2, "
+                    + "(id, idempotency_key, organization_id, course_id, title, message, recipients, "
+                    + "notices_count, created_by, created_at, request_hash) "
+                    + "VALUES (?, ?, ?, 'course-1', 'Reminder', 'Exam tomorrow', 'ALL_COURSE', 2, "
                     + "'admin', now() - (? * interval '1 minute'), ?)",
-                    UUID.randomUUID(), "history-" + index, index, "a".repeat(64));
+                    UUID.randomUUID(), "history-" + index, TestOrganizations.ORGANIZATION_ID, index,
+                    "a".repeat(64));
         }
     }
 

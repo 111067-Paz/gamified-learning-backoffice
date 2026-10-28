@@ -29,19 +29,29 @@ public interface ManualAlertRepository extends JpaRepository<ManualAlert, UUID>,
     Optional<ManualAlert> findByCreatedByAndIdempotencyKey(String createdBy, String idempotencyKey);
 
     /**
-     * Lists the alerts of one course, newest first.
+     * Lists the alerts of one course of an organization, newest first.
      *
+     * @param organizationId organization that owns the alerts
      * @param courseId course identifier
      * @return the alerts of the course, never null
      */
-    List<ManualAlert> findByCourseIdOrderByCreatedAtDesc(String courseId);
+    List<ManualAlert> findByOrganizationIdAndCourseIdOrderByCreatedAtDesc(UUID organizationId, String courseId);
 
     /**
-     * Lists every alert the scope allows, newest first.
+     * Lists every alert of an organization the scope allows, newest first.
      *
+     * @param organizationId organization that owns the alerts
      * @return the visible alerts, never null
      */
-    List<ManualAlert> findAllByOrderByCreatedAtDesc();
+    List<ManualAlert> findAllByOrganizationIdOrderByCreatedAtDesc(UUID organizationId);
+
+    /**
+     * Counts the alerts of an organization.
+     *
+     * @param organizationId organization that owns the alerts
+     * @return number of manual alerts of the organization
+     */
+    long countByOrganizationId(UUID organizationId);
 
     /**
      * Inserts the alert unless its author already stored the same idempotency key.
@@ -51,9 +61,10 @@ public interface ManualAlertRepository extends JpaRepository<ManualAlert, UUID>,
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = "INSERT INTO reporting.manual_alert "
-            + "(id, idempotency_key, course_id, title, message, recipients, notices_count, created_by, created_at, "
-            + "request_hash) "
-            + "VALUES (:#{#alert.id}, :#{#alert.idempotencyKey}, :#{#alert.courseId}, :#{#alert.title}, "
+            + "(id, idempotency_key, organization_id, course_id, title, message, recipients, notices_count, "
+            + "created_by, created_at, request_hash) "
+            + "VALUES (:#{#alert.id}, :#{#alert.idempotencyKey}, :#{#alert.organizationId}, :#{#alert.courseId}, "
+            + ":#{#alert.title}, "
             + ":#{#alert.message}, :#{#alert.recipients.name()}, :#{#alert.noticesCount}, "
             + ":#{#alert.createdBy}, :#{#alert.createdAt}, :#{#alert.requestHash}) "
             + "ON CONFLICT (created_by, idempotency_key) DO NOTHING", nativeQuery = true)
