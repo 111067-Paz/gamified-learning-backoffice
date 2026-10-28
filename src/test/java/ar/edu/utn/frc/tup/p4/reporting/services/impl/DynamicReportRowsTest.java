@@ -10,7 +10,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ExecutableMetrics;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ActivityQueryStrategy;
-import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPeriodResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPlan;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +23,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -52,19 +53,19 @@ class DynamicReportRowsTest {
     private ActivityQueryStrategy activityStrategy;
 
     @Mock
-    private ReportPeriodResolver periodResolver;
-
-    @Mock
     private ExecutableMetrics executableMetrics;
 
     @Mock
     private ExportNameResolver nameResolver;
 
+    private ReportEngineProperties engineProperties;
+
     private DynamicReportRows dynamicReportRows;
 
     @BeforeEach
     void setUp() {
-        dynamicReportRows = new DynamicReportRows(activityStrategy, periodResolver, executableMetrics, nameResolver);
+        engineProperties = new ReportEngineProperties();
+        dynamicReportRows = new DynamicReportRows(activityStrategy, engineProperties, executableMetrics, nameResolver);
     }
 
     private static ReportConfigDto definition(final List<ReportMetric> metrics,
@@ -82,7 +83,6 @@ class DynamicReportRowsTest {
     private void stubEngine(final ReportConfigDto definition, final List<ReportMetric> executable,
                             final ReportScope scope, final List<ReportRowDto> rows) {
         when(executableMetrics.of(definition.getMetrics())).thenReturn(executable);
-        when(periodResolver.resolve(FIRST_DAY, LAST_DAY)).thenReturn(PERIOD);
         when(activityStrategy.execute(new ReportPlan(executable, definition.getGroupBy(),
                 definition.getRiskLevels(), PERIOD), scope)).thenReturn(rows);
     }
@@ -283,6 +283,26 @@ class DynamicReportRowsTest {
                 .doesNotHaveDuplicates()
                 .allSatisfy(header -> assertThat(header).isNotBlank());
         assertThat(table.rows().get(0)).hasSameSizeAs(table.headers());
+    }
+
+    @Test
+    @DisplayName("build reads the days in the zone of the engine, without asking the period limits again")
+    void build_customEngineZone_buildsThePeriodInThatZone() {
+        // GIVEN: an engine that works in UTC; the plan must carry the instants of that zone
+        engineProperties.setZoneId(ZoneOffset.UTC);
+        List<ReportMetric> metrics = List.of(ReportMetric.ACTIVE_STUDENTS);
+        ReportConfigDto definition = definition(metrics, List.of());
+        ReportPlan.Period utcPeriod = new ReportPlan.Period(FIRST_DAY, LAST_DAY,
+                Instant.parse("2026-10-01T00:00:00Z"), Instant.parse("2026-10-29T00:00:00Z"), ZoneOffset.UTC);
+        when(executableMetrics.of(definition.getMetrics())).thenReturn(metrics);
+        when(activityStrategy.execute(new ReportPlan(metrics, List.of(), List.of(), utcPeriod), COURSE_SCOPE))
+                .thenReturn(List.of(row(Map.of(), Map.of(ReportMetric.ACTIVE_STUDENTS, BigDecimal.TEN))));
+
+        // WHEN
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+
+        // THEN
+        assertThat(table.rows()).containsExactly(List.of("10", PERIOD_CELL));
     }
 
     @Test

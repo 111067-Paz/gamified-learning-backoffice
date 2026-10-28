@@ -11,13 +11,14 @@ import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ExecutableMetrics;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ActivityAggregator;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ActivityQueryStrategy;
-import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPeriodResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPlan;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -70,8 +71,8 @@ public class DynamicReportRows {
     /** Strategy of the activity family, the only one the engine can execute. */
     private final ActivityQueryStrategy activityStrategy;
 
-    /** Turns the days of the definition into the instants the engine reads. */
-    private final ReportPeriodResolver periodResolver;
+    /** Time zone the days of the definition are read in. */
+    private final ReportEngineProperties engineProperties;
 
     /** Tells which metrics can be computed today. */
     private final ExecutableMetrics executableMetrics;
@@ -91,7 +92,7 @@ public class DynamicReportRows {
         final List<ReportMetric> metrics = executableMetrics.of(definition.getMetrics());
         final List<ReportDimension> dimensions = definition.getGroupBy();
         final ReportPlan plan = new ReportPlan(metrics, dimensions, definition.getRiskLevels(),
-                periodResolver.resolve(definition.getFrom(), definition.getTo()));
+                periodOf(definition));
         final List<ReportRowDto> engineRows = activityStrategy.execute(plan, scope);
 
         final Map<String, String> courses = courseLabels(dimensions, engineRows, scope);
@@ -102,6 +103,17 @@ public class DynamicReportRows {
                 .toList();
         return new ExportTable(headersOf(dimensions, metrics), rows,
                 numericColumns(dimensions.size(), metrics.size()));
+    }
+
+    // The days were resolved when the export was requested. Their limits are not
+    // asked again here: this transaction runs under the RLS role, which cannot
+    // read the system settings (SYS-05) and would abort.
+    private ReportPlan.Period periodOf(final ReportConfigDto definition) {
+        final ZoneId zone = engineProperties.getZoneId();
+        final LocalDate first = definition.getFrom();
+        final LocalDate last = definition.getTo();
+        return new ReportPlan.Period(first, last, first.atStartOfDay(zone).toInstant(),
+                last.plusDays(1).atStartOfDay(zone).toInstant(), zone);
     }
 
     // Names come in one call. A course without a usable name is called by its
