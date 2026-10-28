@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResp
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
