@@ -235,8 +235,8 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
             throw new IllegalArgumentException("Alert ID must not be null");
         }
 
-        // The URL identifies only the alert. Locate its course under a temporary RLS scope,
-        // then authorize that course before any notification state or recipient is accessed.
+        // Locate the course under a temporary RLS scope.
+        // Authorize it before reading notification state or recipients.
         tenantContext.apply(ReportScope.all());
         final Alert alert = alertRepository.findById(alertId)
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));
