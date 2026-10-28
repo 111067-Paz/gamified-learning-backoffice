@@ -130,7 +130,8 @@ abstract class AbstractAuthorizationModeIntegrationTest {
 
     @Test
     void permissionSource_isConsultedOnlyWhenTheModeComputesPermissions() throws Exception {
-        mockMvc.perform(as(get(AUDIT_URL), ADMIN_WITHOUT_PERMISSIONS, "ADMIN"));
+        // A person nobody asked about yet, so the permission cache cannot answer in place of Users
+        mockMvc.perform(as(get(AUDIT_URL), UUID.randomUUID(), "ADMIN"));
 
         assertThat(permissionSource.loads.get() > 0).isEqualTo(consultsThePermissionSource());
     }
