@@ -260,8 +260,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      * @param actorId actor identifier
      * @return the parameter as the organization sees it after the removal
      * @throws ParameterNotFoundException if the key does not exist
-     * @throws BackofficeException with 409 when the organization holds no
-     *     override of the key
+     * @throws BackofficeException with 409 when there is no override to remove
      */
     @Override
     @Transactional

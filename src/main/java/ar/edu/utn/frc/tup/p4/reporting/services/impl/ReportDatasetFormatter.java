@@ -133,8 +133,7 @@ public class ReportDatasetFormatter {
         return getRows(type, courseId, generatedAt, auditFilter, OrganizationContext.TUP_ORGANIZATION_ID);
     }
 
-    /**
-     * Builds data rows for the export type, scope and organization of the job.
+    /** Builds data rows for the export type, scope and organization of the job.
      * @param type export type
      * @param courseId optional course identifier
      * @param generatedAt generation instant
