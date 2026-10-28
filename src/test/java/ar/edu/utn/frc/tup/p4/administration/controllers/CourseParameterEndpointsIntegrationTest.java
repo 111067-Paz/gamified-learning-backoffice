@@ -27,11 +27,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -405,7 +407,7 @@ class CourseParameterEndpointsIntegrationTest {
         return builder
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase()).getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role);
     }
 

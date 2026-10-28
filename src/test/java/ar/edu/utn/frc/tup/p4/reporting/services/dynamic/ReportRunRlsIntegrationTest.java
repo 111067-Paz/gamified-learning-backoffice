@@ -440,15 +440,42 @@ class ReportRunRlsIntegrationTest {
                 .header(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_A.toString());
     }
 
+    /** Authenticates the caller and sets the identity headers the permission evaluator reads. */
     private static void authenticateAs(String userId, String role) {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        MockHttpServletRequest request = currentRequest();
+        request.removeHeader("X-Principal-Type");
+        request.removeHeader("X-User-Id");
+        request.removeHeader("X-User-Roles");
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", userId);
+        request.addHeader("X-User-Roles", role);
     }
 
+    /** Sets the organization of the request, keeping the identity headers of the current caller. */
     private static void setOrganizationContext(UUID organizationId) {
         MockHttpServletRequest request = new MockHttpServletRequest();
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes previous
+                && previous.getRequest() instanceof MockHttpServletRequest previousRequest) {
+            for (String name : List.of("X-Principal-Type", "X-User-Id", "X-User-Roles")) {
+                if (previousRequest.getHeader(name) != null) {
+                    request.addHeader(name, previousRequest.getHeader(name));
+                }
+            }
+        }
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private static MockHttpServletRequest currentRequest() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                && attributes.getRequest() instanceof MockHttpServletRequest request) {
+            return request;
+        }
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        return request;
     }
 
     private void insertStudent(String courseId, String studentId, String riskLevel, UUID organizationId) {

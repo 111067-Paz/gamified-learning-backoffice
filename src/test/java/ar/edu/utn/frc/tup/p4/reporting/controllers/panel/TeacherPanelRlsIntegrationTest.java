@@ -198,7 +198,7 @@ class TeacherPanelRlsIntegrationTest {
     @DisplayName("Each student carries its current lives (V51), read by the RLS role; no row means null lives")
     void getTeacherPanel_professorOfTheCourse_carriesTheLivesOfItsStudents() throws Exception {
         // GIVEN: a seed in A, nothing for a-red, and lives in B that must not leak
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
         jdbcTemplate.update("INSERT INTO reporting.student_lives_balance "
                 + "(course_id, student_id, current_lives, source, as_of, last_event_id) VALUES "
                 + "(?, 'a-green', 5, 'SEED', now(), NULL), (?, 'b-green', 2, 'EVENT', now(), 'e-b')",
@@ -354,6 +354,9 @@ class TeacherPanelRlsIntegrationTest {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", userId);
+        request.addHeader("X-User-Roles", role);
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }

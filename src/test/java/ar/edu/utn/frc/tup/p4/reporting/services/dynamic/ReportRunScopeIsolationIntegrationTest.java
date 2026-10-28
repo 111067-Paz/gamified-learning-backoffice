@@ -455,6 +455,9 @@ class ReportRunScopeIsolationIntegrationTest {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", userId);
+        request.addHeader("X-User-Roles", role);
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER,
                 OrganizationContext.TUP_ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));

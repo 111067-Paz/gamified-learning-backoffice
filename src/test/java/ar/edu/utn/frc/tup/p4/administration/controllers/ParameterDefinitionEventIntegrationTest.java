@@ -110,7 +110,7 @@ class ParameterDefinitionEventIntegrationTest {
     private static final String CONFIGURATION_CHANGED = "GLOBAL_CONFIGURATION_CHANGED";
     private static final String PRODUCER = "tema-12-backoffice-service";
     private static final String FIXTURE = "fixtures/parameter-definition-created-domain-event.json";
-    private static final String ADMIN_ID = "usr-admin-s304";
+    private static final String ADMIN_ID = "6f1d2a9e-3b4c-5d6e-8f70-a1b2c3d4e5f6";
     private static final String REQUEST_ID = "req-s304-it";
     private static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
     private static final String ISO_UTC_SECONDS = "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z";
@@ -338,7 +338,8 @@ class ParameterDefinitionEventIntegrationTest {
         String key = uniqueKey("it.forbidden.");
         MockHttpServletRequestBuilder request = "service".equals(principalType)
                 ? asService(post(BASE_URL), grants)
-                : asUser(post(BASE_URL), grants, "usr-" + grants.toLowerCase());
+                : asUser(post(BASE_URL), grants,
+                        UUID.nameUUIDFromBytes(("usr-" + grants.toLowerCase()).getBytes(StandardCharsets.UTF_8)).toString());
 
         // WHEN
         ResultActions result = mockMvc.perform(request.content(definitionRequest(key).toString()));
