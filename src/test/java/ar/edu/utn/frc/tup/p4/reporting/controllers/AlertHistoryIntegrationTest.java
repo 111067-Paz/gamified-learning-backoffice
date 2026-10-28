@@ -80,6 +80,9 @@ class AlertHistoryIntegrationTest {
         jdbc.update("DELETE FROM reporting.alert");
         jdbc.update("DELETE FROM reporting.manual_alert");
         jdbc.update("DELETE FROM reporting.alert_threshold");
+        jdbc.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                + "VALUES ('scoped-course', ?) ON CONFLICT (course_id) DO NOTHING",
+                OrganizationContext.TUP_ORGANIZATION_ID);
         for (int index = 0; index < 13; index++) {
             final UUID threshold = UUID.randomUUID();
             jdbc.update("INSERT INTO reporting.alert_threshold (id, indicator, course_id, enabled, max_value, created_at) "

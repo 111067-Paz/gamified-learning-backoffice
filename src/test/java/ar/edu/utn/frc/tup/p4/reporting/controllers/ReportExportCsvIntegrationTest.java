@@ -122,6 +122,9 @@ class ReportExportCsvIntegrationTest {
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
         clean();
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING", courseId,
+                OrganizationContext.TUP_ORGANIZATION_ID);
         insertStudent(redStudent, "RED");
         insertStudent(yellowStudent, "YELLOW");
         insertStudent(greenStudent, "GREEN");

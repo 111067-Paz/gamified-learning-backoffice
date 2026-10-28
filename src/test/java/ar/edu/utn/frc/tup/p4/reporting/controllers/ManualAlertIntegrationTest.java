@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.mock.web.MockHttpServletRequest;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
@@ -129,6 +132,11 @@ class ManualAlertIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.notice_dispatch");
         jdbcTemplate.update("DELETE FROM reporting.manual_alert");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
+        for (final String course : List.of(COURSE, OTHER_COURSE)) {
+            jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                    + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING", course,
+                    OrganizationContext.TUP_ORGANIZATION_ID);
+        }
 
         enroll(COURSE, STUDENT_A);
         enroll(COURSE, STUDENT_B);
@@ -511,6 +519,13 @@ class ManualAlertIntegrationTest {
         createApplicationRole();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 PROFESSOR_ID, null, List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR"))));
+        final MockHttpServletRequest gatewayRequest = new MockHttpServletRequest();
+        gatewayRequest.addHeader("X-Principal-Type", "user");
+        gatewayRequest.addHeader("X-User-Id", PROFESSOR_ID);
+        gatewayRequest.addHeader("X-User-Roles", "PROFESSOR");
+        gatewayRequest.addHeader(OrganizationContext.ORGANIZATION_HEADER,
+                OrganizationContext.TUP_ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(gatewayRequest));
         final ManualAlertRequestDto request = ManualAlertRequestDto.builder()
                 .courseId(COURSE).title("Recuperatorio").message(MESSAGE)
                 .recipients(ManualAlertRecipients.ALL_COURSE).build();
@@ -520,6 +535,7 @@ class ManualAlertIntegrationTest {
             jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
             return manualAlertService.create(request, "key-rls");
         });
+        RequestContextHolder.resetRequestAttributes();
 
         // THEN
         assertNotNull(response);
