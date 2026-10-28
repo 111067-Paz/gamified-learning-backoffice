@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
@@ -688,7 +689,7 @@ class ParameterDefinitionCatalogIntegrationTest {
         mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString())).andExpect(status().isCreated());
 
         // WHEN an ADMIN tries a value above the declared maximum
-        ResultActions refused = mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+        ResultActions refused = mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
                 .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                 .content("{\"value\": 11, \"reason\": \"Cross-testing S3-03\"}"));
 
@@ -700,7 +701,7 @@ class ParameterDefinitionCatalogIntegrationTest {
         assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
 
         // WHEN the same ADMIN sends a value inside the range
-        ResultActions accepted = mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+        ResultActions accepted = mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
                 .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                 .content("{\"value\": 8, \"reason\": \"Cross-testing S3-03\"}"));
 
@@ -822,5 +823,11 @@ class ParameterDefinitionCatalogIntegrationTest {
                 .header("X-Principal-Type", "service")
                 .header("X-Service-Id", "courses-service")
                 .header("X-Service-Scopes", scopes);
+    }
+
+    /** Changing a value is an organization operation: the Gateway forwards the organization of the caller. */
+    private static MockHttpServletRequestBuilder asAdminOfOrganization(MockHttpServletRequestBuilder builder) {
+        return asAdmin(builder)
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
     }
 }

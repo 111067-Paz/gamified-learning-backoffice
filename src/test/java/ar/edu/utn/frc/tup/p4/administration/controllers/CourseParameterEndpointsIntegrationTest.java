@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -225,7 +226,7 @@ class CourseParameterEndpointsIntegrationTest {
         int version = globalVersions().get("PAR-13");
 
         // WHEN
-        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
                 .content("{\"value\": 5}"));
 
         // THEN
@@ -251,7 +252,7 @@ class CourseParameterEndpointsIntegrationTest {
         int version = globalVersions().get(key);
 
         // WHEN
-        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/" + key + "/validate"), READ_SCOPE)
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/" + key + "/validate"), READ_SCOPE)
                 .content(body));
 
         // THEN
@@ -284,7 +285,7 @@ class CourseParameterEndpointsIntegrationTest {
         // GIVEN a SYSTEM parameter that a cohort cannot override, or an unknown key
 
         // WHEN
-        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/" + key + "/validate"), READ_SCOPE)
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/" + key + "/validate"), READ_SCOPE)
                 .content("{\"value\": 5}"));
 
         // THEN
@@ -299,7 +300,7 @@ class CourseParameterEndpointsIntegrationTest {
         // GIVEN a body that is not JSON
 
         // WHEN
-        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
                 .content("{\"value\": "));
 
         // THEN
@@ -317,7 +318,7 @@ class CourseParameterEndpointsIntegrationTest {
         int outboxBefore = countAll("administration.outbox_message");
 
         // WHEN a valid and an invalid value are validated, by a service and by a panel user
-        mockMvc.perform(asService(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE).content("{\"value\": 9}"))
+        mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE).content("{\"value\": 9}"))
                 .andExpect(status().isOk());
         mockMvc.perform(asUser(post(BASE_URL + "/PAR-13/validate"), "ADMIN").content("{\"value\": -1}"))
                 .andExpect(status().isOk());
@@ -408,7 +409,8 @@ class CourseParameterEndpointsIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase()).getBytes(StandardCharsets.UTF_8)).toString())
-                .header("X-User-Roles", role);
+                .header("X-User-Roles", role)
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
     }
 
     private static MockHttpServletRequestBuilder asService(MockHttpServletRequestBuilder builder, String scopes) {
@@ -467,5 +469,12 @@ class CourseParameterEndpointsIntegrationTest {
     private int countAll(String table) {
         Integer total = jdbcTemplate.queryForObject("SELECT count(*) FROM " + table, Integer.class);
         return total == null ? 0 : total;
+    }
+
+    /** Validation of an override is an organization operation: the Gateway forwards the organization of the caller. */
+    private static MockHttpServletRequestBuilder asServiceOfOrganization(MockHttpServletRequestBuilder builder,
+                                                                         String scopes) {
+        return asService(builder, scopes)
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
     }
 }

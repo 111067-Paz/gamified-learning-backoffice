@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.services.OutboxPublisherService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -426,7 +427,7 @@ class ParameterDefinitionEventIntegrationTest {
                 .andExpect(status().isCreated());
 
         // WHEN an ADMIN changes its global value
-        ResultActions result = mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+        ResultActions result = mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
                 .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                 .content("{\"value\": 300, \"reason\": \"Cross-testing S3-04\"}"));
 
@@ -466,7 +467,7 @@ class ParameterDefinitionEventIntegrationTest {
         int previousEvents = outboxRows(key, CONFIGURATION_CHANGED).size();
 
         // WHEN an ADMIN changes its value
-        mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+        mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
                         .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                         .content("{\"value\": " + (previousEvents + 7) + ", \"reason\": \"Cross-testing S3-04\"}"))
                 .andExpect(status().isOk());
@@ -489,7 +490,7 @@ class ParameterDefinitionEventIntegrationTest {
         // WHEN Courses reads the default and validates an override
         ResultActions defaults = mockMvc.perform(asService(get(BASE_URL + "/course-defaults/" + key),
                 "MS,backoffice.parameters.read"));
-        ResultActions validation = mockMvc.perform(asService(post(BASE_URL + "/" + key + "/validate"),
+        ResultActions validation = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/" + key + "/validate"),
                 "MS,backoffice.parameters.read").content("{\"value\": 600}"));
 
         // THEN both see the new definition with its rules and version 1
@@ -518,7 +519,7 @@ class ParameterDefinitionEventIntegrationTest {
         // WHEN Courses asks for it
         ResultActions single = mockMvc.perform(asService(get(BASE_URL + "/course-defaults/" + key),
                 "MS,backoffice.parameters.read"));
-        ResultActions validation = mockMvc.perform(asService(post(BASE_URL + "/" + key + "/validate"),
+        ResultActions validation = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/" + key + "/validate"),
                 "MS,backoffice.parameters.read").content("{\"value\": 10}"));
         MvcResult all = mockMvc.perform(asService(get(BASE_URL + "/course-defaults"),
                 "MS,backoffice.parameters.read")).andExpect(status().isOk()).andReturn();
@@ -664,5 +665,18 @@ class ParameterDefinitionEventIntegrationTest {
                 .header("X-Principal-Type", "service")
                 .header("X-Service-Id", "courses-service")
                 .header("X-Service-Scopes", scopes);
+    }
+
+    /** Validation of an override is an organization operation: the Gateway forwards the organization of the caller. */
+    private static MockHttpServletRequestBuilder asServiceOfOrganization(MockHttpServletRequestBuilder builder,
+                                                                         String scopes) {
+        return asService(builder, scopes)
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
+    }
+
+    /** Changing a value is an organization operation: the Gateway forwards the organization of the caller. */
+    private static MockHttpServletRequestBuilder asAdminOfOrganization(MockHttpServletRequestBuilder builder) {
+        return asAdmin(builder)
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString());
     }
 }

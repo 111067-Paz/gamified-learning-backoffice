@@ -64,6 +64,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -360,7 +361,9 @@ class ReportRunRlsIntegrationTest {
         assertEquals(missing.getStatusCode(), foreign.getStatusCode());
         assertEquals("Report template %d was not found".formatted(foreignId), foreign.getReason());
         assertEquals("Report template %d was not found".formatted(missingId), missing.getReason());
-        verify(tenantContext, never()).apply(any());
+        // Only the lookup applies the organization scope the policy of report_template needs;
+        // no course scope is applied because the run stops before the report is resolved.
+        verify(tenantContext, never()).apply(argThat(scope -> !scope.isAllCourses()));
     }
 
     @Test
