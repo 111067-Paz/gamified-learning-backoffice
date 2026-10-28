@@ -141,7 +141,7 @@ tienen default en el código.
 | `REPORTING_PROJECTION_T02_ROSTER_ENABLED` | `false` | Padrón de T02 en vez de derivarlo de T03 |
 | `REPORTING_PROJECTION_FIXED_DELAY_MS` | `60000` | Frecuencia de proyección |
 | `REPORTING_RISK_REFRESH_MS` | `3600000` | Refresco periódico de riesgo |
-| `PARAMETERS_CATALOG_CONSUMER_ENABLED` | `false` | Consumidor de `PARAMETER_CATALOG_DECLARED`; habilitar explícitamente desde el entorno cuando los topics estén provisionados |
+| `PARAMETERS_CATALOG_CONSUMER_ENABLED` | `false` (aplicación); `true` en `.tpi/platform/docker-compose.yml` | Consumidor de `PARAMETER_CATALOG_DECLARED`; con la plataforma los topics ya están provisionados, fuera de ella habilitar explícitamente desde el entorno |
 | `PARAMETERS_CATALOG_TOPICS` | Lista de topics de dominio | Topics en los que se reciben declaraciones de catálogo; se puede acotar por entorno |
 
 ### Acceso a reportes e integraciones
@@ -209,7 +209,7 @@ Es la forma "real" de correr el micro dentro de la red de la plataforma:
 | Eureka | `EUREKA_INSTANCE_PREFER_IP_ADDRESS=false` para registrarse por hostname |
 | Base | `<segmento>-db` en la red interna; `DB_PASSWORD` por entorno |
 | Secretos | `/run/secrets/app.env` (Vault Agent, `--vault` solo en modo `mesh`) |
-| Catálogo de parámetros | Activar `PARAMETERS_CATALOG_CONSUMER_ENABLED=true` en el `.env` del servicio solo después de confirmar que los topics requeridos están provisionados por T11 |
+| Catálogo de parámetros | En `.tpi/platform` el consumidor viene activo; fuera de ahí, activar `PARAMETERS_CATALOG_CONSUMER_ENABLED=true` solo después de confirmar que los topics requeridos están provisionados por T11. Verificar que exista el grupo `tema-12-backoffice-catalog-group` |
 | Shutdown | `stop_grace_period: 40s` |
 
 `up.sh local|mesh [--vault]`:

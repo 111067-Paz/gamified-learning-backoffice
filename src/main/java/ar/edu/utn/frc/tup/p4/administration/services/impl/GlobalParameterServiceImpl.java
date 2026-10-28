@@ -13,10 +13,11 @@ import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
-import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
@@ -55,12 +56,30 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
             Set.of(INSTITUTIONAL_DOMAINS_PARAMETER);
 
     /**
+     * Status for deprecated / soft-deleted parameters.
+     */
+    private static final String STATUS_DEPRECATED = "DEPRECATED";
+
+    /**
+     * Role of the actor performing parameter updates/deletions.
+     */
+    private static final String ACTOR_ROLE_ADMIN = "ADMIN";
+
+    /**
+     * Target entity name for audit events.
+     */
+    private static final String AUDIT_TARGET_GLOBAL_PARAMETER = "GlobalParameter";
+
+    /**
      * Global parameter repository.
      */
     private final GlobalParameterRepository globalParameterRepository;
 
     /** Organization-specific parameter values. */
     private final OrganizationParameterRepository organizationParameterRepository;
+
+    /** Global parameter history repository (logical deletion). */
+    private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
 
     /** Organization-specific parameter history. */
     private final OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
@@ -175,8 +194,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .orElseThrow(() -> new ParameterNotFoundException(key));
 
         // Whole decimals (1000.0) are written as integers before the checks.
-        String valueType = parameterDefinitionRepository.findById(key)
-                .map(definition -> definition.getValueType()).orElse(null);
+        Optional<ParameterDefinition> definitionOpt = parameterDefinitionRepository.findById(key);
+        String valueType = definitionOpt.map(ParameterDefinition::getValueType).orElse(null);
         Object newValue = ParameterValueRules.normalize(key, valueType, request.getValue());
         parameterValidationService.validateOrThrow(key, newValue);
 
@@ -197,6 +216,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 : updateOverride(override, newValue, version, actorId, updatedAt);
         savedOverride = organizationParameterRepository.saveAndFlush(savedOverride);
 
+        syncDefinitionMetadata(parameter, definitionOpt, request);
+
         OrganizationParameterHistory history = OrganizationParameterHistory.builder()
                 .organizationId(organizationId)
                 .paramKey(savedOverride.getParamKey())
@@ -211,13 +232,51 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         // Outbox and cross-team audit in the same transaction
         GlobalParameter eventParameter = eventParameter(parameter, savedOverride);
         parameterChangeRecorder.record(eventParameter, previousValue, organizationId);
-        publishAuditEvent(eventParameter, previousValue, actorId, organizationId);
+        publishAuditEvent(AuditActions.PARAMETER_CHANGED, eventParameter, previousValue, actorId, organizationId);
 
         ParameterResponseDto response = enrich(toResponse(parameter, savedOverride));
         if (idempotencyKey != null) {
             idempotencyKeyGuard.remember(idempotencyKey, key, response, organizationId);
         }
         return response;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional
+    public ParameterResponseDto deleteByKey(String key, String actorId) {
+        UUID organizationId = OrganizationContext.requireOrganizationId();
+        GlobalParameter parameter = globalParameterRepository.findByParamKey(key)
+                .orElseThrow(() -> new ParameterNotFoundException(key));
+
+        Object previousValue = parameter.getValue();
+        parameter.setStatus(STATUS_DEPRECATED);
+        parameter.setUpdatedBy(actorId);
+        parameter.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+
+        parameterDefinitionRepository.findById(key).ifPresent(definition -> {
+            definition.setStatus(STATUS_DEPRECATED);
+            parameterDefinitionRepository.save(definition);
+        });
+
+        GlobalParameter saved = globalParameterRepository.saveAndFlush(parameter);
+
+        GlobalParameterHistory history = GlobalParameterHistory.builder()
+                .paramKey(saved.getParamKey())
+                .value(saved.getValue())
+                .version(saved.getVersion())
+                .reason("DEPRECATED")
+                .updatedBy(actorId)
+                .updatedAt(saved.getUpdatedAt())
+                .build();
+        globalParameterHistoryRepository.save(history);
+
+        parameterChangeRecorder.record(saved, previousValue, organizationId);
+        publishAuditEvent(AuditActions.PARAMETER_DELETED, saved, previousValue, actorId, organizationId);
+
+        return enrich(parameterMapper.toDto(saved));
     }
 
     private ParameterResponseDto enrich(ParameterResponseDto response) {
@@ -251,26 +310,51 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         return response;
     }
 
+    /** Keeps the catalog name and description in step with the edit (shared metadata, not the value). */
+    private void syncDefinitionMetadata(GlobalParameter parameter, Optional<ParameterDefinition> definitionOpt,
+                                        UpdateParameterRequestDto request) {
+        boolean hasName = request.getName() != null && !request.getName().isBlank();
+        if (hasName) {
+            parameter.setName(request.getName().trim());
+        }
+        if (request.getDescription() != null) {
+            parameter.setDescription(request.getDescription().trim());
+        }
+        if (definitionOpt.isPresent()) {
+            ParameterDefinition definition = definitionOpt.get();
+            if (hasName) {
+                definition.setName(request.getName().trim());
+            }
+            if (request.getDescription() != null) {
+                definition.setDescription(request.getDescription().trim());
+            }
+            parameterDefinitionRepository.save(definition);
+        }
+    }
+
     private static String capabilityKey(String owner, String paramKey) {
         return owner + "|" + paramKey;
     }
 
     /**
-     * Publishes the parameter change to the transactional audit outbox.
+     * Publishes the parameter change or deletion to the transactional audit outbox.
+     * @param action audit action
      * @param saved persisted parameter entity
-     * @param previousValue value before the update
+     * @param previousValue value before the change
      * @param actorId actor identifier
      * @param organizationId owning organization
      */
-    private void publishAuditEvent(GlobalParameter saved, Object previousValue, String actorId, UUID organizationId) {
+    private void publishAuditEvent(String action, GlobalParameter saved, Object previousValue, String actorId,
+                                   UUID organizationId) {
         AdministrativeAuditEventDto auditPayload = AdministrativeAuditEventDto.builder()
-                .action(AuditActions.PARAMETER_CHANGED)
-                .target("OrganizationParameter")
+                .action(action)
+                .target(AuditActions.PARAMETER_DELETED.equals(action)
+                        ? AUDIT_TARGET_GLOBAL_PARAMETER : "OrganizationParameter")
                 .targetKey(saved.getParamKey())
                 .oldValue(previousValue == null ? null : toSnapshot(previousValue))
                 .newValue(toSnapshot(saved.getValue()))
                 .actorId(actorId)
-                .actorRole("ADMIN")
+                .actorRole(ACTOR_ROLE_ADMIN)
                 .build();
 
         administrativeAuditPublisher.publish(auditPayload, organizationId);

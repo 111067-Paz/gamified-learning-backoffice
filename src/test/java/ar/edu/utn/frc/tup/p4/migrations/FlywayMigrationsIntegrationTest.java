@@ -73,6 +73,30 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
+    @DisplayName("V56 preserves removed alerts and frees their active unique slot")
+    void migrate_v56_addsDeletionTimestampAndLiveAlertIndex() throws SQLException {
+        // GIVEN
+        final String columnSql = "SELECT data_type, is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'reporting' AND table_name = 'alert' AND column_name = 'deleted_at'";
+        final String indexSql = "SELECT indexdef FROM pg_indexes WHERE schemaname = 'reporting' "
+                + "AND indexname = 'ux_alert_active_per_threshold'";
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet result = statement.executeQuery(columnSql)) {
+                assertTrue(result.next());
+                assertEquals("timestamp with time zone", result.getString("data_type"));
+                assertEquals("YES", result.getString("is_nullable"));
+            }
+            try (ResultSet result = statement.executeQuery(indexSql)) {
+                assertTrue(result.next());
+                assertTrue(result.getString("indexdef").contains("deleted_at IS NULL"));
+                assertTrue(result.getString("indexdef").contains("ACTIVE"));
+            }
+        }
+    }
+
+    @Test
     @DisplayName("V52 lets Market (T09) declare its catalog with either of its two producer names")
     void migrate_v52_acceptsBothProducerNamesOfMarket() throws SQLException {
         // GIVEN

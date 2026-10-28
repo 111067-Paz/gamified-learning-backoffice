@@ -49,6 +49,15 @@ public interface GlobalParameterService {
                                 String actorId);
 
     /**
+     * Logically deletes (deprecates) a parameter.
+     *
+     * @param key parameter identifier, e.g. "PAR-01"
+     * @param actorId user who requests the deletion (X-User-Id)
+     * @return the deprecated parameter response DTO
+     */
+    ParameterResponseDto deleteByKey(String key, String actorId);
+
+    /**
      * Returns the historical version log for a given parameter key.
      *
      * @param key parameter identifier, e.g. "PAR-13"

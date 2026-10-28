@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepo
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
+import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
@@ -964,5 +965,116 @@ class GlobalParameterServiceImplTest {
         assertEquals(Map.of("value", 3), auditCaptor.getValue().getOldValue());
         assertNotNull(auditCaptor.getValue().getNewValue());
         assertTrue(auditCaptor.getValue().getNewValue().isEmpty());
+    }
+
+    @Test
+    @DisplayName("update with name and description syncs entity and parameter definition")
+    void update_withNameAndDescription_syncsEntityAndDefinition() {
+        // GIVEN
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key)
+                .name("Old name")
+                .description("Old description")
+                .value(3)
+                .version(1)
+                .build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key)
+                .name("Old name")
+                .description("Old description")
+                .valueType("INTEGER")
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .name("New name")
+                .description("New description")
+                .value(5)
+                .reason("Updating metadata")
+                .build();
+
+        when(idempotencyKeyGuard.findCached("idem-meta")).thenReturn(Optional.empty());
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        ParameterResponseDto response = globalParameterService.update(key, request, "idem-meta", "admin-1");
+
+        // THEN
+        assertNotNull(response);
+        assertEquals("New name", param.getName());
+        assertEquals("New description", param.getDescription());
+        assertEquals("New name", definition.getName());
+        assertEquals("New description", definition.getDescription());
+        verify(parameterDefinitionRepository).save(definition);
+    }
+
+    @Test
+    @DisplayName("deleteByKey marks parameter and definition as DEPRECATED and audits event")
+    void deleteByKey_existingKey_marksDeprecatedAndPublishesAudit() {
+        // GIVEN
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key)
+                .name("Test param")
+                .status("CONFIRMED")
+                .value(3)
+                .version(1)
+                .build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key)
+                .status("ACTIVE")
+                .build();
+
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        ParameterResponseDto response = globalParameterService.deleteByKey(key, "admin-1");
+
+        // THEN
+        assertNotNull(response);
+        assertEquals("DEPRECATED", param.getStatus());
+        assertEquals("DEPRECATED", definition.getStatus());
+        assertEquals("admin-1", param.getUpdatedBy());
+        verify(parameterDefinitionRepository).save(definition);
+        verify(parameterChangeRecorder).record(eq(param), eq(3));
+
+        ArgumentCaptor<GlobalParameterHistory> historyCaptor =
+                ArgumentCaptor.forClass(GlobalParameterHistory.class);
+        verify(globalParameterHistoryRepository).save(historyCaptor.capture());
+        GlobalParameterHistory recordedHistory = historyCaptor.getValue();
+        assertEquals(key, recordedHistory.getParamKey());
+        assertEquals(3, recordedHistory.getValue());
+        assertEquals("DEPRECATED", recordedHistory.getReason());
+        assertEquals("admin-1", recordedHistory.getUpdatedBy());
+
+        ArgumentCaptor<AdministrativeAuditEventDto> auditCaptor =
+                ArgumentCaptor.forClass(AdministrativeAuditEventDto.class);
+        verify(administrativeAuditPublisher).publish(auditCaptor.capture());
+        assertEquals(AuditActions.PARAMETER_DELETED, auditCaptor.getValue().getAction());
+        assertEquals("GlobalParameter", auditCaptor.getValue().getTarget());
+        assertEquals(key, auditCaptor.getValue().getTargetKey());
+        assertEquals(Map.of("value", 3), auditCaptor.getValue().getOldValue());
+    }
+
+    @Test
+    @DisplayName("deleteByKey throws ParameterNotFoundException when parameter does not exist")
+    void deleteByKey_nonExistingKey_throwsParameterNotFoundException() {
+        // GIVEN
+        String key = "PAR-99";
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.empty());
+
+        // WHEN / THEN
+        ParameterNotFoundException ex = assertThrows(
+                ParameterNotFoundException.class,
+                () -> globalParameterService.deleteByKey(key, "admin-1")
+        );
+        assertEquals("Parameter not found with key: PAR-99", ex.getMessage());
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(administrativeAuditPublisher);
     }
 }

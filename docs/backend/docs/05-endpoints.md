@@ -50,7 +50,7 @@ Rutas anónimas: `/ping`, `/api/backoffice/public/**`, `/actuator/health*`,
 | Exportaciones | `/reports/exports` | 3 | `ADMIN_OR_PROFESSOR` |
 | Panel y KPIs | `/reports/courses/{courseId}/teacher`, `/reports/courses/{courseId}/kpis`, `/reports/platform` | 3 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 | Exportación de KPIs | `/reports/courses/{courseId}/kpis/export`, `/reports/platform/kpis/export` | 2 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
-| Alertas | `/reports/alerts`, `/reports/alerts/manual`, `/reports/alert-thresholds` | 15 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
+| Alertas | `/reports/alerts`, `/reports/alerts/manual`, `/reports/alert-thresholds` | 16 | `ADMIN_OR_PROFESSOR` / `ADMIN` |
 
 ## Parámetros
 
@@ -232,6 +232,7 @@ Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDE
 | POST | `/reports/alerts/evaluate` | `ADMIN` | — | `List<AlertResponseDto>` | 200 |
 | POST | `/reports/alerts/{id}/resolve` | `ADMIN` | — | `AlertResponseDto` | 200 |
 | POST | `/reports/alerts/{id}/notify` | `ADMIN_OR_PROFESSOR` | `AlertNotificationRequestDto` (`student_ids[]`, `reason` ≤ 450) | `AlertResponseDto` | 200 |
+| DELETE | `/reports/alerts/{id}` | `ADMIN` | UUID `id`; no body | No body; `ErrorApi` on failure | 204 / 400 / 401 / 403 / 404 |
 | POST | `/reports/alerts/manual` | `ADMIN_OR_PROFESSOR` | `ManualAlertRequestDto` + `Idempotency-Key` | `ManualAlertResponseDto` | 201 (200 si replay) |
 | GET | `/reports/alerts/manual` | `ADMIN_OR_PROFESSOR` | `courseId` | `List<ManualAlertResponseDto>` | 200 |
 | POST | `/reports/alert-thresholds` | `ADMIN` | `AlertThresholdRequestDto` | `AlertThresholdResponseDto` | 201 |
@@ -246,6 +247,20 @@ debe indicar un curso propio y nunca obtiene alcance global. Ambas rutas respond
 bajo `/api/reports/alerts`. No registrar dos métodos para el mismo GET/path: la autorización
 de método no distingue mappings y Spring no puede iniciar el contexto. Si un consumidor de
 la consulta docente usaba `/page`, debe migrar a `/paged`; las listas sin paginar no cambian.
+
+**Monitoring alert deletion:** `DELETE /api/backoffice/reports/alerts/{id}` also accepts
+the legacy `/api/reports/alerts/{id}` prefix. It atomically sets `reporting.alert.deleted_at`,
+preserving the row, lifecycle, threshold and notification metadata. Removed alerts are excluded
+from operational lists, pages, counts, projections and evaluator lookups. Missing or already
+removed alerts return 404 with `BACKOFFICE_ALERT_NOT_FOUND` and `alert_id`; invalid UUIDs return
+400. A resolved alert that still exists can also be removed.
+
+V56 limits the unique active-alert slot to non-deleted records. A continuing breach may create
+another alert with a new ID; deletion neither disables the threshold nor retracts notices.
+Dynamic updates protect the deletion marker from a stale evaluator write. Deploy this backend
+and migration before the frontend action. The index rebuild takes a lock according to history
+size; rolling back to code without the entity restriction makes stored removed rows visible again.
+The command is isolated in `AlertDeletionController` / `AlertDeletionService`.
 
 **`AlertThresholdRequestDto`**: `indicator`, `course_id` (null = global), `min_value`, `max_value`,
 `enabled`, `duration_minutes`.
