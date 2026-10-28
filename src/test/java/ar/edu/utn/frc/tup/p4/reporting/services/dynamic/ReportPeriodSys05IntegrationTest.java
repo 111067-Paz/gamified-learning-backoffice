@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import org.junit.jupiter.api.AfterEach;
@@ -49,7 +50,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportPeriodSys05IntegrationTest {
 
     private static final String RUN_PATH = "/api/backoffice/reports/run";
-    private static final String ADMIN = "usr-admin-s3-22";
+    private static final String ADMIN = "6398e31d-a22d-5d66-8a10-6380b5fd5dcb";
 
     private static final String SYS_05 = "SYS-05";
     private static final String SYS_05_SEED = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
@@ -213,6 +214,7 @@ class ReportPeriodSys05IntegrationTest {
         return post(RUN_PATH).contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", roles);
     }
 }

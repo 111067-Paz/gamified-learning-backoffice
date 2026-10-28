@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.overview;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -179,7 +180,8 @@ class PlatformOverviewIntegrationTest {
                                                         final String role) {
         return builder
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-ovw-1")
+                .header("X-User-Id", "8b663d72-cdc7-5e9e-b402-5bac56bcc24a")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", role);
     }
 

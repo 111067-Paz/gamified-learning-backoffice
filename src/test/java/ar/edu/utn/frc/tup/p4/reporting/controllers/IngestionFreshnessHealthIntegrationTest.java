@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -276,6 +277,7 @@ class IngestionFreshnessHealthIntegrationTest {
         return request
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", ADMIN_ID)
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", role);
     }
 
@@ -301,10 +303,10 @@ class IngestionFreshnessHealthIntegrationTest {
     private void insertEvents(String sourceTeam, int count, int minutesAgo) {
         for (int index = 0; index < count; index++) {
             jdbcTemplate.update("INSERT INTO reporting.ingested_event (event_id, source_team, topic, event_type,"
-                            + " producer, occurred_at, received_at, payload)"
-                            + " VALUES (?, ?, ?, 'TEST_EVENT', 'it', now(), ?, '{}'::jsonb)",
+                            + " producer, occurred_at, received_at, payload, organization_id)"
+                            + " VALUES (?, ?, ?, 'TEST_EVENT', 'it', now(), ?, '{}'::jsonb, ?)",
                     sourceTeam + "-" + minutesAgo + "-" + index, sourceTeam, "tests." + sourceTeam,
-                    minutesAgo(minutesAgo));
+                    minutesAgo(minutesAgo), OrganizationContext.TUP_ORGANIZATION_ID);
         }
     }
 }

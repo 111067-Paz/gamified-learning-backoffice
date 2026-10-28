@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
@@ -166,7 +167,8 @@ class AlertHistoryIntegrationTest {
     @ValueSource(strings = {"/page", "/manual/page", "/summary"})
     void history_nonAdmin_returnsForbidden(final String path) throws Exception {
         // GIVEN / WHEN / THEN
-        mvc.perform(get(URL + path).header("X-User-Id", "professor")
+        mvc.perform(get(URL + path).header("X-User-Id", "bf71fb39-c884-5276-ae96-b04038e2c1e4")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "PROFESSOR").header("X-Principal-Type", "user"))
                 .andExpect(status().isForbidden());
     }
@@ -175,7 +177,8 @@ class AlertHistoryIntegrationTest {
     @ValueSource(strings = {"/api/backoffice/reports/alerts", "/api/reports/alerts"})
     void historyPage_bothPrefixes_appliesHistoryFilters(final String prefix) throws Exception {
         // GIVEN / WHEN / THEN
-        mvc.perform(get(prefix + "/page?platform=true").header("X-User-Id", "admin")
+        mvc.perform(get(prefix + "/page?platform=true").header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.total_elements").value(1));
     }
@@ -194,7 +197,8 @@ class AlertHistoryIntegrationTest {
                 UUID.randomUUID(), threshold);
 
         // WHEN / THEN
-        mvc.perform(get(prefix + "/paged?courseId=scoped-course&size=6").header("X-User-Id", "admin")
+        mvc.perform(get(prefix + "/paged?courseId=scoped-course&size=6").header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content", hasSize(1)))
                 .andExpect(jsonPath("$.total_elements").value(1))
@@ -205,7 +209,8 @@ class AlertHistoryIntegrationTest {
     @ValueSource(strings = {"/api/backoffice/reports/alerts", "/api/reports/alerts"})
     void scopedPage_professorWithoutCourse_cannotReadPlatform(final String prefix) throws Exception {
         // GIVEN / WHEN / THEN
-        mvc.perform(get(prefix + "/paged").header("X-User-Id", "professor")
+        mvc.perform(get(prefix + "/paged").header("X-User-Id", "bf71fb39-c884-5276-ae96-b04038e2c1e4")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "PROFESSOR").header("X-Principal-Type", "user"))
                 .andExpect(status().isForbidden());
     }
@@ -219,7 +224,8 @@ class AlertHistoryIntegrationTest {
     }
 
     private MockHttpServletRequestBuilder admin(final String path) {
-        return get(URL + path).header("X-User-Id", "admin")
+        return get(URL + path).header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user");
     }
 
@@ -230,7 +236,8 @@ class AlertHistoryIntegrationTest {
         final UUID id = jdbc.queryForObject("SELECT id FROM reporting.alert WHERE course_id IS NULL", UUID.class);
         final UUID threshold = jdbc.queryForObject("SELECT threshold_id FROM reporting.alert WHERE id = ?", UUID.class, id);
         // WHEN
-        mvc.perform(delete(prefix + "/" + id).header("X-User-Id", "admin")
+        mvc.perform(delete(prefix + "/" + id).header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isNoContent());
         // THEN
@@ -246,13 +253,16 @@ class AlertHistoryIntegrationTest {
         mvc.perform(admin("?status=ACTIVE")).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(7)));
         mvc.perform(admin("/paged?status=ACTIVE")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.total_elements").value(7));
-        mvc.perform(post(URL + "/" + id + "/resolve").header("X-User-Id", "admin")
+        mvc.perform(post(URL + "/" + id + "/resolve").header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isNotFound());
-        mvc.perform(post(URL + "/" + id + "/notify").header("X-User-Id", "admin")
+        mvc.perform(post(URL + "/" + id + "/notify").header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isNotFound());
-        mvc.perform(delete(URL + "/" + id).header("X-User-Id", "admin")
+        mvc.perform(delete(URL + "/" + id).header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isNotFound());
         // Removed active rows no longer occupy the unique slot, including global alerts.
@@ -275,7 +285,8 @@ class AlertHistoryIntegrationTest {
     @Test
     void deleteAlert_missing_returnsNotFound() throws Exception {
         // GIVEN / WHEN / THEN
-        mvc.perform(delete(URL + "/" + UUID.randomUUID()).header("X-User-Id", "admin")
+        mvc.perform(delete(URL + "/" + UUID.randomUUID()).header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("BACKOFFICE_ALERT_NOT_FOUND"));
@@ -285,7 +296,8 @@ class AlertHistoryIntegrationTest {
     @ValueSource(strings = {"/api/backoffice/reports/alerts", "/api/reports/alerts"})
     void deleteAlert_invalidUuid_returnsBadRequest(final String prefix) throws Exception {
         // GIVEN / WHEN / THEN
-        mvc.perform(delete(prefix + "/not-a-uuid").header("X-User-Id", "admin")
+        mvc.perform(delete(prefix + "/not-a-uuid").header("X-User-Id", "10dc1588-56c6-5905-9cc9-66d0f50e3312")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN").header("X-Principal-Type", "user"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
@@ -296,6 +308,7 @@ class AlertHistoryIntegrationTest {
     void deleteAlert_nonAdmin_returnsForbidden(final String role) throws Exception {
         // GIVEN / WHEN / THEN
         mvc.perform(delete(URL + "/" + UUID.randomUUID()).header("X-User-Id", "other")
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", role).header("X-Principal-Type", "user"))
                 .andExpect(status().isForbidden());
     }

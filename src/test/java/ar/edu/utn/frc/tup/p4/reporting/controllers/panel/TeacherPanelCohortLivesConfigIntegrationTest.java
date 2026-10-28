@@ -182,7 +182,7 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
     @DisplayName("A PROFESSOR who belongs to the cohort gets the cohort lives through the RLS transaction, like any other role")
     void getTeacherPanel_professorOfTheCohort_returnsCohortLivesUnderRls() throws Exception {
         // GIVEN the professor is a member and T02 answers a valid PAR-12
-        when(teacherMembershipPort.isMember(COHORT, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COHORT, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(true);
         stubCohortConfiguration("{\"parameters\":{\"PAR-12\":{\"mode\":\"OVERRIDDEN\","
                 + "\"value\":{\"initial_lives\":4,\"max_lives\":6}}}}");
 
@@ -304,7 +304,7 @@ class TeacherPanelCohortLivesConfigIntegrationTest {
     @DisplayName("A PROFESSOR outside the cohort gets 403 and T02 is never asked, not even for a token")
     void getTeacherPanel_professorNotInTheCohort_returns403WithoutCallingT02() throws Exception {
         // GIVEN the membership port answering false (fail-closed)
-        when(teacherMembershipPort.isMember(COHORT, PROFESSOR)).thenReturn(false);
+        when(teacherMembershipPort.isMember(COHORT, PROFESSOR, OrganizationContext.TUP_ORGANIZATION_ID.toString())).thenReturn(false);
 
         // WHEN / THEN
         mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COHORT))

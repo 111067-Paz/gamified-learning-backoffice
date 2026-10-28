@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -58,7 +59,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportExportAuditFiltersIntegrationTest {
 
     private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
-    private static final String ADMIN = "usr-admin-11866";
+    private static final String ADMIN = "e5daed7a-1154-54e0-a26e-43b5a5bd94c6";
     private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
     private static final String AUDIT_HEADER = "Clave,Versión,Valor,Motivo,Modificado por,Fecha";
 
@@ -257,6 +258,7 @@ class ReportExportAuditFiltersIntegrationTest {
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {
         return request.header("X-Principal-Type", "user")
                 .header("X-User-Id", ADMIN)
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN");
     }
 

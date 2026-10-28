@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
@@ -64,7 +65,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportExportCsvIntegrationTest {
 
     private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
-    private static final String ADMIN = "usr-admin-s3-23";
+    private static final String ADMIN = "da6f628f-8c33-5995-8464-1ab69615cbef";
     private static final String ADMIN_ROLES = "ADMIN";
     private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
 
@@ -346,6 +347,7 @@ class ReportExportCsvIntegrationTest {
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {
         return request.header("X-Principal-Type", "user")
                 .header("X-User-Id", ADMIN)
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", ADMIN_ROLES);
     }
 

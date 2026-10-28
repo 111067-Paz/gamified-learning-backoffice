@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
@@ -83,6 +84,9 @@ class StudentLivesConsumerIntegrationTest {
     @BeforeEach
     void clean() {
         jdbcTemplate.update("DELETE FROM reporting.student_lives_balance");
+        // The consumer resolves the organization of an event from the course it names.
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING", COURSE, OrganizationContext.TUP_ORGANIZATION_ID);
     }
 
     private void publish(String studentId, String eventId, String eventType, String timestamp, String payload) {

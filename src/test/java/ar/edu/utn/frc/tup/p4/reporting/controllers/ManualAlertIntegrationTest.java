@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ManualAlertRecipients;
@@ -74,8 +75,8 @@ class ManualAlertIntegrationTest {
 
     private static final String COURSE = "CURS-MANUAL-1";
     private static final String OTHER_COURSE = "CURS-MANUAL-2";
-    private static final String ADMIN_ID = "usr-admin-manual";
-    private static final String PROFESSOR_ID = "usr-prof-manual";
+    private static final String ADMIN_ID = "af15c884-3aba-55ec-ac16-27755aa11aae";
+    private static final String PROFESSOR_ID = "2dee52ed-8b71-5a43-be09-bdbdf8f209f9";
     private static final String URL = "/api/backoffice/reports/alerts/manual";
     private static final String NOTICE_EVENT = "MANUAL_STUDENT_NOTICE_REQUESTED";
     private static final String APP_ROLE = "manual_alert_app_it";
@@ -133,8 +134,8 @@ class ManualAlertIntegrationTest {
         enroll(COURSE, STUDENT_B);
         enroll(OTHER_COURSE, STUDENT_OUTSIDE);
 
-        when(teacherMembershipPort.isMember(anyString(), anyString())).thenReturn(false);
-        when(teacherMembershipPort.isMember(eq(COURSE), eq(PROFESSOR_ID))).thenReturn(true);
+        when(teacherMembershipPort.isMember(anyString(), anyString(), anyString())).thenReturn(false);
+        when(teacherMembershipPort.isMember(eq(COURSE), eq(PROFESSOR_ID), anyString())).thenReturn(true);
     }
 
     @AfterEach
@@ -255,7 +256,7 @@ class ManualAlertIntegrationTest {
     @DisplayName("A PROFESSOR reusing a key in another course they teach: 409, the first alert is not revealed")
     void createManualAlert_professorReusesKeyInAnotherCourse_returns409() throws Exception {
         // GIVEN the professor teaches both courses and already used the key in the first one
-        when(teacherMembershipPort.isMember(eq(OTHER_COURSE), eq(PROFESSOR_ID))).thenReturn(true);
+        when(teacherMembershipPort.isMember(eq(OTHER_COURSE), eq(PROFESSOR_ID), anyString())).thenReturn(true);
         mockMvc.perform(asUser(post(URL), "PROFESSOR", PROFESSOR_ID).header("Idempotency-Key", "key-two-courses")
                 .content(body(COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
 
@@ -568,6 +569,7 @@ class ManualAlertIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
+                .header(OrganizationContext.ORGANIZATION_HEADER, OrganizationContext.TUP_ORGANIZATION_ID.toString())
                 .header("X-User-Roles", role);
     }
 
