@@ -21,6 +21,9 @@ public final class OrganizationContext {
     /** Query parameter with which a service credential asserts its organization. */
     public static final String ORGANIZATION_QUERY_PARAM = "organization_id";
 
+    /** Number of {@code organization_id} values a service may send. */
+    private static final int MAX_ORGANIZATION_VALUES = 1;
+
     /** Principal type header value of a service credential. */
     private static final String SERVICE_PRINCIPAL_TYPE = "service";
 
@@ -84,7 +87,7 @@ public final class OrganizationContext {
         if (values == null || values.length == 0) {
             return Optional.empty();
         }
-        if (values.length > 1) {
+        if (values.length > MAX_ORGANIZATION_VALUES) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
         }
         return StringUtils.hasText(values[0]) ? Optional.of(parseOrganizationId(values[0])) : Optional.empty();
