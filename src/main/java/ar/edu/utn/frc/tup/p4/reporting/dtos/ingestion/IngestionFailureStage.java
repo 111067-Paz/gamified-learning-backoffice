@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion;
 
 /**
- * Step of the ingestion where a record failed (ingestion monitor, V57).
+ * Step of the ingestion where a record failed (ingestion monitor, V155).
  */
 public enum IngestionFailureStage {
 

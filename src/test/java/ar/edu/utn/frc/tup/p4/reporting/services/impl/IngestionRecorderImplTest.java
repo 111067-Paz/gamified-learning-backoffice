@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureStage;
@@ -208,8 +209,8 @@ class IngestionRecorderImplTest {
         IngestedEvent event = recordProcessedAndCaptureEvent(envelope(TIMESTAMP, "tema-03-desafios", payload()));
 
         // THEN
-        verify(ingestionFailureRepository).markRecovered(TEAM, EVENT_ID.toString(), event.getReceivedAt(),
-                IngestionFailureStatus.RECOVERED);
+        verify(ingestionFailureRepository).markRecovered(TEAM, EVENT_ID.toString(), event.getOrganizationId(),
+                event.getReceivedAt(), IngestionFailureStatus.RECOVERED);
     }
 
     @Test
@@ -218,8 +219,8 @@ class IngestionRecorderImplTest {
         // GIVEN
         when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
         IngestionFailureReport report = new IngestionFailureReport(TEAM, "challenges-results-consumer", TOPIC, 2, 41L,
-                "user-7", EVENT_ID.toString(), "CHALLENGE_COMPLETED", "tema-03-desafios",
-                IngestionFailureReason.INVALID_PAYLOAD, "Cannot deserialize courseId", true, 1);
+                "user-7", EVENT_ID.toString(), "CHALLENGE_COMPLETED", "tema-03-desafios", TestOrganizations.ORGANIZATION_ID,
+                IngestionFailureReason.INVALID_PAYLOAD, "MismatchedInputException at course_id", true, 1);
 
         // WHEN
         ingestionRecorder.recordFailure(report);
@@ -239,7 +240,8 @@ class IngestionRecorderImplTest {
         assertEquals("challenges-results-consumer", failure.getConsumer());
         assertEquals(IngestionFailureReason.INVALID_PAYLOAD, failure.getReasonCode());
         assertEquals(IngestionFailureStage.PAYLOAD, failure.getStage());
-        assertEquals("Cannot deserialize courseId", failure.getDetail());
+        assertEquals("MismatchedInputException at course_id", failure.getDetail());
+        assertEquals(TestOrganizations.ORGANIZATION_ID, failure.getOrganizationId());
         assertTrue(failure.isDeadLettered());
         assertEquals(1, failure.getAttempts());
         assertEquals(IngestionFailureStatus.FAILED, failure.getStatus());
@@ -254,7 +256,7 @@ class IngestionRecorderImplTest {
         // GIVEN
         when(ingestionCounterRepository.existsById(TEAM)).thenReturn(false);
         IngestionFailureReport report = new IngestionFailureReport(TEAM, "challenges-results-consumer", TOPIC, 0, 7L,
-                null, null, null, null, IngestionFailureReason.PROCESSING_ERROR, "SQLException: down", false, 10);
+                null, null, null, null, null, IngestionFailureReason.PROCESSING_ERROR, "SQLException (SQLState 08006)", false, 10);
 
         // WHEN
         ingestionRecorder.recordFailure(report);
@@ -275,7 +277,7 @@ class IngestionRecorderImplTest {
         when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
         String longText = "x".repeat(800);
         IngestionFailureReport report = new IngestionFailureReport(TEAM, "consumer", TOPIC, 0, 0L, longText,
-                longText, longText, longText, IngestionFailureReason.MALFORMED_ENVELOPE, longText, true, 0);
+                longText, longText, longText, null, IngestionFailureReason.MALFORMED_ENVELOPE, longText, true, 0);
 
         // WHEN
         ingestionRecorder.recordFailure(report);

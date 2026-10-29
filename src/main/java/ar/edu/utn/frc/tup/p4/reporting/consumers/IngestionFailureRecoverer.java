@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureDiagnostics;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureReport;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -18,11 +21,12 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 // Also a RetryListener, to know how many deliveries a record had: a
 // non-retryable exception gives up on the first one.
 /**
- * Last step of the Kafka error handler (ingestion monitor, V57): a reporting
+ * Last step of the Kafka error handler (ingestion monitor, V155): a reporting
  * record whose retries ran out is skipped as before, but now it leaves a
  * PROCESSING_ERROR row in ingestion_failure instead of only a log line.
  */
@@ -33,6 +37,9 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
     /** Records whose attempts are kept at once; the oldest goes first. */
     static final int MAX_TRACKED_RECORDS = 1_000;
 
+    /** Envelope shape, to resolve the organization of the failed record. */
+    private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
+
     /** Which source a topic belongs to. */
     private final IngestionSourceCatalog catalog;
 
@@ -41,6 +48,9 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
 
     /** Reads the envelope fields of the failed record, when it has them. */
     private final ObjectMapper objectMapper;
+
+    /** Resolves the organization of the failed record, as its consumer did. */
+    private final KafkaOrganizationResolver organizationResolver;
 
     /** Group of the reporting ingestion consumers. */
     private final String ingestionGroupId;
@@ -62,13 +72,16 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
      * @param sourceCatalog which source a topic belongs to
      * @param recorder writes the failure row
      * @param mapper reads the envelope fields of the failed record
+     * @param resolver resolves the organization of the failed record
      * @param groupId value of {@code ingestion.consumer.group-id}
      */
     public IngestionFailureRecoverer(IngestionSourceCatalog sourceCatalog, IngestionRecorder recorder,
-            ObjectMapper mapper, @Value("${ingestion.consumer.group-id}") String groupId) {
+            ObjectMapper mapper, KafkaOrganizationResolver resolver,
+            @Value("${ingestion.consumer.group-id}") String groupId) {
         this.catalog = sourceCatalog;
         this.ingestionRecorder = recorder;
         this.objectMapper = mapper;
+        this.organizationResolver = resolver;
         this.ingestionGroupId = groupId;
     }
 
@@ -100,7 +113,8 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
         int deliveries = Optional.ofNullable(attempts.remove(keyOf(record))).orElse(1);
         Throwable cause = rootCause(exception);
         log.error("Skipped {} record partition={} offset={} after {} deliveries: {}",
-                record.topic(), record.partition(), record.offset(), deliveries, describe(cause));
+                record.topic(), record.partition(), record.offset(), deliveries,
+                IngestionFailureDiagnostics.describe(cause));
         if (!ingestionGroupId.equals(KafkaUtils.getConsumerGroupId())) {
             return;
         }
@@ -113,13 +127,13 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
         IngestionFailureReport report = new IngestionFailureReport(source.get().sourceTeam(),
                 source.get().consumer(), record.topic(), record.partition(), record.offset(),
                 record.key() == null ? null : record.key().toString(), text(envelope, "event_id"),
-                text(envelope, "event_type"), producer, IngestionFailureReason.PROCESSING_ERROR,
-                describe(cause), false, deliveries);
+                text(envelope, "event_type"), producer, organizationOf(record),
+                IngestionFailureReason.PROCESSING_ERROR, IngestionFailureDiagnostics.describe(cause), false, deliveries);
         try {
             ingestionRecorder.recordFailure(report);
         } catch (RuntimeException e) {
             log.error("Could not record the failure of {} partition={} offset={}: {}",
-                    record.topic(), record.partition(), record.offset(), describe(e));
+                    record.topic(), record.partition(), record.offset(), IngestionFailureDiagnostics.describe(e));
         }
     }
 
@@ -137,11 +151,18 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
         return cause;
     }
 
-    private static String describe(Throwable cause) {
-        String message = cause.getMessage();
-        return message == null || message.isBlank()
-                ? cause.getClass().getSimpleName()
-                : cause.getClass().getSimpleName() + ": " + message;
+    // Same resolution as the consumer: a record without a trusted, active
+    // organization (or that cannot be read again) is kept without one, so
+    // only the platform sees it.
+    private UUID organizationOf(ConsumerRecord<?, ?> record) {
+        if (!(record.value() instanceof String json)) {
+            return null;
+        }
+        try {
+            return organizationResolver.resolve(objectMapper.readValue(json, ENVELOPE_TYPE), record);
+        } catch (JsonProcessingException | RuntimeException e) {
+            return null;
+        }
     }
 
     private JsonNode envelopeOf(Object value) {

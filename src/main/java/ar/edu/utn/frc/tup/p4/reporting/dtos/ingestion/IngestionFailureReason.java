@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion;
 
 /**
- * Why a record could not be ingested (ingestion monitor, V57). Each reason
+ * Why a record could not be ingested (ingestion monitor, V155). Each reason
  * belongs to one {@link IngestionFailureStage}: the stored stage is always the
  * one of its reason, kept in its own column only to filter by it.
  */
@@ -15,6 +15,9 @@ public enum IngestionFailureReason {
 
     /** The envelope names no producer, so it cannot be attributed. */
     MISSING_PRODUCER(IngestionFailureStage.ENVELOPE),
+
+    /** The organization of the envelope, its header or its course does not match its trusted context. */
+    ORGANIZATION_MISMATCH(IngestionFailureStage.ENVELOPE),
 
     /** The payload does not have the shape its event type requires. */
     INVALID_PAYLOAD(IngestionFailureStage.PAYLOAD),

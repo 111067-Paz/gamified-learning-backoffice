@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Records the reporting consumers could not ingest (ingestion monitor, V57).
+ * Records the reporting consumers could not ingest (ingestion monitor, V155).
  */
 @Repository
 public interface IngestionFailureRepository
@@ -35,11 +35,15 @@ public interface IngestionFailureRepository
 
     // A fixed event recovers every open failure of its id: the producer may
     // have sent the broken one more than once. Open means no recovered_at:
-    // V57 keeps it null exactly while the status is FAILED.
+    // V155 keeps it null exactly while the status is FAILED. The same eventId
+    // of another organization is another event: only the failures of the
+    // event's organization are recovered, plus those without one (rejected
+    // before their organization was trusted), which no organization sees.
     /**
      * Marks the open failures of an event as recovered.
      * @param sourceTeam team that published the event
      * @param eventId eventId of the event just processed
+     * @param organizationId organization of the event just processed
      * @param recoveredAt instant the event was processed
      * @param recovered status to set, RECOVERED
      * @return failures recovered, 0 when the event never failed
@@ -50,20 +54,44 @@ public interface IngestionFailureRepository
                set f.status = :recovered, f.recoveredAt = :recoveredAt
              where f.sourceTeam = :sourceTeam
                and f.eventId = :eventId
+               and (f.organizationId = :organizationId or f.organizationId is null)
                and f.recoveredAt is null
             """)
     int markRecovered(@Param("sourceTeam") String sourceTeam, @Param("eventId") String eventId,
+            @Param("organizationId") UUID organizationId,
             @Param("recoveredAt") OffsetDateTime recoveredAt,
             @Param("recovered") IngestionFailureStatus recovered);
 
     /**
-     * Failures of an event, newest first: the trace of the event detail.
+     * Failures of an event in its organization, newest first: the trace an
+     * organization account sees in the event detail.
      *
      * @param sourceTeam team that published the event
      * @param eventId eventId of the event
+     * @param organizationId organization of the event
      * @return the failures, empty when the event never failed
      */
-    List<IngestionFailure> findBySourceTeamAndEventIdOrderByFailedAtDesc(String sourceTeam, String eventId);
+    List<IngestionFailure> findBySourceTeamAndEventIdAndOrganizationIdOrderByFailedAtDesc(String sourceTeam,
+            String eventId, UUID organizationId);
+
+    /**
+     * Failures of an event in its organization and those without organization,
+     * newest first: the trace the platform sees in the event detail.
+     *
+     * @param sourceTeam team that published the event
+     * @param eventId eventId of the event
+     * @param organizationId organization of the event
+     * @return the failures, empty when the event never failed
+     */
+    @Query("""
+            select f from IngestionFailure f
+             where f.sourceTeam = :sourceTeam
+               and f.eventId = :eventId
+               and (f.organizationId = :organizationId or f.organizationId is null)
+             order by f.failedAt desc
+            """)
+    List<IngestionFailure> findPlatformTrace(@Param("sourceTeam") String sourceTeam,
+            @Param("eventId") String eventId, @Param("organizationId") UUID organizationId);
 
     // One grouped query for every team over the period, backed by
     // idx_ingestion_failure_failed_at. Teams without failures are absent.
@@ -87,7 +115,7 @@ public interface IngestionFailureRepository
     /**
      * Failures per team that went to the DLT, over the whole history.
      * Compared with ingestion_counter.dead_lettered it tells how many DLT
-     * records predate V57 and so have no detail.
+     * records predate V155 and so have no detail.
      *
      * @return one row per team with detailed DLT failures
      */

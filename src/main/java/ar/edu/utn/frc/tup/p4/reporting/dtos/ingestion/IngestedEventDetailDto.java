@@ -22,7 +22,7 @@ public class IngestedEventDetailDto {
     /** The accepted event, without its payload. */
     private IngestedEventDto event;
 
-    /** Failures of the same event, empty when it never failed (or failed before V57). */
+    /** Failures of the same event, empty when it never failed (or failed before V155). */
     @Builder.Default
     private List<IngestionFailureDto> failures = List.of();
 }

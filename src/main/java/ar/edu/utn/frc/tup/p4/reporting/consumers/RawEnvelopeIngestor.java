@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureDiagnostics;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureReport;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
@@ -123,7 +124,7 @@ public class RawEnvelopeIngestor {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
             rejectUnreadable(record, sourceTeam, consumerName, null, acceptedEventTypes,
-                    IngestionFailureReason.MALFORMED_ENVELOPE, e.getOriginalMessage());
+                    IngestionFailureReason.MALFORMED_ENVELOPE, "malformed envelope", IngestionFailureDiagnostics.describe(e));
             return;
         }
 
@@ -131,7 +132,7 @@ public class RawEnvelopeIngestor {
         String eventType = envelope.eventType();
         if (eventId == null || eventType == null) {
             rejectUnreadable(record, sourceTeam, consumerName, envelope, acceptedEventTypes,
-                    IngestionFailureReason.MISSING_IDENTIFIERS, null);
+                    IngestionFailureReason.MISSING_IDENTIFIERS, "envelope without eventId/eventType", null);
             return;
         }
 
@@ -155,14 +156,15 @@ public class RawEnvelopeIngestor {
         try {
             envelope = envelope.withOrganizationId(organizationResolver.resolve(envelope, record));
         } catch (IllegalArgumentException exception) {
-            rejectUnreadable(record, sourceTeam, envelope, acceptedEventTypes,
+            rejectUnreadable(record, sourceTeam, consumerName, envelope, acceptedEventTypes,
+                    IngestionFailureReason.ORGANIZATION_MISMATCH,
                     "event organization does not match the trusted organization context", null);
             return;
         }
 
         if (!courseOrganizationGuard.matchesKnownCourse(envelope.payload(), envelope.organizationId())) {
-            rejectUnreadable(record, sourceTeam, envelope, acceptedEventTypes,
-                    "event course does not match the stored organization", null);
+            rejectUnreadable(record, sourceTeam, consumerName, envelope, acceptedEventTypes,
+                    IngestionFailureReason.ORGANIZATION_MISMATCH, "event course does not match the stored organization", null);
             return;
         }
 
@@ -176,7 +178,8 @@ public class RawEnvelopeIngestor {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "unusable " + eventType + " payload");
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(sourceTeam, consumerName, record,
-                    envelope, IngestionFailureReason.INVALID_PAYLOAD, "unusable " + eventType + " payload"));
+                    envelope, envelope.organizationId(), IngestionFailureReason.INVALID_PAYLOAD,
+                    "unusable " + eventType + " payload"));
             return;
         }
 
@@ -204,13 +207,13 @@ public class RawEnvelopeIngestor {
     // that starts publishing unreadable records shows up in Prometheus. Its log
     // is a single WARN without the parser detail, which may quote the payload.
     // A source without filter keeps the ERROR and the DLT, as before. The
-    // envelope is null when it could not be read; detail may be null.
+    // envelope is null when it could not be read; detail may be null and is a
+    // safe diagnostic (IngestionFailureDiagnostics), never a value of the record.
+    // Every reason gets here before the organization is trusted, so the failure
+    // has none and only the platform sees it.
     private void rejectUnreadable(ConsumerRecord<String, String> record, String sourceTeam, String consumerName,
             EventEnvelope<JsonNode> envelope, Set<String> acceptedEventTypes, IngestionFailureReason reasonCode,
-            String detail) {
-        String reason = reasonCode == IngestionFailureReason.MALFORMED_ENVELOPE
-                ? "malformed envelope"
-                : "envelope without eventId/eventType";
+            String reason, String detail) {
         if (!acceptedEventTypes.isEmpty()) {
             log.warn("Dropped unreadable {} record partition={} offset={} without dead-lettering: {}",
                     record.topic(), record.partition(), record.offset(), reason);
@@ -222,7 +225,7 @@ public class RawEnvelopeIngestor {
                 record.topic(), record.partition(), record.offset(), fullReason);
         deadLetterPublisher.publish(record.topic(), record.key(), record.value(), fullReason);
         ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(sourceTeam, consumerName, record,
-                envelope, reasonCode, detail));
+                envelope, null, reasonCode, detail));
     }
 
     // One registered counter per team and reason, reused for every drop.

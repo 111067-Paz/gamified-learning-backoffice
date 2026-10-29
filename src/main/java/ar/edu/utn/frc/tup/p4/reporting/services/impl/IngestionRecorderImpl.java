@@ -22,7 +22,7 @@ import java.time.ZoneOffset;
 /**
  * JPA-backed {@link IngestionRecorder} (S7, HU08): stores accepted events in
  * {@code reporting.ingested_event}, keeps the per-team counters in
- * {@code reporting.ingestion_counter} and, since V57, one row per failed
+ * {@code reporting.ingestion_counter} and, since V155, one row per failed
  * record in {@code reporting.ingestion_failure}.
  */
 @Service
@@ -93,6 +93,7 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         failure.setEventId(cut(report.eventId(), ENVELOPE_FIELD_LENGTH));
         failure.setEventType(cut(report.eventType(), ENVELOPE_FIELD_LENGTH));
         failure.setProducer(cut(report.producer(), ENVELOPE_FIELD_LENGTH));
+        failure.setOrganizationId(report.organizationId());
         failure.setConsumer(cut(report.consumer(), ENVELOPE_FIELD_LENGTH));
         failure.setReasonCode(report.reason());
         failure.setStage(report.reason().stage());
@@ -143,8 +144,8 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         ingestedEventRepository.save(ingestedEvent);
 
         ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
-        ingestionFailureRepository.markRecovered(sourceTeam, ingestedEvent.getEventId(), receivedAt,
-                IngestionFailureStatus.RECOVERED);
+        ingestionFailureRepository.markRecovered(sourceTeam, ingestedEvent.getEventId(),
+                ingestedEvent.getOrganizationId(), receivedAt, IngestionFailureStatus.RECOVERED);
     }
 
     // An invalid timestamp never gets here: the envelope parse fails and the

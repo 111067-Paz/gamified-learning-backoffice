@@ -13,7 +13,7 @@ import java.util.UUID;
 
 /**
  * A record a reporting consumer could not ingest, as the ingestion monitor
- * lists it (V57). The payload is never exposed: it is not stored.
+ * lists it (V155). The payload is never exposed: it is not stored.
  */
 @Getter
 @Setter

@@ -89,11 +89,11 @@ public class IngestionSourceOverviewDto {
     @JsonProperty("total_duplicates")
     private long totalDuplicates;
 
-    /** Records sent to the DLT since then, including those before V57. */
+    /** Records sent to the DLT since then, including those before V155. */
     @JsonProperty("total_dead_lettered")
     private long totalDeadLettered;
 
-    /** DLT records counted before V57: they have no failure row with their reason. */
+    /** DLT records counted before V155: they have no failure row with their reason. */
     @JsonProperty("dead_lettered_without_detail")
     private long deadLetteredWithoutDetail;
 }

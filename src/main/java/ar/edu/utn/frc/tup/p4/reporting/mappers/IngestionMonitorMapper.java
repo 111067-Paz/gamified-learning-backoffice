@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Maps the rows of the ingestion monitor to their DTOs: the accepted events
- * of the history and the failures (V57).
+ * of the history and the failures (V155).
  */
 @Component
 @RequiredArgsConstructor

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDetailDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
@@ -26,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 /**
- * REST controller of the ingestion monitor over an explicit period (V57).
+ * REST controller of the ingestion monitor over an explicit period (V155).
  * Thin layer: delegates to {@link IngestionMonitorQuery}. The freshness and
  * latest-events endpoints of {@link IngestionReportController} stay as they
  * were for the screens that read them.
@@ -43,11 +45,11 @@ public class IngestionMonitorController {
     /** Response code of a period, filter or page the service rejects. */
     private static final String BAD_REQUEST = "400";
 
-    /** Response code of a role other than ADMIN. */
+    /** Response code of a caller without backoffice.ingestion.read (ADMIN in legacy mode). */
     private static final String FORBIDDEN = "403";
 
     /** Description of {@value #FORBIDDEN}. */
-    private static final String FORBIDDEN_DESCRIPTION = "Rol sin permiso";
+    private static final String FORBIDDEN_DESCRIPTION = "Sin el permiso backoffice.ingestion.read (rol ADMIN en modo legacy)";
 
     /** Description of {@value #BAD_REQUEST} on the lists. */
     private static final String INVALID_FILTER = "Filtro, pagina o periodo invalido";
@@ -69,13 +71,15 @@ public class IngestionMonitorController {
                     + "ACTIVE (eventos aceptados) o IDLE (sin eventos). Los conteos del periodo salen de las "
                     + "filas del periodo; los total_* son acumulados. error_rate = fallos / (procesados + "
                     + "fallos) del periodo, null sin registros. Sin from/to: ultimas 24 h; maximo 31 dias. "
-                    + "Rol: solo ADMIN.")
+                    + "Los conteos son de toda la plataforma, como los de /health/freshness. "
+                    + "Permiso: backoffice.ingestion.read (ADMIN en modo legacy).")
     @ApiResponses(value = {
             @ApiResponse(responseCode = OK, description = "Estado del periodo"),
             @ApiResponse(responseCode = BAD_REQUEST, description = "Periodo invertido o mayor a 31 dias"),
             @ApiResponse(responseCode = FORBIDDEN, description = FORBIDDEN_DESCRIPTION)
     })
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {"ADMIN"})
     @GetMapping("/overview")
     public IngestionOverviewDto overview(@Valid @ParameterObject IngestionPeriodQueryDto query) {
         return ingestionMonitorQuery.overview(query);
@@ -89,15 +93,19 @@ public class IngestionMonitorController {
      */
     @Operation(
             summary = "Fallos de ingesta",
-            description = "Registros que un consumidor no pudo ingerir desde V57 (DLT o reintentos agotados), "
+            description = "Registros que un consumidor no pudo ingerir desde V155 (DLT o reintentos agotados), "
                     + "del mas nuevo al mas viejo, filtrables por tema, estado, etapa, tipo y texto. No "
-                    + "incluyen el payload. Sin from/to: ultimas 24 h; maximo 31 dias. Rol: solo ADMIN.")
+                    + "incluyen el payload. Una cuenta de organizacion solo ve los fallos de su organizacion; "
+                    + "los que no se pudieron atribuir a una organizacion solo los ve la plataforma. "
+                    + "Sin from/to: ultimas 24 h; maximo 31 dias. "
+                    + "Permiso: backoffice.ingestion.read (ADMIN en modo legacy).")
     @ApiResponses(value = {
             @ApiResponse(responseCode = OK, description = "Pagina de fallos"),
             @ApiResponse(responseCode = BAD_REQUEST, description = INVALID_FILTER),
             @ApiResponse(responseCode = FORBIDDEN, description = FORBIDDEN_DESCRIPTION)
     })
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {"ADMIN"})
     @GetMapping("/failures")
     public IngestionPageDto<IngestionFailureDto> failures(@Valid @ParameterObject IngestionFailureQueryDto query) {
         return ingestionMonitorQuery.failures(query);
@@ -112,13 +120,16 @@ public class IngestionMonitorController {
     @Operation(
             summary = "Historial de eventos aceptados",
             description = "Eventos aceptados del periodo, por fecha de recepcion, filtrables por tema, tipo y "
-                    + "texto (eventId o producer). Sin from/to: ultimas 24 h; maximo 31 dias. Rol: solo ADMIN.")
+                    + "texto (eventId o producer). Una cuenta de organizacion solo ve los eventos de su "
+                    + "organizacion. Sin from/to: ultimas 24 h; maximo 31 dias. "
+                    + "Permiso: backoffice.ingestion.read (ADMIN en modo legacy).")
     @ApiResponses(value = {
             @ApiResponse(responseCode = OK, description = "Pagina de eventos"),
             @ApiResponse(responseCode = BAD_REQUEST, description = INVALID_FILTER),
             @ApiResponse(responseCode = FORBIDDEN, description = FORBIDDEN_DESCRIPTION)
     })
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {"ADMIN"})
     @GetMapping("/history")
     public IngestionPageDto<IngestedEventDto> history(@Valid @ParameterObject IngestionHistoryQueryDto query) {
         return ingestionMonitorQuery.history(query);
@@ -132,13 +143,16 @@ public class IngestionMonitorController {
      */
     @Operation(
             summary = "Detalle de un evento aceptado",
-            description = "El evento (sin payload) y los fallos previos del mismo eventId y tema. Rol: solo ADMIN.")
+            description = "El evento (sin payload) y los fallos previos del mismo eventId y tema. "
+                    + "Un evento de otra organizacion responde 404, igual que uno inexistente. "
+                    + "Permiso: backoffice.ingestion.read (ADMIN en modo legacy).")
     @ApiResponses(value = {
             @ApiResponse(responseCode = OK, description = "Evento y su traza"),
             @ApiResponse(responseCode = FORBIDDEN, description = FORBIDDEN_DESCRIPTION),
-            @ApiResponse(responseCode = "404", description = "No existe el evento")
+            @ApiResponse(responseCode = "404", description = "No existe el evento o es de otra organizacion")
     })
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.INGESTION_READ, legacyRoles = {"ADMIN"})
     @GetMapping("/history/{id}")
     public IngestedEventDetailDto event(@PathVariable UUID id) {
         return ingestionMonitorQuery.event(id);

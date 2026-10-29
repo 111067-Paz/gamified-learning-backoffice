@@ -21,7 +21,7 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 
 /**
- * Record a reporting consumer could not ingest (ingestion monitor, V57): sent
+ * Record a reporting consumer could not ingest (ingestion monitor, V155): sent
  * to the DLT, or skipped after its processing retries ran out. The payload is
  * never kept: the DLT holds the record, and some topics carry student data.
  */
@@ -88,6 +88,10 @@ public class IngestionFailure {
     @Column(name = "producer", updatable = false, length = NAME_LENGTH)
     private String producer;
 
+    /** Organization resolved for the record; null when it could not be resolved (platform only). */
+    @Column(name = "organization_id", updatable = false)
+    private UUID organizationId;
+
     /** Logical name of the consumer that rejected the record. */
     @Column(name = "consumer", nullable = false, updatable = false, length = NAME_LENGTH)
     private String consumer;
@@ -102,7 +106,7 @@ public class IngestionFailure {
     @Column(name = "reason_code", nullable = false, updatable = false, length = REASON_LENGTH)
     private IngestionFailureReason reasonCode;
 
-    /** Parser or exception message, cut to {@value #DETAIL_LENGTH} characters. */
+    /** Safe diagnostic (class, field path, position, SQLState), cut to {@value #DETAIL_LENGTH} characters. */
     @Column(name = "detail", updatable = false, length = DETAIL_LENGTH)
     private String detail;
 

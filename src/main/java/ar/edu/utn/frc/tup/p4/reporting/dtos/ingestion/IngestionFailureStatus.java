@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion;
 
 /**
- * Current state of an ingestion failure (ingestion monitor, V57).
+ * Current state of an ingestion failure (ingestion monitor, V155).
  */
 public enum IngestionFailureStatus {
 

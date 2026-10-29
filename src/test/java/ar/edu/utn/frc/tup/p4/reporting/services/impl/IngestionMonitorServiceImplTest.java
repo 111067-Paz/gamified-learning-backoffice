@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.consumers.IngestionListenerProbe;
 import ar.edu.utn.frc.tup.p4.reporting.consumers.IngestionListenerProbe.ListenerState;
 import ar.edu.utn.frc.tup.p4.reporting.consumers.IngestionSource;
@@ -30,6 +32,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionFailureRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceDeadLetterCount;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventTypeCount;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceFailureCount;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -44,6 +47,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -60,7 +66,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -94,6 +102,11 @@ class IngestionMonitorServiceImplTest {
     void setUp() {
         service = new IngestionMonitorServiceImpl(catalog, listenerProbe, ingestionCounterRepository,
                 ingestedEventRepository, ingestionFailureRepository, mapper, Clock.fixed(NOW, ZoneId.of("UTC")));
+    }
+
+    @AfterEach
+    void clearRequest() {
+        RequestContextHolder.resetRequestAttributes();
     }
 
     private static SourceEventTypeCount typeCount(String team, String type, long events) {
@@ -433,11 +446,12 @@ class IngestionMonitorServiceImplTest {
         IngestedEvent event = new IngestedEvent();
         event.setSourceTeam("T03");
         event.setEventId("evt-1");
+        event.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         IngestionFailure failure = new IngestionFailure();
         IngestedEventDto eventDto = IngestedEventDto.builder().eventId("evt-1").build();
         IngestionFailureDto failureDto = IngestionFailureDto.builder().eventId("evt-1").build();
         when(ingestedEventRepository.findById(id)).thenReturn(Optional.of(event));
-        when(ingestionFailureRepository.findBySourceTeamAndEventIdOrderByFailedAtDesc("T03", "evt-1"))
+        when(ingestionFailureRepository.findPlatformTrace("T03", "evt-1", TestOrganizations.ORGANIZATION_ID))
                 .thenReturn(List.of(failure));
         when(mapper.toEventDto(event)).thenReturn(eventDto);
         when(mapper.toFailureDto(failure)).thenReturn(failureDto);
@@ -459,5 +473,48 @@ class IngestionMonitorServiceImplTest {
 
         // WHEN / THEN
         assertThrows(ResourceNotFoundException.class, () -> service.event(id));
+    }
+
+    @Test
+    @DisplayName("An organization account reads the event of its organization with the trace of that organization only")
+    void event_organizationAccount_readsWithinItsOrganization() {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        IngestedEvent event = new IngestedEvent();
+        event.setSourceTeam("T03");
+        event.setEventId("evt-1");
+        event.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+        when(ingestedEventRepository.findByIdAndOrganizationId(id, TestOrganizations.ORGANIZATION_ID))
+                .thenReturn(Optional.of(event));
+        when(ingestionFailureRepository.findBySourceTeamAndEventIdAndOrganizationIdOrderByFailedAtDesc("T03", "evt-1",
+                TestOrganizations.ORGANIZATION_ID)).thenReturn(List.of());
+        actAsOrganization(TestOrganizations.ORGANIZATION_ID);
+
+        // WHEN
+        service.event(id);
+
+        // THEN
+        verify(ingestedEventRepository, never()).findById(any());
+        verify(ingestionFailureRepository, never()).findPlatformTrace(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("An event of another organization is a 404 for an organization account")
+    void event_ofAnotherOrganization_isNotFound() {
+        // GIVEN
+        UUID id = UUID.randomUUID();
+        when(ingestedEventRepository.findByIdAndOrganizationId(id, TestOrganizations.OTHER_ORGANIZATION_ID))
+                .thenReturn(Optional.empty());
+        actAsOrganization(TestOrganizations.OTHER_ORGANIZATION_ID);
+
+        // WHEN / THEN
+        assertThrows(ResourceNotFoundException.class, () -> service.event(id));
+        verifyNoInteractions(ingestionFailureRepository);
+    }
+
+    private static void actAsOrganization(UUID organizationId) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 }

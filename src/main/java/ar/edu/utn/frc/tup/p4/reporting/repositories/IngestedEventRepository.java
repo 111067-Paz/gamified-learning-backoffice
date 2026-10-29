@@ -14,6 +14,7 @@ import org.springframework.stereotype.Repository;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -33,7 +34,16 @@ public interface IngestedEventRepository
     @Override
     Page<IngestedEvent> findAll(Specification<IngestedEvent> spec, Pageable pageable);
 
-    // Backed by idx_ingested_event_team_type_received_at (V57). Teams and types
+    /**
+     * One event of an organization: the event detail of an organization account.
+     *
+     * @param id row of the event
+     * @param organizationId organization of the caller
+     * @return the event, empty when it does not exist or belongs to another organization
+     */
+    Optional<IngestedEvent> findByIdAndOrganizationId(UUID id, UUID organizationId);
+
+    // Backed by idx_ingested_event_team_type_received_at (V155). Teams and types
     // without events in the period are absent.
     /**
      * Accepted events per team and event type received in a period.

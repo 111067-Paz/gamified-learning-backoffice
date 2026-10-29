@@ -286,7 +286,8 @@ class RawEnvelopeIngestorTest {
         verify(deadLetterPublisher).publish(TOPIC, "alu-1", VALID_ENVELOPE, "unusable BALANCE_CHANGED payload");
         verify(ingestionRecorder).recordFailure(argThat(report -> TEAM.equals(report.sourceTeam())
                 && TOPIC.equals(report.topic()) && report.deadLettered()
-                && report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+                && report.reason() == IngestionFailureReason.INVALID_PAYLOAD
+                && TestOrganizations.ORGANIZATION_ID.equals(report.organizationId())));
         verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
         verifyNoInteractions(processedEventRegistry);
         verify(projection, never()).project(any());
@@ -342,6 +343,52 @@ class RawEnvelopeIngestorTest {
         // THEN
         verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
         assertThat(meterRegistry.getMeters()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("An event whose organization does not match its trusted context goes to the DLT as a failure without organization")
+    void ingest_untrustedOrganization_recordsMismatchWithoutOrganization() {
+        // GIVEN
+        when(organizationResolver.resolve(any(), any()))
+                .thenThrow(new IllegalArgumentException("Event organization does not match its Kafka header"));
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(VALID_ENVELOPE), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH
+                && report.organizationId() == null && report.deadLettered()));
+        verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("An event whose course belongs to another organization goes to the DLT as a failure without organization")
+    void ingest_courseOfAnotherOrganization_recordsMismatchWithoutOrganization() {
+        // GIVEN
+        when(courseOrganizationGuard.matchesKnownCourse(any(), any(UUID.class))).thenReturn(false);
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verify(ingestionRecorder).recordFailure(argThat(report -> report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH
+                && report.organizationId() == null));
+        verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("A malformed envelope keeps a diagnostic without the text of the record")
+    void ingest_malformedEnvelopeWithSensitiveText_keepsOnlyASafeDiagnostic() {
+        // GIVEN
+        String value = "{\"event_id\":\"alumno@example.com\" \"event_type\":1}";
+
+        // WHEN
+        ingestor.ingest(record(value), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verify(ingestionRecorder).recordFailure(argThat(report -> report.reason() == IngestionFailureReason.MALFORMED_ENVELOPE
+                && report.detail() != null && !report.detail().contains("alumno@example.com")));
     }
 
 }

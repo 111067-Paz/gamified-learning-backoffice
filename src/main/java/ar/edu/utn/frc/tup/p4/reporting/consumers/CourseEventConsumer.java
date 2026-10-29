@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureDiagnostics;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureReport;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
@@ -95,13 +96,14 @@ public class CourseEventConsumer {
         try {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
+            String diagnostic = IngestionFailureDiagnostics.describe(e);
             log.error("Malformed envelope on {} partition={} offset={}: {}",
-                    record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
+                    record.topic(), record.partition(), record.offset(), diagnostic);
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "malformed envelope: " + e.getOriginalMessage());
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, null,
-                    IngestionFailureReason.MALFORMED_ENVELOPE, e.getOriginalMessage()));
+                    SOURCE_TEAM, CONSUMER_NAME, record, null, null,
+                    IngestionFailureReason.MALFORMED_ENVELOPE, diagnostic));
             return;
         }
 
@@ -112,7 +114,9 @@ public class CourseEventConsumer {
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "event organization does not match its trusted context");
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
+                    IngestionFailureReason.ORGANIZATION_MISMATCH, "event organization does not match its trusted context"));
             return;
         }
 
@@ -124,7 +128,7 @@ public class CourseEventConsumer {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope without eventId/eventType");
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, envelope,
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
                     IngestionFailureReason.MISSING_IDENTIFIERS, null));
             return;
         }
@@ -144,7 +148,9 @@ public class CourseEventConsumer {
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "course event organization does not match the stored course organization");
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null, IngestionFailureReason.ORGANIZATION_MISMATCH,
+                    "course event organization does not match the stored course organization"));
             return;
         }
 
@@ -189,7 +195,9 @@ public class CourseEventConsumer {
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "SURVEY_SUBMITTED course does not match the record key");
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
+                    IngestionFailureReason.ORGANIZATION_MISMATCH, "SURVEY_SUBMITTED course does not match the record key"));
         } else if (parsed.isPresent()) {
             surveyIngestion.record(parsed.get().withOrganizationId(envelope.organizationId()));
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
@@ -198,7 +206,7 @@ public class CourseEventConsumer {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "unparseable SURVEY_SUBMITTED payload");
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, envelope,
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
                     IngestionFailureReason.INVALID_PAYLOAD, "unparseable SURVEY_SUBMITTED payload"));
         }
     }

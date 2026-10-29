@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.consumers.IngestionListenerProbe;
 import ar.edu.utn.frc.tup.p4.reporting.consumers.IngestionSource;
 import ar.edu.utn.frc.tup.p4.reporting.consumers.IngestionSourceCatalog;
@@ -52,6 +53,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -59,8 +61,12 @@ import java.util.stream.Collectors;
 // Every count of a period comes from the rows of that period (ingested_event
 // by received_at, ingestion_failure by failed_at); the running totals of
 // ingestion_counter are only shown as totals, never mixed into a period figure.
+// The overview is platform-wide, like /health/freshness: it only gives counts.
+// The failures, the history and the event detail are scoped to the organization
+// of an organization account (X-Organization-Id); a failure without organization
+// is only listed to the platform.
 /**
- * Read side of the ingestion monitor over an explicit period (V57): the state
+ * Read side of the ingestion monitor over an explicit period (V155): the state
  * of every source the catalog knows, the failures and the history.
  */
 @Service
@@ -140,8 +146,10 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
     public IngestionPageDto<IngestionFailureDto> failures(IngestionFailureQueryDto query) {
         OffsetDateTime now = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
         Period period = resolvePeriod(query.getFrom(), query.getTo(), now);
+        Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
         Specification<IngestionFailure> spec = (root, criteria, builder) -> {
             List<Predicate> predicates = new ArrayList<>();
+            organizationId.ifPresent(orgId -> predicates.add(builder.equal(root.get("organizationId"), orgId)));
             predicates.add(builder.greaterThanOrEqualTo(root.<OffsetDateTime>get("failedAt"), period.from()));
             predicates.add(builder.lessThan(root.<OffsetDateTime>get("failedAt"), period.to()));
             if (hasText(query.getSourceTeam())) {
@@ -183,8 +191,10 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
     public IngestionPageDto<IngestedEventDto> history(IngestionHistoryQueryDto query) {
         OffsetDateTime now = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
         Period period = resolvePeriod(query.getFrom(), query.getTo(), now);
+        Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
         Specification<IngestedEvent> spec = (root, criteria, builder) -> {
             List<Predicate> predicates = new ArrayList<>();
+            organizationId.ifPresent(orgId -> predicates.add(builder.equal(root.get("organizationId"), orgId)));
             predicates.add(builder.greaterThanOrEqualTo(root.<OffsetDateTime>get("receivedAt"), period.from()));
             predicates.add(builder.lessThan(root.<OffsetDateTime>get("receivedAt"), period.to()));
             if (hasText(query.getSourceTeam())) {
@@ -209,6 +219,8 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
         return IngestionPageDto.of(page, mapper::toEventDto);
     }
 
+    // An event of another organization answers as one that does not exist, so
+    // an organization account cannot tell whether an id is in use.
     /**
      * One accepted event with the failures of the same event before it.
      *
@@ -218,10 +230,17 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
     @Override
     @Transactional(readOnly = true)
     public IngestedEventDetailDto event(UUID id) {
-        IngestedEvent event = ingestedEventRepository.findById(id)
+        Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
+        IngestedEvent event = organizationId
+                .map(orgId -> ingestedEventRepository.findByIdAndOrganizationId(id, orgId))
+                .orElseGet(() -> ingestedEventRepository.findById(id))
                 .orElseThrow(() -> new ResourceNotFoundException("Ingested event " + id + " not found"));
-        List<IngestionFailureDto> failures = ingestionFailureRepository
-                .findBySourceTeamAndEventIdOrderByFailedAtDesc(event.getSourceTeam(), event.getEventId()).stream()
+        List<IngestionFailure> trace = organizationId.isPresent()
+                ? ingestionFailureRepository.findBySourceTeamAndEventIdAndOrganizationIdOrderByFailedAtDesc(
+                        event.getSourceTeam(), event.getEventId(), event.getOrganizationId())
+                : ingestionFailureRepository.findPlatformTrace(event.getSourceTeam(), event.getEventId(),
+                        event.getOrganizationId());
+        List<IngestionFailureDto> failures = trace.stream()
                 .map(mapper::toFailureDto)
                 .toList();
         return IngestedEventDetailDto.builder()

@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureReport;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,11 +19,14 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
 import org.springframework.kafka.support.KafkaUtils;
 
+import java.sql.SQLException;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -45,11 +49,15 @@ class IngestionFailureRecovererTest {
     @Mock
     private IngestionRecorder recorder;
 
+    @Mock
+    private KafkaOrganizationResolver organizationResolver;
+
     private IngestionFailureRecoverer recoverer;
 
     @BeforeEach
     void setUp() {
-        recoverer = new IngestionFailureRecoverer(catalog, recorder, new ObjectMapper(), GROUP);
+        recoverer = new IngestionFailureRecoverer(catalog, recorder,
+                new ObjectMapper().registerModule(new JavaTimeModule()), organizationResolver, GROUP);
         KafkaUtils.setConsumerGroupId(GROUP);
     }
 
@@ -87,7 +95,7 @@ class IngestionFailureRecovererTest {
         assertEquals("7f1c0d2e-1111-4222-8333-944455556666", report.getValue().eventId());
         assertEquals("CHALLENGE_COMPLETED", report.getValue().eventType());
         assertEquals(IngestionFailureReason.PROCESSING_ERROR, report.getValue().reason());
-        assertEquals("DataAccessResourceFailureException: connection refused", report.getValue().detail());
+        assertEquals("DataAccessResourceFailureException", report.getValue().detail());
         assertFalse(report.getValue().deadLettered());
         assertEquals(10, report.getValue().attempts());
     }
@@ -151,5 +159,61 @@ class IngestionFailureRecovererTest {
 
         // WHEN / THEN
         assertDoesNotThrow(() -> recoverer.accept(record, new IllegalStateException("boom")));
+    }
+
+    @Test
+    @DisplayName("The failure keeps the organization its consumer would resolve for the record")
+    void accept_recordOfAnOrganization_keepsItsOrganization() {
+        // GIVEN
+        UUID organizationId = UUID.fromString("11111111-1111-4111-8111-111111111111");
+        ConsumerRecord<String, String> record = new ConsumerRecord<>(TOPIC, 0, 1L, null, ENVELOPE);
+        when(catalog.sourceOf(any(), any())).thenReturn(Optional.of(
+                new IngestionSource("T03", TOPIC, "challenges-results-consumer", null)));
+        when(organizationResolver.resolve(any(), any())).thenReturn(organizationId);
+
+        // WHEN
+        recoverer.accept(record, new IllegalStateException("boom"));
+
+        // THEN
+        ArgumentCaptor<IngestionFailureReport> report = ArgumentCaptor.forClass(IngestionFailureReport.class);
+        verify(recorder).recordFailure(report.capture());
+        assertEquals(organizationId, report.getValue().organizationId());
+    }
+
+    @Test
+    @DisplayName("A record whose organization cannot be trusted is kept without organization")
+    void accept_untrustedOrganization_keepsNoOrganization() {
+        // GIVEN
+        ConsumerRecord<String, String> record = new ConsumerRecord<>(TOPIC, 0, 1L, null, ENVELOPE);
+        when(catalog.sourceOf(any(), any())).thenReturn(Optional.of(
+                new IngestionSource("T03", TOPIC, "challenges-results-consumer", null)));
+        when(organizationResolver.resolve(any(), any())).thenThrow(new IllegalArgumentException("Event has no organization"));
+
+        // WHEN
+        recoverer.accept(record, new IllegalStateException("boom"));
+
+        // THEN
+        ArgumentCaptor<IngestionFailureReport> report = ArgumentCaptor.forClass(IngestionFailureReport.class);
+        verify(recorder).recordFailure(report.capture());
+        assertNull(report.getValue().organizationId());
+    }
+
+    @Test
+    @DisplayName("A SQL failure keeps its SQLState, never the values the driver quotes in its message")
+    void accept_sqlFailure_keepsOnlyClassAndSqlState() {
+        // GIVEN
+        ConsumerRecord<String, String> record = new ConsumerRecord<>(TOPIC, 0, 1L, null, ENVELOPE);
+        when(catalog.sourceOf(any(), any())).thenReturn(Optional.of(
+                new IngestionSource("T03", TOPIC, "challenges-results-consumer", null)));
+        SQLException sql = new SQLException("Key (student_id)=(alumno@example.com) already exists", "23505");
+
+        // WHEN
+        recoverer.accept(record, wrapped(new IllegalStateException("could not insert", sql)));
+
+        // THEN
+        ArgumentCaptor<IngestionFailureReport> report = ArgumentCaptor.forClass(IngestionFailureReport.class);
+        verify(recorder).recordFailure(report.capture());
+        assertEquals("SQLException (SQLState 23505)", report.getValue().detail());
+        assertTrue(report.getValue().detail().indexOf("alumno@example.com") < 0);
     }
 }

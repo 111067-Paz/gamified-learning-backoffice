@@ -227,7 +227,9 @@ class CourseEventConsumerTest {
         // THEN
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(ROSTER_UPDATED_ENVELOPE), anyString());
         verifyNoInteractions(processedEventRegistry);
-        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH && report.deadLettered()
+                && report.organizationId() == null));
     }
 
     @Test
@@ -354,7 +356,8 @@ class CourseEventConsumerTest {
         // THEN nothing is ingested and the event goes to the DLT
         verifyNoInteractions(surveyIngestion);
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUBMITTED_ENVELOPE), anyString());
-        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH && report.organizationId() == null));
     }
 
     @Test

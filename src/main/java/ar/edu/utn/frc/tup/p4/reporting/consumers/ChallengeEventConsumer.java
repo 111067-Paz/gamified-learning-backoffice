@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.events.ChallengeCompletedPayload;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureDiagnostics;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureReport;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
@@ -49,6 +50,9 @@ public class ChallengeEventConsumer {
      */
     private static final Set<String> ENGINE_PRODUCERS =
             Set.of("tema-03-challenges-service", "theme-02-challenge-engine");
+
+    /** Diagnostic of a CHALLENGE_COMPLETED without payload or with a JSON null one. */
+    static final String MISSING_PAYLOAD = "payload is missing or null";
 
     /** Logical consumer name recorded in the idempotency registry. */
     static final String CONSUMER_NAME = "challenges-results-consumer";
@@ -98,13 +102,14 @@ public class ChallengeEventConsumer {
         try {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
+            String diagnostic = IngestionFailureDiagnostics.describe(e);
             log.error("Malformed envelope on {} partition={} offset={}: {}",
-                    record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
+                    record.topic(), record.partition(), record.offset(), diagnostic);
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "malformed envelope: " + e.getOriginalMessage());
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, null,
-                    IngestionFailureReason.MALFORMED_ENVELOPE, e.getOriginalMessage()));
+                    SOURCE_TEAM, CONSUMER_NAME, record, null, null,
+                    IngestionFailureReason.MALFORMED_ENVELOPE, diagnostic));
             return;
         }
 
@@ -126,7 +131,9 @@ public class ChallengeEventConsumer {
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "event organization does not match its trusted context");
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
+                    IngestionFailureReason.ORGANIZATION_MISMATCH, "event organization does not match its trusted context"));
             return;
         }
 
@@ -135,7 +142,9 @@ public class ChallengeEventConsumer {
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "event course does not match the stored organization");
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
+                    IngestionFailureReason.ORGANIZATION_MISMATCH, "event course does not match the stored organization"));
             return;
         }
 
@@ -147,7 +156,7 @@ public class ChallengeEventConsumer {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope without eventId/eventType");
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, envelope,
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
                     IngestionFailureReason.MISSING_IDENTIFIERS, null));
             return;
         }
@@ -208,7 +217,7 @@ public class ChallengeEventConsumer {
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(), "envelope without producer");
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, envelope,
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
                     IngestionFailureReason.MISSING_PRODUCER, null));
             return false;
         }
@@ -234,20 +243,34 @@ public class ChallengeEventConsumer {
     }
 
     // Null when the payload was dead-lettered: the caller stops there.
+    // treeToValue returns null without throwing for a missing payload and for
+    // a JSON null, so both are rejected before it, by the same path.
     private ChallengeCompletedPayload completedPayloadOrDeadLetter(ConsumerRecord<String, String> record,
             EventEnvelope<JsonNode> envelope) {
-        String eventId = envelope.eventId().toString();
-        try {
-            return objectMapper.treeToValue(envelope.payload(), ChallengeCompletedPayload.class);
-        } catch (JsonProcessingException e) {
-            log.error("Malformed payload for {} eventId={}: {}", EVENT_TYPE_CHALLENGE_COMPLETED, eventId,
-                    e.getOriginalMessage());
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "malformed payload for eventId=" + eventId + ": " + e.getOriginalMessage());
-            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, envelope,
-                    IngestionFailureReason.INVALID_PAYLOAD, e.getOriginalMessage()));
+        JsonNode payload = envelope.payload();
+        if (payload == null || payload.isNull() || payload.isMissingNode()) {
+            deadLetterPayload(record, envelope, MISSING_PAYLOAD, MISSING_PAYLOAD);
             return null;
         }
+        try {
+            return objectMapper.treeToValue(payload, ChallengeCompletedPayload.class);
+        } catch (JsonProcessingException e) {
+            deadLetterPayload(record, envelope, IngestionFailureDiagnostics.describe(e), e.getOriginalMessage());
+            return null;
+        }
+    }
+
+    // The DLT reason keeps the parser message, as before: the DLT already
+    // holds the whole record. The log and the failure row only get the safe
+    // diagnostic.
+    private void deadLetterPayload(ConsumerRecord<String, String> record, EventEnvelope<JsonNode> envelope,
+            String diagnostic, String dltDetail) {
+        String eventId = envelope.eventId().toString();
+        log.error("Malformed payload for {} eventId={}: {}", EVENT_TYPE_CHALLENGE_COMPLETED, eventId, diagnostic);
+        deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                "malformed payload for eventId=" + eventId + ": " + dltDetail);
+        ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
+                IngestionFailureReason.INVALID_PAYLOAD, diagnostic));
     }
 }

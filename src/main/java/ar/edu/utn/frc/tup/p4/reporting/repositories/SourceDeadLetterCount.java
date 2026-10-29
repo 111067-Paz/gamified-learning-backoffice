@@ -13,7 +13,7 @@ public interface SourceDeadLetterCount {
     String getSourceTeam();
 
     /**
-     * Failures of the team that went to the DLT and have a row since V57.
+     * Failures of the team that went to the DLT and have a row since V155.
      *
      * @return the count, at least 1
      */

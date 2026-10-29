@@ -1,7 +1,11 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.consumers.IngestionListenerProbe;
 import ar.edu.utn.frc.tup.p4.reporting.consumers.IngestionSourceCatalog;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDetailDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureQueryDto;
@@ -15,12 +19,16 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionFailure;
 import ar.edu.utn.frc.tup.p4.reporting.mappers.IngestionMonitorMapper;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.IngestionMonitorServiceImpl;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EventCourseResolver;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -29,10 +37,12 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -44,6 +54,8 @@ class IngestionFailureRepositoryTest {
 
     private static final Instant NOW = Instant.parse("2026-10-28T12:00:00Z");
     private static final OffsetDateTime NOW_UTC = OffsetDateTime.ofInstant(NOW, ZoneOffset.UTC);
+    private static final UUID ORG_A = TestOrganizations.ORGANIZATION_ID;
+    private static final UUID ORG_B = TestOrganizations.OTHER_ORGANIZATION_ID;
 
     @Autowired
     private IngestionFailureRepository failureRepository;
@@ -64,9 +76,30 @@ class IngestionFailureRepositoryTest {
                 Clock.fixed(NOW, ZoneId.of("UTC")));
     }
 
+    @AfterEach
+    void clearRequest() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    private static void actAsOrganization(UUID organizationId) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private static void actAsPlatform() {
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+    }
+
     private IngestionFailure failure(String team, String eventId, IngestionFailureReason reason,
             boolean deadLettered, OffsetDateTime failedAt, String detail) {
+        return failure(team, eventId, ORG_A, reason, deadLettered, failedAt, detail);
+    }
+
+    private IngestionFailure failure(String team, String eventId, UUID organizationId, IngestionFailureReason reason,
+            boolean deadLettered, OffsetDateTime failedAt, String detail) {
         IngestionFailure failure = new IngestionFailure();
+        failure.setOrganizationId(organizationId);
         failure.setSourceTeam(team);
         failure.setTopic("challenges.events");
         failure.setKafkaPartition(0);
@@ -86,7 +119,13 @@ class IngestionFailureRepositoryTest {
 
     private IngestedEvent event(String team, String eventId, String type, String producer,
             OffsetDateTime receivedAt) {
+        return event(team, eventId, ORG_A, type, producer, receivedAt);
+    }
+
+    private IngestedEvent event(String team, String eventId, UUID organizationId, String type, String producer,
+            OffsetDateTime receivedAt) {
         IngestedEvent event = new IngestedEvent();
+        event.setOrganizationId(organizationId);
         event.setEventId(eventId);
         event.setSourceTeam(team);
         event.setTopic(team + ".topic");
@@ -109,7 +148,7 @@ class IngestionFailureRepositoryTest {
                 NOW_UTC.minusHours(2), null);
 
         // WHEN
-        int recovered = failureRepository.markRecovered("T03", "evt-1", NOW_UTC,
+        int recovered = failureRepository.markRecovered("T03", "evt-1", ORG_A, NOW_UTC,
                 IngestionFailureStatus.RECOVERED);
 
         // THEN
@@ -131,7 +170,7 @@ class IngestionFailureRepositoryTest {
         failure("T03", "b", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC.minusHours(2), null);
         failure("T03", "c", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC.minusDays(3), null);
         failure("T03", "d", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC, null);
-        failureRepository.markRecovered("T03", "b", NOW_UTC, IngestionFailureStatus.RECOVERED);
+        failureRepository.markRecovered("T03", "b", ORG_A, NOW_UTC, IngestionFailureStatus.RECOVERED);
 
         // WHEN
         List<SourceFailureCount> counts = failureRepository.countBySourceTeamAndStatus(NOW_UTC.minusDays(1), NOW_UTC);
@@ -231,5 +270,116 @@ class IngestionFailureRepositoryTest {
         assertEquals(2, page.getTotalElements());
         assertEquals(2, page.getTotalPages());
         assertEquals("new", page.getContent().get(0).getEventId());
+    }
+
+    @Test
+    @DisplayName("The same eventId in two organizations: processing it in A recovers A's failure and the unscoped one, never B's")
+    void markRecovered_sameEventIdInTwoOrganizations_recoversOnlyItsOwn() {
+        // GIVEN
+        IngestionFailure ofA = failure("T03", "evt-ab", ORG_A, IngestionFailureReason.INVALID_PAYLOAD, true,
+                NOW_UTC.minusHours(1), null);
+        IngestionFailure ofB = failure("T03", "evt-ab", ORG_B, IngestionFailureReason.INVALID_PAYLOAD, true,
+                NOW_UTC.minusHours(1), null);
+        IngestionFailure unscoped = failure("T03", "evt-ab", null, IngestionFailureReason.MISSING_PRODUCER, true,
+                NOW_UTC.minusHours(1), null);
+
+        // WHEN
+        int recovered = failureRepository.markRecovered("T03", "evt-ab", ORG_A, NOW_UTC,
+                IngestionFailureStatus.RECOVERED);
+
+        // THEN
+        assertEquals(2, recovered);
+        assertEquals(IngestionFailureStatus.RECOVERED, failureRepository.findById(ofA.getId()).orElseThrow().getStatus());
+        assertEquals(IngestionFailureStatus.RECOVERED,
+                failureRepository.findById(unscoped.getId()).orElseThrow().getStatus());
+        assertEquals(IngestionFailureStatus.FAILED, failureRepository.findById(ofB.getId()).orElseThrow().getStatus());
+    }
+
+    @Test
+    @DisplayName("An organization account lists only its failures: neither another organization's nor the unscoped ones")
+    void failures_organizationAccount_listsOnlyItsOwn() {
+        // GIVEN
+        failure("T03", "evt-ab", ORG_A, IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(3), null);
+        failure("T03", "evt-ab", ORG_B, IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(2), null);
+        failure("T03", null, null, IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC.minusMinutes(1), null);
+        actAsOrganization(ORG_A);
+
+        // WHEN
+        IngestionPageDto<IngestionFailureDto> page = service.failures(IngestionFailureQueryDto.builder().build());
+
+        // THEN
+        assertEquals(1, page.getTotalElements());
+        assertEquals("evt-ab", page.getContent().get(0).getEventId());
+    }
+
+    @Test
+    @DisplayName("The platform lists the failures of every organization and the unscoped ones")
+    void failures_platform_listsEveryFailure() {
+        // GIVEN
+        failure("T03", "evt-ab", ORG_A, IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(3), null);
+        failure("T03", "evt-ab", ORG_B, IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(2), null);
+        failure("T03", null, null, IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC.minusMinutes(1), null);
+        actAsPlatform();
+
+        // WHEN
+        IngestionPageDto<IngestionFailureDto> page = service.failures(IngestionFailureQueryDto.builder().build());
+
+        // THEN
+        assertEquals(3, page.getTotalElements());
+    }
+
+    @Test
+    @DisplayName("An organization account sees only its events in the history, even with the same eventId in another one")
+    void history_organizationAccount_listsOnlyItsOwn() {
+        // GIVEN
+        IngestedEvent ofA = event("T03", "evt-ab", ORG_A, "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusMinutes(2));
+        event("T03", "evt-ab", ORG_B, "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusMinutes(1));
+        actAsOrganization(ORG_A);
+
+        // WHEN
+        IngestionPageDto<IngestedEventDto> page = service.history(IngestionHistoryQueryDto.builder().build());
+
+        // THEN
+        assertEquals(1, page.getTotalElements());
+        assertEquals(ofA.getId(), page.getContent().get(0).getId());
+    }
+
+    @Test
+    @DisplayName("The detail of another organization's event answers as one that does not exist")
+    void event_ofAnotherOrganization_isNotFoundLikeAMissingOne() {
+        // GIVEN
+        IngestedEvent ofB = event("T03", "evt-ab", ORG_B, "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusMinutes(1));
+        UUID missing = UUID.randomUUID();
+        actAsOrganization(ORG_A);
+
+        // WHEN
+        ResourceNotFoundException foreign = assertThrows(ResourceNotFoundException.class, () -> service.event(ofB.getId()));
+        ResourceNotFoundException absent = assertThrows(ResourceNotFoundException.class, () -> service.event(missing));
+
+        // THEN
+        assertEquals(foreign.getMessage().replace(ofB.getId().toString(), "<id>"),
+                absent.getMessage().replace(missing.toString(), "<id>"));
+    }
+
+    @Test
+    @DisplayName("The trace of an event shows its organization's failures only; the platform also sees the unscoped ones")
+    void event_trace_isScopedToTheOrganizationOfTheEvent() {
+        // GIVEN
+        IngestedEvent ofA = event("T03", "evt-ab", ORG_A, "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusMinutes(1));
+        failure("T03", "evt-ab", ORG_A, IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(5), null);
+        failure("T03", "evt-ab", ORG_B, IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(4), null);
+        failure("T03", "evt-ab", null, IngestionFailureReason.MISSING_PRODUCER, true, NOW_UTC.minusMinutes(3), null);
+
+        // WHEN
+        actAsOrganization(ORG_A);
+        IngestedEventDetailDto organizationView = service.event(ofA.getId());
+        actAsPlatform();
+        IngestedEventDetailDto platformView = service.event(ofA.getId());
+
+        // THEN
+        assertEquals(List.of(IngestionFailureReason.INVALID_PAYLOAD), organizationView.getFailures().stream()
+                .map(IngestionFailureDto::getReasonCode).toList());
+        assertEquals(List.of(IngestionFailureReason.MISSING_PRODUCER, IngestionFailureReason.INVALID_PAYLOAD),
+                platformView.getFailures().stream().map(IngestionFailureDto::getReasonCode).toList());
     }
 }
