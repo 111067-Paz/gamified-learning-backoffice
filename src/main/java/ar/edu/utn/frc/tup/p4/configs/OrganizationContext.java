@@ -18,6 +18,9 @@ public final class OrganizationContext {
     /** Gateway header carrying the verified organization identifier. */
     public static final String ORGANIZATION_HEADER = "X-Organization-Id";
 
+    /** Query parameter with which a service credential asserts its organization. */
+    public static final String ORGANIZATION_QUERY_PARAM = "organization_id";
+
     /** Principal type header value of a service credential. */
     private static final String SERVICE_PRINCIPAL_TYPE = "service";
 
@@ -56,6 +59,40 @@ public final class OrganizationContext {
     public static UUID requireOrganizationId() {
         return currentOrganizationId()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND));
+    }
+
+    /**
+     * Requires an organization for an operation a service may also call.
+     * A person's comes from the Gateway header, which the Gateway strips
+     * for service tokens: a service sends {@code ?organization_id=}.
+     *
+     * @return the organization of the person or the one the service asserts
+     */
+    public static UUID requireOrganizationIdOrServiceAssertion() {
+        Optional<UUID> fromHeader = currentOrganizationId();
+        Optional<UUID> asserted = serviceAssertedOrganizationId();
+        if (fromHeader.isPresent() && asserted.isPresent() && !fromHeader.get().equals(asserted.get())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
+        }
+        return fromHeader.or(() -> asserted)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND));
+    }
+
+    // Only a service may assert an organization; persons ignore the query.
+    private static Optional<UUID> serviceAssertedOrganizationId() {
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (!(attributes instanceof ServletRequestAttributes servletAttributes) || !isServiceRequest()) {
+            return Optional.empty();
+        }
+        String value = servletAttributes.getRequest().getParameter(ORGANIZATION_QUERY_PARAM);
+        if (!StringUtils.hasText(value)) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(UUID.fromString(value.trim()));
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND, exception);
+        }
     }
 
     /**
