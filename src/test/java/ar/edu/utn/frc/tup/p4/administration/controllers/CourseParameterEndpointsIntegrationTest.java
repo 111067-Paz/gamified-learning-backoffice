@@ -268,6 +268,49 @@ class CourseParameterEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.status").value(404));
     }
 
+    @ParameterizedTest(name = "validate by a service with organization_id={0} answers 404")
+    @ValueSource(strings = {"not-a-uuid", "%20%20"})
+    @DisplayName("validate by a service with an invalid or blank organization query answers 404")
+    void validate_serviceWithInvalidOrganizationQuery_returns404(String organization) throws Exception {
+        // GIVEN a query that is not a usable organization
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL + "/PAR-13/validate?organization_id=" + organization)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "service")
+                .header("X-Service-Id", "courses-service")
+                .header("X-Service-Scopes", READ_SCOPE)
+                .content("{\"value\": 5}"));
+
+        // THEN
+        result.andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("validate by a service whose query contradicts the header answers 404")
+    void validate_serviceWithContradictingHeader_returns404() throws Exception {
+        // GIVEN a header for one organization and a query for another
+        // WHEN
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+                .header(OrganizationContext.ORGANIZATION_HEADER, UUID.randomUUID().toString())
+                .content("{\"value\": 5}"));
+
+        // THEN
+        result.andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("validate by a service with the organization query repeated answers 404")
+    void validate_serviceWithRepeatedOrganizationQuery_returns404() throws Exception {
+        // GIVEN two organization values
+        // WHEN
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+                .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM, UUID.randomUUID().toString())
+                .content("{\"value\": 5}"));
+
+        // THEN
+        result.andExpect(status().isNotFound());
+    }
+
     @Test
     @DisplayName("validate by a person with only the organization query, without the header, answers 404")
     void validate_personWithOnlyOrganizationQuery_returns404() throws Exception {
@@ -523,10 +566,10 @@ class CourseParameterEndpointsIntegrationTest {
         return total == null ? 0 : total;
     }
 
-    /** Validation of an override is an organization operation: the Gateway forwards the organization of the caller. */
+    /** Validation of an override is an organization operation: the Gateway strips the header, so a service sends the query. */
     private static MockHttpServletRequestBuilder asServiceOfOrganization(MockHttpServletRequestBuilder builder,
                                                                          String scopes) {
         return asService(builder, scopes)
-                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
+                .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM, TestOrganizations.ORGANIZATION_ID.toString());
     }
 }

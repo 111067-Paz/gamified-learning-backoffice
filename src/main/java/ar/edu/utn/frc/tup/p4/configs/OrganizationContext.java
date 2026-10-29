@@ -44,11 +44,7 @@ public final class OrganizationContext {
         if (!StringUtils.hasText(value)) {
             return Optional.empty();
         }
-        try {
-            return Optional.of(UUID.fromString(value.trim()));
-        } catch (IllegalArgumentException exception) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND, exception);
-        }
+        return Optional.of(parseOrganizationId(value));
     }
 
     /**
@@ -62,9 +58,9 @@ public final class OrganizationContext {
     }
 
     /**
-     * Requires an organization for an operation a service may also call.
-     * A person's comes from the Gateway header, which the Gateway strips
-     * for service tokens: a service sends {@code ?organization_id=}.
+     * Organization of a person (Gateway header) or of a service (query).
+     * It does not authorize: the caller restricts it to trusted services,
+     * which may name any organization. Anything ambiguous answers 404.
      *
      * @return the organization of the person or the one the service asserts
      */
@@ -84,12 +80,19 @@ public final class OrganizationContext {
         if (!(attributes instanceof ServletRequestAttributes servletAttributes) || !isServiceRequest()) {
             return Optional.empty();
         }
-        String value = servletAttributes.getRequest().getParameter(ORGANIZATION_QUERY_PARAM);
-        if (!StringUtils.hasText(value)) {
+        String[] values = servletAttributes.getRequest().getParameterValues(ORGANIZATION_QUERY_PARAM);
+        if (values == null || values.length == 0) {
             return Optional.empty();
         }
+        if (values.length > 1) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
+        }
+        return StringUtils.hasText(values[0]) ? Optional.of(parseOrganizationId(values[0])) : Optional.empty();
+    }
+
+    private static UUID parseOrganizationId(String value) {
         try {
-            return Optional.of(UUID.fromString(value.trim()));
+            return UUID.fromString(value.trim());
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND, exception);
         }

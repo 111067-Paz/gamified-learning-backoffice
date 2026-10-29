@@ -38,6 +38,9 @@ public class CourseParameterController {
 
     /** Not found response description. */
     private static final String NOT_FOUND_DESCRIPTION = "Parameter does not exist or is a SYSTEM parameter";
+    /** Not found response description of validate, which also needs an organization. */
+    private static final String VALIDATE_NOT_FOUND_DESCRIPTION = NOT_FOUND_DESCRIPTION
+            + ", or no valid organization (a service without organization_id)";
     /** Path key description. */
     private static final String KEY_DESCRIPTION = "Parameter identifier in registry (PAR-XX)";
 
@@ -111,7 +114,7 @@ public class CourseParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_FORBIDDEN, description = OpenApiResponses.FORBIDDEN_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = OpenApiResponses.HTTP_NOT_FOUND, description = NOT_FOUND_DESCRIPTION,
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_NOT_FOUND, description = VALIDATE_NOT_FOUND_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVER_ERROR, description = OpenApiResponses.SERVER_ERROR_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))

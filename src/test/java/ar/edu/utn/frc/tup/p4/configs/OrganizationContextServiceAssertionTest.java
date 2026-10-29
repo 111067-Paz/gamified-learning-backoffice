@@ -106,6 +106,18 @@ class OrganizationContextServiceAssertionTest {
     }
 
     @Test
+    @DisplayName("requireOrganizationIdOrServiceAssertion rejects a repeated query parameter")
+    void requireOrganizationIdOrServiceAssertion_serviceWithRepeatedQueryParam_isNotFound() {
+        // GIVEN
+        MockHttpServletRequest request = bindRequest(true);
+        request.setParameter(OrganizationContext.ORGANIZATION_QUERY_PARAM,
+                ORGANIZATION_ID.toString(), OTHER_ORGANIZATION_ID.toString());
+
+        // WHEN / THEN
+        assertNotFound(OrganizationContext::requireOrganizationIdOrServiceAssertion);
+    }
+
+    @Test
     @DisplayName("requireOrganizationIdOrServiceAssertion rejects a query that is not a UUID")
     void requireOrganizationIdOrServiceAssertion_serviceWithInvalidUuid_isNotFound() {
         // GIVEN
