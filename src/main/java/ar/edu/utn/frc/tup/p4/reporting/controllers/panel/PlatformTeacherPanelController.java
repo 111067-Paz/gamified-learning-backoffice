@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.PlatformTeacherPanelService;
@@ -18,8 +20,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Controller for the teacher panel of the whole platform (HU12): every course together,
- * for the administrator.
+ * Teacher panel of the whole platform (HU12): every course of the caller's
+ * organization together, for the administrator. Another organization's
+ * courses never appear.
  */
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports", "/api/reports"})
@@ -37,10 +40,11 @@ public class PlatformTeacherPanelController {
      */
     @Operation(
             summary = "Teacher panel of the whole platform",
-            description = "Role: `ADMIN` only. Every student row keeps its `course_id`, and a student "
+            description = "Permission: backoffice.org-reports.read (legacy role `ADMIN`). Every course of the "
+                    + "caller's organization, never another one. Every student row keeps its `course_id`, and a student "
                     + "enrolled in two courses has a row in each, so `risk_distribution` counts "
                     + "enrollments. `course_id` and `lives_config` are null: they belong to one cohort. "
-                    + "`course_approval_rate` is the approval rate of the platform.")
+                    + "`course_approval_rate` is the approval rate of the organization.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",
@@ -48,15 +52,16 @@ public class PlatformTeacherPanelController {
                     content = @Content(schema = @Schema(implementation = TeacherPanelResponseDto.class))),
             @ApiResponse(
                     responseCode = "403",
-                    description = "Forbidden - the caller is not an ADMIN",
+                    description = "Forbidden - the caller lacks the organization-wide report permission",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",
                     description = "Internal Server Error",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/platform/teacher")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.ORGANIZATION_REPORTS_READ, legacyRoles = {"ADMIN"})
     public ResponseEntity<TeacherPanelResponseDto> getPlatformTeacherPanel() {
         return ResponseEntity.ok(platformTeacherPanelService.getPlatformPanel());
     }

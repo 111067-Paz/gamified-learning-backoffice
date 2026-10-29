@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
@@ -34,9 +36,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * End-to-end access to the teacher panel of the whole platform (HU12): the request goes
  * through the real Gateway filter, the controller and PlatformTeacherPanelServiceImpl,
- * which resolves the scope with the real ReportScopeResolver and applies ALL to the
- * transaction before reading. H2 has no RLS, so the policy itself (ALL sees every
- * course) is covered by ReportingRlsIntegrationTest on PostgreSQL.
+ * which resolves the scope with the real ReportScopeResolver, applies the caller's
+ * organization to the transaction and reads only that organization. H2 has no RLS, so the
+ * policy itself is covered by ReportingRlsIntegrationTest on PostgreSQL.
  */
 @Tag("integration")
 @SpringBootTest(properties = {
@@ -45,6 +47,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PlatformTeacherPanelAccessIntegrationTest {
 
     private static final String PLATFORM_PANEL_PATH = "/api/backoffice/reports/platform/teacher";
+    private static final String ADMIN = "c0c5941e-b886-5f54-944d-cad965f6909f";
+    private static final String PROFESSOR = "ea1f484e-7d18-5547-a4f6-91f4c53d0bb2";
+    private static final String STUDENT = "839ebd60-e192-525e-bbe0-246d3034e8c2";
 
     @Autowired
     private WebApplicationContext webApplicationContext;
@@ -62,7 +67,7 @@ class PlatformTeacherPanelAccessIntegrationTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
-        when(cohortSummaryQuery.getPlatformSummary()).thenReturn(List.of(
+        when(cohortSummaryQuery.getPlatformSummary(TestOrganizations.ORGANIZATION_ID)).thenReturn(List.of(
                 StudentActivitySummaryDto.builder().courseId("CURS-1").studentId("u-1").riskLevel(RiskLevel.RED).build(),
                 StudentActivitySummaryDto.builder().courseId("CURS-2").studentId("u-1").riskLevel(RiskLevel.GREEN).build()));
     }
@@ -71,34 +76,48 @@ class PlatformTeacherPanelAccessIntegrationTest {
         return get(PLATFORM_PANEL_PATH)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
-                .header("X-User-Roles", roles);
+                .header("X-User-Roles", roles)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     @Test
-    @DisplayName("ADMIN reads the panel of every course with the ALL scope applied before the read")
-    void getPlatformTeacherPanel_admin_appliesAllScopeBeforeReading() throws Exception {
+    @DisplayName("ADMIN reads every course of its organization, with that scope applied before the read")
+    void getPlatformTeacherPanel_admin_appliesOrganizationScopeBeforeReading() throws Exception {
         // WHEN / THEN
-        mockMvc.perform(platformPanelAs("usr-admin-1", "ADMIN"))
+        mockMvc.perform(platformPanelAs(ADMIN, "ADMIN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.students.length()").value(2))
                 .andExpect(jsonPath("$.students[0].course_id").value("CURS-1"))
                 .andExpect(jsonPath("$.students[1].course_id").value("CURS-2"))
                 .andExpect(jsonPath("$.risk_distribution.RED").value(1))
                 .andExpect(jsonPath("$.risk_distribution.GREEN").value(1));
-        // Without ALL in app.current_course, the RLS of V20 would let no row through.
+        // Without the organization in app.current_organization, the RLS of V150 would let no row through.
         InOrder order = inOrder(tenantContext, cohortSummaryQuery);
-        order.verify(tenantContext).apply(ReportScope.all());
-        order.verify(cohortSummaryQuery).getPlatformSummary();
+        order.verify(tenantContext).apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
+        order.verify(cohortSummaryQuery).getPlatformSummary(TestOrganizations.ORGANIZATION_ID);
+    }
+
+    @Test
+    @DisplayName("ADMIN without an organization gets 404 and nothing is read: there is no default organization")
+    void getPlatformTeacherPanel_adminWithoutOrganization_returns404WithoutReading() throws Exception {
+        // WHEN / THEN
+        mockMvc.perform(get(PLATFORM_PANEL_PATH)
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", ADMIN)
+                        .header("X-User-Roles", "ADMIN"))
+                .andExpect(status().isNotFound());
+        verify(cohortSummaryQuery, never()).getPlatformSummary(any());
+        verify(tenantContext, never()).apply(any());
     }
 
     @Test
     @DisplayName("A professor gets 403 in ErrorApi: no scope is applied and nothing is read")
     void getPlatformTeacherPanel_professor_returns403WithoutReading() throws Exception {
         // WHEN / THEN
-        mockMvc.perform(platformPanelAs("usr-professor-1", "PROFESSOR"))
+        mockMvc.perform(platformPanelAs(PROFESSOR, "PROFESSOR"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
-        verify(cohortSummaryQuery, never()).getPlatformSummary();
+        verify(cohortSummaryQuery, never()).getPlatformSummary(any());
         verify(tenantContext, never()).apply(any());
     }
 
@@ -106,8 +125,8 @@ class PlatformTeacherPanelAccessIntegrationTest {
     @DisplayName("A student never reaches the panel of the platform")
     void getPlatformTeacherPanel_student_returns403() throws Exception {
         // WHEN / THEN
-        mockMvc.perform(platformPanelAs("usr-student-1", "STUDENT"))
+        mockMvc.perform(platformPanelAs(STUDENT, "STUDENT"))
                 .andExpect(status().isForbidden());
-        verify(cohortSummaryQuery, never()).getPlatformSummary();
+        verify(cohortSummaryQuery, never()).getPlatformSummary(any());
     }
 }

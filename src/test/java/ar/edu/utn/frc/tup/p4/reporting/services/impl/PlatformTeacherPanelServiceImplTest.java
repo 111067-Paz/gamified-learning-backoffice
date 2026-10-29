@@ -1,10 +1,13 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -17,12 +20,15 @@ import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -39,6 +45,13 @@ class PlatformTeacherPanelServiceImplTest {
 
     @InjectMocks
     private PlatformTeacherPanelServiceImpl service;
+
+    private static final UUID ORGANIZATION = TestOrganizations.ORGANIZATION_ID;
+
+    @BeforeEach
+    void resolveTheOrganizationScope() {
+        lenient().when(reportScopeResolver.resolve(null)).thenReturn(ReportScope.forOrganization(ORGANIZATION));
+    }
 
     private static StudentActivitySummaryDto enrollment(String courseId, String studentId, RiskLevel riskLevel,
                                                         Integer challengesPassed, Integer challengesFailed) {
@@ -60,7 +73,7 @@ class PlatformTeacherPanelServiceImplTest {
                 enrollment("C-2", "S-1", RiskLevel.GREEN, 4, 0),
                 enrollment("C-2", "S-2", RiskLevel.YELLOW, 1, 1),
                 enrollment("C-2", "S-3", null, null, null));
-        when(cohortSummaryQuery.getPlatformSummary()).thenReturn(enrollments);
+        when(cohortSummaryQuery.getPlatformSummary(ORGANIZATION)).thenReturn(enrollments);
 
         // WHEN
         TeacherPanelResponseDto panel = service.getPlatformPanel();
@@ -80,7 +93,7 @@ class PlatformTeacherPanelServiceImplTest {
     @DisplayName("getPlatformPanel - Given no enrollment, then answers an empty panel with every level at zero")
     void getPlatformPanel_noEnrollments_answersEmptyPanel() {
         // GIVEN
-        when(cohortSummaryQuery.getPlatformSummary()).thenReturn(List.of());
+        when(cohortSummaryQuery.getPlatformSummary(ORGANIZATION)).thenReturn(List.of());
 
         // WHEN
         TeacherPanelResponseDto panel = service.getPlatformPanel();
@@ -94,18 +107,18 @@ class PlatformTeacherPanelServiceImplTest {
     }
 
     @Test
-    @DisplayName("getPlatformPanel - Then applies the platform scope before reading, or RLS lets no row through")
+    @DisplayName("getPlatformPanel - Then applies the organization scope before reading, or RLS lets no row through")
     void getPlatformPanel_always_resolvesThePlatformScopeBeforeReading() {
         // GIVEN
-        when(cohortSummaryQuery.getPlatformSummary()).thenReturn(List.of());
+        when(cohortSummaryQuery.getPlatformSummary(ORGANIZATION)).thenReturn(List.of());
 
         // WHEN
         service.getPlatformPanel();
 
-        // THEN: null asks the resolver for the whole platform (ALL)
+        // THEN: null asks the resolver for every course of the caller's organization and the read is filtered by it
         InOrder order = inOrder(reportScopeResolver, cohortSummaryQuery);
         order.verify(reportScopeResolver).resolve(null);
-        order.verify(cohortSummaryQuery).getPlatformSummary();
+        order.verify(cohortSummaryQuery).getPlatformSummary(ORGANIZATION);
     }
 
     @Test
@@ -116,14 +129,14 @@ class PlatformTeacherPanelServiceImplTest {
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> service.getPlatformPanel());
-        verify(cohortSummaryQuery, never()).getPlatformSummary();
+        verify(cohortSummaryQuery, never()).getPlatformSummary(any());
     }
 
     @Test
     @DisplayName("getPlatformPanel - Given only open challenges, then the approval rate is null, never zero")
     void getPlatformPanel_noSettledChallenge_approvalRateIsNull() {
         // GIVEN
-        when(cohortSummaryQuery.getPlatformSummary())
+        when(cohortSummaryQuery.getPlatformSummary(ORGANIZATION))
                 .thenReturn(List.of(enrollment("C-1", "S-1", RiskLevel.GREEN, 0, 0)));
 
         // WHEN
@@ -137,7 +150,7 @@ class PlatformTeacherPanelServiceImplTest {
     @DisplayName("getPlatformPanel - Given a rate with periodic decimals, then rounds it half up to two decimals")
     void getPlatformPanel_periodicRate_roundsHalfUpToTwoDecimals() {
         // GIVEN: 2 passed out of 3 settled
-        when(cohortSummaryQuery.getPlatformSummary())
+        when(cohortSummaryQuery.getPlatformSummary(ORGANIZATION))
                 .thenReturn(List.of(enrollment("C-1", "S-1", RiskLevel.GREEN, 2, 1)));
 
         // WHEN

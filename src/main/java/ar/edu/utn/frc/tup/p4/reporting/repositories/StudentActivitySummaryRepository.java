@@ -28,13 +28,13 @@ public interface StudentActivitySummaryRepository extends JpaRepository<StudentA
     List<StudentActivitySummary> findByCourseId(String courseId);
 
     /**
-     * Finds the student activity summaries of every course, in a fixed order (course, then
-     * student), so the panel of the platform does not reorder itself between two reads.
-     * RLS still applies: the caller sets the {@code ALL} scope first.
+     * Summaries of every course of one organization, by course then student,
+     * so the panel never reorders itself. RLS still applies.
      *
+     * @param organizationId organization whose courses are read
      * @return list of activity summaries, one per enrollment
      */
-    List<StudentActivitySummary> findAllByOrderByCourseIdAscStudentIdAsc();
+    List<StudentActivitySummary> findByOrganizationIdOrderByCourseIdAscStudentIdAsc(UUID organizationId);
 
     /**
      * Finds a student's activity summary in a specific course/cohort.

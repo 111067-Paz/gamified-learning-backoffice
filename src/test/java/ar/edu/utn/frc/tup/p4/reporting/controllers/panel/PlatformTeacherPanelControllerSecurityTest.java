@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
+import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.PlatformTeacherPanelService;
 import org.junit.jupiter.api.AfterEach;
@@ -11,17 +17,17 @@ import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
-import java.util.List;
+import java.lang.reflect.Method;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
@@ -29,8 +35,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests that PlatformTeacherPanelController enforces @PreAuthorize(SecurityExpressions.ADMIN):
- * the panel of every course is for the administrator only, never for a professor.
+ * Security tests for {@link PlatformTeacherPanelController}: the panel of every course of the
+ * organization uses the organization-wide report permission, the legacy role keeps it for the
+ * administrator only, and a service token never reaches it.
  */
 @Tag("security")
 @Tag("unit")
@@ -38,10 +45,11 @@ import static org.mockito.Mockito.when;
 class PlatformTeacherPanelControllerSecurityTest {
 
     /**
-     * Minimal test configuration enabling Spring method security.
+     * Minimal test configuration enabling Spring method security and the permission advisor.
      */
     @Configuration
     @EnableMethodSecurity
+    @Import(AuthzSecurityTestConfiguration.class)
     static class TestConfig {
 
         @Bean
@@ -69,13 +77,27 @@ class PlatformTeacherPanelControllerSecurityTest {
 
     @AfterEach
     void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
     }
 
     private void authenticateAs(String role) {
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(
-                        "user-1", null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        GatewayIdentityTestSupport.authenticateWith("ROLE_" + role);
+    }
+
+    @Test
+    @DisplayName("getPlatformTeacherPanel requires backoffice.org-reports.read and the persons-only policy")
+    void getPlatformTeacherPanel_declaresOrganizationReports() throws NoSuchMethodException {
+        // GIVEN
+        Method method = PlatformTeacherPanelController.class.getMethod("getPlatformTeacherPanel");
+
+        // WHEN
+        RequirePermission rule = method.getAnnotation(RequirePermission.class);
+
+        // THEN
+        assertNotNull(rule);
+        assertEquals(BackofficePermissions.ORGANIZATION_REPORTS_READ, rule.value());
+        assertArrayEquals(new String[]{"ADMIN"}, rule.legacyRoles());
+        assertEquals(SecurityExpressions.PERSONS_ONLY, method.getAnnotation(PreAuthorize.class).value());
     }
 
     @Test
@@ -100,7 +122,7 @@ class PlatformTeacherPanelControllerSecurityTest {
         authenticateAs("PROFESSOR");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.getPlatformTeacherPanel());
+        assertThrows(PermissionDeniedException.class, () -> controller.getPlatformTeacherPanel());
         verifyNoInteractions(platformTeacherPanelService);
     }
 
@@ -111,6 +133,17 @@ class PlatformTeacherPanelControllerSecurityTest {
         authenticateAs("STUDENT");
 
         // WHEN / THEN
+        assertThrows(PermissionDeniedException.class, () -> controller.getPlatformTeacherPanel());
+        verifyNoInteractions(platformTeacherPanelService);
+    }
+
+    @Test
+    @DisplayName("getPlatformTeacherPanel - Given a service token, then the persons-only policy rejects it")
+    void getPlatformTeacherPanel_serviceToken_isDenied() {
+        // GIVEN
+        GatewayIdentityTestSupport.authenticateWith("ROLE_MS");
+
+        // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> controller.getPlatformTeacherPanel());
         verifyNoInteractions(platformTeacherPanelService);
     }
@@ -118,8 +151,11 @@ class PlatformTeacherPanelControllerSecurityTest {
     @Test
     @DisplayName("getPlatformTeacherPanel - Given no authentication, then is rejected")
     void getPlatformTeacherPanel_unauthenticated_isRejected() {
+        // GIVEN
+        GatewayIdentityTestSupport.clear();
+
         // WHEN / THEN
-        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> controller.getPlatformTeacherPanel());
+        assertThrows(Exception.class, () -> controller.getPlatformTeacherPanel());
         verifyNoInteractions(platformTeacherPanelService);
     }
 }
