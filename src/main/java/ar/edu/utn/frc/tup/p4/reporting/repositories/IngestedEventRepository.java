@@ -68,6 +68,27 @@ public interface IngestedEventRepository
      */
     List<IngestedEvent> findBySourceTeamOrderByReceivedAtDesc(String sourceTeam, Pageable limit);
 
+    // Backed by idx_ingested_event_org_received_at (V150).
+    /**
+     * Latest events of one organization, newest first.
+     *
+     * @param organizationId organization that owns the events
+     * @param limit page holding the maximum number of events to return
+     * @return the events, empty when the organization has none
+     */
+    List<IngestedEvent> findByOrganizationIdOrderByReceivedAtDesc(UUID organizationId, Pageable limit);
+
+    /**
+     * Latest events of one organization and source team, newest first.
+     *
+     * @param organizationId organization that owns the events
+     * @param sourceTeam team that published the events
+     * @param limit page holding the maximum number of events to return
+     * @return the events, empty when none matches
+     */
+    List<IngestedEvent> findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(UUID organizationId,
+            String sourceTeam, Pageable limit);
+
     // One grouped query for every team, backed by the received_at index
     // (idx_ingested_event_received_at). Teams without events in the window are absent.
     /**

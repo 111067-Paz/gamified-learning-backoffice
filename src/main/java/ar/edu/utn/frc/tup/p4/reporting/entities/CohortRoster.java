@@ -13,6 +13,7 @@ import lombok.Setter;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.UUID;
 
 /**
  * Student enrollment in a course roster from T02.
@@ -42,6 +43,10 @@ public class CohortRoster {
     @Column(name = "student_id", nullable = false, length = ID_LENGTH)
     private String studentId;
 
+    /** Organization that owns the course roster. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
     /** Timestamp when the student was enrolled in the course. */
     @Column(name = "enrolled_at", nullable = false)
     private OffsetDateTime enrolledAt;
@@ -62,4 +67,5 @@ public class CohortRoster {
             source = "T02_SYNC";
         }
     }
+
 }

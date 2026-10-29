@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -94,11 +95,12 @@ class ReadModelProjectorRlsIntegrationTest {
     @DisplayName("A challenge batch writes the student's counters and roster entry")
     void projectChallengeBatch_nonSuperuser_writesTheReadModel() {
         // GIVEN: one failed attempt received an hour ago, past the safety lag
-        jdbcTemplate.update("INSERT INTO reporting.ingested_event (event_id, source_team, topic, event_type, "
-                        + "producer, occurred_at, received_at, payload) "
-                        + "VALUES ('evt-rls-1', 'T03', 'challenge.events', 'CHALLENGE_COMPLETED', 't03', ?, ?, "
+        jdbcTemplate.update("INSERT INTO reporting.ingested_event (organization_id, event_id, source_team, topic, "
+                        + "event_type, producer, occurred_at, received_at, payload) "
+                        + "VALUES (?, 'evt-rls-1', 'T03', 'challenge.events', 'CHALLENGE_COMPLETED', 't03', ?, ?, "
                         + "CAST(? AS jsonb))",
-                Timestamp.from(NOW.minusHours(1).toInstant()), Timestamp.from(NOW.minusHours(1).toInstant()),
+                TestOrganizations.ORGANIZATION_ID, Timestamp.from(NOW.minusHours(1).toInstant()),
+                Timestamp.from(NOW.minusHours(1).toInstant()),
                 "{\"id_course\":\"" + COURSE + "\",\"id_user\":\"" + STUDENT + "\","
                         + "\"result\":{\"status\":\"DISAPPROVED\",\"completed_at\":\"" + NOW.minusHours(1) + "\"}}");
 
@@ -150,8 +152,8 @@ class ReadModelProjectorRlsIntegrationTest {
     @DisplayName("A course's risk refresh sees the roster and stores the student's level")
     void recomputeCourseRisk_nonSuperuser_evaluatesTheEnrolledStudent() {
         // GIVEN: enrolled 30 days ago and never active, so the student is RED
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id, enrolled_at) "
-                + "VALUES (?, ?, ?)", COURSE, STUDENT, Timestamp.from(NOW.minusDays(30).toInstant()));
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id, enrolled_at) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?)", COURSE, STUDENT, Timestamp.from(NOW.minusDays(30).toInstant()));
 
         // WHEN
         writeTransaction.executeWithoutResult(status -> {
@@ -169,8 +171,8 @@ class ReadModelProjectorRlsIntegrationTest {
     @DisplayName("The risk refresh lists every course that has a read model")
     void coursesWithReadModel_nonSuperuser_listsEveryCourse() {
         // GIVEN
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id, enrolled_at) "
-                + "VALUES (?, ?, ?)", COURSE, STUDENT, Timestamp.from(NOW.minusDays(1).toInstant()));
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id, enrolled_at) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, ?)", COURSE, STUDENT, Timestamp.from(NOW.minusDays(1).toInstant()));
 
         // WHEN
         List<String> courses = readOnlyTransaction.execute(status -> {
@@ -185,11 +187,12 @@ class ReadModelProjectorRlsIntegrationTest {
     // A closed attempt of challenge ch-rls-1 in the engine format since 2026-10-04.
     private void insertAttempt(String eventId, String student, String status, boolean lastAttempt,
             OffsetDateTime at) {
-        jdbcTemplate.update("INSERT INTO reporting.ingested_event (event_id, source_team, topic, event_type, "
-                        + "producer, occurred_at, received_at, payload) "
-                        + "VALUES (?, 'T03', 'challenge.events', 'CHALLENGE_COMPLETED', 't03', ?, ?, "
+        jdbcTemplate.update("INSERT INTO reporting.ingested_event (organization_id, event_id, source_team, topic, "
+                        + "event_type, producer, occurred_at, received_at, payload) "
+                        + "VALUES (?, ?, 'T03', 'challenge.events', 'CHALLENGE_COMPLETED', 't03', ?, ?, "
                         + "CAST(? AS jsonb))",
-                eventId, Timestamp.from(at.toInstant()), Timestamp.from(at.toInstant()),
+                TestOrganizations.ORGANIZATION_ID, eventId, Timestamp.from(at.toInstant()),
+                Timestamp.from(at.toInstant()),
                 "{\"id_course\":\"" + COURSE + "\",\"id_user\":\"" + student + "\",\"challenge_id\":\"ch-rls-1\","
                         + "\"challenge_type\":\"NORMAL\",\"result\":{\"status\":\"" + status + "\","
                         + "\"last_attempt\":" + lastAttempt + ",\"completed_at\":\"" + at + "\"}}");

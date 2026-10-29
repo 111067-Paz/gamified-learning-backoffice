@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
@@ -16,10 +18,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -81,8 +83,10 @@ public class ReportExportController {
                     description = "Not Implemented - AI_CONSUMPTION_METRICS export is not available yet; no job is created",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @PostMapping
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_WRITE, legacyRoles = {"ADMIN", "PROFESSOR"},
+            sensitive = true)
     public ResponseEntity<ExportJobResponseDto> requestExport(
             @Valid @RequestBody final ExportRequestDto request) {
         final ExportJobResponseDto response = reportExportService.requestExport(request);
@@ -115,8 +119,9 @@ public class ReportExportController {
                     description = "Not Found - export job does not exist",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
     public ResponseEntity<ExportJobResponseDto> getExportJob(
             @Parameter(description = "Export job UUID", required = true)
             @PathVariable("id") final UUID id) {
@@ -159,8 +164,10 @@ public class ReportExportController {
                     description = "Gone - export download link has expired (24h limit)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/{id}/download")
-    @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR)
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"},
+            sensitive = true)
     public ResponseEntity<byte[]> downloadExport(
             @Parameter(description = "Export job UUID", required = true)
             @PathVariable("id") final UUID id) {

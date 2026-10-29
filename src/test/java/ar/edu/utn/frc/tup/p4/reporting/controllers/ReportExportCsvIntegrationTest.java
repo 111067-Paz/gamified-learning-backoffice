@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
@@ -64,7 +66,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportExportCsvIntegrationTest {
 
     private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
-    private static final String ADMIN = "usr-admin-s3-23";
+    private static final String ADMIN = "da6f628f-8c33-5995-8464-1ab69615cbef";
     private static final String ADMIN_ROLES = "ADMIN";
     private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
 
@@ -121,6 +123,9 @@ class ReportExportCsvIntegrationTest {
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
         clean();
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING", courseId,
+                TestOrganizations.ORGANIZATION_ID);
         insertStudent(redStudent, "RED");
         insertStudent(yellowStudent, "YELLOW");
         insertStudent(greenStudent, "GREEN");
@@ -135,7 +140,7 @@ class ReportExportCsvIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.export_job");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
-        jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE reason LIKE ?",
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason LIKE ?",
                 HISTORY_MARKER + "%");
     }
 
@@ -211,6 +216,8 @@ class ReportExportCsvIntegrationTest {
     void cohortExport_courseWithoutStudents_hasOnlyTheHeader() throws Exception {
         // GIVEN a course with no students
         String emptyCourse = UUID.randomUUID().toString();
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
+                emptyCourse, TestOrganizations.ORGANIZATION_ID);
 
         // WHEN it is exported
         MockHttpServletResponse download = exportAndDownload("COHORT_SUMMARY", emptyCourse);
@@ -330,22 +337,23 @@ class ReportExportCsvIntegrationTest {
     }
 
     private void insertStudent(String studentId, String riskLevel) {
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES (?, ?)",
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?)",
                 courseId, studentId);
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
-                + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, 4, 3, 1, ?)",
+                + "(organization_id, course_id, student_id, attempts, passed, failed, risk_level) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 4, 3, 1, ?)",
                 courseId, studentId, riskLevel);
     }
 
     private void insertHistory(String key, int version, String jsonValue, String reason, String updatedBy) {
-        jdbcTemplate.update("INSERT INTO administration.global_parameter_history "
-                + "(param_key, value, version, reason, updated_by) VALUES (?, CAST(? AS jsonb), ?, ?, ?)",
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
+                + "(organization_id, param_key, value, version, reason, updated_by) VALUES ('11111111-1111-4111-8111-111111111111', ?, CAST(? AS jsonb), ?, ?, ?)",
                 key, jsonValue, version, reason, updatedBy);
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {
         return request.header("X-Principal-Type", "user")
                 .header("X-User-Id", ADMIN)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", ADMIN_ROLES);
     }
 

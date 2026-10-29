@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProjectionCheckpoint;
 import org.junit.jupiter.api.DisplayName;
@@ -40,6 +41,7 @@ class IngestedEventProjectionQueryTest {
 
     private IngestedEvent save(String eventId, String sourceTeam, String eventType, OffsetDateTime receivedAt) {
         IngestedEvent event = new IngestedEvent();
+        event.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         event.setEventId(eventId);
         event.setSourceTeam(sourceTeam);
         event.setTopic("challenges.events");

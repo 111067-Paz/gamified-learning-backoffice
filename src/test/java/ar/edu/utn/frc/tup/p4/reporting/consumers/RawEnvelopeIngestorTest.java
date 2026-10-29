@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
@@ -19,6 +20,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -30,6 +32,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 class RawEnvelopeIngestorTest {
@@ -53,6 +56,12 @@ class RawEnvelopeIngestorTest {
     private ProcessedEventRegistry processedEventRegistry;
 
     @Mock
+    private KafkaOrganizationResolver organizationResolver;
+
+    @Mock
+    private CourseOrganizationGuard courseOrganizationGuard;
+
+    @Mock
     private DeadLetterPublisher deadLetterPublisher;
 
     @Mock
@@ -68,8 +77,12 @@ class RawEnvelopeIngestorTest {
     @BeforeEach
     void setUp() {
         meterRegistry = new SimpleMeterRegistry();
+        lenient().when(organizationResolver.resolve(any(), any()))
+                .thenReturn(TestOrganizations.ORGANIZATION_ID);
+        lenient().when(courseOrganizationGuard.matchesKnownCourse(any(), any(UUID.class))).thenReturn(true);
         ingestor = new RawEnvelopeIngestor(
-                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder, meterRegistry);
+                OBJECT_MAPPER, organizationResolver, courseOrganizationGuard, processedEventRegistry,
+                deadLetterPublisher, ingestionRecorder, meterRegistry);
     }
 
     private static ConsumerRecord<String, String> record(String value) {
@@ -80,13 +93,14 @@ class RawEnvelopeIngestorTest {
     @DisplayName("Un envelope válido se deduplica con el consumer indicado y se registra como procesado")
     void ingest_validEnvelope_recordsProcessed() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME);
 
         // THEN
-        verify(processedEventRegistry).shouldProcess(EVENT_ID, "BALANCE_CHANGED", TOPIC, CONSUMER_NAME);
+        verify(processedEventRegistry).shouldProcess(TestOrganizations.ORGANIZATION_ID,
+                EVENT_ID, "BALANCE_CHANGED", TOPIC, CONSUMER_NAME);
         verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
     }
@@ -95,7 +109,7 @@ class RawEnvelopeIngestorTest {
     @DisplayName("Un reenvío se registra como duplicado y no como procesado")
     void ingest_duplicate_recordsDuplicate() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(false);
 
         // WHEN
         ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME);
@@ -151,13 +165,14 @@ class RawEnvelopeIngestorTest {
     @DisplayName("An accepted event type is deduplicated and recorded as processed")
     void ingest_acceptedEventType_recordsProcessed() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, Set.of("BALANCE_CHANGED", "OTHER"));
 
         // THEN
-        verify(processedEventRegistry).shouldProcess(EVENT_ID, "BALANCE_CHANGED", TOPIC, CONSUMER_NAME);
+        verify(processedEventRegistry).shouldProcess(TestOrganizations.ORGANIZATION_ID,
+                EVENT_ID, "BALANCE_CHANGED", TOPIC, CONSUMER_NAME);
         verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
     }
 
@@ -208,7 +223,7 @@ class RawEnvelopeIngestorTest {
     @DisplayName("An empty accepted-type set behaves like no filter and processes the event")
     void ingest_emptyAcceptedTypeSet_treatsAsNoFilter() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, Set.of());
@@ -221,7 +236,7 @@ class RawEnvelopeIngestorTest {
     @DisplayName("An envelope without a payload is still processed")
     void ingest_envelopeWithoutPayload_stillProcessed() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         String withoutPayload = "{\"event_id\":\"" + EVENT_ID + "\",\"event_type\":\"BALANCE_CHANGED\"}";
 
         // WHEN
@@ -244,7 +259,7 @@ class RawEnvelopeIngestorTest {
     @DisplayName("A new event of a projected type is projected and recorded as processed")
     void ingest_projectedTypeUsable_projectsAndRecordsProcessed() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         when(projection.handles("BALANCE_CHANGED")).thenReturn(true);
         when(projection.isUsable(any())).thenReturn(true);
 
@@ -281,7 +296,7 @@ class RawEnvelopeIngestorTest {
     @DisplayName("A type the projection does not read is stored raw without projecting it")
     void ingest_typeNotProjected_recordsProcessedWithoutProjecting() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         when(projection.handles("BALANCE_CHANGED")).thenReturn(false);
 
         // WHEN
@@ -297,7 +312,7 @@ class RawEnvelopeIngestorTest {
     @DisplayName("A duplicate of a projected type is never projected twice")
     void ingest_projectedTypeDuplicate_isNotProjected() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(false);
         when(projection.handles("BALANCE_CHANGED")).thenReturn(true);
         when(projection.isUsable(any())).thenReturn(true);
 

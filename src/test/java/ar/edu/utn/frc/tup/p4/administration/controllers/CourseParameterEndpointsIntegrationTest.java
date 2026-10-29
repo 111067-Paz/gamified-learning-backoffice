@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,11 +29,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -223,7 +227,7 @@ class CourseParameterEndpointsIntegrationTest {
         int version = globalVersions().get("PAR-13");
 
         // WHEN
-        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
                 .content("{\"value\": 5}"));
 
         // THEN
@@ -249,7 +253,7 @@ class CourseParameterEndpointsIntegrationTest {
         int version = globalVersions().get(key);
 
         // WHEN
-        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/" + key + "/validate"), READ_SCOPE)
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/" + key + "/validate"), READ_SCOPE)
                 .content(body));
 
         // THEN
@@ -282,7 +286,7 @@ class CourseParameterEndpointsIntegrationTest {
         // GIVEN a SYSTEM parameter that a cohort cannot override, or an unknown key
 
         // WHEN
-        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/" + key + "/validate"), READ_SCOPE)
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/" + key + "/validate"), READ_SCOPE)
                 .content("{\"value\": 5}"));
 
         // THEN
@@ -297,7 +301,7 @@ class CourseParameterEndpointsIntegrationTest {
         // GIVEN a body that is not JSON
 
         // WHEN
-        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
                 .content("{\"value\": "));
 
         // THEN
@@ -315,7 +319,7 @@ class CourseParameterEndpointsIntegrationTest {
         int outboxBefore = countAll("administration.outbox_message");
 
         // WHEN a valid and an invalid value are validated, by a service and by a panel user
-        mockMvc.perform(asService(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE).content("{\"value\": 9}"))
+        mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE).content("{\"value\": 9}"))
                 .andExpect(status().isOk());
         mockMvc.perform(asUser(post(BASE_URL + "/PAR-13/validate"), "ADMIN").content("{\"value\": -1}"))
                 .andExpect(status().isOk());
@@ -398,15 +402,16 @@ class CourseParameterEndpointsIntegrationTest {
 
     private static MockHttpServletRequestBuilder as(String caller, MockHttpServletRequestBuilder builder) {
         String[] parts = caller.split(":", 2);
-        return "service".equals(parts[0]) ? asService(builder, parts[1]) : asUser(builder, parts[1]);
+        return "service".equals(parts[0]) ? asServiceOfOrganization(builder, parts[1]) : asUser(builder, parts[1]);
     }
 
     private static MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder builder, String role) {
         return builder
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
-                .header("X-User-Roles", role);
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase()).getBytes(StandardCharsets.UTF_8)).toString())
+                .header("X-User-Roles", role)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private static MockHttpServletRequestBuilder asService(MockHttpServletRequestBuilder builder, String scopes) {
@@ -465,5 +470,12 @@ class CourseParameterEndpointsIntegrationTest {
     private int countAll(String table) {
         Integer total = jdbcTemplate.queryForObject("SELECT count(*) FROM " + table, Integer.class);
         return total == null ? 0 : total;
+    }
+
+    /** Validation of an override is an organization operation: the Gateway forwards the organization of the caller. */
+    private static MockHttpServletRequestBuilder asServiceOfOrganization(MockHttpServletRequestBuilder builder,
+                                                                         String scopes) {
+        return asService(builder, scopes)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
     }
 }

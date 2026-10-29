@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
@@ -83,7 +84,8 @@ class SurveyIngestionServiceRlsIntegrationTest {
     @DisplayName("record executes native upsert with SpEL under non-superuser role and persists answer")
     void record_nonSuperuser_persistsAnswerUnderRls() {
         // GIVEN: answer to ingest for a course under RLS
-        SurveyAnswered answer = new SurveyAnswered(COURSE, SurveyDimension.COURSE, 5, false);
+        SurveyAnswered answer = new SurveyAnswered(COURSE, SurveyDimension.COURSE, 5, false)
+                .withOrganizationId(TestOrganizations.ORGANIZATION_ID);
 
         // WHEN: recorded inside a transaction switched to non-superuser role
         writeTransaction.executeWithoutResult(status -> {
@@ -96,5 +98,24 @@ class SurveyIngestionServiceRlsIntegrationTest {
                 SurveyDimension.COURSE);
         assertTrue(summary.isPresent());
         assertEquals(1, summary.get().getFiveStars());
+    }
+
+    @Test
+    @DisplayName("an answer of another organization never adds to the survey summary of an existing course")
+    void record_courseOwnedByAnotherOrganization_leavesTheSummaryUntouched() {
+        // GIVEN a summary of the first organization, written without row level security in the way
+        surveyIngestionService.record(new SurveyAnswered(COURSE, SurveyDimension.COURSE, 5, false)
+                .withOrganizationId(TestOrganizations.ORGANIZATION_ID));
+
+        // WHEN an answer of another organization names the same course
+        surveyIngestionService.record(new SurveyAnswered(COURSE, SurveyDimension.COURSE, 5, false)
+                .withOrganizationId(TestOrganizations.OTHER_ORGANIZATION_ID));
+
+        // THEN the counters and the owner of the row are those of the first organization
+        Optional<SurveySummary> summary = surveySummaryRepository.findByCourseIdAndDimension(COURSE,
+                SurveyDimension.COURSE);
+        assertTrue(summary.isPresent());
+        assertEquals(1, summary.get().getFiveStars());
+        assertEquals(TestOrganizations.ORGANIZATION_ID, summary.get().getOrganizationId());
     }
 }

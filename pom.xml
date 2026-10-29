@@ -30,6 +30,22 @@
         <poi.version>5.5.1</poi.version>
     </properties>
 
+    <repositories>
+        <!--    Platform libraries (Identity's authz-starter) vendored as a file-based Maven
+                repository; verify them with `cd .mvn/tpi-libs && sha256sum -c SHA256SUMS`.    -->
+        <repository>
+            <id>tpi-libs</id>
+            <url>file://${maven.multiModuleProjectDirectory}/.mvn/tpi-libs</url>
+            <releases>
+                <enabled>true</enabled>
+                <checksumPolicy>fail</checksumPolicy>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </repository>
+    </repositories>
+
     <dependencyManagement>
         <dependencies>
             <!--    Spring Cloud BOM (Discovery Client) — release train compatible con Boot 4.0.x    -->
@@ -116,6 +132,17 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <!--    Person permissions (Identity authz-starter), resolved from the vendored
+                repository .mvn/tpi-libs (see <repositories>).    -->
+        <dependency>
+            <groupId>ar.edu.utn.frc.tup.p4</groupId>
+            <artifactId>authz-starter</artifactId>
+            <version>0.1.0</version>
+        </dependency>
+        <dependency>
+            <groupId>org.aspectj</groupId>
+            <artifactId>aspectjweaver</artifactId>
         </dependency>
         <!--    Wires the real security filter chain into MockMvc (US-03 T5)    -->
         <dependency>

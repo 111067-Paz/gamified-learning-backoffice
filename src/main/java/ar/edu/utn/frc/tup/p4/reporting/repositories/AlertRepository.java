@@ -162,9 +162,9 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * Atomically marks an active, not yet notified alert as notified (S3-28).
      *
      * @param id alert identifier
-     * @param now timestamp when notices were dispatched
-     * @param actor user who dispatched the notification
-     * @return count of updated rows (1 if successful, 0 if conflict)
+     * @param now dispatch timestamp
+     * @param actor notifying user
+     * @return updated row count
      */
     @Modifying
     @Query("UPDATE Alert a SET a.notifiedAt = :now, a.notifiedBy = :actor "
@@ -172,13 +172,15 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
     int markNotified(@Param("id") UUID id, @Param("now") OffsetDateTime now, @Param("actor") String actor);
 
     /**
-     * Atomically removes an alert from operational queries,
-     * preserving its stored record.
+     * Removes an alert from operational queries, keeping its stored record.
      * @param id alert identifier
+     * @param organizationId organization that owns the alert
      * @param now removal timestamp
-     * @return one if removed, zero if missing or already removed
+     * @return 1 if removed, 0 if missing, removed or of another organization
      */
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("UPDATE Alert a SET a.deletedAt = :now WHERE a.id = :id AND a.deletedAt IS NULL")
-    int markDeleted(@Param("id") UUID id, @Param("now") OffsetDateTime now);
+    @Query("UPDATE Alert a SET a.deletedAt = :now "
+            + "WHERE a.id = :id AND a.organizationId = :organizationId AND a.deletedAt IS NULL")
+    int markDeleted(@Param("id") UUID id, @Param("organizationId") UUID organizationId,
+                    @Param("now") OffsetDateTime now);
 }

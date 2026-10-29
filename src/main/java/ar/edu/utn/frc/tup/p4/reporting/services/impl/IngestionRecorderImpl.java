@@ -132,6 +132,7 @@ public class IngestionRecorderImpl implements IngestionRecorder {
 
         IngestedEvent ingestedEvent = new IngestedEvent();
         ingestedEvent.setEventId(envelope.eventId().toString());
+        ingestedEvent.setOrganizationId(envelope.organizationId());
         ingestedEvent.setSourceTeam(sourceTeam);
         ingestedEvent.setTopic(topic);
         ingestedEvent.setEventType(envelope.eventType());

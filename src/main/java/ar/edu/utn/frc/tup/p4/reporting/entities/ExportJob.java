@@ -67,6 +67,10 @@ public class ExportJob {
     @Column(name = "requester_id", nullable = false, length = REQUESTER_ID_LENGTH)
     private String requesterId;
 
+    /** Organization that owns this export and its generated file. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
     /** Role of the user requesting the export (ADMIN or PROFESSOR). */
     @Column(name = "requester_role", nullable = false, length = REQUESTER_ROLE_LENGTH)
     private String requesterRole;

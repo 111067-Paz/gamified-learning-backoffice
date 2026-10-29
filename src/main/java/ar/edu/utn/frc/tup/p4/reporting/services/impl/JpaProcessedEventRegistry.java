@@ -1,11 +1,14 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ProcessedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ProcessedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
 
 // Replaces the temporary InMemoryProcessedEventRegistry now that
 // reporting.processed_event exists (US-08 T1).
@@ -38,15 +41,46 @@ public class JpaProcessedEventRegistry implements ProcessedEventRegistry {
      */
     @Override
     @Transactional
-    public boolean shouldProcess(String eventId, String eventType, String sourceTopic, String consumer) {
+    public boolean shouldProcess(UUID organizationId, String eventId, String eventType,
+                                 String sourceTopic, String consumer) {
         if (eventId == null || eventId.isBlank() || consumer == null || consumer.isBlank()) {
             return false;
         }
-        if (processedEventRepository.existsByConsumerAndEventId(consumer, eventId)) {
+        if (organizationId == null) {
+            throw new IllegalArgumentException("Processed event has no organization");
+        }
+        return !processedEventRepository.existsByOrganizationIdAndConsumerAndEventId(
+                organizationId, consumer, eventId)
+                && record(organizationId, eventId, eventType, sourceTopic, consumer);
+    }
+
+    /**
+     * Decides whether a platform event, one without organization, must be processed.
+     * @param eventId the unique event identifier
+     * @param eventType envelope event type; only the catalogue declaration
+     * @param sourceTopic Kafka topic the event was read from
+     * @param consumer logical name of the consumer accepting the event
+     * @return true to process the event, false if it is a duplicate
+     */
+    @Override
+    @Transactional
+    public boolean shouldProcessPlatformEvent(String eventId, String eventType,
+                                              String sourceTopic, String consumer) {
+        if (eventId == null || eventId.isBlank() || consumer == null || consumer.isBlank()) {
             return false;
         }
+        if (!PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
+            throw new IllegalArgumentException("Only the parameter catalogue is a platform event: " + eventType);
+        }
+        return !processedEventRepository.existsByOrganizationIdIsNullAndConsumerAndEventId(
+                consumer, eventId)
+                && record(null, eventId, eventType, sourceTopic, consumer);
+    }
 
+    private boolean record(UUID organizationId, String eventId, String eventType,
+                           String sourceTopic, String consumer) {
         ProcessedEvent processedEvent = new ProcessedEvent();
+        processedEvent.setOrganizationId(organizationId);
         processedEvent.setConsumer(consumer);
         processedEvent.setEventId(eventId);
         processedEvent.setEventType(eventType);

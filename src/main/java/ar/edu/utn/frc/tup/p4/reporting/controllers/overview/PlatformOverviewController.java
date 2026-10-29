@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.overview;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.overview.PlatformOverviewDto;
@@ -59,7 +61,8 @@ public class PlatformOverviewController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/platform/overview")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @RequirePermission(value = BackofficePermissions.OVERVIEW_READ, legacyRoles = {"ADMIN"})
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     public ResponseEntity<PlatformOverviewDto> getPlatformOverview() {
         return ResponseEntity.ok(platformOverviewService.getOverview());
     }

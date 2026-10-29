@@ -13,6 +13,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.util.UUID;
+
 /**
  * Survey aggregate of one course and dimension behind the CSAT KPIs (HU13).
  * Counts only: no author, no teacher and no date or time (RF-ENC-04).
@@ -42,6 +44,10 @@ public class SurveySummary {
     @Enumerated(EnumType.STRING)
     @Column(name = "dimension", nullable = false, updatable = false, length = DIMENSION_LENGTH)
     private SurveyDimension dimension;
+
+    /** Organization that owns the course survey aggregate. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
 
     /** Answers with 1 star. */
     @Column(name = "one_star", nullable = false)

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.exceptions.DeadLetterPublishException;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
@@ -12,12 +13,14 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -32,7 +35,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import org.junit.jupiter.api.Tag;
+import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
@@ -90,6 +93,12 @@ class ChallengeEventConsumerTest {
     private ProcessedEventRegistry processedEventRegistry;
 
     @Mock
+    private KafkaOrganizationResolver organizationResolver;
+
+    @Mock
+    private CourseOrganizationGuard courseOrganizationGuard;
+
+    @Mock
     private DeadLetterPublisher deadLetterPublisher;
 
     @Mock
@@ -102,12 +111,16 @@ class ChallengeEventConsumerTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(organizationResolver.resolve(any(), any()))
+                .thenReturn(TestOrganizations.ORGANIZATION_ID);
+        lenient().when(courseOrganizationGuard.matchesKnownCourse(any(), any(UUID.class))).thenReturn(true);
         challengeEventConsumer = consumerWithT05(true);
     }
 
     private ChallengeEventConsumer consumerWithT05(boolean t05Enabled) {
-        return new ChallengeEventConsumer(OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher,
-                ingestionRecorder, new PracticeChallengeIngestor(rawEnvelopeIngestor, t05Enabled, T05_TYPES,
+        return new ChallengeEventConsumer(OBJECT_MAPPER, organizationResolver, courseOrganizationGuard,
+                processedEventRegistry, deadLetterPublisher, ingestionRecorder,
+                new PracticeChallengeIngestor(rawEnvelopeIngestor, t05Enabled, T05_TYPES,
                         new SimpleMeterRegistry()));
     }
 
@@ -153,7 +166,7 @@ class ChallengeEventConsumerTest {
     @DisplayName("A challenge engine record is still handled as T03")
     void onChallengeEvent_engineProducer_staysT03() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         challengeEventConsumer.onChallengeEvent(record("alu-1", envelopeFrom("THEME-02-CHALLENGE-ENGINE")));
@@ -167,7 +180,7 @@ class ChallengeEventConsumerTest {
     @DisplayName("A record of the engine's current producer is handled as T03")
     void onChallengeEvent_currentEngineProducer_staysT03() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         challengeEventConsumer.onChallengeEvent(record("alu-1", envelopeFrom("tema-03-challenges-service")));
@@ -190,14 +203,14 @@ class ChallengeEventConsumerTest {
     @DisplayName("A CHALLENGE_ABORTED is recorded as processed for T03 and never dead-lettered")
     void onChallengeEvent_challengeAborted_recordsProcessed() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         challengeEventConsumer.onChallengeEvent(record("alu-1", ABORTED_ENVELOPE));
 
         // THEN
-        verify(processedEventRegistry).shouldProcess("4b1e2c3d-0006-4a5b-8c6d-000000000006", "CHALLENGE_ABORTED",
-                TOPIC, CONSUMER_NAME);
+        verify(processedEventRegistry).shouldProcess(TestOrganizations.ORGANIZATION_ID,
+                "4b1e2c3d-0006-4a5b-8c6d-000000000006", "CHALLENGE_ABORTED", TOPIC, CONSUMER_NAME);
         verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
     }
@@ -259,21 +272,22 @@ class ChallengeEventConsumerTest {
     @DisplayName("A valid CHALLENGE_COMPLETED envelope is evaluated by the idempotency registry")
     void onChallengeEvent_validChallengeCompleted_evaluatesIdempotency() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
 
         // THEN
         verify(processedEventRegistry)
-                .shouldProcess("18c9d0e1-f2a3-4456-78bc-901234567890", "CHALLENGE_COMPLETED", TOPIC, CONSUMER_NAME);
+                .shouldProcess(TestOrganizations.ORGANIZATION_ID,
+                        "18c9d0e1-f2a3-4456-78bc-901234567890", "CHALLENGE_COMPLETED", TOPIC, CONSUMER_NAME);
     }
 
     @Test
     @DisplayName("A duplicate eventId is discarded without throwing")
     void onChallengeEvent_duplicateEventId_doesNotThrow() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(false);
 
         // WHEN & THEN
         assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE)))
@@ -283,7 +297,7 @@ class ChallengeEventConsumerTest {
     @Test
     @DisplayName("An envelope without eventVersion (legacy 5-field format) is still accepted")
     void onChallengeEvent_envelopeWithoutEventVersion_doesNotThrow() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", LEGACY_ENVELOPE_NO_VERSION)))
                 .doesNotThrowAnyException();
     }
@@ -291,7 +305,7 @@ class ChallengeEventConsumerTest {
     @Test
     @DisplayName("An unhandled eventType is logged and does not throw")
     void onChallengeEvent_unhandledEventType_doesNotThrow() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", UNHANDLED_EVENT_TYPE)))
                 .doesNotThrowAnyException();
     }
@@ -326,7 +340,7 @@ class ChallengeEventConsumerTest {
     @Test
     @DisplayName("A valid event is never sent to the DLT")
     void onChallengeEvent_validEvent_neverSendsToDlt() {
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
         verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
     }
@@ -335,7 +349,7 @@ class ChallengeEventConsumerTest {
     @DisplayName("A valid CHALLENGE_COMPLETED is recorded as processed for T03")
     void onChallengeEvent_validChallengeCompleted_recordsProcessed() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
@@ -348,7 +362,7 @@ class ChallengeEventConsumerTest {
     @DisplayName("An unhandled eventType is still recorded as processed: it was received and accepted")
     void onChallengeEvent_unhandledEventType_recordsProcessed() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         challengeEventConsumer.onChallengeEvent(record("alu-1", UNHANDLED_EVENT_TYPE));
@@ -361,7 +375,7 @@ class ChallengeEventConsumerTest {
     @DisplayName("A duplicate eventId is recorded as duplicate and never as processed")
     void onChallengeEvent_duplicateEventId_recordsDuplicate() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(false);
 
         // WHEN
         challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
@@ -415,7 +429,7 @@ class ChallengeEventConsumerTest {
         challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD));
 
         // THEN
-        verify(processedEventRegistry, never()).shouldProcess(anyString(), anyString(), anyString(), anyString());
+        verify(processedEventRegistry, never()).shouldProcess(any(), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -454,7 +468,7 @@ class ChallengeEventConsumerTest {
     @DisplayName("An engine producer written in upper case with blanks is still handled as T03")
     void onChallengeEvent_engineProducerWithSpacesAndCase_staysT03() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         challengeEventConsumer.onChallengeEvent(record("alu-1", envelopeFrom("  TEMA-03-CHALLENGES-SERVICE  ")));

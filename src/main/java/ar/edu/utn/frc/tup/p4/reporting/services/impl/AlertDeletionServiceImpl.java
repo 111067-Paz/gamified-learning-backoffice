@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
@@ -33,7 +34,8 @@ public class AlertDeletionServiceImpl implements AlertDeletionService {
         if (alertId == null) {
             throw new IllegalArgumentException("Alert ID must not be null");
         }
-        if (alertRepository.markDeleted(alertId, OffsetDateTime.now(ZoneOffset.UTC)) == 0) {
+        if (alertRepository.markDeleted(alertId, OrganizationContext.requireOrganizationId(),
+                OffsetDateTime.now(ZoneOffset.UTC)) == 0) {
             throw new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_ALERT_NOT_FOUND,
                     Map.of("alert_id", String.valueOf(alertId)),
                     "Alert not found with ID: " + alertId);

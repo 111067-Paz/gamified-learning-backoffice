@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
@@ -21,8 +22,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.UUID;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -31,6 +34,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -60,6 +64,12 @@ class CourseEventConsumerTest {
     private ProcessedEventRegistry processedEventRegistry;
 
     @Mock
+    private KafkaOrganizationResolver organizationResolver;
+
+    @Mock
+    private CourseOrganizationGuard courseOrganizationGuard;
+
+    @Mock
     private DeadLetterPublisher deadLetterPublisher;
 
     @Mock
@@ -78,9 +88,12 @@ class CourseEventConsumerTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(organizationResolver.resolve(any(), any()))
+                .thenReturn(TestOrganizations.ORGANIZATION_ID);
+        lenient().when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenReturn(true);
         courseEventConsumer = new CourseEventConsumer(
-                OBJECT_MAPPER, processedEventRegistry, deadLetterPublisher, ingestionRecorder,
-                surveyParser, surveyIngestion, surveyIngestionProperties);
+                OBJECT_MAPPER, organizationResolver, courseOrganizationGuard, processedEventRegistry,
+                deadLetterPublisher, ingestionRecorder, surveyParser, surveyIngestion, surveyIngestionProperties);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -91,43 +104,44 @@ class CourseEventConsumerTest {
     @DisplayName("A ROSTER_UPDATED envelope is evaluated by the idempotency registry")
     void onCourseEvent_rosterUpdated_evaluatesIdempotency() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
 
         // THEN
         verify(processedEventRegistry)
-                .shouldProcess("29d0e1f2-a3b4-4567-89cd-012345678901", "ROSTER_UPDATED", TOPIC, CONSUMER_NAME);
+                .shouldProcess(TestOrganizations.ORGANIZATION_ID,
+                        "29d0e1f2-a3b4-4567-89cd-012345678901", "ROSTER_UPDATED", TOPIC, CONSUMER_NAME);
     }
 
     @Test
     @DisplayName("A SURVEY_SUBMITTED envelope is accepted without throwing")
     void onCourseEvent_surveySubmitted_doesNotThrow() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
         ConsumerRecord<String, String> eventRecord = record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE);
 
-        // WHEN
-        courseEventConsumer.onCourseEvent(eventRecord);
-
-        // THEN
-        verify(processedEventRegistry).shouldProcess(anyString(), anyString(), anyString(), anyString());
+        // WHEN / THEN
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(eventRecord))
+                .doesNotThrowAnyException();
+        verify(processedEventRegistry).shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
     @DisplayName("A duplicate eventId is discarded without throwing")
     void onCourseEvent_duplicateEventId_doesNotThrow() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(false);
         ConsumerRecord<String, String> duplicateRecord = record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE);
 
-        // WHEN
-        courseEventConsumer.onCourseEvent(duplicateRecord);
-
-        // THEN
-        verify(processedEventRegistry).shouldProcess(anyString(), anyString(), anyString(), anyString());
+        // WHEN / THEN
+        assertThatCode(() -> courseEventConsumer.onCourseEvent(duplicateRecord))
+                .doesNotThrowAnyException();
+        verify(processedEventRegistry).shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -176,7 +190,8 @@ class CourseEventConsumerTest {
     @DisplayName("A valid event is never sent to the DLT")
     void onCourseEvent_validEvent_neverSendsToDlt() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
@@ -189,7 +204,7 @@ class CourseEventConsumerTest {
     @DisplayName("A new courses.events event is recorded as processed for T02")
     void onCourseEvent_newEvent_recordsProcessed() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
@@ -199,10 +214,27 @@ class CourseEventConsumerTest {
     }
 
     @Test
+    @DisplayName("A course event that conflicts with its recorded organization goes to the DLT")
+    void onCourseEvent_crossOrganization_deadLettersWithoutDeduplication() {
+        // GIVEN
+        UUID organizationB = UUID.fromString("20000000-0000-4000-8000-000000000002");
+        when(organizationResolver.resolve(any(), any())).thenReturn(organizationB);
+        when(courseOrganizationGuard.registerCourse("cur-2026-2w2", organizationB)).thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(ROSTER_UPDATED_ENVELOPE), anyString());
+        verifyNoInteractions(processedEventRegistry);
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+    }
+
+    @Test
     @DisplayName("A duplicate eventId is recorded as duplicate and never as processed")
     void onCourseEvent_duplicateEventId_recordsDuplicate() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(false);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
@@ -275,7 +307,8 @@ class CourseEventConsumerTest {
     @DisplayName("SURVEY_SUBMITTED with feature disabled does not parse nor ingest survey")
     void onCourseEvent_surveySubmitted_whenDisabled_ignoresSurvey() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
 
         // WHEN
@@ -290,7 +323,8 @@ class CourseEventConsumerTest {
     @DisplayName("SURVEY_SUBMITTED with feature enabled and valid payload parses and records survey")
     void onCourseEvent_surveySubmitted_whenEnabledAndValid_recordsSurvey() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
         SurveyAnswered answered = new SurveyAnswered("cur-2026-2w2", SurveyDimension.COURSE, 5, false);
         when(surveyParser.parse(any())).thenReturn(Optional.of(answered));
@@ -300,15 +334,35 @@ class CourseEventConsumerTest {
 
         // THEN
         verify(surveyParser).parse(any());
-        verify(surveyIngestion).record(answered);
+        verify(surveyIngestion).record(answered.withOrganizationId(TestOrganizations.ORGANIZATION_ID));
         verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUBMITTED whose payload names another course than the record key routes to DLT")
+    void onCourseEvent_surveySubmitted_whenPayloadCourseDiffersFromKey_routesToDlt() {
+        // GIVEN a survey that names a course the record key (the one checked against the organization) is not
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        SurveyAnswered foreign = new SurveyAnswered("cur-of-another-organization", SurveyDimension.COURSE, 5, false);
+        when(surveyParser.parse(any())).thenReturn(Optional.of(foreign));
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE));
+
+        // THEN nothing is ingested and the event goes to the DLT
+        verifyNoInteractions(surveyIngestion);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUBMITTED_ENVELOPE), anyString());
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
     }
 
     @Test
     @DisplayName("SURVEY_SUBMITTED with feature enabled but invalid payload routes to DLT")
     void onCourseEvent_surveySubmitted_whenEnabledAndInvalid_routesToDlt() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
         when(surveyParser.parse(any())).thenReturn(Optional.empty());
 
