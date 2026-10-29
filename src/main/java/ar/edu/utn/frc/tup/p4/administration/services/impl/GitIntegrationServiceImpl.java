@@ -6,7 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallatio
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.VerifiedGitInstallationDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegration;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationIdempotency;
-import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationScope;
+import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationIdempotencyId;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationStatus;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitProvider;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationVerificationException;
@@ -37,12 +37,14 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Global Git integration (issue #199): installation flow, callback, switch and
- * M2M resolution. The browser supplied installation id is verified through
- * Practical Challenges before it is persisted; secrets never reach this class.
+ * Organization Git integration: installation flow, callback, switch and M2M
+ * resolution. The browser supplied installation id is verified through Practical
+ * Challenges before it is persisted; the tenant always comes from the trusted
+ * Gateway context or from the persisted flow, never from the callback body.
  */
 @Service
 @RequiredArgsConstructor
@@ -98,12 +100,13 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
      * {@inheritDoc}
      */
     @Override
-    public StartInstallationResponseDto startInstallation(String actorId) {
+    public StartInstallationResponseDto startInstallation(UUID organizationId, String actorId, String returnPath) {
+        flowService.validateReturnPath(returnPath);
         if (!StringUtils.hasText(properties.getAppSlug())) {
             throw new BackofficeException(HttpStatus.SERVICE_UNAVAILABLE,
                     "The GitHub App is not configured for this environment");
         }
-        GitInstallationFlowService.StartResult result = flowService.start(actorId);
+        GitInstallationFlowService.StartResult result = flowService.start(organizationId, actorId, returnPath);
         return StartInstallationResponseDto.builder()
                 .authorizationUrl(buildAuthorizationUrl(result.state()))
                 .expiresAt(result.expiresAt())
@@ -135,7 +138,7 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
         validateVerified(verified, parsedInstallationId);
         new TransactionTemplate(transactionManager).execute(status -> {
             GitInstallationFlowService.Completion completion = flowService.complete(state, parsedInstallationId);
-            persistVerified(verified, completion.requestedBy());
+            persistVerified(verified, completion.organizationId(), completion.requestedBy());
             return null;
         });
     }
@@ -146,8 +149,8 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
      */
     @Override
     @Transactional(readOnly = true)
-    public GitIntegrationResponseDto find() {
-        return mapper.toResponse(loadIntegration());
+    public GitIntegrationResponseDto find(UUID organizationId) {
+        return mapper.toResponse(loadIntegration(organizationId));
     }
 
     /**
@@ -157,13 +160,15 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
      */
     @Override
     @Transactional
-    public GitIntegrationResponseDto updateEnabled(boolean enabled, String idempotencyKey, String actorId) {
+    public GitIntegrationResponseDto updateEnabled(UUID organizationId, boolean enabled, String idempotencyKey,
+                                                   String actorId) {
         if (!StringUtils.hasText(idempotencyKey) || idempotencyKey.length() > GitIntegrationIdempotency.ID_MAX_LENGTH) {
             throw new IllegalArgumentException("Idempotency-Key is missing or too long");
         }
         Instant now = now();
         String requestHash = stateCodec.hash("enabled=" + enabled);
-        GitIntegrationIdempotency cached = idempotencyRepository.findById(idempotencyKey)
+        GitIntegrationIdempotencyId id = new GitIntegrationIdempotencyId(organizationId, idempotencyKey);
+        GitIntegrationIdempotency cached = idempotencyRepository.findById(id)
                 .filter(entry -> entry.getCreatedAt().plus(IDEMPOTENCY_TTL).isAfter(now))
                 .orElse(null);
         if (cached != null) {
@@ -171,9 +176,9 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
                 throw new BusinessConflictException("The Idempotency-Key was already used with a different request");
             }
             // The key identifies the operation: a replay answers with the current state.
-            return mapper.toResponse(loadIntegration());
+            return mapper.toResponse(loadIntegration(organizationId));
         }
-        GitIntegration integration = loadIntegration();
+        GitIntegration integration = loadIntegration(organizationId);
         if (enabled && integration.getStatus() != GitIntegrationStatus.ACTIVE) {
             throw new BusinessConflictException("The integration is not ACTIVE, so it cannot be enabled");
         }
@@ -185,6 +190,7 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
         }
         GitIntegrationResponseDto response = mapper.toResponse(integration);
         idempotencyRepository.save(GitIntegrationIdempotency.builder()
+                .organizationId(organizationId)
                 .id(idempotencyKey)
                 .requestHash(requestHash)
                 .createdAt(now)
@@ -198,10 +204,10 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
      */
     @Override
     @Transactional(readOnly = true)
-    public ResolvedGitIntegrationDto resolve() {
-        GitIntegration integration = loadIntegration();
+    public ResolvedGitIntegrationDto resolve(UUID organizationId) {
+        GitIntegration integration = loadIntegration(organizationId);
         if (integration.getStatus() != GitIntegrationStatus.ACTIVE || !integration.isEnabled()) {
-            throw new BusinessConflictException("The global Git integration is not ready to operate");
+            throw new BusinessConflictException("The organization Git integration is not ready to operate");
         }
         return mapper.toResolved(integration);
     }
@@ -230,10 +236,10 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
         }
     }
 
-    private void persistVerified(VerifiedGitInstallationDto verified, String actorId) {
+    private void persistVerified(VerifiedGitInstallationDto verified, UUID organizationId, String actorId) {
         Instant now = now();
-        GitIntegration integration = integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY)
-                .orElseGet(() -> newIntegration(actorId, now));
+        GitIntegration integration = integrationRepository.findByOrganizationId(organizationId)
+                .orElseGet(() -> newIntegration(organizationId, actorId, now));
         mapper.applyVerifiedInstallation(integration, verified);
         integration.setOrganization(verified.getOrganization().trim());
         integration.setProvider(GitProvider.GITHUB);
@@ -244,14 +250,14 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
         integrationRepository.save(integration);
     }
 
-    private GitIntegration loadIntegration() {
-        return integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY)
-                .orElseThrow(() -> new ResourceNotFoundException("The global Git integration is not configured"));
+    private GitIntegration loadIntegration(UUID organizationId) {
+        return integrationRepository.findByOrganizationId(organizationId)
+                .orElseThrow(() -> new ResourceNotFoundException("The organization Git integration is not configured"));
     }
 
-    private GitIntegration newIntegration(String actorId, Instant now) {
+    private GitIntegration newIntegration(UUID organizationId, String actorId, Instant now) {
         return GitIntegration.builder()
-                .scope(GitIntegrationScope.GLOBAL_REPOSITORY)
+                .organizationId(organizationId)
                 .enabled(true)
                 .createdBy(actorId)
                 .createdAt(now)

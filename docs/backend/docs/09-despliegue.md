@@ -155,7 +155,7 @@ tienen default en el código.
 | `SERVICE_CLIENT_ID` / `APP_CLIENT_ID` | `backoffice-service` | Client credentials |
 | `SERVICE_CLIENT_SECRET` / `APP_CLIENT_SECRET` | vacío | Secreto de servicio (Vault) |
 | `T07_CLIENT_ENABLED` | `false` | Cliente real de T07 en vez de stubs |
-| `GIT_APP_SLUG`, `GIT_FRONTEND_RETURN_URL` | vacío | GitHub App de la integración global |
+| `GIT_APP_SLUG`, `GIT_FRONTEND_RETURN_URL` | vacío | GitHub App de la integración; `GIT_FRONTEND_RETURN_URL` es un origen desnudo (esquema, host y puerto opcional), nunca una ruta |
 | `GIT_COURSE_CALLBACK_URL` | vacío | Callback de Cursos al que se reenvía (`302`) un `state` que no es de Backoffice. Vacío conserva el comportamiento previo; sin scopes nuevos, es un redirect del navegador |
 
 > **Cuidado con las variables vacías.** Para Spring, una variable **presente pero vacía** no es

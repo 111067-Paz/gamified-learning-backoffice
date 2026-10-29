@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.VerifiedGitInstallationDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitInstallationFlow;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegration;
-import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationScope;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationStatus;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationVerificationException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GitInstallationFlowRepository;
@@ -41,6 +40,7 @@ import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -76,6 +76,14 @@ class GitInstallationFlowPostgresIntegrationTest {
     private static final String ADMIN = "admin-1";
     private static final long INSTALLATION_ID = 12345678L;
     private static final String ORGANIZATION = "challenge-templates-dev";
+    /** Tenant A of the tests. */
+    private static final UUID ORGANIZATION_A = UUID.fromString("11111111-1111-4111-8111-111111111111");
+
+    /** Tenant B of the tests. */
+    private static final UUID ORGANIZATION_B = UUID.fromString("22222222-2222-4222-8222-222222222222");
+
+    /** Valid relative frontend route. */
+    private static final String RETURN_PATH = "/o/tup/admin/git-integration";
 
     @Container
     private static final PostgreSQLContainer POSTGRES =
@@ -147,7 +155,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     @DisplayName("The same installation id can be claimed and completed twice without losing the state")
     void claimAndComplete_sameId_isIdempotentBeforeConsume() {
         // GIVEN
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
 
         // WHEN
         flowService.claimVerification(state, INSTALLATION_ID);
@@ -164,7 +172,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     @DisplayName("A different installation id is rejected before any remote call")
     void claimAndComplete_differentId_isRejected() {
         // GIVEN
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
         flowService.claimVerification(state, INSTALLATION_ID);
 
         // WHEN / THEN
@@ -178,7 +186,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     @DisplayName("Two concurrent completions consume the state exactly once")
     void complete_concurrentCallbacks_onlyOneWins() throws Exception {
         // GIVEN
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
         flowService.claimVerification(state, INSTALLATION_ID);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);
@@ -216,14 +224,15 @@ class GitInstallationFlowPostgresIntegrationTest {
     void completeInstallation_verified_persistsCanonicalLink() {
         // GIVEN
         when(verifier.verify(INSTALLATION_ID)).thenReturn(verified(INSTALLATION_ID));
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
 
         // WHEN
         integrationService.completeInstallation(String.valueOf(INSTALLATION_ID), state);
 
         // THEN
-        GitIntegration integration = integrationRepository.findByScope(GitIntegrationScope.GLOBAL_REPOSITORY)
+        GitIntegration integration = integrationRepository.findByOrganizationId(ORGANIZATION_A)
                 .orElseThrow();
+        assertEquals(ORGANIZATION_A, integration.getOrganizationId());
         assertEquals(ORGANIZATION, integration.getOrganization());
         assertEquals(INSTALLATION_ID, integration.getInstallationId());
         assertEquals(GitIntegrationStatus.ACTIVE, integration.getStatus());
@@ -237,7 +246,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     void completeInstallation_replay_answersConflict() {
         // GIVEN
         when(verifier.verify(INSTALLATION_ID)).thenReturn(verified(INSTALLATION_ID));
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
         integrationService.completeInstallation(String.valueOf(INSTALLATION_ID), state);
 
         // WHEN / THEN
@@ -250,7 +259,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     @DisplayName("A different id in the callback is rejected before calling the verifier")
     void completeInstallation_differentId_neverVerifies() {
         // GIVEN
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
         flowService.claimVerification(state, INSTALLATION_ID);
 
         // WHEN / THEN
@@ -268,7 +277,7 @@ class GitInstallationFlowPostgresIntegrationTest {
         when(verifier.verify(INSTALLATION_ID)).thenThrow(new GitInstallationVerificationException(
                 HttpStatus.UNPROCESSABLE_ENTITY, "installation_not_found_for_app",
                 "No installation of this GitHub App was found for that id.", false));
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
 
         // WHEN / THEN
         assertThrows(GitInstallationVerificationException.class,
@@ -281,7 +290,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     @DisplayName("An invalid state wins over a malformed id and leaves the pending flow untouched")
     void completeInstallation_invalidStateAndMalformedId_doesNotCancelPendingFlow() {
         // GIVEN
-        String pendingState = flowService.start(ADMIN).state();
+        String pendingState = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
         String unknownState = stateCodec.generate();
 
         // WHEN / THEN
@@ -298,7 +307,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     @DisplayName("A valid state with a malformed id cancels the flow and never verifies")
     void completeInstallation_validStateAndMalformedId_cancelsFlow() {
         // GIVEN
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
 
         // WHEN / THEN
         assertThrows(GitInstallationVerificationException.class,
@@ -317,7 +326,7 @@ class GitInstallationFlowPostgresIntegrationTest {
                         "github_unavailable", "The installation verification service is unavailable right now.",
                         true, "5"))
                 .thenReturn(verified(INSTALLATION_ID));
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
 
         // WHEN
         assertThrows(GitInstallationVerificationException.class,
@@ -337,7 +346,7 @@ class GitInstallationFlowPostgresIntegrationTest {
         // GIVEN
         when(verifier.verify(INSTALLATION_ID)).thenReturn(verified(INSTALLATION_ID));
         doThrow(new DataIntegrityViolationException("boom")).when(integrationRepositorySpy).save(any());
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
 
         // WHEN / THEN
         assertThrows(DataIntegrityViolationException.class,
@@ -352,7 +361,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     @DisplayName("Two concurrent first claims with different ids have exactly one durable winner")
     void claimVerification_concurrentDifferentIds_onlyOneWins() throws Exception {
         // GIVEN
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
         long otherInstallationId = INSTALLATION_ID + 1;
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);
@@ -384,7 +393,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     void completeInstallation_concurrentCallbacks_onlyOneIntegrationWrite() throws Exception {
         // GIVEN
         when(verifier.verify(INSTALLATION_ID)).thenReturn(verified(INSTALLATION_ID));
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch go = new CountDownLatch(1);
@@ -421,7 +430,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     @DisplayName("The remote call has no ambient transaction and sees the committed binding")
     void completeInstallation_remoteCallHasNoTransactionAndSeesBinding() {
         // GIVEN
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
         when(verifier.verify(INSTALLATION_ID)).thenAnswer(invocation -> {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
             assertEquals(INSTALLATION_ID, boundInstallationIdFromIndependentConnection(stateCodec.hash(state)));
@@ -442,7 +451,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     @DisplayName("An ambient caller transaction is suspended for the remote call")
     void completeInstallation_ambientTransaction_isSuspendedForRemoteCall() {
         // GIVEN
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
         when(verifier.verify(INSTALLATION_ID)).thenAnswer(invocation -> {
             assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
             throw new GitInstallationVerificationException(HttpStatus.SERVICE_UNAVAILABLE,
@@ -464,7 +473,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     @DisplayName("A cancel during the remote call persists nothing and keeps the binding")
     void completeInstallation_cancelDuringVerifier_persistsNothing() {
         // GIVEN
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
         when(verifier.verify(INSTALLATION_ID)).thenAnswer(invocation -> {
             jdbcTemplate.update("UPDATE administration.git_installation_flow SET consumed_at = now() "
                     + "WHERE state_hash = ?", stateCodec.hash(state));
@@ -483,7 +492,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     @DisplayName("An expiry during the remote call persists nothing and keeps the binding")
     void completeInstallation_expiryDuringVerifier_persistsNothing() {
         // GIVEN
-        String state = flowService.start(ADMIN).state();
+        String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
         when(verifier.verify(INSTALLATION_ID)).thenAnswer(invocation -> {
             jdbcTemplate.update("UPDATE administration.git_installation_flow "
                     + "SET expires_at = now() - interval '1 second' WHERE state_hash = ?", stateCodec.hash(state));
@@ -496,6 +505,67 @@ class GitInstallationFlowPostgresIntegrationTest {
         assertNull(flow(state).getConsumedAt());
         assertEquals(INSTALLATION_ID, flow(state).getVerificationInstallationId());
         assertEquals(0, integrationRepository.count());
+    }
+
+    @Test
+    @DisplayName("Two organizations can have a pending flow at the same time")
+    void start_twoOrganizations_haveIndependentPendingFlows() {
+        // WHEN
+        String stateA = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
+        String stateB = flowService.start(ORGANIZATION_B, ADMIN, RETURN_PATH).state();
+
+        // THEN
+        assertEquals(ORGANIZATION_A, flow(stateA).getOrganizationId());
+        assertEquals(ORGANIZATION_B, flow(stateB).getOrganizationId());
+        assertNull(flow(stateA).getConsumedAt());
+        assertNull(flow(stateB).getConsumedAt());
+    }
+
+    @Test
+    @DisplayName("A second pending flow of the same organization is rejected")
+    void start_sameOrganizationTwice_isRejected() {
+        // GIVEN
+        flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH);
+
+        // WHEN / THEN
+        assertThrows(BusinessConflictException.class,
+                () -> flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH));
+        assertEquals(1, flowRepository.count());
+    }
+
+    @Test
+    @DisplayName("A concurrent second pending flow of the same organization has exactly one winner")
+    void start_concurrentSameOrganization_onlyOneWins() throws Exception {
+        // GIVEN
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        Callable<Boolean> task = () -> {
+            ready.countDown();
+            go.await(10, TimeUnit.SECONDS);
+            try {
+                flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH);
+                return true;
+            } catch (BusinessConflictException pending) {
+                return false;
+            }
+        };
+
+        // WHEN
+        try {
+            Future<Boolean> first = executor.submit(task);
+            Future<Boolean> second = executor.submit(task);
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            go.countDown();
+            List<Boolean> outcomes = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+
+            // THEN
+            assertEquals(1, outcomes.stream().filter(Boolean::booleanValue).count());
+            assertEquals(1, outcomes.stream().filter(outcome -> !outcome).count());
+            assertEquals(1, flowRepository.count());
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     private Callable<Long> claimTask(String state, long installationId, CountDownLatch ready, CountDownLatch go) {

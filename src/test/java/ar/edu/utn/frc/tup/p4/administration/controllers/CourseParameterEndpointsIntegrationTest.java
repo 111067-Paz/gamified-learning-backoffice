@@ -385,7 +385,7 @@ class CourseParameterEndpointsIntegrationTest {
 
     static Stream<Arguments> forbiddenCallers() {
         return combine(List.of("user:STUDENT", "user:GESTOR", "service:MS", "service:backoffice.parameters.read",
-                "service:MS,backoffice.git.global-repository.read"));
+                "service:MS,backoffice.git.organization-repository.read"));
     }
 
     private static Stream<Arguments> combine(List<String> callers) {

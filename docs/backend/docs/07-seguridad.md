@@ -55,7 +55,7 @@ en `X-User-Roles`. Un token de servicio sin `MS` queda autenticado con sus scope
 | Scope | Autoridad resultante |
 |---|---|
 | `backoffice.parameters.read` | bare authority `backoffice.parameters.read` |
-| `backoffice.git.global-repository.read` | bare authority `backoffice.git.global-repository.read` |
+| `backoffice.git.organization-repository.read` | bare authority `backoffice.git.organization-repository.read` |
 | `READ_PARAMS` (legacy) | `SCOPE_READ_PARAMS` |
 
 Los scopes de otros servicios que viajan en el mismo token se descartan en silencio (nivel debug):
@@ -70,7 +70,7 @@ no son un error, simplemente no aplican acá.
 | `ADMIN` | `hasRole('ADMIN')` |
 | `ADMIN_OR_PROFESSOR` | `hasAnyRole('ADMIN','PROFESSOR')` |
 | `PARAMETER_READERS` | ADMIN/PROFESSOR, o `MS` con `backoffice.parameters.read` o `SCOPE_READ_PARAMS` |
-| `GIT_GLOBAL_REPOSITORY_READER` | ADMIN, o `MS` con `backoffice.git.global-repository.read` |
+| `GIT_ORGANIZATION_REPOSITORY_READER` | `MS` con `backoffice.git.organization-repository.read` |
 
 No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega a
 `SecurityExpressions`.
@@ -84,8 +84,8 @@ No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega 
 | Definiciones de parámetros (alta) | ✅ | ❌ | ❌ |
 | System settings (lectura) | ✅ | ✅ | ✅ |
 | System settings (escritura) | ✅ | ❌ | ❌ |
-| Git global (gestión) | ✅ | ❌ | ❌ |
-| Git global (`/resolved`) | ✅ | ❌ | ✅ (`git.global-repository.read`) |
+| Git por organización (gestión) | ✅ con contexto de organización | ❌ | ❌ |
+| Git por organización (`/resolved`) | ❌ | ❌ | ✅ (`git.organization-repository.read`) + `organization_id` |
 | Auditoría | ✅ | ❌ | ❌ |
 | LLM (todo) | ✅ | ❌ | ❌ |
 | Contratos, frescura, ingesta | ✅ | ❌ | ❌ |

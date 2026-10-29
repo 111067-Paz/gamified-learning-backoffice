@@ -18,7 +18,7 @@
 | Módulo | Paquete | Esquema | Responsabilidad |
 |---|---|---|---|
 | Administración de parámetros | `administration` | `administration` | Registro PAR, definiciones dinámicas, capacidades, defaults por curso, historial |
-| Sistema y gobernanza | `administration` | `administration` | SYS-01..07, repositorio Git global, auditoría administrativa |
+| Sistema y gobernanza | `administration` | `administration` | SYS-01..07, repositorio Git por organización, auditoría administrativa |
 | Gobernanza LLM | `administration.controllers.llm`, `administration.services.llm` | `administration` (solo estado local mínimo) | Fachada ADMIN sobre T07: credenciales, modelos, golden set y calibración |
 | Ingesta | `reporting.consumers`, `reporting.services.ingestion` | `reporting` | Consumir topics de otros temas, deduplicar, guardar sobre y contadores |
 | Read model y riesgo | `reporting.services.projection`, `reporting.services.risk` | `reporting` | Proyectar eventos, calcular semáforo y refrescar riesgo |
@@ -57,9 +57,9 @@
 **Controllers**
 
 - `SystemSettingController`: `GET /system-settings`, `PUT /system-settings/{key}`.
-- `GitIntegrationController`: `POST /git-integrations/global-repository/installations`,
-  `GET` y `PUT /git-integrations/global-repository`,
-  `GET /git-integrations/global-repository/resolved`.
+- `GitIntegrationController`: `POST /git-integrations/organization-repository/installations`,
+  `GET` y `PUT /git-integrations/organization-repository`,
+  `GET /git-integrations/organization-repository/resolved?organization_id=`.
 - `GitIntegrationCallbackController`: `GET /api/backoffice/public/git-integrations/github/callback`
   (anónimo, validado por `state`).
 - `AdministrativeAuditController`: `GET /audit` (solo ADMIN).
@@ -67,7 +67,9 @@
 **Tablas**
 
 - `system_setting` (SYS-01..07).
-- `git_integration`, `git_installation_flow`, `git_integration_idempotency`.
+- `git_integration` (una por organización), `git_installation_flow` (activa, por organización) y
+  `git_integration_idempotency` (PK compuesta por organización y key). Las tablas
+  `*_legacy` conservan la historia previa sin atribuirle un tenant.
 - La auditoría se materializa desde `global_parameter_history` y `parameter_definition`, y se
   publica a `identity.audit.events`.
 
@@ -76,8 +78,8 @@
 - SYS-05 define los límites de período de los reportes (min/default/max en días).
 - SYS-06 son los dominios institucionales permitidos (array).
 - SYS-07 es el logotipo institucional (data URL o `null`).
-- El flujo de instalación de GitHub usa `state` con TTL (`app.git-integration.state-ttl=15m`) y
-  una tabla de idempotencia propia.
+- El flujo de instalación de GitHub usa `state` con TTL (`app.git-integration.state-ttl=15m`),
+  un flujo pendiente por organización y una tabla de idempotencia con clave compuesta.
 
 ## 3. Gobernanza LLM
 

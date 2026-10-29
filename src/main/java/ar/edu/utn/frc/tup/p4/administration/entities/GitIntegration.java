@@ -19,7 +19,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Consolidated Git integration of an environment (issue #199). It keeps only the
+ * Consolidated Git integration of an AulaQuest organization. It keeps only the
  * non-secret link: organization and installation id. Private keys and tokens
  * live in the Practicos Vault, never here.
  */
@@ -35,7 +35,7 @@ public class GitIntegration {
     /** Maximum length of the organization name. */
     public static final int ORGANIZATION_MAX_LENGTH = 100;
 
-    /** Maximum length of a code column (scope, provider, status). */
+    /** Maximum length of a code column (provider, status). */
     private static final int CODE_LENGTH = 30;
 
     /** Maximum length of the API base URL. */
@@ -50,10 +50,9 @@ public class GitIntegration {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    /** Scope of the integration; unique, so there is one row per scope. */
-    @Enumerated(EnumType.STRING)
-    @Column(name = "scope", nullable = false, unique = true, updatable = false, length = CODE_LENGTH)
-    private GitIntegrationScope scope;
+    /** AulaQuest organization that owns the installation; unique per organization. */
+    @Column(name = "organization_id", nullable = false, unique = true, updatable = false)
+    private UUID organizationId;
 
     /** Git provider. */
     @Enumerated(EnumType.STRING)

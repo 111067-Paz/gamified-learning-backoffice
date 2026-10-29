@@ -12,8 +12,8 @@ import org.springframework.validation.annotation.Validated;
 import java.time.Duration;
 
 /**
- * Non-secret settings of the global Git integration (issue #199). The GitHub App
- * itself, its permissions and its private key live outside this repository.
+ * Non-secret settings of the organization Git integration. The GitHub App itself,
+ * its permissions and its private key live outside this repository.
  */
 @Getter
 @Setter
@@ -43,7 +43,10 @@ public class GitIntegrationProperties {
     @NotBlank
     private String apiBaseUrl = DEFAULT_API_BASE_URL;
 
-    /** Frontend page the callback redirects to; blank answers 200. */
+    /**
+     * Configured frontend origin used as the redirect allowlist of the callback.
+     * It must be a bare http(s) origin; the organization route comes from the flow.
+     */
     private String frontendReturnUrl = "";
 
     /** Courses callback for foreign states; blank keeps legacy behavior. */
