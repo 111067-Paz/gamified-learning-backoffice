@@ -12,6 +12,9 @@ public final class AuditActions {
     /** An ADMIN created a parameter definition from the catalogue (HU18). */
     public static final String PARAMETER_DEFINITION_CREATED = "PARAMETER_DEFINITION_CREATED";
 
+    /** An ADMIN deprecated / removed a parameter definition or global parameter. */
+    public static final String PARAMETER_DELETED = "PARAMETER_DELETED";
+
     /** A system setting (SYS-01..07) got a new value. */
     public static final String SYSTEM_SETTING_CHANGED = "SYSTEM_SETTING_CHANGED";
 

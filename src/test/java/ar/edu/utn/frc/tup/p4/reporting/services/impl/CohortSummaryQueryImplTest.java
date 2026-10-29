@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.CohortRosterDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortRoster;
@@ -59,9 +60,9 @@ class CohortSummaryQueryImplTest {
     void getCohortSummary_validCourseId_returnsMappedDtoList() {
         // GIVEN
         StudentActivitySummary summary1 = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW, 10, 8, 2, 3, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+                COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, FIXED_NOW, 10, 8, 2, 3, 1, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
         StudentActivitySummary summary2 = new StudentActivitySummary(
-                COURSE_ID, "student-203", FIXED_NOW.minusDays(12), 5, 1, 4, 1, 4, 2, RiskLevel.RED, "INACTIVITY_10_DAYS", FIXED_NOW, RiskLevel.YELLOW);
+                COURSE_ID, "student-203", TestOrganizations.ORGANIZATION_ID, FIXED_NOW.minusDays(12), 5, 1, 4, 1, 4, 2, RiskLevel.RED, "INACTIVITY_10_DAYS", FIXED_NOW, RiskLevel.YELLOW);
 
         when(studentActivitySummaryRepository.findByCourseId(COURSE_ID))
                 .thenReturn(List.of(summary1, summary2));
@@ -147,7 +148,7 @@ class CohortSummaryQueryImplTest {
     void getStudentSummary_existingStudent_returnsOptionalWithDto() {
         // GIVEN
         StudentActivitySummary summary = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW, 15, 12, 3, 5, 2, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
+                COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, FIXED_NOW, 15, 12, 3, 5, 2, 0, RiskLevel.GREEN, null, FIXED_NOW, null);
 
         when(studentActivitySummaryRepository.findByCourseIdAndStudentId(COURSE_ID, STUDENT_ID))
                 .thenReturn(Optional.of(summary));
@@ -202,7 +203,7 @@ class CohortSummaryQueryImplTest {
     void getCohortSummaryByRiskLevel_validRiskLevel_returnsMatchingDtos() {
         // GIVEN
         StudentActivitySummary summary = new StudentActivitySummary(
-                COURSE_ID, STUDENT_ID, FIXED_NOW, 20, 5, 15, 5, 15, 3, RiskLevel.RED, "FAILURE_RATE_60", FIXED_NOW, RiskLevel.YELLOW);
+                COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, FIXED_NOW, 20, 5, 15, 5, 15, 3, RiskLevel.RED, "FAILURE_RATE_60", FIXED_NOW, RiskLevel.YELLOW);
 
         when(studentActivitySummaryRepository.findByCourseIdAndRiskLevel(COURSE_ID, RiskLevel.RED))
                 .thenReturn(List.of(summary));
@@ -234,8 +235,8 @@ class CohortSummaryQueryImplTest {
     @DisplayName("getCohortRoster - Given valid course ID, then returns roster DTO list")
     void getCohortRoster_validCourseId_returnsRosterDtoList() {
         // GIVEN
-        CohortRoster roster1 = new CohortRoster(COURSE_ID, STUDENT_ID, FIXED_NOW, "T02_SYNC");
-        CohortRoster roster2 = new CohortRoster(COURSE_ID, "student-203", FIXED_NOW, "T02_MANUAL");
+        CohortRoster roster1 = new CohortRoster(COURSE_ID, STUDENT_ID, TestOrganizations.ORGANIZATION_ID, FIXED_NOW, "T02_SYNC");
+        CohortRoster roster2 = new CohortRoster(COURSE_ID, "student-203", TestOrganizations.ORGANIZATION_ID, FIXED_NOW, "T02_MANUAL");
 
         when(cohortRosterRepository.findByCourseId(COURSE_ID))
                 .thenReturn(List.of(roster1, roster2));

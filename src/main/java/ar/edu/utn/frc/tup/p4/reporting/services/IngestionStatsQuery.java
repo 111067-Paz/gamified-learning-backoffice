@@ -5,21 +5,26 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
 import java.util.List;
 
 /**
- * Read port over the ingestion statistics and freshness (implemented by S7,
- * frozen contract). Consumer: S8, to show the read contracts with their live
- * state.
+ * Read port for ingestion statistics and freshness.
  */
 public interface IngestionStatsQuery {
 
     /**
-     * Lists the statistics of every source theme that has ingestion data.
-     * @return one entry per source theme, or an empty list when nothing was
-     *   ingested yet
+     * Lists the statistics of each source theme with ingestion data.
+     * @return one entry per source theme, or an empty list
      */
     List<SourceIngestionStatsDto> findAllSourceStats();
 
     /**
-     * Freshness threshold applied to the statistics.
+     * Reads the aggregate freshness used inside an organization-scoped report.
+     * The public ingestion monitor remains restricted to platform administrators.
+     *
+     * @return one entry per source theme, or an empty list
+     */
+    List<SourceIngestionStatsDto> findStatsForReport();
+
+    /**
+     * Returns the freshness threshold for statistics.
      * @return PAR-23 in minutes, or 15 when it is missing or invalid
      */
     int freshnessThresholdMinutes();

@@ -1,5 +1,10 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.mock.web.MockHttpServletRequest;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.ManualAlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ManualAlertRecipients;
@@ -74,8 +79,8 @@ class ManualAlertIntegrationTest {
 
     private static final String COURSE = "CURS-MANUAL-1";
     private static final String OTHER_COURSE = "CURS-MANUAL-2";
-    private static final String ADMIN_ID = "usr-admin-manual";
-    private static final String PROFESSOR_ID = "usr-prof-manual";
+    private static final String ADMIN_ID = "af15c884-3aba-55ec-ac16-27755aa11aae";
+    private static final String PROFESSOR_ID = "2dee52ed-8b71-5a43-be09-bdbdf8f209f9";
     private static final String URL = "/api/backoffice/reports/alerts/manual";
     private static final String NOTICE_EVENT = "MANUAL_STUDENT_NOTICE_REQUESTED";
     private static final String APP_ROLE = "manual_alert_app_it";
@@ -128,13 +133,18 @@ class ManualAlertIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.notice_dispatch");
         jdbcTemplate.update("DELETE FROM reporting.manual_alert");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
+        for (final String course : List.of(COURSE, OTHER_COURSE, "CURS-EMPTY")) {
+            jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                    + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING", course,
+                    TestOrganizations.ORGANIZATION_ID);
+        }
 
         enroll(COURSE, STUDENT_A);
         enroll(COURSE, STUDENT_B);
         enroll(OTHER_COURSE, STUDENT_OUTSIDE);
 
-        when(teacherMembershipPort.isMember(anyString(), anyString())).thenReturn(false);
-        when(teacherMembershipPort.isMember(eq(COURSE), eq(PROFESSOR_ID))).thenReturn(true);
+        when(teacherMembershipPort.isMember(anyString(), anyString(), anyString())).thenReturn(false);
+        when(teacherMembershipPort.isMember(eq(COURSE), eq(PROFESSOR_ID), anyString())).thenReturn(true);
     }
 
     @AfterEach
@@ -255,7 +265,7 @@ class ManualAlertIntegrationTest {
     @DisplayName("A PROFESSOR reusing a key in another course they teach: 409, the first alert is not revealed")
     void createManualAlert_professorReusesKeyInAnotherCourse_returns409() throws Exception {
         // GIVEN the professor teaches both courses and already used the key in the first one
-        when(teacherMembershipPort.isMember(eq(OTHER_COURSE), eq(PROFESSOR_ID))).thenReturn(true);
+        when(teacherMembershipPort.isMember(eq(OTHER_COURSE), eq(PROFESSOR_ID), anyString())).thenReturn(true);
         mockMvc.perform(asUser(post(URL), "PROFESSOR", PROFESSOR_ID).header("Idempotency-Key", "key-two-courses")
                 .content(body(COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
 
@@ -510,6 +520,13 @@ class ManualAlertIntegrationTest {
         createApplicationRole();
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 PROFESSOR_ID, null, List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR"))));
+        final MockHttpServletRequest gatewayRequest = new MockHttpServletRequest();
+        gatewayRequest.addHeader("X-Principal-Type", "user");
+        gatewayRequest.addHeader("X-User-Id", PROFESSOR_ID);
+        gatewayRequest.addHeader("X-User-Roles", "PROFESSOR");
+        gatewayRequest.addHeader(OrganizationContext.ORGANIZATION_HEADER,
+                TestOrganizations.ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(gatewayRequest));
         final ManualAlertRequestDto request = ManualAlertRequestDto.builder()
                 .courseId(COURSE).title("Recuperatorio").message(MESSAGE)
                 .recipients(ManualAlertRecipients.ALL_COURSE).build();
@@ -519,6 +536,7 @@ class ManualAlertIntegrationTest {
             jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
             return manualAlertService.create(request, "key-rls");
         });
+        RequestContextHolder.resetRequestAttributes();
 
         // THEN
         assertNotNull(response);
@@ -547,18 +565,64 @@ class ManualAlertIntegrationTest {
         final DataAccessException denied = assertThrows(DataAccessException.class,
                 () -> writeTransaction.executeWithoutResult(status -> {
                     enterCourseScopeAsApplicationRole(COURSE);
-                    jdbcTemplate.update("INSERT INTO reporting.manual_alert (id, idempotency_key, course_id, title, "
-                            + "message, recipients, notices_count, created_by, created_at, request_hash) VALUES "
-                            + "(gen_random_uuid(), 'key-rls-c', ?, 'Aviso', 'Aviso', 'ALL_COURSE', 1, ?, now(), ?)",
-                            OTHER_COURSE, ADMIN_ID, "0".repeat(64));
+                    jdbcTemplate.update("INSERT INTO reporting.manual_alert (id, idempotency_key, organization_id, "
+                            + "course_id, title, message, recipients, notices_count, created_by, created_at, "
+                            + "request_hash) VALUES (gen_random_uuid(), 'key-rls-c', ?, ?, 'Aviso', 'Aviso', "
+                            + "'ALL_COURSE', 1, ?, now(), ?)",
+                            TestOrganizations.ORGANIZATION_ID, OTHER_COURSE, ADMIN_ID, "0".repeat(64));
                 }));
         assertThat(denied.getMostSpecificCause().getMessage()).contains("row-level security");
         assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.manual_alert", Integer.class));
     }
 
+    @Test
+    @DisplayName("An ADMIN of another organization lists none of the manual alerts of this one")
+    void getManualAlerts_adminOfAnotherOrganization_listsNothing() throws Exception {
+        // GIVEN an alert of the first organization
+        mockMvc.perform(asUser(post(URL), "ADMIN", ADMIN_ID).header("Idempotency-Key", "key-org-a")
+                .content(body(COURSE, "ALL_COURSE", List.of()))).andExpect(status().isCreated());
+
+        // WHEN an ADMIN of another organization lists the platform scope
+        final ResultActions otherOrganization = mockMvc.perform(get(URL)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", ADMIN_ID)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.OTHER_ORGANIZATION_ID.toString())
+                .header("X-User-Roles", "ADMIN"));
+
+        // THEN the explicit organization filter hides it even where row level security does not apply
+        otherOrganization.andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    @DisplayName("Under row level security the platform scope of one organization never reads the alerts of another")
+    void manualAlert_underRowLevelSecurity_isolatesTheOrganizations() {
+        // GIVEN an alert of each organization, stored as the superuser of the container
+        insertAlertOf(TestOrganizations.ORGANIZATION_ID, COURSE, "key-rls-org-a");
+        insertAlertOf(TestOrganizations.OTHER_ORGANIZATION_ID, OTHER_COURSE, "key-rls-org-b");
+        createApplicationRole();
+
+        // WHEN the application role reads with the all-courses scope of the first organization
+        final List<String> visible = writeTransaction.execute(status -> {
+            enterCourseScopeAsApplicationRole("ALL");
+            return jdbcTemplate.queryForList("SELECT idempotency_key FROM reporting.manual_alert", String.class);
+        });
+
+        // THEN only the alert of that organization is visible
+        assertEquals(List.of("key-rls-org-a"), visible);
+    }
+
+    private void insertAlertOf(final UUID organizationId, final String courseId, final String key) {
+        jdbcTemplate.update("INSERT INTO reporting.manual_alert (id, idempotency_key, organization_id, course_id, "
+                + "title, message, recipients, notices_count, created_by, created_at, request_hash) VALUES "
+                + "(gen_random_uuid(), ?, ?, ?, 'Aviso', 'Aviso', 'ALL_COURSE', 1, ?, now(), ?)",
+                key, organizationId, courseId, ADMIN_ID, "1".repeat(64));
+    }
+
     private void enterCourseScopeAsApplicationRole(final String courseId) {
         jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
         jdbcTemplate.queryForObject("SELECT set_config('app.current_course', ?, true)", String.class, courseId);
+        jdbcTemplate.queryForObject("SELECT set_config('app.current_organization', ?, true)", String.class,
+                TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private static MockHttpServletRequestBuilder asUser(final MockHttpServletRequestBuilder builder,
@@ -568,6 +632,7 @@ class ManualAlertIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", role);
     }
 
@@ -579,7 +644,7 @@ class ManualAlertIntegrationTest {
     }
 
     private void enroll(final String courseId, final UUID studentId) {
-        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id, enrolled_at) VALUES (?, ?, now())",
+        jdbcTemplate.update("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id, enrolled_at) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, now())",
                 courseId, studentId.toString());
     }
 

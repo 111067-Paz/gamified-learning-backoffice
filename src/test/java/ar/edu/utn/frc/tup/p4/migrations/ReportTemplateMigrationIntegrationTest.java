@@ -74,8 +74,9 @@ class ReportTemplateMigrationIntegrationTest {
     }
 
     private static String insert(String owner, String name, String course) {
-        return "INSERT INTO reporting.report_template (owner_id, name, course_id, config) VALUES ("
-                + owner + ", " + name + ", " + course + ", " + CONFIG + ")";
+        return "INSERT INTO reporting.report_template (owner_id, name, course_id, config, organization_id) VALUES ("
+                + owner + ", " + name + ", " + course + ", " + CONFIG + ", "
+                + "'11111111-1111-4111-8111-111111111111')";
     }
 
     @Test
@@ -167,7 +168,7 @@ class ReportTemplateMigrationIntegrationTest {
     @DisplayName("A template without a definition is rejected")
     void insert_withoutDefinition_isRejected() {
         // GIVEN
-        String sql = "INSERT INTO reporting.report_template (owner_id, name) VALUES ('owner-nc', 'No config')";
+        String sql = "INSERT INTO reporting.report_template (organization_id, owner_id, name) VALUES ('11111111-1111-4111-8111-111111111111', 'owner-nc', 'No config')";
 
         // WHEN
         SQLException error = assertThrows(SQLException.class, () -> execute(sql));

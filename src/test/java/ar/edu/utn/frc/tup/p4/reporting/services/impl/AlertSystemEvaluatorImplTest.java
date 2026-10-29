@@ -1,11 +1,14 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertMetricCalculator;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
@@ -35,9 +38,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.ArgumentMatchers.anyString;
 
 /**
  * Unit tests for {@link AlertSystemEvaluatorImpl}.
@@ -51,6 +57,9 @@ class AlertSystemEvaluatorImplTest {
 
     @Mock
     private AlertThresholdRepository alertThresholdRepository;
+
+    @Mock
+    private CourseOrganizationRepository courseOrganizationRepository;
 
     @Mock
     private AlertMetricCalculator alertMetricCalculator;
@@ -74,8 +83,15 @@ class AlertSystemEvaluatorImplTest {
     @BeforeEach
     void setUp() {
         modelMapper = new ModelMapper();
+        lenient().when(courseOrganizationRepository.findById(anyString())).thenAnswer(invocation -> {
+            CourseOrganization course = new CourseOrganization();
+            course.setCourseId(invocation.getArgument(0));
+            course.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+            return Optional.of(course);
+        });
         systemEvaluator = new AlertSystemEvaluatorImpl(
                 alertThresholdRepository,
+                courseOrganizationRepository,
                 alertMetricCalculator,
                 tenantContext,
                 transactionManager,
@@ -99,7 +115,26 @@ class AlertSystemEvaluatorImplTest {
         // THEN
         assertNotNull(result);
         assertTrue(result.isEmpty());
-        verify(tenantContext).apply(ReportScope.all());
+        verify(tenantContext).applySystemScope();
+    }
+
+    @Test
+    @DisplayName("evaluateOrganization: empty thresholds reads only the requested organization")
+    void evaluateOrganization_emptyThresholds_usesOrganizationScope() {
+        // GIVEN
+        UUID organizationId = UUID.fromString("00000000-0000-4000-8000-000000000002");
+        TransactionStatus txStatus = mock(TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(txStatus);
+        when(alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull()).thenReturn(List.of());
+        when(alertMetricCalculator.getAvailableCourses()).thenReturn(List.of());
+
+        // WHEN
+        List<AlertResponseDto> result = systemEvaluator.evaluateOrganization(organizationId);
+
+        // THEN
+        assertTrue(result.isEmpty());
+        verify(tenantContext).apply(ReportScope.forOrganization(organizationId));
+        verify(tenantContext, never()).applySystemScope();
     }
 
     @Test
@@ -142,8 +177,9 @@ class AlertSystemEvaluatorImplTest {
         // THEN
         assertNotNull(result);
         assertEquals(2, result.size());
-        verify(tenantContext).apply(ReportScope.all());
-        verify(tenantContext, times(4)).apply(ReportScope.ofCourse(COURSE_ID));
+        verify(tenantContext).applySystemScope();
+        verify(tenantContext, times(4)).apply(ReportScope.forCourse(
+                COURSE_ID, TestOrganizations.ORGANIZATION_ID));
     }
 
     @Test
@@ -352,8 +388,8 @@ class AlertSystemEvaluatorImplTest {
         // THEN
         assertNotNull(result);
         assertEquals(2, result.size());
-        verify(tenantContext, times(2)).apply(ReportScope.ofCourse("C-A"));
-        verify(tenantContext, times(2)).apply(ReportScope.ofCourse("C-B"));
+        verify(tenantContext, times(2)).apply(ReportScope.forCourse("C-A", TestOrganizations.ORGANIZATION_ID));
+        verify(tenantContext, times(2)).apply(ReportScope.forCourse("C-B", TestOrganizations.ORGANIZATION_ID));
     }
 
     private static AlertThreshold buildThreshold(final UUID id, final AlertIndicator indicator,
@@ -361,7 +397,16 @@ class AlertSystemEvaluatorImplTest {
                                                  final BigDecimal maxValue, final boolean enabled,
                                                  final OffsetDateTime createdAt,
                                                  final OffsetDateTime updatedAt) {
-        return new AlertThreshold(id, indicator, courseId, minValue, maxValue,
-                enabled, null, createdAt, updatedAt, null);
+        AlertThreshold threshold = new AlertThreshold();
+        threshold.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+        threshold.setId(id);
+        threshold.setIndicator(indicator);
+        threshold.setCourseId(courseId);
+        threshold.setMinValue(minValue);
+        threshold.setMaxValue(maxValue);
+        threshold.setEnabled(enabled);
+        threshold.setCreatedAt(createdAt);
+        threshold.setUpdatedAt(updatedAt);
+        return threshold;
     }
 }

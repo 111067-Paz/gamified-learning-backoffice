@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.UUID;
 import java.util.Map;
 import java.util.Set;
 
@@ -105,36 +106,24 @@ public class ReportDatasetFormatter {
                 .orElse("");
     }
 
-    /**
-     * Builds data rows for the export type and scope.
-     * @param type export type
-     * @param courseId optional course identifier
-     * @param generatedAt generation instant
-     * @return tabular data rows
-     * @throws UnsupportedOperationException for AI_CONSUMPTION_METRICS (no T07 data)
-     */
-    public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt) {
-        return getRows(type, courseId, generatedAt, AuditHistoryFilter.NONE);
-    }
-
     // The filters only apply to PARAMETERS_AUDIT; AI_CONSUMPTION_METRICS throws.
     /**
-     * Builds data rows for the export type and scope.
      * @param type export type
      * @param courseId optional course identifier
      * @param generatedAt generation instant
      * @param auditFilter filters of a PARAMETERS_AUDIT export
-     * @return tabular data rows
+     * @param organizationId organization of the job
+     * @return the data rows of the export type, scope and organization
      */
     public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt,
-                                      final AuditHistoryFilter auditFilter) {
+                                      final AuditHistoryFilter auditFilter, final UUID organizationId) {
         if (type == null) {
             return List.of();
         }
         return switch (type) {
             case COHORT_SUMMARY, TEACHER_PANEL -> buildCohortRows(courseId, false);
             case STUDENTS_AT_RISK -> buildCohortRows(courseId, true);
-            case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter);
+            case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter, organizationId);
             case AI_CONSUMPTION_METRICS -> throw new UnsupportedOperationException(AI_NOT_AVAILABLE);
             case DYNAMIC_METRICS -> {
                 final String targetCourse = courseId != null ? courseLabel(courseId) : ALL_COURSES;

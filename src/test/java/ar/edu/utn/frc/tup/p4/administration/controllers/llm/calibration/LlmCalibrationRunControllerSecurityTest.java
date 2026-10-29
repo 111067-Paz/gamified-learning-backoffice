@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
+import ar.edu.utn.frc.tup.p4.configs.GatewayAuthenticationFilter;
+import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
+import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -12,12 +15,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
@@ -65,6 +65,7 @@ class LlmCalibrationRunControllerSecurityTest {
     @Configuration
     @EnableWebMvc
     @EnableMethodSecurity
+    @Import(AuthzSecurityTestConfiguration.class)
     static class TestConfig {
 
         @Bean
@@ -89,7 +90,8 @@ class LlmCalibrationRunControllerSecurityTest {
 
     LlmCalibrationRunControllerSecurityTest(WebApplicationContext webApplicationContext,
             LlmCalibrationService calibrationService) {
-        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .addFilters(webApplicationContext.getBean(GatewayAuthenticationFilter.class)).build();
         this.calibrationService = calibrationService;
     }
 
@@ -100,40 +102,40 @@ class LlmCalibrationRunControllerSecurityTest {
 
     @AfterEach
     void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
     }
 
     @Test
     @DisplayName("ADMIN lists the runs")
     void listRuns_adminRole_isAllowed() throws Exception {
         // GIVEN
-        authenticateAs(List.of("ROLE_ADMIN"));
         when(calibrationService.getRuns()).thenReturn(List.of(Map.of("k", "v")));
 
         // WHEN / THEN
-        mockMvc.perform(get(RUNS_URL)).andExpect(status().isOk());
+        mockMvc.perform(GatewayIdentityTestSupport.asAuthority(get(RUNS_URL), "ROLE_ADMIN"))
+                .andExpect(status().isOk());
     }
 
     @Test
     @DisplayName("ADMIN starts a run")
     void startRun_adminRole_isAllowed() throws Exception {
         // GIVEN
-        authenticateAs(List.of("ROLE_ADMIN"));
         when(calibrationService.startRun(null)).thenReturn(Map.of("k", "v"));
 
         // WHEN / THEN
-        mockMvc.perform(post(RUNS_URL)).andExpect(status().isAccepted());
+        mockMvc.perform(GatewayIdentityTestSupport.asAuthority(post(RUNS_URL), "ROLE_ADMIN"))
+                .andExpect(status().isAccepted());
     }
 
     @Test
     @DisplayName("ADMIN reads a run")
     void getRun_adminRole_isAllowed() throws Exception {
         // GIVEN
-        authenticateAs(List.of("ROLE_ADMIN"));
         when(calibrationService.getRun(RUN_ID)).thenReturn(Map.of("k", "v"));
 
         // WHEN / THEN
-        mockMvc.perform(get(RUN_URL)).andExpect(status().isOk());
+        mockMvc.perform(GatewayIdentityTestSupport.asAuthority(get(RUN_URL), "ROLE_ADMIN"))
+                .andExpect(status().isOk());
     }
 
     @ParameterizedTest(name = "{0} gets 403 ErrorApi and the service is never called")
@@ -141,10 +143,8 @@ class LlmCalibrationRunControllerSecurityTest {
     @DisplayName("Any role but ADMIN is denied the list")
     void listRuns_notAdmin_returns403WithErrorApi(String role) throws Exception {
         // GIVEN
-        authenticateAs(List.of(role));
-
         // WHEN / THEN
-        expectDenied(get(RUNS_URL));
+        expectDenied(GatewayIdentityTestSupport.asAuthority(get(RUNS_URL), role));
     }
 
     @ParameterizedTest(name = "{0} gets 403 ErrorApi and the service is never called")
@@ -152,10 +152,8 @@ class LlmCalibrationRunControllerSecurityTest {
     @DisplayName("Any role but ADMIN is denied the start")
     void startRun_notAdmin_returns403WithErrorApi(String role) throws Exception {
         // GIVEN
-        authenticateAs(List.of(role));
-
         // WHEN / THEN
-        expectDenied(post(RUNS_URL));
+        expectDenied(GatewayIdentityTestSupport.asAuthority(post(RUNS_URL), role));
     }
 
     @ParameterizedTest(name = "{0} gets 403 ErrorApi and the service is never called")
@@ -163,10 +161,8 @@ class LlmCalibrationRunControllerSecurityTest {
     @DisplayName("Any role but ADMIN is denied the detail")
     void getRun_notAdmin_returns403WithErrorApi(String role) throws Exception {
         // GIVEN
-        authenticateAs(List.of(role));
-
         // WHEN / THEN
-        expectDenied(get(RUN_URL));
+        expectDenied(GatewayIdentityTestSupport.asAuthority(get(RUN_URL), role));
     }
 
     private void expectDenied(MockHttpServletRequestBuilder request) throws Exception {
@@ -178,12 +174,4 @@ class LlmCalibrationRunControllerSecurityTest {
         verifyNoInteractions(calibrationService);
     }
 
-    private void authenticateAs(List<String> authorities) {
-        List<GrantedAuthority> grantedAuthorities = authorities.stream()
-                .map(SimpleGrantedAuthority::new)
-                .map(GrantedAuthority.class::cast)
-                .toList();
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated("usr-1", null, grantedAuthorities));
-    }
 }

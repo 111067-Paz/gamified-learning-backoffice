@@ -72,6 +72,13 @@ public class AdministrativeAuditPublisherImpl implements AdministrativeAuditPubl
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void publish(AdministrativeAuditEventDto event) {
+        publish(event, null);
+    }
+
+    /** Publishes an audit event with an optional organization envelope. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void publish(AdministrativeAuditEventDto event, UUID organizationId) {
         validate(event);
         // MANDATORY also joins a read-only transaction, whose flush mode is
         // MANUAL: the outbox INSERT would be dropped without any error.
@@ -96,6 +103,7 @@ public class AdministrativeAuditPublisherImpl implements AdministrativeAuditPubl
                 .eventType(payload.getAction())
                 .payload(payload)
                 .topic(auditTopic)
+                .organizationId(organizationId)
                 .build());
     }
 

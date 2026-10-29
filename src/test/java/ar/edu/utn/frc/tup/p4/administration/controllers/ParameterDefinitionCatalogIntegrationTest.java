@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ValidationResult;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
@@ -90,7 +92,7 @@ class ParameterDefinitionCatalogIntegrationTest {
     private static final String BASE_URL = "/api/backoffice/parameters";
     private static final String DEFINITIONS_URL = BASE_URL + "/definitions";
     private static final String LEGACY_DEFINITIONS_URL = "/api/administration/parameters/definitions";
-    private static final String ADMIN_ID = "usr-admin-s3-03";
+    private static final String ADMIN_ID = "9fe0680a-9076-5d7c-bf29-b82f550ca80f";
     private static final String CREATED_KEY_PREFIX = "it.";
     private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
     private static final String UNAUTHORIZED_MESSAGE = "Missing or invalid credentials";
@@ -120,6 +122,10 @@ class ParameterDefinitionCatalogIntegrationTest {
             "SELECT count(*) FROM administration.parameter_definition WHERE param_key = ?";
     private static final String COUNT_HISTORY_SQL =
             "SELECT count(*) FROM administration.global_parameter_history WHERE param_key = ?";
+    private static final String STORED_OVERRIDE_SQL =
+            "SELECT value::text FROM administration.organization_parameter WHERE param_key = ?";
+    private static final String COUNT_ORGANIZATION_HISTORY_SQL =
+            "SELECT count(*) FROM administration.organization_parameter_history WHERE param_key = ?";
     private static final String STORED_DEFAULT_SQL =
             "SELECT default_value::text FROM administration.parameter_definition WHERE param_key = ?";
     private static final String STORED_RULES_SQL =
@@ -176,6 +182,9 @@ class ParameterDefinitionCatalogIntegrationTest {
     void removeCreatedRows() {
         String pattern = CREATED_KEY_PREFIX + "%";
         jdbcTemplate.update("DELETE FROM administration.outbox_message WHERE aggregate_id LIKE ?", pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE param_key LIKE ?",
+                pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.parameter_definition WHERE param_key LIKE ?", pattern);
@@ -381,7 +390,8 @@ class ParameterDefinitionCatalogIntegrationTest {
     void getDefinitions_asRoleWithReadAccess_answers200(String role) throws Exception {
         // GIVEN a user with a role that reads parameters
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL), role, "usr-" + role.toLowerCase()));
+        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL), role, UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString()));
 
         // THEN
         result.andExpect(status().isOk());
@@ -393,7 +403,8 @@ class ParameterDefinitionCatalogIntegrationTest {
     void getDefinitions_asRoleWithoutReadAccess_answers403(String role) throws Exception {
         // GIVEN a user whose role does not read parameters
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL), role, "usr-" + role.toLowerCase()));
+        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL), role, UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString()));
 
         // THEN
         result.andExpect(status().isForbidden())
@@ -444,7 +455,7 @@ class ParameterDefinitionCatalogIntegrationTest {
     void getDefinitionByKey_seededSystemArray_returnsItsMetadata() throws Exception {
         // GIVEN PAR-26 seeded as a SYSTEM array
         // WHEN
-        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL + "/PAR-26"), "PROFESSOR", "usr-prof-s3-03"));
+        ResultActions result = mockMvc.perform(asUser(get(DEFINITIONS_URL + "/PAR-26"), "PROFESSOR", "2b9a2856-bab8-55fd-a369-2029ebe45851"));
 
         // THEN
         result.andExpect(status().isOk())
@@ -686,7 +697,7 @@ class ParameterDefinitionCatalogIntegrationTest {
         mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString())).andExpect(status().isCreated());
 
         // WHEN an ADMIN tries a value above the declared maximum
-        ResultActions refused = mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+        ResultActions refused = mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
                 .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                 .content("{\"value\": 11, \"reason\": \"Cross-testing S3-03\"}"));
 
@@ -698,15 +709,16 @@ class ParameterDefinitionCatalogIntegrationTest {
         assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
 
         // WHEN the same ADMIN sends a value inside the range
-        ResultActions accepted = mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+        ResultActions accepted = mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
                 .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                 .content("{\"value\": 8, \"reason\": \"Cross-testing S3-03\"}"));
 
-        // THEN it moves to version 2 and the history grows
-        accepted.andExpect(status().isOk())
-                .andExpect(jsonPath("$.version").value(2));
-        assertSameJson(objectMapper.getNodeFactory().numberNode(8), storedJson(STORED_VALUE_SQL, key));
-        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(2);
+        // THEN the organization override is written and the shared default keeps its value and history
+        accepted.andExpect(status().isOk());
+        assertSameJson(objectMapper.getNodeFactory().numberNode(8), storedJson(STORED_OVERRIDE_SQL, key));
+        assertSameJson(objectMapper.getNodeFactory().numberNode(5), storedJson(STORED_VALUE_SQL, key));
+        assertThat(count(COUNT_ORGANIZATION_HISTORY_SQL, key)).isEqualTo(1);
+        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
     }
 
     // ------------------------------------------------------------------
@@ -820,5 +832,11 @@ class ParameterDefinitionCatalogIntegrationTest {
                 .header("X-Principal-Type", "service")
                 .header("X-Service-Id", "courses-service")
                 .header("X-Service-Scopes", scopes);
+    }
+
+    /** Changing a value is an organization operation: the Gateway forwards the organization of the caller. */
+    private static MockHttpServletRequestBuilder asAdminOfOrganization(MockHttpServletRequestBuilder builder) {
+        return asAdmin(builder)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
     }
 }

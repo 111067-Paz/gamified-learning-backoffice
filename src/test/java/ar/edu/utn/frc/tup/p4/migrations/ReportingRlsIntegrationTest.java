@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.migrations;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -52,10 +53,10 @@ class ReportingRlsIntegrationTest {
                 .load()
                 .migrate();
         try (Connection connection = openConnection(); Statement statement = connection.createStatement()) {
-            statement.executeUpdate("INSERT INTO reporting.student_activity_summary (course_id, student_id) "
-                    + "VALUES ('A', 's1'), ('A', 's2'), ('B', 's3')");
-            statement.executeUpdate("INSERT INTO reporting.cohort_roster (course_id, student_id) "
-                    + "VALUES ('A', 's1'), ('A', 's2'), ('B', 's3')");
+            statement.executeUpdate("INSERT INTO reporting.student_activity_summary (organization_id, course_id, student_id) "
+                    + "VALUES ('11111111-1111-4111-8111-111111111111', 'A', 's1'), ('11111111-1111-4111-8111-111111111111', 'A', 's2'), ('11111111-1111-4111-8111-111111111111', 'B', 's3')");
+            statement.executeUpdate("INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id) "
+                    + "VALUES ('11111111-1111-4111-8111-111111111111', 'A', 's1'), ('11111111-1111-4111-8111-111111111111', 'A', 's2'), ('11111111-1111-4111-8111-111111111111', 'B', 's3')");
         }
     }
 
@@ -70,9 +71,11 @@ class ReportingRlsIntegrationTest {
         try (Connection connection = openConnection()) {
             connection.setAutoCommit(false);
             try (PreparedStatement context = connection.prepareStatement(
-                    "select set_config('app.current_course', ?, true), set_config('role', ?, true)")) {
-                context.setString(1, course);
-                context.setString(2, role);
+                    "select set_config('app.current_organization', ?, true), "
+                            + "set_config('app.current_course', ?, true), set_config('role', ?, true)")) {
+                context.setString(1, TestOrganizations.ORGANIZATION_ID.toString());
+                context.setString(2, course);
+                context.setString(3, role);
                 context.executeQuery().close();
             }
             try (Statement statement = connection.createStatement();
@@ -171,7 +174,7 @@ class ReportingRlsIntegrationTest {
 
             // WHEN
             SQLException failure = assertThrows(SQLException.class, () -> statement.executeUpdate(
-                    "INSERT INTO reporting.cohort_roster (course_id, student_id) VALUES ('ALL', 's9')"));
+                    "INSERT INTO reporting.cohort_roster (organization_id, course_id, student_id) VALUES ('11111111-1111-4111-8111-111111111111', 'ALL', 's9')"));
 
             // THEN
             assertTrue(failure.getMessage().contains("ck_cohort_roster_course_not_scope_marker"));

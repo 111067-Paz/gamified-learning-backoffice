@@ -1,10 +1,13 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.model;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.DeployModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmModelService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -20,7 +23,6 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -38,6 +40,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("${app.api.private-path:/api/backoffice}/llm")
 @RequiredArgsConstructor
 public class LlmModelController {
+
+    /** Shared method-security rule that excludes service principals. */
+    private static final String HUMAN_PRINCIPAL_ONLY = SecurityExpressions.PERSONS_ONLY;
+
+    /** Legacy role permitted to manage LLM models. */
+    private static final String ADMIN_ROLE = "ADMIN";
 
     /** OpenAPI description for model not found response. */
     private static final String NOT_FOUND_DESC = "Model not found";
@@ -72,7 +80,8 @@ public class LlmModelController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/models")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<List<LlmModelDto>> listModels() {
         return ResponseEntity.ok(modelService.getModels());
     }
@@ -107,7 +116,8 @@ public class LlmModelController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/models/active")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<LlmModelDto> getActiveModel() {
         return modelService.getActiveModel()
                 .map(ResponseEntity::ok)
@@ -151,7 +161,8 @@ public class LlmModelController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/models")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<LlmModelDto> deployModel(@Valid @RequestBody DeployModelRequestDto request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(modelService.deployModel(request));
     }
@@ -193,7 +204,8 @@ public class LlmModelController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/models/{id}/activate")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<LlmModelDto> activateModel(
             @Parameter(description = "Model identifier UUID") @PathVariable("id") UUID id) {
         return ResponseEntity.ok(modelService.activateModel(id));
@@ -231,7 +243,8 @@ public class LlmModelController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @DeleteMapping("/models/{id}")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(HUMAN_PRINCIPAL_ONLY)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {ADMIN_ROLE})
     public ResponseEntity<Void> deleteModel(
             @Parameter(description = "Model identifier UUID") @PathVariable("id") UUID id) {
         modelService.deleteModel(id);

@@ -90,7 +90,13 @@ public class TeacherPanelServiceImpl implements TeacherPanelService {
         }
     }
 
+    // With the resolver, the course is known to exist: it already checked that the
+    // cohort is registered for the caller's organization. A cohort without active
+    // students is then an empty panel, not a missing course.
     private void validateCourseExists(final String courseId) {
+        if (reportScopeResolver.isPresent()) {
+            return;
+        }
         final List<CohortRosterDto> roster = cohortSummaryQuery.getCohortRoster(courseId);
         if (roster == null || roster.isEmpty()) {
             throw new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_COURSE_NOT_FOUND,

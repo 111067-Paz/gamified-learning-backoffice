@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Spring Data JPA repository for managing {@link StudentActivitySummary} entities.
@@ -77,6 +78,15 @@ public interface StudentActivitySummaryRepository extends JpaRepository<StudentA
      */
     @Query("select distinct e.courseId from StudentActivitySummary e")
     List<String> findDistinctCourseIds();
+
+    /**
+     * Finds organizations represented by summaries for one course.
+     *
+     * @param courseId course identifier
+     * @return the distinct organization identifiers
+     */
+    @Query("select distinct e.organizationId from StudentActivitySummary e where e.courseId = :courseId")
+    List<UUID> findDistinctOrganizationIdsByCourseId(String courseId);
 
     // The four aggregates below feed the platform overview (B3): they read
     // only the rows the RLS scope of the transaction lets through.

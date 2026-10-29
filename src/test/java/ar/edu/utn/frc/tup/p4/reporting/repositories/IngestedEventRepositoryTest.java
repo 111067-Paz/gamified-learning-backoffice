@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,6 +41,7 @@ class IngestedEventRepositoryTest {
 
     private IngestedEvent event(String eventId, String sourceTeam, String topic, int minutesAfterBase) {
         IngestedEvent ingestedEvent = new IngestedEvent();
+        ingestedEvent.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         ingestedEvent.setEventId(eventId);
         ingestedEvent.setSourceTeam(sourceTeam);
         ingestedEvent.setTopic(topic);
@@ -79,6 +82,34 @@ class IngestedEventRepositoryTest {
 
         // THEN
         assertEquals(List.of("e-3", "e-1"), challenges.stream().map(IngestedEvent::getEventId).toList());
+    }
+
+    @Test
+    @DisplayName("The organization filter only returns the events of that organization, newest first")
+    void findByOrganizationIdOrderByReceivedAtDesc_otherOrganizationPresent_returnsOnlyItsEvents() {
+        // GIVEN
+        UUID organizationA = UUID.randomUUID();
+        UUID organizationB = UUID.randomUUID();
+        repository.saveAndFlush(eventOf(organizationA, "e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
+        repository.saveAndFlush(eventOf(organizationB, "e-2", COURSES_TEAM, COURSES_TOPIC, 2));
+        repository.saveAndFlush(eventOf(organizationA, "e-3", COURSES_TEAM, COURSES_TOPIC, 3));
+
+        // WHEN
+        List<IngestedEvent> latest = repository.findByOrganizationIdOrderByReceivedAtDesc(
+                organizationA, PageRequest.of(0, 50));
+        List<IngestedEvent> courses = repository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+                organizationA, COURSES_TEAM, PageRequest.of(0, 50));
+
+        // THEN
+        assertEquals(List.of("e-3", "e-1"), latest.stream().map(IngestedEvent::getEventId).toList());
+        assertEquals(List.of("e-3"), courses.stream().map(IngestedEvent::getEventId).toList());
+    }
+
+    private IngestedEvent eventOf(UUID organizationId, String eventId, String sourceTeam, String topic,
+            int minutesAfterBase) {
+        IngestedEvent ingestedEvent = event(eventId, sourceTeam, topic, minutesAfterBase);
+        ingestedEvent.setOrganizationId(organizationId);
+        return ingestedEvent;
     }
 
     @Test

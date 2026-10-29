@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.audit;
 
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -56,7 +59,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.api.public-path=/api/backoffice/public"})
 class AdministrativeAuditControllerTest {
 
-    private static final String ADMIN_ID = "usr-admin-1";
+    private static final String ADMIN_ID = "c0c5941e-b886-5f54-944d-cad965f6909f";
 
     @Autowired
     private WebApplicationContext webApplicationContext;
@@ -86,7 +89,8 @@ class AdministrativeAuditControllerTest {
     private MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request, String role) {
         return request
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                 .header("X-User-Roles", role);
     }
 
@@ -252,6 +256,21 @@ class AdministrativeAuditControllerTest {
         assertNull(query.getFrom());
         assertNull(query.getLimit());
         assertNull(query.getOffset());
+    }
+
+    @Test
+    @DisplayName("GET audit as an organization ADMIN returns the page, as ADMIN does in develop")
+    void findAuditEvents_asOrganizationAdmin_returnsThePage() throws Exception {
+        // GIVEN
+        when(auditQueryService.findAuditEvents(any(AuditQueryDto.class))).thenReturn(samplePage());
+        MockHttpServletRequestBuilder request = getAuditAs("ADMIN")
+                .header(OrganizationContext.ORGANIZATION_HEADER, "74835f35-da31-47a0-afff-607eea7e6ec1");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(request);
+
+        // THEN
+        result.andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
     }
 
     @ParameterizedTest(name = "GET audit as {0} is rejected with 403")

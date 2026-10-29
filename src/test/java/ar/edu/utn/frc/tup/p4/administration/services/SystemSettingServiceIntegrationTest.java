@@ -1,26 +1,29 @@
 package ar.edu.utn.frc.tup.p4.administration.services;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationSystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationSystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
-import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.http.HttpStatus;
-import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -71,7 +74,7 @@ class SystemSettingServiceIntegrationTest {
     private final OutboxMessageRepository outboxMessageRepository;
 
     /** Opens the transactions that reproduce two admins saving at once. */
-    private final PlatformTransactionManager transactionManager;
+    private final OrganizationSystemSettingRepository organizationSystemSettingRepository;
 
     /** Reads back the envelope stored in the outbox. */
     private final ObjectMapper objectMapper;
@@ -90,83 +93,80 @@ class SystemSettingServiceIntegrationTest {
     SystemSettingServiceIntegrationTest(SystemSettingService systemSettingService,
                                         SystemSettingRepository systemSettingRepository,
                                         OutboxMessageRepository outboxMessageRepository,
-                                        PlatformTransactionManager transactionManager,
+                                        OrganizationSystemSettingRepository organizationSystemSettingRepository,
                                         ObjectMapper objectMapper) {
         this.systemSettingService = systemSettingService;
         this.systemSettingRepository = systemSettingRepository;
         this.outboxMessageRepository = outboxMessageRepository;
-        this.transactionManager = transactionManager;
+        this.organizationSystemSettingRepository = organizationSystemSettingRepository;
         this.objectMapper = objectMapper;
     }
 
+    @BeforeEach
+    void setOrganizationContext() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER,
+                TestOrganizations.ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    @AfterEach
+    void clearOrganizationContext() {
+        RequestContextHolder.resetRequestAttributes();
+    }
+
     @Test
-    @DisplayName("update bumps the @Version and writes its audit event to the outbox in the same commit")
+    @DisplayName("update stores the organization override with the next version and writes its audit event to the outbox")
     void update_newValue_bumpsVersionAndWritesOutbox() {
         // GIVEN
-        int versionBefore = systemSettingRepository.findById("SYS-01").orElseThrow().getVersion();
+        int sharedVersion = systemSettingRepository.findById("SYS-01").orElseThrow().getVersion();
         long outboxBefore = outboxMessageRepository.count();
 
         // WHEN
         SystemSettingResponseDto result = systemSettingService.update("SYS-01", "en", ADMIN_ID);
 
-        // THEN
-        SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
-        assertThat(result.getVersion()).isEqualTo(versionBefore + 1);
-        assertThat(stored.getVersion()).isEqualTo(versionBefore + 1);
-        assertThat(stored.getValue()).isEqualTo("en");
-        assertThat(stored.getUpdatedBy()).isEqualTo(ADMIN_ID);
+        // THEN the first override follows the shared version and the shared row is left alone
+        OrganizationSystemSetting override = overrideOf("SYS-01");
+        assertThat(result.getVersion()).isEqualTo(sharedVersion + 1);
+        assertThat(override.getVersion()).isEqualTo(sharedVersion + 1);
+        assertThat(override.getValue()).isEqualTo("en");
+        assertThat(override.getUpdatedBy()).isEqualTo(ADMIN_ID);
+        SystemSetting shared = systemSettingRepository.findById("SYS-01").orElseThrow();
+        assertThat(shared.getVersion()).isEqualTo(sharedVersion);
+        assertThat(shared.getValue()).isNotEqualTo("en");
         assertThat(outboxMessageRepository.count()).isEqualTo(outboxBefore + 1);
     }
 
     @Test
-    @DisplayName("a copy read before another admin's save fails the @Version check instead of overwriting it")
-    void saveAndFlush_staleCopy_throwsOptimisticLockAndKeepsNewerValue() {
-        // GIVEN a copy read before another admin saves SYS-02
-        SystemSetting stale = systemSettingRepository.findById("SYS-02").orElseThrow();
+    @DisplayName("a repeated value creates no new version and no new audit event")
+    void update_sameValue_keepsTheVersionAndAuditsOnce() {
+        // GIVEN a value already saved by the organization
         systemSettingService.update("SYS-02", "America/Argentina/Buenos_Aires", ADMIN_ID);
-        stale.setValue("UTC");
+        int versionAfterFirst = overrideOf("SYS-02").getVersion();
 
-        // WHEN
-        Throwable thrown = catchThrowable(() -> systemSettingRepository.saveAndFlush(stale));
+        // WHEN the same value is saved again
+        systemSettingService.update("SYS-02", "America/Argentina/Buenos_Aires", ADMIN_ID);
 
         // THEN
-        assertThat(thrown).isInstanceOf(ObjectOptimisticLockingFailureException.class);
-        assertThat(systemSettingRepository.findById("SYS-02").orElseThrow().getValue())
-                .isEqualTo("America/Argentina/Buenos_Aires");
+        assertThat(overrideOf("SYS-02").getVersion()).isEqualTo(versionAfterFirst);
+        assertThat(outboxRowsOf("SYS-02")).hasSize(1);
     }
 
     @Test
-    @DisplayName("update answers conflict when another admin saved first, and the rollback leaves no audit event of its own")
-    void update_concurrentSave_throwsConflictAndRollsBackItsAuditEvent() {
-        // GIVEN this transaction reads SYS-03 before another admin saves it in its own transaction
-        TransactionTemplate firstAdmin = new TransactionTemplate(transactionManager);
-        TransactionTemplate secondAdmin = new TransactionTemplate(transactionManager);
-        secondAdmin.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        long outboxBefore = outboxMessageRepository.count();
+    @DisplayName("two successive saves of the same organization stack their versions and each one is audited")
+    void update_successiveSaves_stackVersionsAndAuditEachOne() {
+        // GIVEN a first save of SYS-03
+        systemSettingService.update("SYS-03", "yyyy-MM-dd HH:mm", ADMIN_ID);
+        int versionAfterFirst = overrideOf("SYS-03").getVersion();
 
-        // WHEN
-        Throwable thrown = firstAdmin.execute(status -> {
-            systemSettingRepository.findById("SYS-03").orElseThrow();
-            secondAdmin.executeWithoutResult(
-                    inner -> systemSettingService.update("SYS-03", "yyyy-MM-dd HH:mm", ADMIN_ID));
-            Throwable conflict = catchThrowable(
-                    () -> systemSettingService.update("SYS-03", "dd-MM-yyyy HH:mm", ADMIN_ID));
-            status.setRollbackOnly();
-            return conflict;
-        });
+        // WHEN a second admin saves a different value
+        systemSettingService.update("SYS-03", "dd-MM-yyyy HH:mm", ADMIN_ID);
 
-        // THEN only the save that won is stored and audited
-        assertThat(thrown)
-                .isInstanceOf(BusinessConflictException.class)
-                .hasCauseInstanceOf(ObjectOptimisticLockingFailureException.class);
-        BusinessConflictException conflict = (BusinessConflictException) thrown;
-        assertThat(conflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(conflict.getReason())
-                .isEqualTo("System setting SYS-03 was modified by another user; reload and try again");
-        assertThat(systemSettingRepository.findById("SYS-03").orElseThrow().getValue())
-                .isEqualTo("yyyy-MM-dd HH:mm");
-        assertThat(outboxMessageRepository.count()).isEqualTo(outboxBefore + 1);
-        assertThat(outboxRowsOf("SYS-03")).hasSize(1);
+        // THEN the row lock serializes them: the last value wins with the next version and both are audited
+        OrganizationSystemSetting override = overrideOf("SYS-03");
+        assertThat(override.getValue()).isEqualTo("dd-MM-yyyy HH:mm");
+        assertThat(override.getVersion()).isEqualTo(versionAfterFirst + 1);
+        assertThat(outboxRowsOf("SYS-03")).hasSize(2);
     }
 
     @Test
@@ -189,6 +189,11 @@ class SystemSettingServiceIntegrationTest {
         assertThat(payload.get("new_value").get("value").asText()).isEqualTo("en-US");
         assertThat(payload.get("actor_id").asText()).isEqualTo(ADMIN_ID);
         assertThat(payload.get("actor_role").asText()).isEqualTo("ADMIN");
+    }
+
+    private OrganizationSystemSetting overrideOf(String key) {
+        return organizationSystemSettingRepository
+                .findByOrganizationIdAndSettingKey(TestOrganizations.ORGANIZATION_ID, key).orElseThrow();
     }
 
     /**

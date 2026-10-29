@@ -256,7 +256,7 @@ class T02ClientConfigTest {
             // THEN
             T02ClientProperties properties = context.getBean(T02ClientProperties.class);
             assertThat(properties.getCourseConfigPath()).isEqualTo("/course-cohorts/{courseCohortId}/configuration");
-            assertThat(properties.getCourseConfigScope()).isEqualTo("course.cohort-configuration.read");
+            assertThat(properties.getCourseConfigScope()).isEqualTo("course.parameters.read");
         });
     }
 

@@ -4,6 +4,9 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertThresholdService;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
+import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -16,11 +19,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import java.math.BigDecimal;
@@ -51,6 +51,7 @@ class AlertThresholdControllerSecurityTest {
      */
     @Configuration
     @EnableMethodSecurity
+    @Import(AuthzSecurityTestConfiguration.class)
     static class TestConfig {
 
         @Bean
@@ -77,13 +78,11 @@ class AlertThresholdControllerSecurityTest {
 
     @AfterEach
     void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
     }
 
     private void authenticateAs(final String role) {
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(
-                        "test-user", null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        GatewayIdentityTestSupport.authenticateWith("ROLE_" + role);
     }
 
     @Test
@@ -112,7 +111,7 @@ class AlertThresholdControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("createThreshold: PROFESSOR is rejected with AccessDeniedException")
+    @DisplayName("createThreshold: PROFESSOR is rejected with PermissionDeniedException")
     void createThreshold_professor_isDenied() {
         // GIVEN
         authenticateAs("PROFESSOR");
@@ -124,12 +123,12 @@ class AlertThresholdControllerSecurityTest {
         final Executable action = () -> controller.createThreshold(request);
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 
     @Test
-    @DisplayName("createThreshold: STUDENT is rejected with AccessDeniedException")
+    @DisplayName("createThreshold: STUDENT is rejected with PermissionDeniedException")
     void createThreshold_student_isDenied() {
         // GIVEN
         authenticateAs("STUDENT");
@@ -141,7 +140,7 @@ class AlertThresholdControllerSecurityTest {
         final Executable action = () -> controller.createThreshold(request);
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 
@@ -149,7 +148,7 @@ class AlertThresholdControllerSecurityTest {
     @DisplayName("createThreshold: unauthenticated user is rejected")
     void createThreshold_anonymous_isDenied() {
         // GIVEN
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
         final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
                 .indicator(AlertIndicator.FAILURE_RATE)
                 .build();
@@ -178,7 +177,7 @@ class AlertThresholdControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("getThresholds: PROFESSOR is rejected with AccessDeniedException")
+    @DisplayName("getThresholds: PROFESSOR is rejected with PermissionDeniedException")
     void getThresholds_professor_isDenied() {
         // GIVEN
         authenticateAs("PROFESSOR");
@@ -187,7 +186,7 @@ class AlertThresholdControllerSecurityTest {
         final Executable action = () -> controller.getThresholds("CS-101");
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 
@@ -208,7 +207,7 @@ class AlertThresholdControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("getThresholdById: PROFESSOR is rejected with AccessDeniedException")
+    @DisplayName("getThresholdById: PROFESSOR is rejected with PermissionDeniedException")
     void getThresholdById_professor_isDenied() {
         // GIVEN
         authenticateAs("PROFESSOR");
@@ -218,12 +217,12 @@ class AlertThresholdControllerSecurityTest {
         final Executable action = () -> controller.getThresholdById(id);
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 
     @Test
-    @DisplayName("getThresholdById: STUDENT is rejected with AccessDeniedException")
+    @DisplayName("getThresholdById: STUDENT is rejected with PermissionDeniedException")
     void getThresholdById_student_isDenied() {
         // GIVEN
         authenticateAs("STUDENT");
@@ -233,7 +232,7 @@ class AlertThresholdControllerSecurityTest {
         final Executable action = () -> controller.getThresholdById(id);
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 
@@ -241,7 +240,7 @@ class AlertThresholdControllerSecurityTest {
     @DisplayName("getThresholdById: unauthenticated user is rejected")
     void getThresholdById_anonymous_isDenied() {
         // GIVEN
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
         final UUID id = UUID.randomUUID();
 
         // WHEN
@@ -275,7 +274,7 @@ class AlertThresholdControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("updateThreshold: PROFESSOR is rejected with AccessDeniedException")
+    @DisplayName("updateThreshold: PROFESSOR is rejected with PermissionDeniedException")
     void updateThreshold_professor_isDenied() {
         // GIVEN
         authenticateAs("PROFESSOR");
@@ -288,12 +287,12 @@ class AlertThresholdControllerSecurityTest {
         final Executable action = () -> controller.updateThreshold(id, request);
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 
     @Test
-    @DisplayName("updateThreshold: STUDENT is rejected with AccessDeniedException")
+    @DisplayName("updateThreshold: STUDENT is rejected with PermissionDeniedException")
     void updateThreshold_student_isDenied() {
         // GIVEN
         authenticateAs("STUDENT");
@@ -306,7 +305,7 @@ class AlertThresholdControllerSecurityTest {
         final Executable action = () -> controller.updateThreshold(id, request);
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 
@@ -314,7 +313,7 @@ class AlertThresholdControllerSecurityTest {
     @DisplayName("updateThreshold: anonymous caller is rejected")
     void updateThreshold_anonymous_isDenied() {
         // GIVEN
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
         final UUID id = UUID.randomUUID();
         final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
                 .indicator(AlertIndicator.FAILURE_RATE)
@@ -345,7 +344,7 @@ class AlertThresholdControllerSecurityTest {
     }
 
     @Test
-    @DisplayName("deleteThreshold: PROFESSOR is rejected with AccessDeniedException")
+    @DisplayName("deleteThreshold: PROFESSOR is rejected with PermissionDeniedException")
     void deleteThreshold_professor_isDenied() {
         // GIVEN
         authenticateAs("PROFESSOR");
@@ -355,7 +354,7 @@ class AlertThresholdControllerSecurityTest {
         final Executable action = () -> controller.deleteThreshold(id);
 
         // THEN
-        assertThrows(AccessDeniedException.class, action);
+        assertThrows(PermissionDeniedException.class, action);
         verifyNoInteractions(alertThresholdService);
     }
 }

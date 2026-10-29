@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers.contracts;
 
 import ar.edu.utn.frc.tup.p4.reporting.services.contracts.ReadContractService;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
+import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -11,11 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 
 import java.util.List;
@@ -38,6 +38,7 @@ class ReadContractControllerSecurityTest {
      */
     @Configuration
     @EnableMethodSecurity
+    @Import(AuthzSecurityTestConfiguration.class)
     static class TestConfig {
 
         @Bean
@@ -64,13 +65,11 @@ class ReadContractControllerSecurityTest {
 
     @AfterEach
     void clearSecurityContext() {
-        SecurityContextHolder.clearContext();
+        GatewayIdentityTestSupport.clear();
     }
 
     private void authenticateWith(String... authorities) {
-        SecurityContextHolder.getContext().setAuthentication(
-                UsernamePasswordAuthenticationToken.authenticated(
-                        "usr-1", null, List.of(authorities).stream().map(SimpleGrantedAuthority::new).toList()));
+        GatewayIdentityTestSupport.authenticateWith(authorities);
     }
 
     @Test
@@ -94,7 +93,7 @@ class ReadContractControllerSecurityTest {
         authenticateWith("ROLE_PROFESSOR");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.findAll());
+        assertThrows(PermissionDeniedException.class, () -> controller.findAll());
         verifyNoInteractions(readContractService);
     }
 
@@ -105,7 +104,7 @@ class ReadContractControllerSecurityTest {
         authenticateWith("ROLE_STUDENT");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.findAll());
+        assertThrows(PermissionDeniedException.class, () -> controller.findAll());
         verifyNoInteractions(readContractService);
     }
 
@@ -115,7 +114,7 @@ class ReadContractControllerSecurityTest {
         // GIVEN: empty security context
 
         // WHEN / THEN
-        assertThrows(AuthenticationCredentialsNotFoundException.class, () -> controller.findAll());
+        assertThrows(PermissionDeniedException.class, () -> controller.findAll());
         verifyNoInteractions(readContractService);
     }
 

@@ -1,20 +1,31 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
-/**
- * Idempotency registry for the reporting ingestion consumers (US-08 T1/T3).
- */
+import java.util.UUID;
+
+/** Idempotency registry for reporting ingestion consumers. */
+@SuppressWarnings("PMD.CommentSize")
 public interface ProcessedEventRegistry {
 
-    // Discards duplicates and records the event as processed when it is new.
-    // eventType and sourceTopic are only stored for audit; consumer is the
-    // logical consumer name, e.g. "challenges-results-consumer".
     /**
-     * Decides whether an event must be processed, recording it when it is new.
+     * Checks whether an event is new and records it when accepted.
+     * @param organizationId organization identifier
      * @param eventId the unique event identifier
      * @param eventType eventType carried by the envelope
      * @param sourceTopic Kafka topic the event was read from
      * @param consumer logical name of the consumer accepting the event
      * @return true to process the event, false if it is a duplicate
      */
-    boolean shouldProcess(String eventId, String eventType, String sourceTopic, String consumer);
+    boolean shouldProcess(UUID organizationId, String eventId, String eventType, String sourceTopic, String consumer);
+
+    /**
+     * Registers an event that belongs to the platform, not to an organization. Only the parameter
+     * catalogue declarations are platform events; any other event type is rejected.
+     *
+     * @param eventId event identifier
+     * @param eventType event type
+     * @param sourceTopic source topic
+     * @param consumer logical consumer
+     * @return true when this is the first accepted event
+     */
+    boolean shouldProcessPlatformEvent(String eventId, String eventType, String sourceTopic, String consumer);
 }

@@ -29,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Service orchestrating student academic risk recomputation
@@ -106,14 +107,16 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
                 .findByCourseIdAndStudentId(trimmedCourseId, trimmedStudentId);
         boolean isFirstComputation = firstEvaluation || stored.isEmpty();
 
-        StudentActivitySummary entity = stored
-                .orElseGet(() -> createInitialSummary(trimmedCourseId, trimmedStudentId, evaluationTime));
+        // 2. Lookup enrollment info (a new summary takes its organization here)
+        Optional<CohortRoster> rosterRecord = cohortRosterRepository
+                .findByCourseIdAndStudentId(trimmedCourseId, trimmedStudentId);
+
+        StudentActivitySummary entity = stored.orElseGet(() -> createInitialSummary(
+                trimmedCourseId, trimmedStudentId, evaluationTime,
+                rosterRecord.map(CohortRoster::getOrganizationId).orElse(null)));
 
         RiskLevel previousLevel = isFirstComputation ? null : entity.getRiskLevel();
 
-        // 2. Lookup enrollment info if available
-        Optional<CohortRoster> rosterRecord = cohortRosterRepository
-                .findByCourseIdAndStudentId(trimmedCourseId, trimmedStudentId);
         OffsetDateTime enrolledAt = rosterRecord.map(CohortRoster::getEnrolledAt).orElse(null);
 
         // 3. Map to domain metrics
@@ -234,14 +237,19 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
 
     /**
      * Creates an initial default activity summary for an enrolled student.
-     *
      * @param courseId course identifier
      * @param studentId student identifier
      * @param now reference timestamp
+     * @param organizationId organization of the student's roster entry
      * @return initialized student activity summary
      */
-    private StudentActivitySummary createInitialSummary(String courseId, String studentId, OffsetDateTime now) {
+    private StudentActivitySummary createInitialSummary(String courseId, String studentId, OffsetDateTime now,
+            UUID organizationId) {
+        if (organizationId == null) {
+            throw new IllegalStateException("No organization for student " + studentId + " in course " + courseId);
+        }
         StudentActivitySummary summary = new StudentActivitySummary();
+        summary.setOrganizationId(organizationId);
         summary.setCourseId(courseId);
         summary.setStudentId(studentId);
         summary.setAttempts(0);
