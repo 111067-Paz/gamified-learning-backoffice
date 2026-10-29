@@ -18,8 +18,13 @@ import ar.edu.utn.frc.tup.p4.reporting.controllers.contracts.ReadContractControl
 import ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic.ReportMetricController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic.ReportTemplateController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiController;
+import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiExportController;
+import ar.edu.utn.frc.tup.p4.reporting.controllers.overview.PlatformOverviewController;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
+import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiExportService;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
+import ar.edu.utn.frc.tup.p4.reporting.services.PlatformOverviewService;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportMetricCatalogService;
@@ -135,6 +140,14 @@ class AuthorizationMatrixIntegrationTest {
                 200, 403, 200, 403, 403, 403, 403, 401),
         REPORTS_PLATFORM_KPIS(HttpMethod.GET, CsatKpiController.class, "/platform", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
+        // Platform overview (B3): the same door as the platform KPIs, ADMIN only.
+        REPORTS_PLATFORM_OVERVIEW(HttpMethod.GET, PlatformOverviewController.class, "/platform/overview", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
+        // KPI downloads (HU22): the same doors as the JSON views above.
+        REPORTS_COURSE_KPIS_EXPORT(HttpMethod.GET, CsatKpiExportController.class, "/courses/C-1/kpis/export",
+                null, 200, 403, 200, 403, 403, 403, 403, 401),
+        REPORTS_PLATFORM_KPIS_EXPORT(HttpMethod.GET, CsatKpiExportController.class, "/platform/kpis/export",
+                null, 200, 403, 403, 403, 403, 403, 403, 401),
         // Metric catalog (US-15): both report roles read it, nobody else.
         REPORTS_METRICS(HttpMethod.GET, ReportMetricController.class, "/metrics", null,
                 200, 403, 200, 403, 403, 403, 403, 401),
@@ -237,6 +250,12 @@ class AuthorizationMatrixIntegrationTest {
     private CsatKpiService csatKpiService;
 
     @MockitoBean
+    private CsatKpiExportService csatKpiExportService;
+
+    @MockitoBean
+    private PlatformOverviewService platformOverviewService;
+
+    @MockitoBean
     private ReportMetricCatalogService reportMetricCatalogService;
 
     @MockitoBean
@@ -257,6 +276,11 @@ class AuthorizationMatrixIntegrationTest {
         // A profile that exists answers 200; without one the endpoint answers 204.
         when(llmCalibrationService.getInstitutionalProfile())
                 .thenReturn(Optional.of(Map.of("goldenSetVersionId", "g-1")));
+        // The KPI downloads build their headers from the file the service returns.
+        ExportDownloadDto kpiFile = ExportDownloadDto.builder()
+                .fileName("export_csat_kpis.csv").contentType("text/csv; charset=UTF-8").content(new byte[0]).build();
+        when(csatKpiExportService.exportCourse(any(), any())).thenReturn(kpiFile);
+        when(csatKpiExportService.exportPlatform(any())).thenReturn(kpiFile);
         // An active model answers 200; without one the endpoint answers 204.
         when(llmActiveCalibrationService.getActiveModelCalibration())
                 .thenReturn(Optional.of(ActiveModelCalibrationDto.builder().build()));

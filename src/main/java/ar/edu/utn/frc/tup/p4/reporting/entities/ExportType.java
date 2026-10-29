@@ -9,5 +9,11 @@ public enum ExportType {
     /** Teacher panel overview report. */
     TEACHER_PANEL,
     /** Dynamic metrics report. */
-    DYNAMIC_METRICS
+    DYNAMIC_METRICS,
+    /** Global parameters audit trail report. */
+    PARAMETERS_AUDIT,
+    /** LLM / AI consumption metrics report. */
+    AI_CONSUMPTION_METRICS,
+    /** Students identified at academic risk report. */
+    STUDENTS_AT_RISK
 }

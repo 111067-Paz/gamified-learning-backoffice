@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.AuditExportFiltersDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobSummaryProjection;
@@ -10,7 +11,10 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,6 +22,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.function.Executable;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
@@ -29,15 +34,18 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -51,6 +59,8 @@ class ReportExportServiceImplTest {
     private static final String COURSE_ID = "CS-101";
     private static final String USER_ADMIN = "admin-1";
     private static final String USER_PROF = "prof-1";
+    private static final String AI_NOT_AVAILABLE =
+            "AI_CONSUMPTION_METRICS export is not available yet: AI consumption data from T07 is not integrated";
 
     @Mock
     private ExportJobRepository exportJobRepository;
@@ -72,8 +82,23 @@ class ReportExportServiceImplTest {
                 asyncProcessor,
                 Optional.of(reportScopeResolver),
                 modelMapper,
-                new ExportAccessGuard()
+                new ExportAccessGuard(),
+                fileWriters(),
+                filterCodec()
         );
+    }
+
+    /** The real codec, with the same mapper configuration as the application. */
+    private static AuditExportFilterCodec filterCodec() {
+        return new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule()));
+    }
+
+    // The real writers: only their Content-Type is read here, the generators are never called.
+    private static ExportFileWriters fileWriters() {
+        return new ExportFileWriters(List.of(
+                new CsvFileWriter(new CsvStreamGeneratorImpl()),
+                new PdfFileWriter(new PdfStreamGeneratorImpl()),
+                new ExcelFileWriter(new ExcelStreamGeneratorImpl())));
     }
 
     @AfterEach
@@ -158,6 +183,211 @@ class ReportExportServiceImplTest {
         // THEN
         ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+    }
+
+    @Test
+    @DisplayName("requestExport for STUDENTS_AT_RISK without courseId fails fast with 400 Bad Request")
+    void requestExport_studentsAtRiskWithoutCourse_throwsBadRequest() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.STUDENTS_AT_RISK)
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertEquals("Course ID is mandatory for cohort, panel, and students at risk reports", ex.getReason());
+    }
+
+    @Test
+    @DisplayName("requestExport for PARAMETERS_AUDIT as non-admin throws AccessDeniedException")
+    void requestExport_parametersAuditAsProfessor_throwsAccessDenied() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.PARAMETERS_AUDIT)
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        assertThrows(AccessDeniedException.class, action);
+        verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verify(asyncProcessor, never()).processExportAsync(any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("requestExport for PARAMETERS_AUDIT as ADMIN ignores the course and saves a platform-wide job")
+    void requestExport_parametersAuditWithCourse_savesJobWithoutCourse() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.PARAMETERS_AUDIT)
+                .courseId(COURSE_ID)
+                .build();
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        reportExportService.requestExport(request);
+
+        // THEN
+        ArgumentCaptor<ExportJob> saved = ArgumentCaptor.forClass(ExportJob.class);
+        verify(exportJobRepository).save(saved.capture());
+        assertNull(saved.getValue().getCourseId());
+        assertEquals(ExportType.PARAMETERS_AUDIT, saved.getValue().getExportType());
+    }
+
+    @Test
+    @DisplayName("requestExport for PARAMETERS_AUDIT with filters keeps them in the job by their wire names")
+    void requestExport_parametersAuditWithFilters_keepsThemInTheJob() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.PARAMETERS_AUDIT)
+                .format(ExportFormat.PDF)
+                .filters(AuditExportFiltersDto.builder()
+                        .resource("PAR-13")
+                        .from(Instant.parse("2026-10-15T03:00:00Z"))
+                        .build())
+                .build();
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        reportExportService.requestExport(request);
+
+        // THEN
+        ArgumentCaptor<ExportJob> saved = ArgumentCaptor.forClass(ExportJob.class);
+        verify(exportJobRepository).save(saved.capture());
+        assertEquals(Map.of("resource", "PAR-13", "from", "2026-10-15T03:00:00Z"), saved.getValue().getFilters());
+        assertEquals(ExportFormat.PDF, saved.getValue().getFormat());
+    }
+
+    @Test
+    @DisplayName("requestExport for PARAMETERS_AUDIT without filters leaves the job column empty")
+    void requestExport_parametersAuditWithoutFilters_storesNoFilters() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.PARAMETERS_AUDIT)
+                .build();
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        reportExportService.requestExport(request);
+
+        // THEN
+        ArgumentCaptor<ExportJob> saved = ArgumentCaptor.forClass(ExportJob.class);
+        verify(exportJobRepository).save(saved.capture());
+        assertNull(saved.getValue().getFilters());
+    }
+
+    @Test
+    @DisplayName("requestExport with filters on another type is refused with 400 and creates no job")
+    void requestExport_filtersOnAnotherType_throwsBadRequest() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.DYNAMIC_METRICS)
+                .filters(AuditExportFiltersDto.builder().resource("PAR-13").build())
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertEquals("filters is accepted only for PARAMETERS_AUDIT exports", ex.getReason());
+        verify(exportJobRepository, never()).save(any(ExportJob.class));
+    }
+
+    @Test
+    @DisplayName("requestExport with a period that ends before it starts is refused with 400 and creates no job")
+    void requestExport_invertedPeriod_throwsBadRequest() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.PARAMETERS_AUDIT)
+                .filters(AuditExportFiltersDto.builder()
+                        .from(Instant.parse("2026-10-20T00:00:00Z"))
+                        .to(Instant.parse("2026-10-19T23:59:00Z"))
+                        .build())
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertEquals("filters.from must not be after filters.to", ex.getReason());
+        verify(exportJobRepository, never()).save(any(ExportJob.class));
+    }
+
+    @Test
+    @DisplayName("requestExport with the same instant as from and to is a valid one-instant period")
+    void requestExport_samePeriodBounds_isAccepted() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        Instant instant = Instant.parse("2026-10-20T00:00:00Z");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.PARAMETERS_AUDIT)
+                .filters(AuditExportFiltersDto.builder().from(instant).to(instant).build())
+                .build();
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        reportExportService.requestExport(request);
+
+        // THEN
+        verify(exportJobRepository).save(any(ExportJob.class));
+    }
+
+    @Test
+    @DisplayName("requestExport for platform-wide AI_CONSUMPTION_METRICS as ADMIN is rejected with 501 and creates no job")
+    void requestExport_aiConsumptionAsAdmin_throwsNotImplemented() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.AI_CONSUMPTION_METRICS)
+                .format(ExportFormat.PDF)
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.NOT_IMPLEMENTED, ex.getStatusCode());
+        assertEquals(AI_NOT_AVAILABLE, ex.getReason());
+        verify(exportJobRepository, never()).save(any(ExportJob.class));
+        verify(asyncProcessor, never()).processExportAsync(any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("requestExport for AI_CONSUMPTION_METRICS as PROFESSOR of the course is rejected with 501")
+    void requestExport_aiConsumptionAsProfessorOwnCourse_throwsNotImplemented() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.AI_CONSUMPTION_METRICS)
+                .courseId(COURSE_ID)
+                .build();
+
+        // WHEN
+        Executable action = () -> reportExportService.requestExport(request);
+
+        // THEN
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.NOT_IMPLEMENTED, ex.getStatusCode());
+        assertEquals(AI_NOT_AVAILABLE, ex.getReason());
+        verify(reportScopeResolver, never()).resolve(any());
+        verify(exportJobRepository, never()).save(any(ExportJob.class));
     }
 
     @Test
@@ -250,6 +480,48 @@ class ReportExportServiceImplTest {
     }
 
     @Test
+    @DisplayName("downloadExport returns application/pdf content type for PDF jobs")
+    void downloadExport_pdfFormat_returnsPdfContentType() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = createMockJob(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
+        job.setFormat(ExportFormat.PDF);
+        job.setFileName("test.pdf");
+        job.setFileContent("%PDF-1.4".getBytes(StandardCharsets.UTF_8));
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+
+        // WHEN
+        ExportDownloadDto download = reportExportService.downloadExport(jobId);
+
+        // THEN
+        assertNotNull(download);
+        assertEquals("test.pdf", download.getFileName());
+        assertEquals("application/pdf", download.getContentType());
+    }
+
+    @Test
+    @DisplayName("downloadExport returns excel content type for XLSX jobs")
+    void downloadExport_xlsxFormat_returnsExcelContentType() {
+        // GIVEN
+        setAuth(USER_PROF, "ROLE_PROFESSOR");
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = createMockJob(jobId, USER_PROF, ExportStatus.COMPLETED, 24);
+        job.setFormat(ExportFormat.XLSX);
+        job.setFileName("test.xlsx");
+        job.setFileContent("PK...".getBytes(StandardCharsets.UTF_8));
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+
+        // WHEN
+        ExportDownloadDto download = reportExportService.downloadExport(jobId);
+
+        // THEN
+        assertNotNull(download);
+        assertEquals("test.xlsx", download.getFileName());
+        assertEquals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", download.getContentType());
+    }
+
+    @Test
     @DisplayName("downloadExport throws 410 GONE when download link has expired and purges binary content")
     void downloadExport_expired_throwsGoneAndPurgesContent() {
         // GIVEN
@@ -328,7 +600,8 @@ class ReportExportServiceImplTest {
         // GIVEN
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
-                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard());
+                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
+                fileWriters(), filterCodec());
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
 
         // WHEN
@@ -344,7 +617,8 @@ class ReportExportServiceImplTest {
         // GIVEN
         setAuth(USER_ADMIN, "ROLE_ADMIN");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
-                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard());
+                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
+                fileWriters(), filterCodec());
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS).build();
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -363,7 +637,8 @@ class ReportExportServiceImplTest {
         // GIVEN
         setAuth(USER_PROF, "ROLE_PROFESSOR");
         ReportExportServiceImpl serviceWithoutResolver = new ReportExportServiceImpl(
-                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard());
+                exportJobRepository, asyncProcessor, Optional.empty(), modelMapper, new ExportAccessGuard(),
+                fileWriters(), filterCodec());
         ExportRequestDto request = ExportRequestDto.builder()
                 .exportType(ExportType.DYNAMIC_METRICS).courseId(COURSE_ID).build();
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));

@@ -21,6 +21,9 @@ public class AlertThresholdValidator {
     /** Maximum character length for course identifiers. */
     private static final int COURSE_ID_MAX_LENGTH = 64;
 
+    /** Minimum duration in minutes and interval step for alert thresholds. */
+    private static final int MIN_DURATION_MINUTES = 15;
+
     /**
      * Validates input request for threshold creation.
      * @param request payload to validate
@@ -37,6 +40,21 @@ public class AlertThresholdValidator {
                     "At least one boundary (min_value or max_value) must be provided");
         }
         validateBoundaries(request.getMinValue(), request.getMaxValue());
+        validateDuration(request.getDurationMinutes());
+    }
+
+    /**
+     * Validates duration minutes if provided: must be >= 15 and multiple of 15.
+     * @param durationMinutes duration in minutes
+     */
+    public void validateDuration(final Integer durationMinutes) {
+        if (durationMinutes != null
+                && (durationMinutes < MIN_DURATION_MINUTES
+                || durationMinutes % MIN_DURATION_MINUTES != 0)) {
+            throw new IllegalArgumentException(
+                    "Duration minutes must be at least " + MIN_DURATION_MINUTES
+                            + " and a multiple of " + MIN_DURATION_MINUTES);
+        }
     }
 
     /**

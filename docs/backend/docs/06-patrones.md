@@ -1,40 +1,155 @@
 # 06 — Patrones de diseño aplicados
 
-Mapa de patrones con el lugar concreto. Paquetes bajo `com.backoffice.<servicio>`.
+> Mapa de los patrones que **existen en el código**, con el paquete o clase concreta. Si un patrón
+> del diseño original no está implementado, no figura acá.
 
-## Domain
+## Capas y separación de responsabilidades
 
-- **Specification** → `identity.domain.specifications` (`AtLeastOneActiveAdminSpec`), `administration.domain.specifications` (reglas de cambio de parámetro/proveedor). Reglas compuestas y testeables (RF-ROL-05, RF-CFG-06, RF-IA-35).
-- **Strategy** → `administration.domain.retention` (`RetentionDecisionStrategy`: extender/anonimizar). Política intercambiable (RF-RET-03).
-- **Null Object** → `administration.infrastructure.external` (`ProviderRegistryClient` + `NoOpProviderClient`). Fallback ante caída de servicios externos (RNF-06).
+- **Controller delgado → interfaz de servicio → implementación → repositorio/entidad.**
+  Ejemplo: `ParameterController` → `GlobalParameterService` → `GlobalParameterServiceImpl` →
+  `GlobalParameterRepository`.
+- **DTOs en el borde**: las entidades JPA nunca se serializan. El mapeo se hace con **ModelMapper**
+  (bean único en `configs/MappersConfig`) o mappers explícitos cuando el mapeo por reflexión no
+  alcanza.
+- **Validación declarativa** con Jakarta Validation en los DTOs (`@NotBlank`, `@Size`, `@Pattern`,
+  `@Min`, `@Max`) y reglas de negocio en servicios/estrategias.
 
-## Application
+## Strategy — validación de parámetros
 
-- **Command** → `*.application.commands` (`UpdateParameterCommand`, `RegisterModelProviderCommand`, `AssignModelToFunctionCommand`, `DeleteAdminCommand` + handlers). Casos de uso aislados del HTTP.
-- **Chain of Responsibility** → `identity.application.validation` (`AdminDeletionValidator`: auto-eliminación → 2FA → confirmación → último ADMIN). (RF-ROL-06)
-- **Decorator** → `audit.application` (`AuditableCommandDecorator`). Auditoría transversal sin ensuciar el caso de uso (RF-AUD-01/03).
+`administration.services.strategies.ParameterValidationStrategy` con implementaciones por tipo:
 
-## Infrastructure
+| Estrategia | Tipo |
+|---|---|
+| `IntegerValidationStrategy` | `INTEGER` |
+| `DecimalValidationStrategy` | `DECIMAL` |
+| `BooleanValidationStrategy` | `BOOLEAN` |
+| `StringValidationStrategy` | `STRING` |
+| `ArrayValidationStrategy` | `ARRAY` |
+| `JsonStructureValidationStrategy` | `OBJECT` / estructuras con reglas |
 
-- **Adapter** → `*.infrastructure.external` (`IdentityClient`, `AIProviderClient`, `CourseClient`). Aísla red/DTOs.
-- **Repository** → `*.infrastructure.persistence` (Spring Data JPA).
-- **Observer + Outbox** → `*.domain.events` + `*.messaging.outbox`. Entrega de eventos en la misma transacción.
-- **Unit of Work** → servicio `@Transactional` que persiste entidad + `OutboxMessage` en el mismo commit.
-- **Idempotency Key** → `*.api.filter` / `*.application.commands`. Operaciones críticas (PUT config, proveedores, baja de ADMIN) responden el resultado original ante duplicados.
+`StrategyValidationHelper` y `StructureRelationRules` resuelven reglas compuestas (rangos,
+relaciones entre claves, valores permitidos). Agregar un tipo nuevo = agregar una estrategia, no
+un `if` en el servicio.
 
-## Tabla resumen
+También se usa Strategy en `ActivityQueryStrategy` (reporting) para consultar actividad según la
+fuente.
 
-| Patrón | Paquete | RF |
+## Specification — filtros de auditoría
+
+`AuditHistorySpecifications` compone los filtros de `GET /audit` (recurso, actor, tipos, rango)
+con Criteria API, sin concatenar SQL.
+
+## Adapter / Port — integraciones externas
+
+| Puerto | Adaptador real | Adaptador de respaldo |
 |---|---|---|
-| Specification | `identity.domain.specifications` · `administration.domain.specifications` | RF-ROL-05 · RF-CFG-06 |
-| Strategy | `administration.domain.retention` | RF-RET-03 |
-| Null Object | `administration.infrastructure.external` | RNF-06 |
-| Command | `*.application.commands` | capas |
-| Chain of Responsibility | `identity.application.validation` | RF-ROL-06 |
-| Decorator | `audit.application` | RF-AUD-01/03 |
-| Adapter | `*.infrastructure.external` | cross-team |
-| Observer + Outbox | `*.domain.events` · `*.messaging.outbox` | eventos |
-| Unit of Work | `@Transactional` | outbox |
-| Idempotency Key | `*.api.filter` | 429/duplicados |
+| `TeacherMembershipPort` | `T02TeacherMembershipAdapter` | `FailClosedTeacherMembershipAdapter` |
+| `CohortLivesConfigPort` | `T02CohortLivesConfigAdapter` | `GlobalCohortLivesConfigAdapter` |
+| `LlmAdminClient` | `T07LlmAdminClient` | `DefaultLlmAdminClient` (stub) |
+| `LlmProviderClient` | `T07LlmProviderClient` | `DefaultLlmProviderClient` (stub) |
+| `LlmCalibrationClient` | `T07LlmCalibrationClient` | `DefaultLlmCalibrationClient` (stub) |
+| `IdentityAuditClient` | `IdentityAuditClientImpl` | — |
 
-> Fuente: `backoffice_backend_requerimientos_arquitectura.md` (§25bis).
+El adaptador se elige por configuración (`app.integration.t07.enabled`,
+`reporting.access.t02-membership-enabled`, `reporting.access.t02-course-config-enabled`). Los
+stubs permiten levantar el servicio y correr tests sin T07/T02.
+
+## Facade — gobernanza LLM
+
+Los controllers de `/llm/**` no calculan nada: delegan en `LlmCalibrationService` /
+`LlmModelService`, que a su vez hablan con T07. La respuesta de T07 se retransmite sin reinterpretar
+(salvo el envelope HTTP y los códigos de error).
+
+## Transactional Outbox
+
+`administration.outbox_message` + `OutboxPublisherServiceImpl`.
+
+Flujo:
+
+1. El servicio persiste la entidad de negocio **y** la fila de outbox en la misma transacción.
+2. El publisher programado toma un lote de filas `PENDING`/`FAILED` vencidas.
+3. Publica con `acks=all`; si falla, incrementa intentos y aplica backoff exponencial
+   (2 s → 120 s, 5 intentos).
+4. Al agotar intentos publica al `.DLT` y marca `DEAD_LETTER`.
+5. La clave de partición es `param_key`; las filas de una misma clave mantienen orden y una fila en
+   backoff bloquea a las siguientes de esa clave.
+
+## Idempotencia
+
+- **De entrada HTTP**: `Idempotency-Key` + `administration.idempotency_key` (respuesta cacheada).
+  Se usa en `PUT /parameters/{key}`, `PUT /git-integrations/global-repository` y
+  `POST /reports/alerts/manual`; en `POST /llm/golden-set/runs` es opcional y la genera el servicio
+  si falta.
+- **De flujo**: `administration.git_integration_idempotency` evita repetir el `PUT` de Git;
+  `manual_alert` tiene `(created_by, idempotency_key)` único y `request_hash` para detectar cuerpos
+  distintos con la misma clave.
+- **De consumo**: `ProcessedEventRegistry` (`JpaProcessedEventRegistry` en producción,
+  `InMemoryProcessedEventRegistry` en tests) registra `(event_id, consumer)`.
+
+## Consumidor idempotente + checkpoint
+
+`ReadModelProjector` / `ReadModelProjectionJob`:
+
+- Lee `ingested_event` en lotes de 500.
+- Guarda la posición en `projection_checkpoint` (`last_received_at` + `last_event_row_id`).
+- Aplica un margen de seguridad (`safety-lag-ms`) para no proyectar eventos que todavía pueden
+  llegar fuera de orden.
+- Ante fallos consecutivos baja a procesamiento de a uno; si un evento falla repetidamente, lo
+  saltea y lo registra.
+
+## RLS y contexto de tenant
+
+`ReportScopeResolver` + `ReportScopeGuard` + `ScopedReportRunner`:
+
+- Resuelven el alcance del usuario (curso concreto o `ALL` para ADMIN).
+- Abren la transacción fijando `app.current_course`.
+- `ReportTemplateCourseGuard` y `ExportAccessGuard` impiden que una plantilla o exportación de un
+  curso se use desde otro.
+- Si la verificación de pertenencia con T02 está habilitada y falla, el resultado es **fail-closed**
+  (403), no un acceso abierto.
+
+## Allow-list y catálogo con disponibilidad
+
+`ReportMetricCatalog` define un enum cerrado de métricas, su tema de origen y una regla de
+disponibilidad:
+
+- `OWN_DATA` → disponible siempre.
+- `CONTRACT` → disponible si `source_contract.contract_status = AGREED`.
+- `NOT_PROVIDED` → el tema no provee el dato.
+
+`GET /reports/metrics` y `POST /reports/run` usan el mismo catálogo, así que una métrica no
+disponible se informa en `unavailable_metrics` en lugar de inventar un valor.
+
+## Feature flags por configuración
+
+| Flag | Efecto |
+|---|---|
+| `ingestion.sources.t05/t07/t08/t10.enabled` | Activa/desactiva consumidores |
+| `reporting.projection.enabled` | Activa la proyección al read model |
+| `reporting.access.t02-membership-enabled` | Verifica pertenencia docente en T02 |
+| `reporting.access.t02-course-config-enabled` | Lee PAR-12 efectivo desde T02 |
+| `app.integration.t07.enabled` | Usa clientes reales de T07 o stubs |
+| `parameters.catalog.consumer.enabled` | Activa el consumidor del catálogo declarado |
+
+Los flags permiten integrar sin bloquear el despliegue y volver atrás sin cambiar código.
+
+## Errores como contrato
+
+`GlobalExceptionHandler` centraliza las excepciones y las traduce a `ProblemDetail` con
+`BackofficeErrorCode`. `ValidationErrors` normaliza los errores de campo y `WireFieldNames`
+traduce nombres Java a los del cable (`snake_case`). Los rechazos de seguridad se traducen en el
+filtro (`ErrorApiSecurityHandler`) porque ocurren antes del `DispatcherServlet`.
+
+## Scheduling
+
+`@Scheduled` con pool dedicado (`spring.task.scheduling.pool.size=5`) y apagado ordenado
+(`await-termination=true`, 30 s). Tareas: outbox, proyección/riesgo, limpieza de exportaciones y
+evaluador de alertas.
+
+## Lo que **no** se usa
+
+- No hay microservicios separados ni Config Server.
+- No hay Vault propio: los secretos llegan por variables de entorno o por el archivo que renderiza
+  Vault Agent (`spring.config.import=optional:file:/run/secrets/app.env`).
+- No hay `@Data` en entidades, `@Autowired` en producción, `var`, FQCN ni estrategia global de
+  nombres Jackson.

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRowDto;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -57,7 +59,8 @@ public class ActivityQueryStrategy {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public List<ReportRowDto> execute(ReportPlan plan, ReportScope scope) {
-        List<ReportMetric> metrics = plan.metrics().stream().filter(ActivityQueryStrategy::isRunnable).toList();
+        List<ReportMetric> metrics = plan.metrics().stream()
+                .filter(metric -> isRunnable(metric)).toList();
         if (metrics.isEmpty()) {
             return List.of();
         }
@@ -114,7 +117,8 @@ public class ActivityQueryStrategy {
 
     private void checkCap(long matched) {
         if (matched > properties.getMaxFacts()) {
-            throw new BusinessRuleViolationException(
+            throw new BusinessRuleViolationException(BackofficeErrorCode.BACKOFFICE_REPORT_TOO_LARGE,
+                    Map.of("limit", properties.getMaxFacts(), "matched", matched),
                     "The report covers more than %d attempts; narrow its period or its course"
                             .formatted(properties.getMaxFacts()));
         }

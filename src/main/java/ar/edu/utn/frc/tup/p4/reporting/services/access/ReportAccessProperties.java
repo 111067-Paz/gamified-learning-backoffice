@@ -24,6 +24,9 @@ public class ReportAccessProperties {
     /** Whether T02 answers the teacher membership; off means fail-closed. */
     private boolean t02MembershipEnabled;
 
+    /** Whether T02 answers the PAR-12 of a cohort; off means the global PAR-12. */
+    private boolean t02CourseConfigEnabled;
+
     /**
      * Role of report reads (V20). The application user must be granted it;
      * leave it empty when it is not (see DEVELOPMENT.md, RLS section).

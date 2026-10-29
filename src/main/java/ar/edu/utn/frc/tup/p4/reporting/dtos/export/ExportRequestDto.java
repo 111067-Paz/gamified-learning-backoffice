@@ -31,4 +31,7 @@ public class ExportRequestDto {
     /** Optional course identifier for scoped exports. */
     @JsonProperty("course_id")
     private String courseId;
+
+    /** Optional filters of a PARAMETERS_AUDIT export; refused for any other type. */
+    private AuditExportFiltersDto filters;
 }

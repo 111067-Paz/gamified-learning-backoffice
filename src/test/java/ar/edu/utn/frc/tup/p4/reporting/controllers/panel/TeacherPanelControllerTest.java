@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers.panel;
 
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.CohortLivesConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.LivesConfigSource;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.panel.TeacherPanelResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.TeacherPanelService;
@@ -163,5 +165,53 @@ class TeacherPanelControllerTest {
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.status").value(500));
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/courses/{courseId}/teacher writes the cohort lives config in snake_case")
+    void getTeacherPanel_livesConfig_serializesSnakeCaseObject() throws Exception {
+        // GIVEN
+        TeacherPanelResponseDto responseDto = TeacherPanelResponseDto.builder()
+                .courseId(COURSE_ID)
+                .livesConfig(CohortLivesConfigDto.builder()
+                        .initialLives(3).maxLives(5).source(LivesConfigSource.GLOBAL).build())
+                .build();
+        when(teacherPanelService.getTeacherPanel(COURSE_ID)).thenReturn(responseDto);
+
+        // WHEN / THEN
+        mockMvc.perform(get("/api/backoffice/reports/courses/{courseId}/teacher", COURSE_ID)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lives_config.initial_lives").value(3))
+                .andExpect(jsonPath("$.lives_config.max_lives").value(5))
+                .andExpect(jsonPath("$.lives_config.source").value("GLOBAL"))
+                .andExpect(jsonPath("$.livesConfig").doesNotExist())
+                .andExpect(jsonPath("$.lives_config.maxLives").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/courses/{courseId}/teacher writes the lives of each student in snake_case")
+    void getTeacherPanel_studentLives_serializesSnakeCaseAndNullWithoutData() throws Exception {
+        // GIVEN
+        StudentActivitySummaryDto withLives = StudentActivitySummaryDto.builder()
+                .studentId("std-1").courseId(COURSE_ID).livesExhausted(0).currentLives(5).build();
+        StudentActivitySummaryDto withoutLives = StudentActivitySummaryDto.builder()
+                .studentId("std-2").courseId(COURSE_ID).livesExhausted(2).build();
+        TeacherPanelResponseDto responseDto = TeacherPanelResponseDto.builder()
+                .courseId(COURSE_ID)
+                .students(List.of(withLives, withoutLives))
+                .build();
+        when(teacherPanelService.getTeacherPanel(COURSE_ID)).thenReturn(responseDto);
+
+        // WHEN / THEN
+        mockMvc.perform(get("/api/backoffice/reports/courses/{courseId}/teacher", COURSE_ID)
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.students[0].current_lives").value(5))
+                .andExpect(jsonPath("$.students[0].lives_exhausted").value(0))
+                .andExpect(jsonPath("$.students[0].currentLives").doesNotExist())
+                .andExpect(jsonPath("$.students[0].reserved_lives").doesNotExist())
+                .andExpect(jsonPath("$.students[1].current_lives").value(nullValue()))
+                .andExpect(jsonPath("$.students[1].lives_exhausted").value(2));
     }
 }

@@ -1,53 +1,295 @@
-# 09 — Despliegue y estructura del repo
+# 09 — Despliegue, empaquetado y entornos
 
-## Monorepo Maven multi-módulo
+> Estado al 23/10/2026 (`develop`). Un solo microservicio, un solo artefacto y tres formas de
+> correrlo: IDE con perfil `dev`, `.compose` (infra local) y `.tpi/platform` (red de la
+> plataforma).
 
-```text
-backoffice-backend/
-├── pom.xml                     ← POM padre
-├── gateway/                    ← Spring Cloud Gateway
-├── discovery-server/           ← Eureka
-├── config-server/              ← Spring Cloud Config Server
-├── services/
-│   ├── administration-service/     ← com/backoffice/administration/...
-│   └── reporting-service/          ← com/backoffice/reporting/...
-├── building-blocks/
-│   ├── contracts/              ← DTOs y contratos de eventos compartidos
-│   ├── shared-kernel/
-│   ├── observability/
-│   └── security/
-├── tests/
-├── deploy/docker/
-└── docker-compose.yml
-```
+## El repositorio
 
-## Estructura interna de un microservicio
+Mono-módulo Maven. **No** hay POM padre con módulos, ni gateway propio, ni Eureka propio, ni
+Config Server: el Gateway, Eureka, Kafka y el catálogo de topics son de otros temas.
 
 ```text
-administration-service/src/main/java/com/backoffice/administration/
-├── AdministrationApplication.java   ← @SpringBootApplication
-├── api/        ← controllers (Parameter, ModelProvider, ModelFunction), dto, exception, config
-├── application/ ← commands, queries, dto, validators, ports
-├── domain/     ← model, events, exceptions, services
-└── infrastructure/ ← persistence (JPA), messaging (outbox + kafka), external
+tpi-backoffice/
+├── pom.xml                 ← único POM (artifactId tpi-backoffice, Spring Boot 4.0.0)
+├── mvnw / mvnw.cmd / .mvn/ ← Maven Wrapper
+├── Dockerfile              ← imagen distroless
+├── .dockerignore
+├── .code_quality/          ← reglas de Checkstyle y PMD
+├── .compose/               ← Postgres + Kafka locales + el servicio
+├── .tpi/platform/          ← plantilla para correr en la red de la plataforma
+├── tpi-integration.yml     ← registro del micro para el levantar-micro
+├── .github/workflows/      ← verify, branching-name-check, build-and-push
+├── docs/                   ← esta documentación
+└── src/main/java/ar/edu/utn/frc/tup/p4/
 ```
 
-## Docker Compose (local)
+| Dato | Valor |
+|---|---|
+| Java | 21 |
+| Spring Boot | 4.0.0 |
+| Artefacto | `tpi-backoffice`, jar ejecutable en `target/` |
+| `spring.application.name` | `backoffice-service` |
+| Puerto HTTP | `8080` (`SERVER_PORT`) |
+| Puerto de management | `8081` (`MANAGEMENT_PORT`) |
+| Base de datos | PostgreSQL 16, **1 datasource**, esquemas `administration` y `reporting` |
+| Migraciones | Flyway, `classpath:db/migration` |
+
+## Imagen Docker
+
+`Dockerfile` es de **una sola etapa** sobre `gcr.io/distroless/java21-debian12:nonroot`:
+
+```dockerfile
+FROM gcr.io/distroless/java21-debian12:nonroot
+ARG JAR_FILE=target/*.jar
+COPY ${JAR_FILE} /app.jar
+CMD ["/app.jar"]
+```
+
+- El jar se construye **antes** (`mvn package`); la imagen no compila.
+- Corre como usuario `nonroot`, sin shell: no se puede entrar al contenedor a depurar.
+- El `Dockerfile` no declara `EXPOSE`; el puerto lo publica el compose.
+- `.dockerignore` excluye `.git`, `.github`, `src` y todo `target/` salvo el jar.
+
+Para levantar en local:
+
+```bash
+mvn -B package -DskipTests
+docker build -t backoffice-service .
+```
+
+## Los tres entornos
+
+| Entorno | Cómo se levanta | Perfil | Base | Kafka |
+|---|---|---|---|---|
+| IDE / tests | `mvn spring-boot:run -Dspring-boot.run.profiles=dev` | `dev` | Postgres de `.compose` en `localhost:5432` | `localhost:9094` |
+| `.compose` | `docker compose -f .compose/docker-compose.yml up -d` | `prod` (por defecto) | contenedor `postgres` | contenedor `kafka` |
+| Plataforma | `./up.sh local` o `./up.sh mesh` en `.tpi/platform` | `prod` | `<segmento>-db` en red interna | `event-bus` o el broker de la plataforma |
+
+## Perfiles `dev` y `prod`
+
+**`application.properties`** (siempre) no fija perfil: lo define `SPRING_PROFILES_ACTIVE` o la
+línea de comandos. Ahí viven Flyway, Kafka, Eureka, actuator, los flags de ingesta y todas las
+integraciones.
+
+**`application-dev.properties`**
+
+- Postgres en `localhost:5432`, usuario/clave `postgres/postgres` por defecto.
+- `spring.jpa.show-sql=true`.
+- `spring.flyway.baseline-on-migrate=true` y `out-of-order=true` para no bloquearse con PRs en
+  paralelo.
+- Eureka apagado (`eureka.client.enabled=${EUREKA_ENABLED:false}`).
+- Kafka en `localhost:9094` (listener host del contenedor).
+
+**`application-prod.properties`**
+
+- **Sin defaults** para datasource y Kafka: se toman de `SPRING_DATASOURCE_*` o `DB_*`.
+- Flyway **estricto**: `baseline-on-migrate=false`, `out-of-order=false`.
+- `spring.jpa.hibernate.ddl-auto=validate` (Flyway migra antes; Hibernate solo valida).
+- Access log a stdout con `%{ms}T` y `X-Request-Id`.
+- `spring.kafka.bootstrap-servers=${SPRING_KAFKA_BOOTSTRAP_SERVERS}` sin fallback.
+- `eureka.client.service-url.defaultZone=${EUREKA_URL}` y
+  `app.integration.gateway.base-url=${GATEWAY_URL}`.
+- `spring.sql.init.mode=never`: los datos semilla vienen solo de Flyway.
+
+`ProdRequiredSettingsConfig` (`@Profile("prod")`) corre como `BeanFactoryPostProcessor` y
+**frena el arranque** si falta alguno de estos, nombrando la variable pero nunca su valor:
+
+| Setting | Variables aceptadas |
+|---|---|
+| `spring.datasource.url` | `SPRING_DATASOURCE_URL` o `DB_URL` |
+| `spring.datasource.username` | `SPRING_DATASOURCE_USERNAME` o `DB_USER` |
+| `spring.datasource.password` | `SPRING_DATASOURCE_PASSWORD` o `DB_PASSWORD` |
+| `spring.kafka.bootstrap-servers` | `SPRING_KAFKA_BOOTSTRAP_SERVERS` |
+| `app.integration.gateway.base-url` | `GATEWAY_URL` |
+| `app.security.gateway.shared-secret` | `GATEWAY_SHARED_SECRET` (debe **existir**; vacía es válida) |
+| `eureka.client.service-url.defaultZone` | `EUREKA_URL`, solo si el cliente Eureka está encendido |
+
+## Variables de entorno
+
+Las de arranque obligatorio en `prod` están en la tabla anterior. El resto son opcionales y
+tienen default en el código.
+
+### Infraestructura y red
+
+| Variable | Default | Para qué |
+|---|---|---|
+| `SERVER_PORT` | `8080` | Puerto HTTP |
+| `MANAGEMENT_PORT` | `8081` | Puerto de actuator (health, prometheus) |
+| `SPRING_PROFILES_ACTIVE` | — | `dev` o `prod` |
+| `SPRING_KAFKA_BOOTSTRAP_SERVERS` | — (obligatoria en `prod`; `dev` usa `localhost:9094`) | Brokers |
+| `EUREKA_URL` | `http://localhost:8761/eureka/` | Eureka |
+| `EUREKA_REGISTER` / `EUREKA_FETCH` | `true` / `false` | Registro y lectura del registro |
+| `APP_INSTANCE_ID` | `backoffice-service:<port>` | `eureka.instance.instance-id` |
+| `GATEWAY_URL` | `http://localhost:8080` | Base del Gateway para llamadas salientes |
+| `GATEWAY_SHARED_SECRET` | vacío | Activa el chequeo de origen del Gateway |
+| `DB_POOL_MAX_SIZE` | `30` | Pool de Hikari |
+| `SCHEDULING_POOL_SIZE` | `5` | Hilos de tareas programadas |
+| `ACCESS_LOG_ENABLED` | `true` (prod) | Access log de Tomcat |
+
+### Flags de ingesta y proyección
+
+| Variable | Default | Efecto |
+|---|---|---|
+| `INGESTION_T08_ENABLED` | `false` | `accounting.events` |
+| `INGESTION_T07_ENABLED` | `false` | `llm.events` |
+| `INGESTION_T10_ENABLED` | `false` | `roadmap.events` |
+| `INGESTION_T05_ENABLED` | `false` | Eventos de T05 por `challenges.events` |
+| `INGESTION_T05_EVENT_TYPES` | vacío | Lista blanca de T05 |
+| `INGESTION_T02_SURVEY_ENABLED` | `false` | `SURVEY_SUBMITTED` de T02 |
+| `REPORTING_PROJECTION_ENABLED` | `true` | Job de proyección al read model |
+| `REPORTING_PROJECTION_T02_ROSTER_ENABLED` | `false` | Padrón de T02 en vez de derivarlo de T03 |
+| `REPORTING_PROJECTION_FIXED_DELAY_MS` | `60000` | Frecuencia de proyección |
+| `REPORTING_RISK_REFRESH_MS` | `3600000` | Refresco periódico de riesgo |
+| `PARAMETERS_CATALOG_CONSUMER_ENABLED` | `false` (aplicación); `true` en `.tpi/platform/docker-compose.yml` | Consumidor de `PARAMETER_CATALOG_DECLARED`; con la plataforma los topics ya están provisionados, fuera de ella habilitar explícitamente desde el entorno |
+| `PARAMETERS_CATALOG_TOPICS` | Lista de topics de dominio | Topics en los que se reciben declaraciones de catálogo; se puede acotar por entorno |
+
+### Acceso a reportes e integraciones
+
+| Variable | Default | Efecto |
+|---|---|---|
+| `REPORTING_RLS_ENABLED` | `true` | Aplica RLS por curso en cada transacción de reportes |
+| `REPORTING_RLS_ROLE` | `backoffice_rls` | Rol usado por la RLS |
+| `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Pertenencia docente contra T02 (exige secreto de servicio) |
+| `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | PAR-12 efectivo por cohorte desde T02 |
+| `SERVICE_CLIENT_ID` / `APP_CLIENT_ID` | `backoffice-service` | Client credentials |
+| `SERVICE_CLIENT_SECRET` / `APP_CLIENT_SECRET` | vacío | Secreto de servicio (Vault) |
+| `T07_CLIENT_ENABLED` | `false` | Cliente real de T07 en vez de stubs |
+| `GIT_APP_SLUG`, `GIT_FRONTEND_RETURN_URL` | vacío | GitHub App de la integración global |
+| `GIT_COURSE_CALLBACK_URL` | vacío | Callback de Cursos al que se reenvía (`302`) un `state` que no es de Backoffice. Vacío conserva el comportamiento previo; sin scopes nuevos, es un redirect del navegador |
+
+> **Cuidado con las variables vacías.** Para Spring, una variable **presente pero vacía** no es
+> "ausente": tapa el fallback `${APP_CLIENT_SECRET:}`. Por eso `SERVICE_CLIENT_SECRET` se declara
+> sin valor por defecto en el compose: si no está en el `.env`, no existe en el contenedor.
+
+## Flyway
+
+- `spring.flyway.schemas=administration,reporting`, `default-schema=administration`.
+- `locations=classpath:db/migration`, migraciones `V1..V48` con huecos (no hay V-sin-uso
+  renumeradas; ver `04-modelo-datos.md`).
+- La historia de migraciones debe ser **la misma en todos los entornos**. Por eso `prod` prohíbe
+  `out-of-order`: una migración con versión menor a la última aplicada **falla el arranque** en
+  vez de colarse.
+- `baseline-on-migrate=false` en `prod`: nunca se adopta en silencio un esquema sin historia.
+- `.compose` y `.tpi/platform` corren el perfil `prod` pero **sí** pasan
+  `SPRING_FLYWAY_OUT_OF_ORDER=true` y `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true`, porque son
+  entornos de desarrollo con PRs en paralelo. Un compose de producción real **no** debe pasarlas.
+
+## Compose local (`.compose/`)
 
 ```text
-discovery-server · config-server · gateway
-administration-service · reporting-service
-PostgreSQL (una base por servicio) · Kafka (management)
+postgres (postgres:16-alpine, 5432)
+   └── init-scripts/01-init-schemas.sql crea administration y reporting
+kafka (confluentinc/cp-kafka:7.6.0, KRaft, 9092 interno / 9094 host)
+backoffice-service (build del Dockerfile, 8080)
 ```
 
-## Configuración
+- `postgres` tiene healthcheck con `pg_isready`; el servicio espera `service_healthy`.
+- La URL JDBC lleva `?currentSchema=administration,reporting`.
+- Kafka local es **solo un mock de desarrollo**. El cluster real, los topics y sus `.DLT` los
+  provee **T11**; este contenedor existe para probar el outbox y los listeners sin la plataforma.
+- `stop_grace_period: 40s`, mayor que los 30 s que el scheduler espera a un lote en curso.
+- `extra_hosts: host.docker.internal:host-gateway` para salir al nginx de la plataforma.
+- Credenciales `postgres/postgres` son transitorias de desarrollo.
 
-- `application.yml` con valores no sensibles; secretos por variables de entorno (`DATABASE_PASSWORD`, `JWT_SECRET`, `KAFKA_BOOTSTRAP_SERVERS`, `BREAK_GLASS_SECRET`).
-- Migraciones con **Flyway** (`db/migration/`).
+Las variables se copian de `.compose/.env.example` a `.compose/.env` (ignorado por Git).
 
-## Observabilidad (MVP)
+## Plantilla de plataforma (`.tpi/platform/`)
 
-- Health checks (`/health/live`, `/health/ready`), logs estructurados, correlation ID.
-- Prometheus/Grafana/OpenTelemetry: **opcional según tiempo** (instrumentación preparada vía actuator).
+Es la forma "real" de correr el micro dentro de la red de la plataforma:
 
-> Fuente: `backoffice_backend_requerimientos_arquitectura.md` (§23-§27, §32).
+| Pieza | Detalle |
+|---|---|
+| `SERVICE_ID` / `SEGMENT` | `backoffice-service` / `backoffice` (de `tpi-integration.yml`) |
+| `PORT` / `MGMT_PORT` | `8098` / `PORT + 1` (lo calcula `up.sh`) |
+| Red | `tpi-backoffice` (externa, la de la plataforma) + `internal` para su base |
+| Puertos | `expose`, **nunca** `ports`: solo el Gateway le habla |
+| Healthcheck | `wget --spider http://127.0.0.1:$MGMT_PORT/actuator/health/readiness` |
+| Scrape | labels `prometheus.scrape=true`, `prometheus.path=/actuator/prometheus` |
+| Eureka | `EUREKA_INSTANCE_PREFER_IP_ADDRESS=false` para registrarse por hostname |
+| Base | `<segmento>-db` en la red interna; `DB_PASSWORD` por entorno |
+| Secretos | `/run/secrets/app.env` (Vault Agent, `--vault` solo en modo `mesh`) |
+| Catálogo de parámetros | En `.tpi/platform` el consumidor viene activo; fuera de ahí, activar `PARAMETERS_CATALOG_CONSUMER_ENABLED=true` solo después de confirmar que los topics requeridos están provisionados por T11. Verificar que exista el grupo `tema-12-backoffice-catalog-group` |
+| Shutdown | `stop_grace_period: 40s` |
+
+`up.sh local|mesh [--vault]`:
+
+- `local`: exige que exista la red `tpi-<segmento>` (la crea `tpi-system-compose`), apunta a
+  `eureka`, `api-gateway` y `event-bus:29092` por nombre de servicio.
+- `mesh`: suma `docker-compose.mesh.yml` y usa el Tailnet de la plataforma; `--vault` agrega
+  `docker-compose.vault.yml` y requiere `.vault/` ya provisionado.
+- Genera `.generated/db.yml` desde `db/postgres.yml` y arma la URL JDBC según el motor.
+
+`tpi-integration.yml` es el registro que consume la skill `levantar-micro`:
+
+```yaml
+backoffice-service:
+  segment: backoffice
+  port: 8098
+  team: grupo-06
+  database: postgres
+  needs:
+  - llm.golden-set.manage
+  - llm.institutional-calibration.manage
+  - course.teaching-membership.read
+```
+
+## Build y calidad
+
+```bash
+./mvnw verify              # tests + Checkstyle + PMD + JaCoCo
+./mvnw package -DskipTests # jar para la imagen
+```
+
+- **Checkstyle** (`maven-checkstyle-plugin` 3.3.0) con `.code_quality/checkstyle_rules.xml`.
+- **PMD** 3.26.0 con `.code_quality/pmd_rules.xml`.
+- **JaCoCo** 0.8.13 con umbral **90%** (`jacoco:check` en `verify`): cobertura menor falla el
+  pipeline igual que un test roto.
+- Tests de integración con Testcontainers (PostgreSQL y Kafka).
+
+## CI (GitHub Actions)
+
+| Workflow | Dispara en | Qué hace |
+|---|---|---|
+| `verify.yml` | PR a `main` o `release/**` | `mvn -B verify` (tests + Checkstyle + PMD + JaCoCo) |
+| `branching-name-check.yml` | PR **abierto** a `main` o `develop` | Valida el nombre de la rama y comenta el resultado |
+| `build-and-push.yml` | push a `main` | `mvn package -DskipTests`, publica en GHCR (`versión`, `sha corto`, `latest`) y manda un embed a Discord |
+
+Reglas de nombre de rama:
+
+- A `develop`: `^(feature|fix)/[A-Za-z0-9]+.*$` (o `main`).
+- A `main`: `^(release|hotfix)/[A-Za-z0-9]+.*$` (o `main`).
+
+> `verify.yml` **no corre en PRs a `develop`**: la verificación de un PR a `develop` es manual o
+> por peer review. El gate automático de calidad aplica recién cuando la rama va a `main`.
+
+## Operación en runtime
+
+- **Actuator** en el puerto de management: `health`, `info`, `prometheus`.
+  `health.show-details=never`; probes de liveness/readiness en `/actuator/health/{liveness,readiness}`.
+- **Trazabilidad**: `traceparent` (W3C) y `X-Request-Id`; el patrón de log incluye `traceId`,
+  `spanId` y `requestId`. `management.tracing.sampling.probability=1.0` por defecto.
+- **Access log** solo en `prod`, a stdout, con el tiempo del servidor en ms y el `X-Request-Id`
+  del Gateway (sirve para separar latencia de red de latencia del servicio).
+- **Hilos**: `spring.task.scheduling.pool.size=5`, uno por tarea programada (outbox, proyección,
+  refresco de riesgo, limpieza de exports, evaluador de alertas).
+- **Shutdown ordenado**: `spring.task.scheduling.shutdown.await-termination=true` con 30 s; el
+  contenedor debe dar más margen (`stop_grace_period: 40s`).
+- **Pool de conexiones**: la regla es `pool >= tareas programadas + workers de export + listeners
+  + 10` (hoy 5 + 8 + 5 + 10 = 28, con `DB_POOL_MAX_SIZE=30`). Al agregar una tarea o un
+  consumidor hay que subirlo.
+- **Vault**: `spring.config.import=optional:file:/run/secrets/app.env[.properties]` permite correr
+  sin Vault en local y tomar los secretos renderizados por el Agent en la plataforma.
+
+## Flujo Git
+
+- Ramas `feature/<tema>` o `fix/<tema>` salen de `develop` y vuelven a `develop` por PR.
+- `main` solo recibe releases (`release/**` o `hotfix/**`) y desde ahí se publica la imagen.
+- Conventional Commits; sin firmas de IA ni `Co-Authored-By`.
+
+## Limitaciones conocidas
+
+- Una sola instancia del publisher del outbox: el orden se garantiza con una instancia activa.
+  Con réplicas haría falta reservar filas (`FOR UPDATE SKIP LOCKED`) o un lock distribuido.
+- El compose local corre el perfil `prod` con Flyway permisivo; no es un compose de producción.
+- Los secretos de `.compose/.env` son de desarrollo.

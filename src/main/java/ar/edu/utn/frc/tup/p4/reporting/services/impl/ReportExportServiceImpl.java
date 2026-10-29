@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobSummaryProjection;
@@ -10,6 +13,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportExportService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +31,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collections;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,8 +44,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ReportExportServiceImpl implements ReportExportService {
 
-    /** CSV Content-Type with UTF-8 character encoding. */
-    private static final String CSV_CONTENT_TYPE = "text/csv; charset=UTF-8";
+    /** Parameter name for export job identifier. */
+    private static final String JOB_ID_PARAM = "jobId";
 
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
@@ -56,6 +62,12 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** Caller checks: authentication, ADMIN role and job ownership. */
     private final ExportAccessGuard accessGuard;
 
+    /** Writer of each export format, which knows its Content-Type. */
+    private final ExportFileWriters fileWriters;
+
+    /** Checks the filters of an audit export and keeps them in the job. */
+    private final AuditExportFilterCodec filterCodec;
+
     /**
      * {@inheritDoc}
      */
@@ -65,34 +77,24 @@ public class ReportExportServiceImpl implements ReportExportService {
         if (request == null || request.getExportType() == null) {
             throw new IllegalArgumentException("Export request and export_type must not be null");
         }
+        final ExportType type = request.getExportType();
+        if (type == ExportType.AI_CONSUMPTION_METRICS) {
+            throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, ReportDatasetFormatter.AI_NOT_AVAILABLE);
+        }
 
         final Authentication caller = accessGuard.currentCaller();
         final String requesterId = caller.getName();
         final boolean isAdmin = accessGuard.isAdmin(caller);
         final String requesterRole = isAdmin ? "ADMIN" : "PROFESSOR";
-        final String courseId = StringUtils.hasText(request.getCourseId()) ? request.getCourseId().trim() : null;
+        final String courseId = resolveCourseId(type, request.getCourseId());
 
-        if ((request.getExportType() == ExportType.COHORT_SUMMARY || request.getExportType() == ExportType.TEACHER_PANEL)
-                && (courseId == null || courseId.isBlank())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Course ID is mandatory for cohort and panel reports");
-        }
-
+        validateTypeAccess(type, isAdmin, courseId);
+        filterCodec.check(type, request.getFilters());
         validateScope(isAdmin, courseId);
 
         final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId);
         final ExportJob savedJob = exportJobRepository.save(job);
-
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    asyncProcessor.processExportAsync(savedJob.getId());
-                }
-            });
-        } else {
-            asyncProcessor.processExportAsync(savedJob.getId());
-        }
+        dispatchAfterCommit(savedJob.getId());
 
         return modelMapper.map(savedJob, ExportJobResponseDto.class);
     }
@@ -104,7 +106,8 @@ public class ReportExportServiceImpl implements ReportExportService {
     @Transactional
     public ExportJobResponseDto getExportJob(final UUID jobId) {
         final ExportJobSummaryProjection summary = exportJobRepository.findSummaryById(jobId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
+                .orElseThrow(() -> new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND,
+                        Map.of(JOB_ID_PARAM, String.valueOf(jobId)), "Export job not found: " + jobId));
         accessGuard.checkJobAccess(summary.getRequesterId(), accessGuard.currentCaller());
         checkAndApplyProjectionExpiration(summary);
 
@@ -118,23 +121,60 @@ public class ReportExportServiceImpl implements ReportExportService {
     @Transactional
     public ExportDownloadDto downloadExport(final UUID jobId) {
         final ExportJob job = exportJobRepository.findById(jobId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Export job not found: " + jobId));
+                .orElseThrow(() -> new ResourceNotFoundException(BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_FOUND,
+                        Map.of(JOB_ID_PARAM, String.valueOf(jobId)), "Export job not found: " + jobId));
         accessGuard.checkJobAccess(job.getRequesterId(), accessGuard.currentCaller());
 
         if (job.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))) {
             exportJobRepository.purgeExpiredJobContent(job.getId());
-            throw new ResponseStatusException(HttpStatus.GONE, "Export download link has expired");
+            throw new BackofficeException(HttpStatus.GONE, BackofficeErrorCode.BACKOFFICE_EXPORT_EXPIRED,
+                    Map.of(JOB_ID_PARAM, String.valueOf(jobId)), "Export download link has expired");
         }
 
         if (job.getStatus() != ExportStatus.COMPLETED || job.getFileContent() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Export is not ready for download");
+            throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.BACKOFFICE_EXPORT_NOT_READY,
+                    Map.of(JOB_ID_PARAM, String.valueOf(jobId), "status", job.getStatus().name()),
+                    "Export is not ready for download");
         }
 
         return ExportDownloadDto.builder()
                 .fileName(job.getFileName())
-                .contentType(CSV_CONTENT_TYPE)
+                .contentType(fileWriters.writerFor(job.getFormat()).contentType())
                 .content(job.getFileContent())
                 .build();
+    }
+
+    private static String resolveCourseId(final ExportType type, final String requestedCourseId) {
+        if (type == ExportType.PARAMETERS_AUDIT || !StringUtils.hasText(requestedCourseId)) {
+            return null;
+        }
+        return requestedCourseId.trim();
+    }
+
+    private static void validateTypeAccess(final ExportType type, final boolean isAdmin, final String courseId) {
+        final boolean courseScoped = type == ExportType.COHORT_SUMMARY
+                || type == ExportType.TEACHER_PANEL
+                || type == ExportType.STUDENTS_AT_RISK;
+        if (courseScoped && courseId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Course ID is mandatory for cohort, panel, and students at risk reports");
+        }
+        if (type == ExportType.PARAMETERS_AUDIT && !isAdmin) {
+            throw new AccessDeniedException("Only administrators can export parameters audit");
+        }
+    }
+
+    private void dispatchAfterCommit(final UUID jobId) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            asyncProcessor.processExportAsync(jobId);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                asyncProcessor.processExportAsync(jobId);
+            }
+        });
     }
 
     private void validateScope(final boolean isAdmin, final String courseId) {
@@ -166,6 +206,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         job.setDownloadUrl(downloadUrl);
         job.setExpiresAt(expiresAt);
         job.setCreatedAt(now);
+        job.setFilters(filterCodec.toColumn(request.getFilters()));
         return job;
     }
 
@@ -180,6 +221,13 @@ public class ReportExportServiceImpl implements ReportExportService {
         final ExportStatus currentStatus = summary.getExpiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))
                 ? ExportStatus.EXPIRED : summary.getStatus();
 
+        String errorCode = null;
+        Map<String, Object> errorParams = null;
+        if (currentStatus == ExportStatus.FAILED) {
+            errorCode = BackofficeErrorCode.BACKOFFICE_EXPORT_FAILED.name();
+            errorParams = Collections.emptyMap();
+        }
+
         return ExportJobResponseDto.builder()
                 .jobId(summary.getId())
                 .status(currentStatus)
@@ -191,6 +239,8 @@ public class ReportExportServiceImpl implements ReportExportService {
                 .createdAt(summary.getCreatedAt())
                 .completedAt(summary.getCompletedAt())
                 .errorMessage(summary.getErrorMessage())
+                .errorCode(errorCode)
+                .errorParams(errorParams)
                 .build();
     }
 }

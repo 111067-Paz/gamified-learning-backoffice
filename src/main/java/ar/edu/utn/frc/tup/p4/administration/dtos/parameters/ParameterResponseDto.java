@@ -78,10 +78,34 @@ public class ParameterResponseDto {
     private List<String> consumers;
 
     /**
+     * Classification: COURSE or SYSTEM.
+     */
+    @Schema(description = "Parameter classification: COURSE or SYSTEM", example = "COURSE")
+    @JsonProperty("parameter_type")
+    @JsonAlias("parameterType")
+    private String parameterType;
+
+    /**
      * Timestamp of the last update.
      */
     @Schema(description = "Timestamp of the last update")
     @JsonProperty("updated_at")
     @JsonAlias("updatedAt")
     private LocalDateTime updatedAt;
+
+    /** Stores or describes @JsonProperty("owner_microservice"). */
+    @JsonProperty("owner_microservice")
+    private String ownerMicroservice;
+
+    /** Stores or describes origin. */
+    private String origin;
+
+    /** Stores or describes readiness. */
+    private String readiness;
+
+    /** Stores or describes dynamic. */
+    private Boolean dynamic;
+
+    /** Stores or describes drift. */
+    private Boolean drift;
 }

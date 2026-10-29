@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 
 import java.util.HashSet;
@@ -25,6 +26,9 @@ final class DifficultyXpRules {
     /** Name: a letter, then letters, digits or underscores (32 max). */
     private static final Pattern DIFFICULTY_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,31}");
 
+    /** Parameter map key for parameter key. */
+    private static final String KEY_PARAM = "key";
+
     /** Constants and static rules only: it must not be instantiated. */
     private DifficultyXpRules() {
     }
@@ -40,6 +44,8 @@ final class DifficultyXpRules {
         Map<?, ?> map = XpValueRules.requireNonEmptyMap(key, value);
         if (map.size() > MAX_DIFFICULTIES) {
             throw new BusinessRuleViolationException(
+                    BackofficeErrorCode.BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID,
+                    Map.of(KEY_PARAM, key, "max", MAX_DIFFICULTIES),
                     "Value structure for " + key + " allows at most " + MAX_DIFFICULTIES + " difficulties");
         }
         Set<Long> seenXp = new HashSet<>();
@@ -51,6 +57,8 @@ final class DifficultyXpRules {
             long xp = XpValueRules.requireWholeXp(key, entry.getValue(), MAX_DIFFICULTY_XP);
             if (!seenXp.add(xp)) {
                 throw new BusinessRuleViolationException(
+                        BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING,
+                        Map.of(KEY_PARAM, key),
                         "XP values for " + key + " must be different for each difficulty");
             }
         }
@@ -67,7 +75,10 @@ final class DifficultyXpRules {
     private static void requireBaseDifficulties(String key, Map<?, ?> map) {
         List<String> base = baseDifficulties(key);
         if (!map.keySet().containsAll(base)) {
-            throw new BusinessRuleViolationException("Value structure for " + key
+            throw new BusinessRuleViolationException(
+                    BackofficeErrorCode.BACKOFFICE_PARAMETER_DIFFICULTIES_INVALID,
+                    Map.of(KEY_PARAM, key, "required", base),
+                    "Value structure for " + key
                     + " must keep the difficulties " + String.join(", ", base));
         }
     }
@@ -84,7 +95,10 @@ final class DifficultyXpRules {
             long previous = ((Number) map.get(base.get(i - 1))).longValue();
             long current = ((Number) map.get(base.get(i))).longValue();
             if (current <= previous) {
-                throw new BusinessRuleViolationException("XP values for " + key
+                throw new BusinessRuleViolationException(
+                        BackofficeErrorCode.BACKOFFICE_PARAMETER_XP_NOT_INCREASING,
+                        Map.of(KEY_PARAM, key),
+                        "XP values for " + key
                         + " must increase from " + String.join(" to ", base));
             }
         }

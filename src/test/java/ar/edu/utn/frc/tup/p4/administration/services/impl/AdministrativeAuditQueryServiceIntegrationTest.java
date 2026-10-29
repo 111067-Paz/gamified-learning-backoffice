@@ -3,9 +3,13 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditEntryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -18,6 +22,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * Runs the administrative audit service against a real JPA repository (FX-03):
@@ -32,15 +37,33 @@ class AdministrativeAuditQueryServiceIntegrationTest {
 
     private final GlobalParameterHistoryRepository repository;
 
+    private final GlobalParameterRepository parameterRepository;
+
+    private final ParameterDefinitionRepository definitionRepository;
+
     private AdministrativeAuditQueryServiceImpl service;
 
-    AdministrativeAuditQueryServiceIntegrationTest(GlobalParameterHistoryRepository repository) {
+    AdministrativeAuditQueryServiceIntegrationTest(GlobalParameterHistoryRepository repository,
+                                                   GlobalParameterRepository parameterRepository,
+                                                   ParameterDefinitionRepository definitionRepository) {
         this.repository = repository;
+        this.parameterRepository = parameterRepository;
+        this.definitionRepository = definitionRepository;
     }
 
     @BeforeEach
     void setUp() {
-        service = new AdministrativeAuditQueryServiceImpl(repository, new AuditEntryMapper());
+        service = new AdministrativeAuditQueryServiceImpl(
+                repository, parameterRepository, definitionRepository, new AuditEntryMapper());
+        // Only PAR-13 has a current parameter: PAR-01 must fall back to its key.
+        parameterRepository.saveAndFlush(GlobalParameter.builder()
+                .paramKey("PAR-13")
+                .name("Tiempo maximo por desafio")
+                .value(3)
+                .version(3)
+                .status("CONFIRMED")
+                .valueType("INTEGER")
+                .build());
         save("PAR-01", 1, "SYSTEM_SEED", BASE);
         save("PAR-13", 1, "SYSTEM_SEED", BASE.plusMinutes(1));
         save("PAR-13", 2, "usr-admin-1", BASE.plusDays(1));
@@ -78,6 +101,57 @@ class AdministrativeAuditQueryServiceIntegrationTest {
         assertThat(resourcesAndVersions(page)).containsExactly("PAR-13#3", "PAR-13#2", "PAR-13#1", "PAR-01#1");
         assertThat(page.getTotal()).isEqualTo(4L);
         assertThat(page.getNextOffset()).isNull();
+    }
+
+    @Test
+    @DisplayName("Each entry carries the value before and after its change and the parameter name")
+    void findAuditEvents_withoutFilters_returnsBeforeAndAfterValues() {
+        // GIVEN
+        AuditQueryDto query = AuditQueryDto.builder().build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(page.getItems()).extracting(AuditEntryDto::getEntityType, AuditEntryDto::getEntityKey,
+                        AuditEntryDto::getSummaryLabel, AuditEntryDto::getOldValue, AuditEntryDto::getNewValue)
+                .containsExactly(
+                        tuple("GLOBAL_PARAMETER", "PAR-13", "Tiempo maximo por desafio", 2, 3),
+                        tuple("GLOBAL_PARAMETER", "PAR-13", "Tiempo maximo por desafio", 1, 2),
+                        tuple("GLOBAL_PARAMETER", "PAR-13", "Tiempo maximo por desafio", null, 1),
+                        tuple("GLOBAL_PARAMETER", "PAR-01", "PAR-01", null, 1));
+    }
+
+    @Test
+    @DisplayName("A filtered page still finds the value before its change outside the page")
+    void findAuditEvents_actorFilter_findsPreviousVersionOutsideThePage() {
+        // GIVEN: only version 3 matches, version 2 is not in the page
+        AuditQueryDto query = AuditQueryDto.builder().actorId("usr-admin-2").build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(page.getItems()).singleElement()
+                .satisfies(entry -> {
+                    assertThat(entry.getOldValue()).isEqualTo(2);
+                    assertThat(entry.getNewValue()).isEqualTo(3);
+                });
+    }
+
+    @Test
+    @DisplayName("A gap in the versions still finds the last value that was in force")
+    void findAuditEvents_versionGap_findsTheHighestEarlierVersion() {
+        // GIVEN: PAR-13 jumps from version 3 to 5
+        save("PAR-13", 5, "usr-admin-3", BASE.plusDays(3));
+        AuditQueryDto query = AuditQueryDto.builder().resource("PAR-13").limit(2).build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(page.getItems()).extracting(AuditEntryDto::getOldValue, AuditEntryDto::getNewValue)
+                .containsExactly(tuple(3, 5), tuple(2, 3));
     }
 
     @Test
@@ -123,5 +197,55 @@ class AdministrativeAuditQueryServiceIntegrationTest {
         assertThat(resourcesAndVersions(page)).containsExactly("PAR-13#2", "PAR-13#1");
         assertThat(page.getTotal()).isEqualTo(4L);
         assertThat(page.getNextOffset()).isEqualTo(3);
+    }
+
+    private void define(String key, String author) {
+        definitionRepository.saveAndFlush(ParameterDefinition.builder()
+                .paramKey(key)
+                .name("Characters per unit")
+                .ownerMicroservice("T10_ROADMAP")
+                .parameterType("COURSE")
+                .valueType("INTEGER")
+                .defaultValue(250)
+                .status("ACTIVE")
+                .createdBy(author)
+                .build());
+    }
+
+    @Test
+    @DisplayName("The first version of a created definition is a creation; a seeded one stays a change")
+    void findAuditEvents_creationFilter_returnsOnlyCreatedDefinitions() {
+        // GIVEN: PAR-30 created from the catalogue, PAR-01 seeded by a migration
+        define("PAR-30", "usr-admin-1");
+        define("PAR-01", "SYSTEM_SEED");
+        save("PAR-30", 1, "usr-admin-1", BASE.plusDays(3));
+        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_DEFINITION_CREATED")).build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(page.getItems()).extracting(AuditEntryDto::getEventType, AuditEntryDto::getEntityKey)
+                .containsExactly(tuple("PARAMETER_DEFINITION_CREATED", "PAR-30"));
+        assertThat(page.getTotal()).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("The change filter leaves the creations out and keeps the seeded first versions")
+    void findAuditEvents_changeFilter_leavesCreationsOut() {
+        // GIVEN
+        define("PAR-30", "usr-admin-1");
+        define("PAR-01", "SYSTEM_SEED");
+        save("PAR-30", 1, "usr-admin-1", BASE.plusDays(3));
+        save("PAR-30", 2, "usr-admin-2", BASE.plusDays(4));
+        AuditQueryDto query = AuditQueryDto.builder().eventType(List.of("PARAMETER_CHANGED")).build();
+
+        // WHEN
+        AuditPageDto page = service.findAuditEvents(query);
+
+        // THEN
+        assertThat(resourcesAndVersions(page))
+                .containsExactly("PAR-30#2", "PAR-13#3", "PAR-13#2", "PAR-13#1", "PAR-01#1");
+        assertThat(page.getItems()).extracting(AuditEntryDto::getEventType).containsOnly("PARAMETER_CHANGED");
     }
 }

@@ -54,4 +54,15 @@ public class IngestedEventDto {
     @Schema(description = "Instante en que el Backoffice acepto el evento", example = "2026-09-19T15:20:01Z")
     @JsonProperty("received_at")
     private OffsetDateTime receivedAt;
+
+    /** Course (cohort) of the event, from its payload; null for the platform. */
+    @Schema(description = "Course (cohort) of the event; null when it belongs to the platform",
+            example = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b")
+    @JsonProperty("course_id")
+    private String courseId;
+
+    /** COURSE with a course; PLATFORM ("Plataforma / Global") without one. */
+    @Schema(description = "COURSE when the event carries a course; PLATFORM when it belongs to the platform",
+            example = "PLATFORM")
+    private IngestionScope scope;
 }

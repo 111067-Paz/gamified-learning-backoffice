@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EnvelopeProjection;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -39,6 +40,9 @@ class RawEnvelopeIngestorTest {
     private static final String VALID_ENVELOPE = "{\"event_id\":\"" + EVENT_ID + "\",\"event_type\":\"BALANCE_CHANGED\","
             + "\"event_version\":1,\"timestamp\":\"2026-09-26T12:00:00Z\",\"producer\":\"tema-08-banco\","
             + "\"payload\":{\"student_id\":\"alu-1\",\"balance\":120}}";
+    private static final String CATALOG_ENVELOPE = "{\"event_id\":\"" + EVENT_ID + "\",\"event_type\":\"PARAMETER_CATALOG_DECLARED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-10-23T12:00:00Z\",\"producer\":\"tema-08-accounting-service\","
+            + "\"payload\":{\"owner_microservice\":\"T08_ACCOUNTING\",\"catalog_version\":1,\"parameters\":[]}}";
     private static final String MALFORMED_ENVELOPE = "{ not a json }";
     private static final String MISSING_EVENT_ID = "{\"event_type\":\"BALANCE_CHANGED\",\"payload\":{}}";
     private static final String MISSING_EVENT_TYPE = "{\"event_id\":\"" + EVENT_ID + "\",\"payload\":{}}";
@@ -51,6 +55,9 @@ class RawEnvelopeIngestorTest {
 
     @Mock
     private IngestionRecorder ingestionRecorder;
+
+    @Mock
+    private EnvelopeProjection projection;
 
     private RawEnvelopeIngestor ingestor;
 
@@ -224,4 +231,92 @@ class RawEnvelopeIngestorTest {
         return meterRegistry.get(RawEnvelopeIngestor.DROPPED_METRIC)
                 .tag("source", TEAM).tag("reason", reason).counter().count();
     }
+
+    @Test
+    @DisplayName("A new event of a projected type is projected and recorded as processed")
+    void ingest_projectedTypeUsable_projectsAndRecordsProcessed() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(projection.handles("BALANCE_CHANGED")).thenReturn(true);
+        when(projection.isUsable(any())).thenReturn(true);
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, projection);
+
+        // THEN
+        verify(projection).project(any());
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+        verify(deadLetterPublisher, never()).publish(anyString(), any(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("An unusable projected payload goes to the DLT before its eventId is reserved, and is not stored")
+    void ingest_projectedTypeUnusable_sendsToDltWithoutReservingTheEventId() {
+        // GIVEN
+        when(projection.handles("BALANCE_CHANGED")).thenReturn(true);
+        when(projection.isUsable(any())).thenReturn(false);
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, projection);
+
+        // THEN
+        verify(deadLetterPublisher).publish(TOPIC, "alu-1", VALID_ENVELOPE, "unusable BALANCE_CHANGED payload");
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
+        verifyNoInteractions(processedEventRegistry);
+        verify(projection, never()).project(any());
+    }
+
+    @Test
+    @DisplayName("A type the projection does not read is stored raw without projecting it")
+    void ingest_typeNotProjected_recordsProcessedWithoutProjecting() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
+        when(projection.handles("BALANCE_CHANGED")).thenReturn(false);
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, projection);
+
+        // THEN
+        verify(projection, never()).isUsable(any());
+        verify(projection, never()).project(any());
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A duplicate of a projected type is never projected twice")
+    void ingest_projectedTypeDuplicate_isNotProjected() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(anyString(), anyString(), anyString(), anyString())).thenReturn(false);
+        when(projection.handles("BALANCE_CHANGED")).thenReturn(true);
+        when(projection.isUsable(any())).thenReturn(true);
+
+        // WHEN
+        ingestor.ingest(record(VALID_ENVELOPE), TEAM, CONSUMER_NAME, projection);
+
+        // THEN
+        verify(projection, never()).project(any());
+        verify(ingestionRecorder).record(eq(TEAM), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+    }
+
+    @Test
+    @DisplayName("The NONE projection reads no type and accepts every payload")
+    void none_anyType_handlesNothingAndAcceptsEverything() {
+        // GIVEN / WHEN / THEN
+        assertThat(EnvelopeProjection.NONE.handles("LIFE_CREDITED")).isFalse();
+        assertThat(EnvelopeProjection.NONE.isUsable(null)).isTrue();
+        EnvelopeProjection.NONE.project(null);
+    }
+
+    @Test
+    @DisplayName("Una declaración de catálogo se ignora: no se deduplica, no se cuenta y no se descarta")
+    void ingest_catalogDeclaration_isIgnoredBeforeAnyIngestionWork() {
+        // WHEN
+        ingestor.ingest(record(CATALOG_ENVELOPE), TEAM, CONSUMER_NAME);
+
+        // THEN
+        verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
+        assertThat(meterRegistry.getMeters()).isEmpty();
+    }
+
 }

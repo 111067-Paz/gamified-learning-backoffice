@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
@@ -94,6 +95,10 @@ class ReportRunServiceImplTest {
     @Mock
     private ObjectProvider<Clock> clocks;
 
+    /** No SYS-05 bean: the engine properties give the period limits. */
+    @Mock
+    private ObjectProvider<SystemSettingService> systemSettings;
+
     @Mock
     private ReportTemplateLookup templateLookup;
 
@@ -112,7 +117,8 @@ class ReportRunServiceImplTest {
     @BeforeEach
     void createService() {
         when(clocks.getIfAvailable(any())).thenReturn(CLOCK);
-        ReportPeriodResolver periodResolver = new ReportPeriodResolver(new ReportEngineProperties(), clocks);
+        ReportPeriodResolver periodResolver = new ReportPeriodResolver(new ReportEngineProperties(), clocks,
+                systemSettings);
         service = new ReportRunServiceImpl(new ReportDefinitionValidator(), periodResolver, scopeGuard, runner,
                 readModelFreshnessProvider, ingestionFreshnessProvider, templateLookup, availability);
         lenient().when(readModelFreshnessProvider.freshness()).thenReturn(readModelFreshness);

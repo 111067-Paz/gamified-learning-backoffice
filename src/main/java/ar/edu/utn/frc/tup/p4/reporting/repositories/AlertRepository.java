@@ -2,9 +2,18 @@ package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,7 +22,10 @@ import java.util.UUID;
  * Spring Data repository for {@link Alert} entities (HU14).
  */
 @Repository
-public interface AlertRepository extends JpaRepository<Alert, UUID> {
+public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecificationExecutor<Alert> {
+
+    /** Threshold association fetched with alert windows to avoid N+1 queries. */
+    String THRESHOLD_ATTRIBUTE = "threshold";
 
     /**
      * Finds alerts filtered by lifecycle status.
@@ -35,10 +47,22 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
             UUID thresholdId, String courseId, AlertStatus status);
 
     /**
+     * Finds an alert window and fetches its thresholds to avoid N+1 queries.
+     *
+     * @param spec filter specification
+     * @param pageable pagination parameters
+     * @return page of alerts
+     */
+    @Override
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
+    Page<Alert> findAll(Specification<Alert> spec, Pageable pageable);
+
+    /**
      * Finds all alerts ordered by triggered timestamp descending.
      *
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     List<Alert> findAllByOrderByTriggeredAtDesc();
 
     /**
@@ -47,6 +71,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @param status alert status
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     List<Alert> findByStatusOrderByTriggeredAtDesc(AlertStatus status);
 
     /**
@@ -55,6 +80,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @param courseId course identifier
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     List<Alert> findByCourseIdOrderByTriggeredAtDesc(String courseId);
 
     /**
@@ -64,8 +90,50 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @param courseId course identifier
      * @return list of alerts
      */
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
     List<Alert> findByStatusAndCourseIdOrderByTriggeredAtDesc(
             AlertStatus status, String courseId);
+
+    /**
+     * Finds page of all alerts.
+     *
+     * @param pageable pagination parameters
+     * @return page of alerts
+     */
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
+    Page<Alert> findAllByOrderByTriggeredAtDesc(Pageable pageable);
+
+    /**
+     * Finds page of alerts filtered by status.
+     *
+     * @param status alert status
+     * @param pageable pagination parameters
+     * @return page of alerts
+     */
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
+    Page<Alert> findByStatusOrderByTriggeredAtDesc(AlertStatus status, Pageable pageable);
+
+    /**
+     * Finds page of alerts filtered by course.
+     *
+     * @param courseId course identifier
+     * @param pageable pagination parameters
+     * @return page of alerts
+     */
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
+    Page<Alert> findByCourseIdOrderByTriggeredAtDesc(String courseId, Pageable pageable);
+
+    /**
+     * Finds page of alerts filtered by status and course.
+     *
+     * @param status alert status
+     * @param courseId course identifier
+     * @param pageable pagination parameters
+     * @return page of alerts
+     */
+    @EntityGraph(attributePaths = THRESHOLD_ATTRIBUTE)
+    Page<Alert> findByStatusAndCourseIdOrderByTriggeredAtDesc(
+            AlertStatus status, String courseId, Pageable pageable);
 
     /**
      * Finds alerts for a threshold matching a status.
@@ -75,4 +143,42 @@ public interface AlertRepository extends JpaRepository<Alert, UUID> {
      * @return list of matching alerts
      */
     List<Alert> findByThresholdIdAndStatus(UUID thresholdId, AlertStatus status);
+
+    /**
+     * Alerts of one status per indicator, for the platform overview (B3).
+     *
+     * @param status alert status
+     * @return one row per indicator with alerts, empty when none
+     */
+    @Query("""
+            select a.indicator as indicator, count(a) as alerts
+            from Alert a
+            where a.status = :status
+            group by a.indicator
+            """)
+    List<AlertIndicatorCount> countByIndicatorWithStatus(@Param("status") AlertStatus status);
+
+    /**
+     * Atomically marks an active, not yet notified alert as notified (S3-28).
+     *
+     * @param id alert identifier
+     * @param now timestamp when notices were dispatched
+     * @param actor user who dispatched the notification
+     * @return count of updated rows (1 if successful, 0 if conflict)
+     */
+    @Modifying
+    @Query("UPDATE Alert a SET a.notifiedAt = :now, a.notifiedBy = :actor "
+            + "WHERE a.id = :id AND a.status = 'ACTIVE' AND a.notifiedAt IS NULL AND a.deletedAt IS NULL")
+    int markNotified(@Param("id") UUID id, @Param("now") OffsetDateTime now, @Param("actor") String actor);
+
+    /**
+     * Atomically removes an alert from operational queries,
+     * preserving its stored record.
+     * @param id alert identifier
+     * @param now removal timestamp
+     * @return one if removed, zero if missing or already removed
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE Alert a SET a.deletedAt = :now WHERE a.id = :id AND a.deletedAt IS NULL")
+    int markDeleted(@Param("id") UUID id, @Param("now") OffsetDateTime now);
 }

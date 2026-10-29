@@ -61,6 +61,7 @@ class ParameterChangeRecorderImplTest {
                 .paramKey("PAR-13")
                 .value(5)
                 .version(2)
+                .parameterType("COURSE")
                 .updatedBy("usr-admin-1")
                 .build();
     }
@@ -117,8 +118,8 @@ class ParameterChangeRecorderImplTest {
     }
 
     @Test
-    @DisplayName("record should publish exactly the payload fields of contratos-kafka v8 section 4.10, nothing else")
-    void record_cambioValido_publicaSoloCamposDeLaSeccion410() throws JsonProcessingException {
+    @DisplayName("record should publish the fields of contratos-kafka v8 section 4.10 plus value, version and parameter_type, nothing else")
+    void record_validChange_publishesSection410FieldsPlusValueVersionAndParameterType() throws JsonProcessingException {
         // GIVEN
         ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
 
@@ -130,7 +131,111 @@ class ParameterChangeRecorderImplTest {
         JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
         Set<String> fieldNames = new HashSet<>();
         payload.fieldNames().forEachRemaining(fieldNames::add);
-        assertEquals(Set.of("param_key", "old_value", "new_value", "changed_by", "changed_at"), fieldNames);
+        assertEquals(Set.of("param_key", "value", "version", "parameter_type", "old_value", "new_value", "changed_by",
+                        "changed_at"),
+                fieldNames);
+    }
+
+    @Test
+    @DisplayName("record should send the parameter type of the saved parameter in the payload")
+    void record_courseParameter_sendsParameterTypeInPayload() throws JsonProcessingException {
+        // GIVEN
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 3);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode envelope = objectMapper.readTree(captor.getValue().getPayload());
+        assertEquals("COURSE", envelope.get("payload").get("parameter_type").asText());
+        assertEquals(1, envelope.get("event_version").asInt());
+    }
+
+    @Test
+    @DisplayName("record should send a null parameter_type when the parameter has no type yet")
+    void record_parameterWithoutType_sendsNullParameterType() throws JsonProcessingException {
+        // GIVEN
+        savedParameter.setParameterType(null);
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 3);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertTrue(payload.has("parameter_type"));
+        assertTrue(payload.get("parameter_type").isNull());
+    }
+
+    @Test
+    @DisplayName("record should send the version of the saved parameter as a JSON integer")
+    void record_cambioValido_enviaVersionDelParametroGuardado() throws JsonProcessingException {
+        // GIVEN
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 3);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertTrue(payload.get("version").isInt());
+        assertEquals(2, payload.get("version").asInt());
+    }
+
+    @Test
+    @DisplayName("record should send a scalar value as JSON, not as text")
+    void record_valorEscalar_enviaValueComoJson() throws JsonProcessingException {
+        // GIVEN
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 3);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertTrue(payload.get("value").isInt());
+        assertEquals(5, payload.get("value").asInt());
+    }
+
+    @Test
+    @DisplayName("record should send a composite value as a JSON object, not as text")
+    void record_valorCompuesto_enviaValueComoObjetoJson() throws JsonProcessingException {
+        // GIVEN
+        savedParameter.setValue(Map.of("initial_lives", 3, "max_lives", 5));
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, 3);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode value = objectMapper.readTree(captor.getValue().getPayload()).get("payload").get("value");
+        assertTrue(value.isObject());
+        assertEquals(3, value.get("initial_lives").asInt());
+        assertEquals(5, value.get("max_lives").asInt());
+    }
+
+    @Test
+    @DisplayName("record should send an array value as a JSON array, not as text")
+    void record_valorLista_enviaValueComoArrayJson() throws JsonProcessingException {
+        // GIVEN
+        savedParameter.setValue(List.of("frc.utn.edu.ar", "utn.edu.ar"));
+        ArgumentCaptor<OutboxMessage> captor = ArgumentCaptor.forClass(OutboxMessage.class);
+
+        // WHEN
+        parameterChangeRecorder.record(savedParameter, null);
+
+        // THEN
+        verify(outboxMessageRepository).save(captor.capture());
+        JsonNode payload = objectMapper.readTree(captor.getValue().getPayload()).get("payload");
+        assertTrue(payload.get("value").isArray());
+        assertEquals("frc.utn.edu.ar", payload.get("value").get(0).asText());
+        assertEquals("utn.edu.ar", payload.get("value").get(1).asText());
+        assertEquals("[\"frc.utn.edu.ar\",\"utn.edu.ar\"]", payload.get("new_value").asText());
     }
 
     @Test

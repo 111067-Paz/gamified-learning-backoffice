@@ -1,10 +1,15 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
+import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -16,6 +21,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Optional;
+
 /**
  * Consumer of {@code courses.events} (T02), US-08 T2a/T3/T4 and S7 7.1.
  *
@@ -26,6 +33,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 @RequiredArgsConstructor
 public class CourseEventConsumer {
+
+    /** Event type for survey submission. */
+    private static final String SURVEY_SUBMITTED_EVENT_TYPE = "SURVEY_SUBMITTED";
 
     /** Logical consumer name recorded in the idempotency registry. */
     private static final String CONSUMER_NAME = "courses-lifecycle-consumer";
@@ -47,6 +57,15 @@ public class CourseEventConsumer {
 
     /** Accepted events and per-team counters of the ingestion monitor. */
     private final IngestionRecorder ingestionRecorder;
+
+    /** Parser of proposed survey payload. */
+    private final SurveySubmittedParser surveyParser;
+
+    /** Ingestion service for survey aggregate. */
+    private final SurveyIngestionService surveyIngestion;
+
+    /** Properties flag for T02 survey ingestion. */
+    private final SurveyIngestionProperties surveyIngestionProperties;
 
     // Same single transaction as ChallengeEventConsumer#onChallengeEvent.
     /**
@@ -82,6 +101,15 @@ public class CourseEventConsumer {
             return;
         }
 
+        // A catalog declaration shares this topic but is not a course event: its
+        // key is the declaring microservice, not a course id. It is the catalog
+        // consumer's, so it is skipped before deduplication and the ingestion
+        // counters.
+        if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
+            log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), eventId);
+            return;
+        }
+
         if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), CONSUMER_NAME)) {
             log.debug("Discarded duplicate courses.events eventId={}", eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
@@ -91,6 +119,37 @@ public class CourseEventConsumer {
         log.info("Received courses.events eventType={} eventId={} eventVersion={} "
                         + "(schema pending T02 confirmation, see docs/Contracts/CONTRATOS_LECTURA_US08.md)",
                 eventType, eventId, envelope.eventVersion());
-        ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+
+        if (SURVEY_SUBMITTED_EVENT_TYPE.equals(eventType)) {
+            handleSurvey(record, envelope, eventId);
+        } else {
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+        }
+    }
+
+    /**
+     * Ingests survey submission payload if enabled.
+     * @param record Kafka consumer record
+     * @param envelope parsed envelope
+     * @param eventId the event identifier for tracing
+     */
+    private void handleSurvey(ConsumerRecord<String, String> record,
+                              EventEnvelope<JsonNode> envelope,
+                              String eventId) {
+        if (!surveyIngestionProperties.isT02SurveyEnabled()) {
+            log.debug("SURVEY_SUBMITTED ignored: reporting.ingestion.t02-survey-enabled is off");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+            return;
+        }
+        Optional<SurveyAnswered> parsed = surveyParser.parse(envelope.payload());
+        if (parsed.isPresent()) {
+            surveyIngestion.record(parsed.get());
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+        } else {
+            log.warn("Discarded unparseable SURVEY_SUBMITTED payload for eventId={}", eventId);
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "unparseable SURVEY_SUBMITTED payload");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+        }
     }
 }

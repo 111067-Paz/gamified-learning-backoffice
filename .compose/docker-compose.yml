@@ -111,6 +111,16 @@ services:
       # Adentro del contenedor, localhost es el propio backoffice: por defecto se sale al nginx de la
       # plataforma publicado en el host (127.0.0.1:3000), que rutea /api/** al api-gateway.
       GATEWAY_URL: ${GATEWAY_URL:-http://host.docker.internal:3000}
+      # El perfil prod exige que esta variable exista (sin default en la app). Vacia es valida: T01 confirmo
+      # que el Gateway no envia secreto compartido y la confianza es el aislamiento de red. Con un valor,
+      # el filtro descarta la identidad de toda peticion que no traiga el header X-Gateway-Auth igual.
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+      # Este compose es de desarrollo pero corre el perfil prod, cuyo Flyway es estricto (out-of-order y
+      # baseline-on-migrate en false). Con PRs en paralelo (V35 desplegada antes que V34) el arranque
+      # fallaria con "Detected resolved migration not applied", asi que aca siguen como en dev. Un compose
+      # de prod real NO debe pasar estas dos variables.
+      SPRING_FLYWAY_OUT_OF_ORDER: ${SPRING_FLYWAY_OUT_OF_ORDER:-true}
+      SPRING_FLYWAY_BASELINE_ON_MIGRATE: ${SPRING_FLYWAY_BASELINE_ON_MIGRATE:-true}
       # Sin valor a propósito: si no está en .compose/.env ni en el shell, la variable no existe en el
       # contenedor. Con ${...:-} o ${...} viajaría vacía, y para Spring una variable vacía no está
       # ausente: taparía APP_CLIENT_SECRET y el secreto que Vault deja en /run/secrets/app.env.

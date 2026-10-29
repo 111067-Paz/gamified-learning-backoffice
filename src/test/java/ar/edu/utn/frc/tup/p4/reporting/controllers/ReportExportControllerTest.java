@@ -45,6 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportExportControllerTest {
 
     private static final String BASE_URL = "/api/backoffice/reports/exports";
+    private static final String XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     @Mock
     private ReportExportService reportExportService;
@@ -112,7 +113,30 @@ class ReportExportControllerTest {
                 .content(objectMapper.writeValueAsString(invalidRequest)));
 
         // THEN
-        result.andExpect(status().isBadRequest());
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("export_type"))
+                .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_REQUIRED"))
+                .andExpect(jsonPath("$.errors[0].params").isMap());
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/exports/{id} with a non-UUID id returns a structured field error")
+    void getExportJob_invalidUuid_returns400WithFieldError() throws Exception {
+        // GIVEN
+        String invalidId = "not-a-uuid";
+
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/" + invalidId));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_INVALID_FORMAT"))
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("id"))
+                .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_INVALID_FORMAT"))
+                .andExpect(jsonPath("$.errors[0].params").isMap());
     }
 
     @Test
@@ -179,6 +203,119 @@ class ReportExportControllerTest {
                 .andExpect(content().bytes(csvBytes));
 
         verify(reportExportService).downloadExport(jobId);
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/exports/{id}/download returns PDF attachment with 200 OK")
+    void downloadExport_validPdf_returnsPdf() throws Exception {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        byte[] pdfBytes = "%PDF-1.4...".getBytes(StandardCharsets.UTF_8);
+        ExportDownloadDto downloadDto = ExportDownloadDto.builder()
+                .fileName("test.pdf")
+                .contentType("application/pdf")
+                .content(pdfBytes)
+                .build();
+
+        when(reportExportService.downloadExport(jobId)).thenReturn(downloadDto);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/{id}/download", jobId));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"test.pdf\""))
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "application/pdf"))
+                .andExpect(content().bytes(pdfBytes));
+
+        verify(reportExportService).downloadExport(jobId);
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/exports/{id}/download returns XLSX attachment with 200 OK")
+    void downloadExport_validXlsx_returnsXlsx() throws Exception {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        byte[] xlsxBytes = "PK-fake-xlsx".getBytes(StandardCharsets.UTF_8);
+        ExportDownloadDto downloadDto = ExportDownloadDto.builder()
+                .fileName("export_students_at_risk_20261008_120000.xlsx")
+                .contentType(XLSX_CONTENT_TYPE)
+                .content(xlsxBytes)
+                .build();
+        when(reportExportService.downloadExport(jobId)).thenReturn(downloadDto);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/{id}/download", jobId));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"export_students_at_risk_20261008_120000.xlsx\""))
+                .andExpect(header().string(HttpHeaders.CONTENT_TYPE, XLSX_CONTENT_TYPE))
+                .andExpect(content().bytes(xlsxBytes));
+    }
+
+    @Test
+    @DisplayName("POST /api/backoffice/reports/exports for AI_CONSUMPTION_METRICS returns 501 with ErrorApi")
+    void requestExport_aiConsumptionMetrics_returns501() throws Exception {
+        // GIVEN
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.AI_CONSUMPTION_METRICS)
+                .courseId("CS-101")
+                .build();
+        String reason = "AI_CONSUMPTION_METRICS export is not available yet: AI consumption data from T07 is not integrated";
+        when(reportExportService.requestExport(any(ExportRequestDto.class)))
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, reason));
+
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+        // THEN
+        result.andExpect(status().isNotImplemented())
+                .andExpect(jsonPath("$.status").value(501))
+                .andExpect(jsonPath("$.message").value(reason));
+    }
+
+    @Test
+    @DisplayName("POST /api/backoffice/reports/exports for PARAMETERS_AUDIT as a professor returns 403")
+    void requestExport_parametersAuditAsProfessor_returns403() throws Exception {
+        // GIVEN
+        ExportRequestDto request = ExportRequestDto.builder()
+                .exportType(ExportType.PARAMETERS_AUDIT)
+                .format(ExportFormat.CSV)
+                .build();
+        when(reportExportService.requestExport(any(ExportRequestDto.class)))
+                .thenThrow(new AccessDeniedException("PARAMETERS_AUDIT is ADMIN-only"));
+
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)));
+
+        // THEN
+        result.andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("GET /api/backoffice/reports/exports/{id}/download sanitizes the file name in the header")
+    void downloadExport_unsafeFileName_isSanitizedInTheHeader() throws Exception {
+        // GIVEN: a stored name with a quote, a line break and a space
+        UUID jobId = UUID.randomUUID();
+        ExportDownloadDto downloadDto = ExportDownloadDto.builder()
+                .fileName("evil\"\r\nX: y.csv")
+                .contentType("text/csv; charset=UTF-8")
+                .content(new byte[0])
+                .build();
+        when(reportExportService.downloadExport(jobId)).thenReturn(downloadDto);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/{id}/download", jobId));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"evil___X__y.csv\""));
     }
 
     @Test

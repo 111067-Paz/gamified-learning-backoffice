@@ -33,20 +33,6 @@ final class ValueRulesSupport {
     }
 
     /**
-     * Reads the value as a number.
-     *
-     * @param key parameter key
-     * @param value new value
-     * @return the numeric value
-     */
-    static double requireNumeric(String key, Object value) {
-        if (value instanceof Number number) {
-            return number.doubleValue();
-        }
-        throw new InvalidParameterValueException("Data type for " + key + " must be numeric");
-    }
-
-    /**
      * Requires a non-empty object whose fields are all numeric.
      *
      * @param key parameter key

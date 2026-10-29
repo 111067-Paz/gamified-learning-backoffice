@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EventCourseResolver;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,7 +32,8 @@ import static org.mockito.Mockito.mock;
  */
 @DataJpaTest
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
-@Import({IngestionReportServiceImpl.class, IngestionReportServiceTransactionTest.Config.class})
+@Import({IngestionReportServiceImpl.class, EventCourseResolver.class,
+        IngestionReportServiceTransactionTest.Config.class})
 class IngestionReportServiceTransactionTest {
 
     /** Parameter service that, like the real one, throws inside its own transaction. */
@@ -62,6 +65,11 @@ class IngestionReportServiceTransactionTest {
         @Bean
         ModelMapper modelMapper() {
             return new ModelMapper();
+        }
+
+        @Bean
+        ObjectMapper objectMapper() {
+            return new ObjectMapper();
         }
     }
 

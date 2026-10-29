@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -31,10 +32,12 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -71,6 +74,10 @@ class ReportExportRlsIntegrationTest {
     @MockitoBean
     private TeacherMembershipPort teacherMembershipPort;
 
+    /** Names live in other services: this mock knows both students, so each CSV row shows whom it is about. */
+    @MockitoBean
+    private ExportNameResolver nameResolver;
+
     private final WebApplicationContext webApplicationContext;
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -95,6 +102,8 @@ class ReportExportRlsIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
         insertStudent(COURSE_A, "student-a1");
         insertStudent(COURSE_B, "student-b1");
+        when(nameResolver.studentNames(anyCollection()))
+                .thenReturn(Map.of("student-a1", "Ana Alfa", "student-b1", "Beto Beta"));
     }
 
     private void insertStudent(String courseId, String studentId) {
@@ -174,7 +183,9 @@ class ReportExportRlsIntegrationTest {
         response.andExpect(status().isAccepted()).andExpect(jsonPath("$.status").value("PENDING"));
         UUID jobId = jobIdOf(response.andReturn());
         awaitCompleted(jobId);
-        assertThat(download(jobId, ADMIN, "ADMIN")).contains("student-a1").doesNotContain("student-b1");
+        assertThat(download(jobId, ADMIN, "ADMIN"))
+                .contains("Ana Alfa")
+                .doesNotContain("Beto Beta", "student-a1", "student-b1");
     }
 
     @Test
@@ -206,7 +217,9 @@ class ReportExportRlsIntegrationTest {
         response.andExpect(status().isAccepted());
         UUID jobId = jobIdOf(response.andReturn());
         awaitCompleted(jobId);
-        assertThat(download(jobId, PROFESSOR_A, "PROFESSOR")).contains("student-a1").doesNotContain("student-b1");
+        assertThat(download(jobId, PROFESSOR_A, "PROFESSOR"))
+                .contains("Ana Alfa")
+                .doesNotContain("Beto Beta", "student-a1", "student-b1");
     }
 
     @Test
@@ -292,5 +305,60 @@ class ReportExportRlsIntegrationTest {
 
         // THEN
         assertThat(csv).contains("student-a1");
+    }
+
+    @Test
+    @DisplayName("Scenario 4: requesting a PDF export with STUDENTS_AT_RISK persists and completes with V45 migration")
+    void requestExport_pdfStudentsAtRisk_persistsAndCompletes() throws Exception {
+        // GIVEN
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A)).thenReturn(true);
+        String body = "{\"export_type\":\"STUDENTS_AT_RISK\",\"format\":\"PDF\",\"course_id\":\"" + COURSE_A + "\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+
+        String format = jdbcTemplate.queryForObject(
+                "SELECT format FROM reporting.export_job WHERE id = ?", String.class, jobId);
+        String exportType = jdbcTemplate.queryForObject(
+                "SELECT export_type FROM reporting.export_job WHERE id = ?", String.class, jobId);
+        assertThat(format).isEqualTo("PDF");
+        assertThat(exportType).isEqualTo("STUDENTS_AT_RISK");
+    }
+
+    @Test
+    @DisplayName("Scenario 5: ADMIN exports PARAMETERS_AUDIT and the RLS role reads the history (V45 GRANT)")
+    void requestExport_adminParametersAudit_readsHistoryThroughRlsRoleAndCompletes() throws Exception {
+        // GIVEN: the seeded parameter history; the worker reads it under backoffice_rls
+        String body = "{\"export_type\":\"PARAMETERS_AUDIT\",\"format\":\"XLSX\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
+
+        // THEN: without the GRANT of V45 the read fails and the job ends FAILED
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        Integer size = jdbcTemplate.queryForObject(
+                "SELECT octet_length(file_content) FROM reporting.export_job WHERE id = ?", Integer.class, jobId);
+        assertThat(size).isPositive();
+    }
+
+    @Test
+    @DisplayName("Scenario 6: AI_CONSUMPTION_METRICS answers 501 and saves no job until T07 data is wired")
+    void requestExport_aiConsumptionMetrics_returns501AndSavesNothing() throws Exception {
+        // GIVEN
+        String body = "{\"export_type\":\"AI_CONSUMPTION_METRICS\",\"format\":\"PDF\"}";
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
+
+        // THEN
+        response.andExpect(status().isNotImplemented()).andExpect(jsonPath("$.status").value(501));
+        assertThat(exportJobs()).isZero();
     }
 }

@@ -2,13 +2,17 @@ package ar.edu.utn.frc.tup.p4.controllers;
 
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
-import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import jakarta.validation.Constraint;
+import jakarta.validation.ConstraintValidator;
+import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.ConstraintViolationException;
+import jakarta.validation.Payload;
+import jakarta.validation.Valid;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -24,26 +28,39 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.ObjectError;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.lang.reflect.Method;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -51,6 +68,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Unit tests for GlobalExceptionHandler.
@@ -65,13 +85,17 @@ public class GlobalExceptionHandlerTest {
         exceptionHandler = new GlobalExceptionHandler();
     }
 
-    private void assertErrorApi(ResponseEntity<ErrorApi> response, HttpStatus status, String message) {
+    private void assertErrorApi(ResponseEntity<ProblemDetail> response, HttpStatus status, String message) {
         assertEquals(status, response.getStatusCode());
         assertNotNull(response.getBody());
         assertEquals(status.value(), response.getBody().getStatus());
-        assertEquals(status.getReasonPhrase(), response.getBody().getError());
-        assertEquals(message, response.getBody().getMessage());
-        assertNotNull(response.getBody().getTimestamp());
+        assertEquals(status.getReasonPhrase(), response.getBody().getProperties().get("error"));
+        assertEquals(message, response.getBody().getDetail());
+        assertEquals(message, response.getBody().getProperties().get("message"));
+        assertNotNull(response.getBody().getProperties().get("timestamp"));
+        assertNotNull(response.getBody().getProperties().get("code"));
+        assertNotNull(response.getBody().getProperties().get("params"));
+        assertNotNull(response.getBody().getProperties().get("errors"));
     }
 
     @Test
@@ -82,10 +106,10 @@ public class GlobalExceptionHandlerTest {
         BindingResult bindingResult = mock(BindingResult.class);
         FieldError fieldError = new FieldError("objectName", "key", "key is required");
         when(ex.getBindingResult()).thenReturn(bindingResult);
-        when(bindingResult.getFieldErrors()).thenReturn(List.of(fieldError));
+        when(bindingResult.getAllErrors()).thenReturn(List.of(fieldError));
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleValidationExceptions(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleValidationExceptions(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "key is required");
@@ -98,10 +122,10 @@ public class GlobalExceptionHandlerTest {
         MethodArgumentNotValidException ex = mock(MethodArgumentNotValidException.class);
         BindingResult bindingResult = mock(BindingResult.class);
         when(ex.getBindingResult()).thenReturn(bindingResult);
-        when(bindingResult.getFieldErrors()).thenReturn(Collections.emptyList());
+        when(bindingResult.getAllErrors()).thenReturn(Collections.emptyList());
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleValidationExceptions(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleValidationExceptions(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Request validation failed");
@@ -116,13 +140,55 @@ public class GlobalExceptionHandlerTest {
         FieldError bindingFailure = new FieldError("auditQueryDto", "from", "not-a-date", true,
                 new String[] {"typeMismatch"}, null, "Failed to convert property value of type String");
         when(ex.getBindingResult()).thenReturn(bindingResult);
-        when(bindingResult.getFieldErrors()).thenReturn(List.of(bindingFailure));
+        when(bindingResult.getAllErrors()).thenReturn(List.of(bindingFailure));
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleValidationExceptions(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleValidationExceptions(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Parameter from has an invalid format");
+    }
+
+    @Test
+    @DisplayName("handleValidationExceptions maps a class-level constraint over HTTP to an item with null field")
+    public void handleValidationExceptions_classLevelConstraintOverHttp_returnsNullFieldError() throws Exception {
+        // GIVEN
+        MockMvc mockMvc = MockMvcBuilders
+                .standaloneSetup(new ClassValidationTestController())
+                .setControllerAdvice(exceptionHandler)
+                .build();
+
+        // WHEN
+        ResultActions result = mockMvc.perform(post("/test/ranges")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"min\": 10, \"max\": 5}"));
+
+        // THEN
+        result.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.detail").value("min must be less than or equal to max"))
+                .andExpect(jsonPath("$.message").value("min must be less than or equal to max"))
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value(nullValue()))
+                .andExpect(jsonPath("$.errors[0].code").value("VALIDATION_INVALID_VALUE"))
+                .andExpect(jsonPath("$.errors[0].params").isMap());
+    }
+
+    @Test
+    @DisplayName("handleValidationExceptions falls back to the default message when an ObjectError has no message")
+    public void handleValidationExceptions_globalErrorWithoutMessage_fallsBackToDefaultMessage() {
+        // GIVEN
+        MethodArgumentNotValidException ex = mock(MethodArgumentNotValidException.class);
+        BindingResult bindingResult = mock(BindingResult.class);
+        ObjectError globalError = new ObjectError("rangeRequest", (String) null);
+        when(ex.getBindingResult()).thenReturn(bindingResult);
+        when(bindingResult.getAllErrors()).thenReturn(List.of(globalError));
+
+        // WHEN
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleValidationExceptions(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.BAD_REQUEST, "Request validation failed");
     }
 
     @Test
@@ -132,7 +198,7 @@ public class GlobalExceptionHandlerTest {
         ConstraintViolationException ex = new ConstraintViolationException("Value out of the allowed range", null);
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleConstraintViolation(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleConstraintViolation(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Value out of the allowed range");
@@ -145,7 +211,7 @@ public class GlobalExceptionHandlerTest {
         IllegalArgumentException ex = new IllegalArgumentException("Unknown parameter: PAR-99");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleBadRequestExceptions(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBadRequestExceptions(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Unknown parameter: PAR-99");
@@ -172,7 +238,7 @@ public class GlobalExceptionHandlerTest {
         AccessDeniedException ex = new AccessDeniedException("Access is denied");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleAccessDenied(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleAccessDenied(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.FORBIDDEN, "Access denied: insufficient permissions");
@@ -185,7 +251,7 @@ public class GlobalExceptionHandlerTest {
         NoSuchElementException ex = new NoSuchElementException("Parameter PAR-01 not found");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleNotFound(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleNotFound(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.NOT_FOUND, "Parameter PAR-01 not found");
@@ -198,7 +264,7 @@ public class GlobalExceptionHandlerTest {
         NoSuchElementException ex = new NoSuchElementException();
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleNotFound(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleNotFound(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.NOT_FOUND, "Resource not found");
@@ -211,12 +277,12 @@ public class GlobalExceptionHandlerTest {
         ParameterNotFoundException ex = new ParameterNotFoundException("PAR-99");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleParameterNotFound(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleParameterNotFound(ex);
 
         // THEN
         // The handler forwards the domain message as is; its wording belongs to S1.
         assertErrorApi(response, HttpStatus.NOT_FOUND, ex.getMessage());
-        assertTrue(response.getBody().getMessage().contains("PAR-99"));
+        assertTrue(response.getBody().getDetail().contains("PAR-99"));
     }
 
     @Test
@@ -227,7 +293,7 @@ public class GlobalExceptionHandlerTest {
                 new InvalidParameterValueException("PAR-04 must be a percentage between 0 and 100");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleInvalidParameterValue(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleInvalidParameterValue(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "PAR-04 must be a percentage between 0 and 100");
@@ -240,7 +306,7 @@ public class GlobalExceptionHandlerTest {
         ResponseStatusException ex = new ResponseStatusException(HttpStatus.CONFLICT, "Parameter version conflict");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleResponseStatusException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleResponseStatusException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.CONFLICT, "Parameter version conflict");
@@ -254,11 +320,11 @@ public class GlobalExceptionHandlerTest {
                 new IllegalStateException("org.postgresql.util.PSQLException: connection reset"));
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleResponseStatusException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleResponseStatusException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_GATEWAY, "Bad Gateway");
-        assertFalse(response.getBody().getMessage().contains("PSQLException"));
+        assertFalse(response.getBody().getDetail().contains("PSQLException"));
     }
 
     @Test
@@ -268,7 +334,7 @@ public class GlobalExceptionHandlerTest {
         NullPointerException ex = new NullPointerException("Null reference inside service");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleGeneralException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleGeneralException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.INTERNAL_SERVER_ERROR, "An internal server error occurred");
@@ -281,7 +347,7 @@ public class GlobalExceptionHandlerTest {
         ResourceNotFoundException ex = new ResourceNotFoundException("The requested resource does not exist");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBackofficeException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.NOT_FOUND, "The requested resource does not exist");
@@ -294,7 +360,7 @@ public class GlobalExceptionHandlerTest {
         BusinessConflictException ex = new BusinessConflictException("The resource already exists");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBackofficeException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.CONFLICT, "The resource already exists");
@@ -307,7 +373,7 @@ public class GlobalExceptionHandlerTest {
         BusinessRuleViolationException ex = new BusinessRuleViolationException("The business rule is not met");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBackofficeException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.UNPROCESSABLE_CONTENT, "The business rule is not met");
@@ -321,7 +387,7 @@ public class GlobalExceptionHandlerTest {
                 "The external service is not available", new IllegalStateException("connection refused"));
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBackofficeException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.SERVICE_UNAVAILABLE, "The external service is not available");
@@ -334,7 +400,7 @@ public class GlobalExceptionHandlerTest {
         BackofficeException ex = new BackofficeException(HttpStatus.TOO_MANY_REQUESTS, "Too many requests");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBackofficeException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.TOO_MANY_REQUESTS, "Too many requests");
@@ -347,7 +413,7 @@ public class GlobalExceptionHandlerTest {
         BackofficeException ex = new BackofficeException(HttpStatus.BAD_REQUEST, null);
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBackofficeException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Bad Request");
@@ -403,7 +469,7 @@ public class GlobalExceptionHandlerTest {
         NoResourceFoundException ex = new NoResourceFoundException(HttpMethod.GET, "/api/backoffice/missing", "missing");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleProtocolException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleProtocolException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.NOT_FOUND, "Resource not found");
@@ -416,7 +482,7 @@ public class GlobalExceptionHandlerTest {
         NoHandlerFoundException ex = new NoHandlerFoundException("GET", "/api/backoffice/missing", new HttpHeaders());
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleProtocolException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleProtocolException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.NOT_FOUND, "Resource not found");
@@ -430,7 +496,7 @@ public class GlobalExceptionHandlerTest {
                 new HttpRequestMethodNotSupportedException("POST", List.of("GET"));
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleProtocolException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleProtocolException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.METHOD_NOT_ALLOWED,
@@ -446,7 +512,7 @@ public class GlobalExceptionHandlerTest {
                 new HttpMediaTypeNotSupportedException(MediaType.TEXT_PLAIN, List.of(MediaType.APPLICATION_JSON));
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleProtocolException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleProtocolException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Content type is not supported");
@@ -460,10 +526,12 @@ public class GlobalExceptionHandlerTest {
                 new MissingRequestHeaderException("Idempotency-Key", mock(MethodParameter.class));
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleRequestBindingException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleRequestBindingException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Missing required header Idempotency-Key");
+        assertEquals(List.of(Map.of("field", "Idempotency-Key", "code", "VALIDATION_REQUIRED",
+                "params", Map.of())), response.getBody().getProperties().get("errors"));
     }
 
     @Test
@@ -473,10 +541,12 @@ public class GlobalExceptionHandlerTest {
         MissingServletRequestParameterException ex = new MissingServletRequestParameterException("limit", "Integer");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleRequestBindingException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleRequestBindingException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Missing required parameter limit");
+        assertEquals(List.of(Map.of("field", "limit", "code", "VALIDATION_REQUIRED",
+                "params", Map.of())), response.getBody().getProperties().get("errors"));
     }
 
     @Test
@@ -488,11 +558,13 @@ public class GlobalExceptionHandlerTest {
                 new IllegalArgumentException("parse error"));
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleRequestBindingException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleRequestBindingException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Parameter from has an invalid format");
-        assertFalse(response.getBody().getMessage().contains("not-a-date"));
+        assertFalse(response.getBody().getDetail().contains("not-a-date"));
+        assertEquals(List.of(Map.of("field", "from", "code", "VALIDATION_INVALID_FORMAT",
+                "params", Map.of())), response.getBody().getProperties().get("errors"));
     }
 
     @Test
@@ -503,10 +575,11 @@ public class GlobalExceptionHandlerTest {
                 new HttpMessageNotReadableException("JSON parse error", mock(HttpInputMessage.class));
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleRequestBindingException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleRequestBindingException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "The request body is missing or malformed");
+        assertEquals(List.of(), response.getBody().getProperties().get("errors"));
     }
 
     @Test
@@ -516,12 +589,12 @@ public class GlobalExceptionHandlerTest {
         MethodArgumentNotValidException ex = mock(MethodArgumentNotValidException.class);
         BindingResult bindingResult = mock(BindingResult.class);
         when(ex.getBindingResult()).thenReturn(bindingResult);
-        when(bindingResult.getFieldErrors()).thenReturn(List.of(
+        when(bindingResult.getAllErrors()).thenReturn(List.of(
                 new FieldError("objectName", "key", "key is required"),
                 new FieldError("objectName", "value", "value is required")));
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleValidationExceptions(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleValidationExceptions(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "key is required; value is required");
@@ -534,12 +607,12 @@ public class GlobalExceptionHandlerTest {
         IllegalArgumentException ex = new IllegalArgumentException();
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleBadRequestExceptions(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBadRequestExceptions(ex);
 
         // THEN
         assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
         assertNotNull(response.getBody());
-        assertNull(response.getBody().getMessage());
+        assertNull(response.getBody().getDetail());
     }
 
     @Test
@@ -551,7 +624,7 @@ public class GlobalExceptionHandlerTest {
         IllegalStateException ex = new IllegalStateException("not a protocol error");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleProtocolException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleProtocolException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.NOT_FOUND, "Resource not found");
@@ -569,7 +642,7 @@ public class GlobalExceptionHandlerTest {
         UnknownStatusErrorResponse ex = new UnknownStatusErrorResponse();
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleProtocolException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleProtocolException(ex);
 
         // THEN the fallback status is 400 while the message keeps the upstream text
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Resource not found");
@@ -583,7 +656,7 @@ public class GlobalExceptionHandlerTest {
                 new UnknownStatusBackofficeException("The gateway answered 599");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleBackofficeException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBackofficeException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.INTERNAL_SERVER_ERROR, "The gateway answered 599");
@@ -597,7 +670,7 @@ public class GlobalExceptionHandlerTest {
                 new ResponseStatusException(HttpStatusCode.valueOf(599), "Unknown status");
 
         // WHEN
-        ResponseEntity<ErrorApi> response = exceptionHandler.handleResponseStatusException(ex);
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleResponseStatusException(ex);
 
         // THEN
         assertErrorApi(response, HttpStatus.INTERNAL_SERVER_ERROR, "Unknown status");
@@ -627,6 +700,43 @@ public class GlobalExceptionHandlerTest {
         @Override
         public HttpStatusCode getStatusCode() {
             return HttpStatusCode.valueOf(599);
+        }
+    }
+
+    /** Class-level constraint used to exercise ObjectError handling over HTTP. */
+    @Target(ElementType.TYPE)
+    @Retention(RetentionPolicy.RUNTIME)
+    @Constraint(validatedBy = ValidRangeValidator.class)
+    private @interface ValidRange {
+
+        String message() default "min must be less than or equal to max";
+
+        Class<?>[] groups() default {};
+
+        Class<? extends Payload>[] payload() default {};
+    }
+
+    /** Validator for {@link ValidRange}. */
+    public static final class ValidRangeValidator implements ConstraintValidator<ValidRange, RangeRequestDto> {
+
+        @Override
+        public boolean isValid(RangeRequestDto value, ConstraintValidatorContext context) {
+            return value == null || value.min() <= value.max();
+        }
+    }
+
+    /** DTO validated at the class level. */
+    @ValidRange
+    private record RangeRequestDto(int min, int max) {
+    }
+
+    /** Minimal controller used to trigger a real class-level Bean Validation failure over HTTP. */
+    @RestController
+    private static final class ClassValidationTestController {
+
+        @PostMapping("/test/ranges")
+        public ResponseEntity<Void> createRange(@Valid @RequestBody RangeRequestDto body) {
+            return ResponseEntity.ok().build();
         }
     }
 }

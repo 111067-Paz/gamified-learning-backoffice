@@ -17,6 +17,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,15 +61,174 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V33")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV33() {
+    @DisplayName("Every migration applies on an empty database, up to V56")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV56() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("33", migrateResult.targetSchemaVersion);
+        assertEquals("56", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V56 preserves removed alerts and frees their active unique slot")
+    void migrate_v56_addsDeletionTimestampAndLiveAlertIndex() throws SQLException {
+        // GIVEN
+        final String columnSql = "SELECT data_type, is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'reporting' AND table_name = 'alert' AND column_name = 'deleted_at'";
+        final String indexSql = "SELECT indexdef FROM pg_indexes WHERE schemaname = 'reporting' "
+                + "AND indexname = 'ux_alert_active_per_threshold'";
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet result = statement.executeQuery(columnSql)) {
+                assertTrue(result.next());
+                assertEquals("timestamp with time zone", result.getString("data_type"));
+                assertEquals("YES", result.getString("is_nullable"));
+            }
+            try (ResultSet result = statement.executeQuery(indexSql)) {
+                assertTrue(result.next());
+                assertTrue(result.getString("indexdef").contains("deleted_at IS NULL"));
+                assertTrue(result.getString("indexdef").contains("ACTIVE"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("V52 lets Market (T09) declare its catalog with either of its two producer names")
+    void migrate_v52_acceptsBothProducerNamesOfMarket() throws SQLException {
+        // GIVEN
+        String sql = "SELECT producer FROM administration.parameter_catalog_producer "
+                + "WHERE owner_microservice = 'T09_MARKET' ORDER BY producer";
+
+        // WHEN
+        List<String> producers = new ArrayList<>();
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            while (resultSet.next()) {
+                producers.add(resultSet.getString("producer"));
+            }
+        }
+
+        // THEN
+        assertEquals(List.of("market-service", "tema-09-market-service"), producers);
+    }
+
+    @Test
+    @DisplayName("V48 adds the optional JSONB filters column of the export jobs")
+    void migrate_v48_addsTheNullableJsonbFiltersOfTheExportJobs() throws SQLException {
+        // GIVEN
+        String columnSql = "SELECT data_type, is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'reporting' AND table_name = 'export_job' AND column_name = 'filters'";
+        String insertSql = "INSERT INTO reporting.export_job (id, requester_id, requester_role, export_type, format, "
+                + "status, expires_at, created_at, filters) VALUES (gen_random_uuid(), 'admin', 'ADMIN', "
+                + "'PARAMETERS_AUDIT', 'PDF', 'PENDING', now(), now(), '{\"resource\":\"PAR-13\"}'::jsonb) "
+                + "RETURNING filters ->> 'resource' AS resource";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(columnSql)) {
+                assertTrue(resultSet.next(), "V48 must add reporting.export_job.filters");
+                assertEquals("jsonb", resultSet.getString("data_type"));
+                assertEquals("YES", resultSet.getString("is_nullable"));
+            }
+            try (ResultSet resultSet = statement.executeQuery(insertSql)) {
+                assertTrue(resultSet.next());
+                assertEquals("PAR-13", resultSet.getString("resource"));
+            }
+            statement.executeUpdate("DELETE FROM reporting.export_job WHERE requester_id = 'admin'");
+        }
+    }
+
+    @Test
+    @DisplayName("V50 adds Accounting (T08) as consumer of PAR-16 and PAR-17 without a new version")
+    void migrate_v50_addsAccountingAsConsumerOfPar16AndPar17() throws SQLException {
+        // GIVEN
+        String sql = "SELECT p.param_key, p.consumers, p.version, p.value::text AS value, "
+                + "(SELECT count(*) FROM administration.global_parameter_history h "
+                + "WHERE h.param_key = p.param_key) AS history_rows "
+                + "FROM administration.global_parameter p "
+                + "WHERE p.param_key IN ('PAR-16', 'PAR-17') ORDER BY p.param_key";
+
+        // WHEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            // THEN
+            assertTrue(resultSet.next(), "PAR-16 must exist");
+            assertEquals("T01, T08", resultSet.getString("consumers"));
+            assertEquals("5", resultSet.getString("value"));
+            assertEquals(1, resultSet.getInt("version"), "V50 must not bump the version of PAR-16");
+            assertEquals(1, resultSet.getInt("history_rows"), "V50 must not add a history row to PAR-16");
+
+            assertTrue(resultSet.next(), "PAR-17 must exist");
+            assertEquals("T01, T08", resultSet.getString("consumers"));
+            assertEquals("90", resultSet.getString("value"));
+            assertEquals(1, resultSet.getInt("version"), "V50 must not bump the version of PAR-17");
+            assertEquals(1, resultSet.getInt("history_rows"), "V50 must not add a history row to PAR-17");
+        }
+    }
+
+    @Test
+    @DisplayName("V43 seeds PAR-27 as a CONFIRMED SYSTEM integer 0..10 for T01, version 1, with its v1 history row")
+    void migrate_v43_seedsPar27TrustedDevicesMax() throws SQLException {
+        // GIVEN
+        String parameterSql = "SELECT p.value::text AS value, p.version, p.status, p.value_type, p.consumers, "
+                + "p.parameter_type, "
+                + "(SELECT count(*) FROM administration.global_parameter_history h "
+                + "WHERE h.param_key = p.param_key AND h.version = 1) AS history_rows "
+                + "FROM administration.global_parameter p WHERE p.param_key = 'PAR-27'";
+        String definitionSql = "SELECT owner_microservice, parameter_type, value_type, status, "
+                + "validation_rules ->> 'min' AS min_val, validation_rules ->> 'max' AS max_val, "
+                + "default_value::text AS default_value "
+                + "FROM administration.parameter_definition WHERE param_key = 'PAR-27'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(parameterSql)) {
+                assertTrue(resultSet.next(), "V43 must seed PAR-27");
+                assertEquals("5", resultSet.getString("value"));
+                assertEquals(1, resultSet.getInt("version"));
+                assertEquals("CONFIRMED", resultSet.getString("status"));
+                assertEquals("INTEGER", resultSet.getString("value_type"));
+                assertEquals("T01", resultSet.getString("consumers"));
+                assertEquals("SYSTEM", resultSet.getString("parameter_type"));
+                assertEquals(1, resultSet.getInt("history_rows"), "PAR-27 needs exactly one v1 history row");
+            }
+            try (ResultSet resultSet = statement.executeQuery(definitionSql)) {
+                assertTrue(resultSet.next(), "V43 must define PAR-27");
+                assertEquals("T01_USERS", resultSet.getString("owner_microservice"));
+                assertEquals("SYSTEM", resultSet.getString("parameter_type"));
+                assertEquals("INTEGER", resultSet.getString("value_type"));
+                assertEquals("ACTIVE", resultSet.getString("status"));
+                assertEquals("0", resultSet.getString("min_val"));
+                assertEquals("10", resultSet.getString("max_val"));
+                assertEquals("5", resultSet.getString("default_value"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("V42 evolves SYS-06 institutional domains to JSON array")
+    void migrate_v42_evolvesSys06InstitutionalDomainsToJsonArray() throws SQLException {
+        // GIVEN
+        String sql = "SELECT value, value_type, version, updated_by "
+                + "FROM administration.system_setting WHERE setting_key = 'SYS-06'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            assertTrue(resultSet.next(), "V42 must configure SYS-06");
+            assertEquals("[\"institucion.edu\"]", resultSet.getString("value"));
+            assertEquals("JSON", resultSet.getString("value_type"));
+            assertEquals(1, resultSet.getInt("version"));
+        }
     }
 
     @Test
@@ -245,6 +405,132 @@ class FlywayMigrationsIntegrationTest {
             assertEquals("{\"average\": 5, \"dimension\": 10}", values.get("PAR-14"),
                     "PAR-14 must keep the seed numbers under the average key, without promedio");
             assertEquals("T10", getConsumers("PAR-08", connection));
+        }
+    }
+
+    @Test
+    @DisplayName("V34 seeds PAR-26 as a CONFIRMED array for T01, version 1, with its v1 history row")
+    void migrate_v34_seedsPar26InstitutionalEmailDomains() throws SQLException {
+        // GIVEN
+        String sql = "SELECT p.value::text AS value, p.version, p.status, p.value_type, p.consumers, "
+                + "(SELECT count(*) FROM administration.global_parameter_history h "
+                + "WHERE h.param_key = p.param_key AND h.version = 1) AS history_rows "
+                + "FROM administration.global_parameter p WHERE p.param_key = 'PAR-26'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            assertTrue(resultSet.next(), "V34 must seed PAR-26");
+            assertEquals("[\"frc.utn.edu.ar\"]", resultSet.getString("value"));
+            assertEquals(1, resultSet.getInt("version"));
+            assertEquals("CONFIRMED", resultSet.getString("status"));
+            assertEquals("ARRAY", resultSet.getString("value_type"));
+            assertEquals("T01", resultSet.getString("consumers"));
+            assertEquals(1, resultSet.getInt("history_rows"), "PAR-26 needs exactly one v1 history row");
+        }
+    }
+
+    @Test
+    @DisplayName("V35 creates parameter_definition table and classifies global parameters into COURSE and SYSTEM")
+    void migrate_v35_createsParameterDefinitionAndClassifiesParameters() throws SQLException {
+        // GIVEN
+        String countSql = "SELECT count(*) FROM administration.parameter_definition";
+        String courseClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-12'";
+        String systemClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-26'";
+        String integerBoundsSql = "SELECT param_key, validation_rules ->> 'min' AS min_val, validation_rules ->> 'max' AS max_val "
+                + "FROM administration.parameter_definition "
+                + "WHERE param_key IN ('PAR-06', 'PAR-08', 'PAR-13', 'PAR-16', 'PAR-17', 'PAR-18', 'PAR-24')";
+        String structuralRulesSql = "SELECT param_key, validation_rules ->> 'rule' AS rule_val "
+                + "FROM administration.parameter_definition "
+                + "WHERE param_key IN ('PAR-01', 'PAR-02', 'PAR-03', 'PAR-07', 'PAR-09', 'PAR-12', 'PAR-14', 'PAR-26')";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet rs = statement.executeQuery(countSql)) {
+                assertTrue(rs.next());
+                assertEquals(25, rs.getInt(1), "V35 backfills 24 parameter definitions and V43 adds PAR-27");
+            }
+            try (ResultSet rs = statement.executeQuery(courseClassificationSql)) {
+                assertTrue(rs.next());
+                assertEquals("COURSE", rs.getString(1), "PAR-12 must be classified as COURSE");
+            }
+            try (ResultSet rs = statement.executeQuery(systemClassificationSql)) {
+                assertTrue(rs.next());
+                assertEquals("SYSTEM", rs.getString(1), "PAR-26 must be classified as SYSTEM");
+            }
+            try (ResultSet rs = statement.executeQuery(integerBoundsSql)) {
+                int count = 0;
+                while (rs.next()) {
+                    count++;
+                    assertEquals("1", rs.getString("min_val"), "Min must be 1 for " + rs.getString("param_key"));
+                    assertEquals("2147483647", rs.getString("max_val"),
+                            "Max must be 2147483647 for " + rs.getString("param_key"));
+                }
+                assertEquals(7, count, "All 7 unconstrained integers must declare max 2147483647");
+            }
+            try (ResultSet rs = statement.executeQuery(structuralRulesSql)) {
+                Map<String, String> rules = new HashMap<>();
+                while (rs.next()) {
+                    rules.put(rs.getString("param_key"), rs.getString("rule_val"));
+                }
+                assertEquals("difficulty_xp", rules.get("PAR-01"));
+                assertEquals("difficulty_xp", rules.get("PAR-02"));
+                assertEquals("catalog_amount", rules.get("PAR-03"));
+                assertEquals("catalog_amount", rules.get("PAR-07"));
+                assertEquals("level_curve", rules.get("PAR-09"));
+                assertEquals("lives", rules.get("PAR-12"));
+                assertEquals("tolerance", rules.get("PAR-14"));
+                assertEquals("email_domains", rules.get("PAR-26"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("V39 allows one global Git integration and one flow per state hash")
+    void migrate_v39_enforcesSingleIntegrationAndUniqueStateHash() throws SQLException {
+        // GIVEN
+        String integration = "INSERT INTO administration.git_integration (scope, provider, organization, "
+                + "api_base_url, installation_id, enabled, status) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'GITHUB', 'org-a', 'https://api.github.com', 1, true, 'ACTIVE')";
+        String flow = "INSERT INTO administration.git_installation_flow (integration_scope, "
+                + "requested_organization, state_hash, expires_at) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-1', now())";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate(integration);
+            SQLException secondIntegration = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(integration));
+            assertEquals("23505", secondIntegration.getSQLState(), "scope must be unique");
+            statement.executeUpdate(flow);
+            SQLException secondFlow = assertThrows(SQLException.class, () -> statement.executeUpdate(flow));
+            assertEquals("23505", secondFlow.getSQLState(), "state_hash must be unique");
+            statement.executeUpdate("DELETE FROM administration.git_installation_flow");
+            statement.executeUpdate("DELETE FROM administration.git_integration");
+        }
+    }
+
+    @Test
+    @DisplayName("V40 enforces at most one pending flow per integration scope")
+    void migrate_v40_enforcesUniquePendingFlowPerScope() throws SQLException {
+        // GIVEN
+        String flow1 = "INSERT INTO administration.git_installation_flow (integration_scope, "
+                + "requested_organization, state_hash, expires_at) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-v40-1', now())";
+        String flow2 = "INSERT INTO administration.git_installation_flow (integration_scope, "
+                + "requested_organization, state_hash, expires_at) "
+                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-v40-2', now())";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate(flow1);
+            SQLException secondFlow = assertThrows(SQLException.class, () -> statement.executeUpdate(flow2));
+            assertEquals("23505", secondFlow.getSQLState(), "pending flow must be unique per scope");
+            statement.executeUpdate("DELETE FROM administration.git_installation_flow");
         }
     }
 

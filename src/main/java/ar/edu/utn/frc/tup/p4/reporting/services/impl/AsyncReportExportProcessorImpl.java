@@ -4,11 +4,14 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
-import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriter;
+import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +26,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,11 +40,14 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     /** DateTime formatter for file naming timestamps. */
     private static final DateTimeFormatter FILE_TS_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
+    /** Message stored on a failed job; the exception detail stays in the log. */
+    private static final String GENERIC_FAILURE = "Export failed";
+
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
 
-    /** Generator for RFC 4180 compliant CSV buffers. */
-    private final CsvStreamGenerator csvStreamGenerator;
+    /** Writer of each export format (CSV, PDF, XLSX). */
+    private final ExportFileWriters fileWriters;
 
     /** Helper formatter for report datasets into tabular rows. */
     private final ReportDatasetFormatter datasetFormatter;
@@ -58,6 +63,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     /** Destination topic of the EXPORT_READY notifications. */
     private final ExportNotificationProperties notificationProperties;
+
+    /** Reads back the filters an audit export stored. */
+    private final AuditExportFilterCodec filterCodec;
 
     /**
      * {@inheritDoc}
@@ -85,20 +93,23 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         }
 
         try {
-            // 2. Read the rows under the job's scope; build the CSV outside transactions
-            final String timestamp = OffsetDateTime.now(ZoneOffset.UTC).format(FILE_TS_FORMATTER);
+            // 2. Read rows under the job's scope; build the bytes outside transactions
+            final OffsetDateTime generatedAt = OffsetDateTime.now(ZoneOffset.UTC);
+            final String timestamp = generatedAt.format(FILE_TS_FORMATTER);
             final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
-            final List<List<String>> rows = readRows(job, timestamp);
+            final List<List<String>> rows = readRows(job, generatedAt);
 
-            final byte[] csvBytes = csvStreamGenerator.generateCsvBytes(headers, rows);
-            final String coursePrefix = job.getCourseId() != null ? job.getCourseId() + "_" : "";
-            final String typeName = job.getExportType().name().toLowerCase(Locale.ROOT);
-            final String fileName = "export_" + typeName + "_" + coursePrefix + timestamp + ".csv";
+            final ExportFileWriter writer = fileWriters.writerFor(job.getFormat());
+            final byte[] fileBytes = writer.write(ExportTable.of(headers, rows));
+            final String courseLabel = job.getCourseId() != null
+                    ? datasetFormatter.getCourseFileLabel(job.getCourseId()) : "";
+            final String fileName = ExportFileNames.fileName(job.getExportType(), writer.extension(),
+                    courseLabel, timestamp);
 
             // 3. Atomically persist completed status, binary content, and domain outbox event
             tx.executeWithoutResult(status -> {
                 final ExportJob completedJob = exportJobRepository.findById(jobId).orElse(job);
-                completedJob.setFileContent(csvBytes);
+                completedJob.setFileContent(fileBytes);
                 completedJob.setFileName(fileName);
                 completedJob.setStatus(ExportStatus.COMPLETED);
                 completedJob.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
@@ -112,7 +123,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 tx.executeWithoutResult(status -> {
                     final ExportJob failedJob = exportJobRepository.findById(jobId).orElse(job);
                     failedJob.setStatus(ExportStatus.FAILED);
-                    failedJob.setErrorMessage(ex.getMessage());
+                    failedJob.setErrorMessage(GENERIC_FAILURE);
                     failedJob.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
                     exportJobRepository.save(failedJob);
                 });
@@ -125,7 +136,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     // This thread has no request: the scope comes from the job, authorized
     // when it was requested. A read-only transaction gets the RLS role too, so
     // the V20 policies apply even when the application user is a superuser.
-    private List<List<String>> readRows(final ExportJob job, final String timestamp) {
+    private List<List<String>> readRows(final ExportJob job, final OffsetDateTime generatedAt) {
         final TransactionTemplate readTx = new TransactionTemplate(transactionManager);
         readTx.setReadOnly(true);
         final ReportScope scope = job.getCourseId() != null
@@ -133,7 +144,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 : ReportScope.all();
         return readTx.execute(status -> {
             tenantContext.apply(scope);
-            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), timestamp);
+            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
+                    filterCodec.toFilter(job.getFilters()));
         });
     }
 

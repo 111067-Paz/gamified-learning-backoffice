@@ -1,8 +1,11 @@
 package ar.edu.utn.frc.tup.p4.reporting.services;
 
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertStatus;
+import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -46,6 +49,16 @@ public interface AlertEvaluatorService {
     List<AlertResponseDto> getAlerts(AlertStatus status, String courseId);
 
     /**
+     * Retrieves paginated alerts filtered by status and course identifier.
+     *
+     * @param status optional status filter (ACTIVE, RESOLVED)
+     * @param courseId optional course filter
+     * @param pageable pagination parameters
+     * @return paginated response containing alerts
+     */
+    AlertPageDto<AlertResponseDto> getAlertsPage(AlertStatus status, String courseId, Pageable pageable);
+
+    /**
      * Manually resolves an active alert.
      *
      * @param alertId alert identifier
@@ -59,4 +72,12 @@ public interface AlertEvaluatorService {
      * @return list of processed alerts
      */
     List<AlertResponseDto> evaluateAll();
+
+    /**
+     * Dispatches pedagogical notices to affected students (S3-28).
+     * @param alertId alert identifier
+     * @param request optional request with student IDs and reason
+     * @return updated alert response
+     */
+    AlertResponseDto notifyAlert(UUID alertId, AlertNotificationRequestDto request);
 }

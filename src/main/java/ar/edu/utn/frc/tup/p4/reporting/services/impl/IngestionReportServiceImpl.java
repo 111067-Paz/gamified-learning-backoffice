@@ -4,13 +4,17 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestedEventDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionHealthStatus;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionScope;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.SourceIngestionStatsDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventCount;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EventCourseResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
@@ -18,10 +22,14 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Read side of the ingestion monitor (S7, HU08/HU10): per-team counters with
@@ -41,6 +49,15 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     /** Upper bound of the latest-events page. */
     static final int MAX_EVENTS_LIMIT = 200;
 
+    /** Error ratio above which a fresh team is DEGRADED: 5% to the DLT. */
+    static final BigDecimal DEGRADED_ERROR_RATIO = new BigDecimal("0.05");
+
+    /** Decimals of the error ratio. */
+    static final int ERROR_RATIO_SCALE = 4;
+
+    /** Window of the recent-events count. */
+    static final Duration RECENT_EVENTS_WINDOW = Duration.ofHours(1);
+
     /** Per-team running totals. */
     private final IngestionCounterRepository ingestionCounterRepository;
 
@@ -52,6 +69,9 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
 
     /** Entity to DTO mapping. */
     private final ModelMapper modelMapper;
+
+    /** Course of each event: it tells course events from platform ones. */
+    private final EventCourseResolver eventCourseResolver;
 
     // Deliberately not @Transactional: a missing PAR-23 makes findByKey throw
     // inside its own transaction, which marks any enclosing one rollback-only;
@@ -65,8 +85,12 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     public List<SourceIngestionStatsDto> findAllSourceStats() {
         int thresholdMinutes = freshnessThresholdMinutes();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        Map<String, Long> eventsLastHour = ingestedEventRepository
+                .countBySourceTeamReceivedSince(now.minus(RECENT_EVENTS_WINDOW)).stream()
+                .collect(Collectors.toMap(SourceEventCount::getSourceTeam, SourceEventCount::getEvents));
         return ingestionCounterRepository.findAllByOrderBySourceTeamAsc().stream()
-                .map(counter -> toStats(counter, thresholdMinutes, now))
+                .map(counter -> toStats(counter, thresholdMinutes, now,
+                        eventsLastHour.getOrDefault(counter.getSourceTeam(), 0L)))
                 .toList();
     }
 
@@ -88,8 +112,22 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
                 ? ingestedEventRepository.findAllByOrderByReceivedAtDesc(page)
                 : ingestedEventRepository.findBySourceTeamOrderByReceivedAtDesc(sourceTeam.trim(), page);
         return events.stream()
-                .map(event -> modelMapper.map(event, IngestedEventDto.class))
+                .map(this::toDto)
                 .toList();
+    }
+
+    /**
+     * Maps an event and tells if it is of a course or the platform (S3-19).
+     *
+     * @param event accepted event
+     * @return the event without its payload, with its course and scope
+     */
+    private IngestedEventDto toDto(IngestedEvent event) {
+        IngestedEventDto dto = modelMapper.map(event, IngestedEventDto.class);
+        String courseId = eventCourseResolver.courseIdOf(event.getPayload());
+        dto.setCourseId(courseId);
+        dto.setScope(courseId == null ? IngestionScope.PLATFORM : IngestionScope.COURSE);
+        return dto;
     }
 
     /**
@@ -118,18 +156,20 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     // A team that never published is stale, there is no fresh data from it.
     /**
      * Builds the stats of one team at a given instant.
-     *
      * @param counter the team's running totals
      * @param thresholdMinutes freshness threshold in minutes
      * @param now instant the report is computed at
+     * @param eventsLastHour events of the team accepted in the hour before now
      * @return the team's stats
      */
-    static SourceIngestionStatsDto toStats(IngestionCounter counter, int thresholdMinutes, OffsetDateTime now) {
+    static SourceIngestionStatsDto toStats(IngestionCounter counter, int thresholdMinutes, OffsetDateTime now,
+            long eventsLastHour) {
         OffsetDateTime lastEventAt = counter.getLastEventAt();
         Long minutesSinceLastEvent = lastEventAt == null
                 ? null
                 : Math.max(0L, Duration.between(lastEventAt, now).toMinutes());
         boolean stale = minutesSinceLastEvent == null || minutesSinceLastEvent > thresholdMinutes;
+        BigDecimal errorRatio = errorRatio(counter.getEventsProcessed(), counter.getDeadLettered());
         return SourceIngestionStatsDto.builder()
                 .sourceTeam(counter.getSourceTeam())
                 .lastEventAt(lastEventAt)
@@ -139,6 +179,46 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
                 .stale(stale)
                 .minutesSinceLastEvent(minutesSinceLastEvent)
                 .thresholdMinutes(thresholdMinutes)
+                .eventsLastHour(eventsLastHour)
+                .errorRatio(errorRatio)
+                .healthStatus(healthStatus(stale, errorRatio))
                 .build();
+    }
+
+    // Duplicates are redeliveries of events already counted, so they are
+    // neither successes nor errors. The ratio is cumulative, like the counters.
+    /**
+     * Share of the team's events that went to the DLT, rounded half up to 4 decimals.
+     *
+     * @param eventsProcessed events accepted for the first time
+     * @param deadLettered events forwarded to the Dead Letter Topic
+     * @return a ratio between 0 and 1, zero when the team has no events
+     */
+    static BigDecimal errorRatio(long eventsProcessed, long deadLettered) {
+        long total = eventsProcessed + deadLettered;
+        if (total <= 0) {
+            return BigDecimal.ZERO.setScale(ERROR_RATIO_SCALE);
+        }
+        return BigDecimal.valueOf(deadLettered)
+                .divide(BigDecimal.valueOf(total), ERROR_RATIO_SCALE, RoundingMode.HALF_UP);
+    }
+
+    // The rounded ratio is compared, so the light always agrees with the
+    // number the front shows: 0.0500 is HEALTHY and 0.0501 is DEGRADED.
+    /**
+     * Health light of a team: STALE wins, then DEGRADED above 5% of errors.
+     *
+     * @param stale whether the team is past the freshness threshold
+     * @param errorRatio the team's rounded error ratio
+     * @return the light to show
+     */
+    static IngestionHealthStatus healthStatus(boolean stale, BigDecimal errorRatio) {
+        if (stale) {
+            return IngestionHealthStatus.STALE;
+        }
+        if (errorRatio.compareTo(DEGRADED_ERROR_RATIO) > 0) {
+            return IngestionHealthStatus.DEGRADED;
+        }
+        return IngestionHealthStatus.HEALTHY;
     }
 }

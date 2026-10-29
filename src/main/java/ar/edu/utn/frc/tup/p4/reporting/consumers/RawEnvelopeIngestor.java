@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
+import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EnvelopeProjection;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -71,7 +73,22 @@ public class RawEnvelopeIngestor {
      * @param consumerName logical consumer name for the idempotency registry
      */
     public void ingest(ConsumerRecord<String, String> record, String sourceTeam, String consumerName) {
-        ingest(record, sourceTeam, consumerName, Set.of());
+        ingest(record, sourceTeam, consumerName, Set.of(), EnvelopeProjection.NONE);
+    }
+
+    // Same as the first method, also projecting the payload of the types the
+    // projection handles (T08 lives, V51). A payload it cannot use is
+    // dead-lettered like a malformed envelope, before its eventId is reserved;
+    // the usable ones and every other type are still stored raw as before.
+    /**
+     * @param record the Kafka record (value = envelope)
+     * @param sourceTeam team that publishes the topic, e.g. T08
+     * @param consumerName logical consumer name for the idempotency registry
+     * @param projection read model fed by some event types of the source
+     */
+    public void ingest(ConsumerRecord<String, String> record, String sourceTeam, String consumerName,
+            EnvelopeProjection projection) {
+        ingest(record, sourceTeam, consumerName, Set.of(), projection);
     }
 
     // Same as the method above, keeping only the given event types. A topic
@@ -86,6 +103,13 @@ public class RawEnvelopeIngestor {
      */
     public void ingest(ConsumerRecord<String, String> record, String sourceTeam, String consumerName,
             Set<String> acceptedEventTypes) {
+        ingest(record, sourceTeam, consumerName, acceptedEventTypes, EnvelopeProjection.NONE);
+    }
+
+    // Shared flow of the public methods: envelope, type filter, duplicates,
+    // projection and outcome, in that order.
+    private void ingest(ConsumerRecord<String, String> record, String sourceTeam, String consumerName,
+            Set<String> acceptedEventTypes, EnvelopeProjection projection) {
         EventEnvelope<JsonNode> envelope;
         try {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
@@ -103,6 +127,14 @@ public class RawEnvelopeIngestor {
             return;
         }
 
+        // A catalog declaration shares the topic of its domain but is not data
+        // the Backoffice stores here: it is the catalog consumer's, so it is
+        // neither counted nor reserved.
+        if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
+            log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), eventId);
+            return;
+        }
+
         // Counted so that a renamed or new type of the producer shows up in
         // Prometheus instead of being ignored without a trace.
         if (!acceptedEventTypes.isEmpty() && !acceptedEventTypes.contains(eventType)) {
@@ -112,10 +144,27 @@ public class RawEnvelopeIngestor {
             return;
         }
 
+        // Checked before the eventId is reserved, so a dead-lettered event can
+        // be sent again once fixed. It is not stored raw either: the DLT keeps
+        // the record, and ingested_event would block the fixed one by its id.
+        boolean projected = projection.handles(eventType);
+        if (projected && !projection.isUsable(envelope)) {
+            log.error("Dead-lettered {} eventType={} eventId={}: unusable payload",
+                    record.topic(), eventType, eventId);
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "unusable " + eventType + " payload");
+            ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            return;
+        }
+
         if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), consumerName)) {
             log.debug("Discarded duplicate {} eventId={}", record.topic(), eventId);
             ingestionRecorder.record(sourceTeam, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;
+        }
+
+        if (projected) {
+            projection.project(envelope);
         }
 
         log.info("Stored raw {} eventType={} eventId={} (schema not agreed yet)",

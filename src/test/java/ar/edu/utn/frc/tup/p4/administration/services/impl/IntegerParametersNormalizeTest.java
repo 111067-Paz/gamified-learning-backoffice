@@ -3,26 +3,22 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Checks that the integer parameters (PAR-12 lives, the coins and prices of PAR-03
- * and PAR-07, and the scalars of ScalarRules) are written as integers by normalize(),
+ * and PAR-07, and the INTEGER scalars) are written as integers by normalize(),
  * so the GET and the event serve the same integer type to every consumer (issue #172).
  */
 @Tag("unit")
@@ -41,15 +37,6 @@ class IntegerParametersNormalizeTest {
         value.put("initial_lives", initialLives);
         value.put("max_lives", maxLives);
         return value;
-    }
-
-    /**
-     * Keys of the shared INTEGER list, so every one is checked against its rule.
-     *
-     * @return the keys of ParameterValueRules.INTEGER_KEYS
-     */
-    static Stream<String> integerKeys() {
-        return ParameterValueRules.INTEGER_KEYS.stream().sorted();
     }
 
     @Test
@@ -113,7 +100,7 @@ class IntegerParametersNormalizeTest {
         Object normalized = ParameterValueRules.normalize("PAR-12", lives(3.0, 3.0));
 
         // WHEN
-        Executable validation = () -> ParameterValueRules.validate("PAR-12", normalized);
+        Executable validation = () -> ParameterRulesByKey.validate("PAR-12", normalized);
 
         // THEN
         assertDoesNotThrow(validation);
@@ -129,7 +116,7 @@ class IntegerParametersNormalizeTest {
         Object sent = 12.0;
 
         // WHEN
-        Object result = ParameterValueRules.normalize(key, sent);
+        Object result = ParameterValueRules.normalize(key, "INTEGER", sent);
 
         // THEN
         assertEquals(12L, result);
@@ -142,7 +129,7 @@ class IntegerParametersNormalizeTest {
         Object sent = 300;
 
         // WHEN
-        Object result = ParameterValueRules.normalize("PAR-06", sent);
+        Object result = ParameterValueRules.normalize("PAR-06", "INTEGER", sent);
 
         // THEN
         assertEquals(300, result);
@@ -155,7 +142,7 @@ class IntegerParametersNormalizeTest {
         Object sent = 300.5;
 
         // WHEN
-        Object result = ParameterValueRules.normalize("PAR-06", sent);
+        Object result = ParameterValueRules.normalize("PAR-06", "INTEGER", sent);
 
         // THEN
         assertEquals(300.5, result);
@@ -215,7 +202,7 @@ class IntegerParametersNormalizeTest {
         BigDecimal sent = new BigDecimal("2.0000000000000000001");
 
         // WHEN
-        Object result = ParameterValueRules.normalize("PAR-06", sent);
+        Object result = ParameterValueRules.normalize("PAR-06", "INTEGER", sent);
 
         // THEN
         assertSame(sent, result);
@@ -228,20 +215,9 @@ class IntegerParametersNormalizeTest {
         BigDecimal sent = new BigDecimal("9223372036854775808");
 
         // WHEN
-        Object result = ParameterValueRules.normalize("PAR-06", sent);
+        Object result = ParameterValueRules.normalize("PAR-06", "INTEGER", sent);
 
         // THEN
         assertSame(sent, result);
-    }
-
-    @ParameterizedTest(name = "{0} has a ScalarRules rule that rejects text")
-    @MethodSource("integerKeys")
-    @DisplayName("Every key of INTEGER_KEYS reaches a ScalarRules rule, so none is left without validation")
-    void validate_everyIntegerKey_hasAScalarRule(String key) {
-        // GIVEN
-        Object text = "3";
-
-        // WHEN / THEN: an IllegalStateException here means the key is missing from ScalarRules
-        assertThrows(InvalidParameterValueException.class, () -> ParameterValueRules.validate(key, text));
     }
 }
