@@ -88,7 +88,7 @@ public class IngestionFailure {
     @Column(name = "producer", updatable = false, length = NAME_LENGTH)
     private String producer;
 
-    /** Organization resolved for the record; null when it could not be resolved (platform only). */
+    /** Organization resolved for the record; null when unresolved. */
     @Column(name = "organization_id", updatable = false)
     private UUID organizationId;
 
@@ -106,7 +106,7 @@ public class IngestionFailure {
     @Column(name = "reason_code", nullable = false, updatable = false, length = REASON_LENGTH)
     private IngestionFailureReason reasonCode;
 
-    /** Safe diagnostic (class, field path, position, SQLState), cut to {@value #DETAIL_LENGTH} characters. */
+    /** Safe diagnostic (class, field path, position, SQLState). */
     @Column(name = "detail", updatable = false, length = DETAIL_LENGTH)
     private String detail;
 

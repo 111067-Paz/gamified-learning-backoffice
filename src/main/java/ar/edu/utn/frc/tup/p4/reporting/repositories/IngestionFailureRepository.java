@@ -20,6 +20,7 @@ import java.util.UUID;
  * Records the reporting consumers could not ingest (ingestion monitor, V155).
  */
 @Repository
+@SuppressWarnings("PMD.CommentSize")
 public interface IngestionFailureRepository
         extends JpaRepository<IngestionFailure, UUID>, JpaSpecificationExecutor<IngestionFailure> {
 
@@ -62,10 +63,9 @@ public interface IngestionFailureRepository
             @Param("recoveredAt") OffsetDateTime recoveredAt,
             @Param("recovered") IngestionFailureStatus recovered);
 
+    // The trace an organization account sees in the event detail.
     /**
-     * Failures of an event in its organization, newest first: the trace an
-     * organization account sees in the event detail.
-     *
+     * Failures of an event in its organization, newest first.
      * @param sourceTeam team that published the event
      * @param eventId eventId of the event
      * @param organizationId organization of the event
@@ -74,10 +74,10 @@ public interface IngestionFailureRepository
     List<IngestionFailure> findBySourceTeamAndEventIdAndOrganizationIdOrderByFailedAtDesc(String sourceTeam,
             String eventId, UUID organizationId);
 
+    // The trace the platform sees in the event detail: also the failures
+    // without organization.
     /**
-     * Failures of an event in its organization and those without organization,
-     * newest first: the trace the platform sees in the event detail.
-     *
+     * Failures of an event in its organization or without one, newest first.
      * @param sourceTeam team that published the event
      * @param eventId eventId of the event
      * @param organizationId organization of the event

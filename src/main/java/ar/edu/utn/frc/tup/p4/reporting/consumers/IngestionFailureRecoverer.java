@@ -68,7 +68,6 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
 
     /**
      * Creates the recoverer.
-     *
      * @param sourceCatalog which source a topic belongs to
      * @param recorder writes the failure row
      * @param mapper reads the envelope fields of the failed record

@@ -16,7 +16,7 @@ public enum IngestionFailureReason {
     /** The envelope names no producer, so it cannot be attributed. */
     MISSING_PRODUCER(IngestionFailureStage.ENVELOPE),
 
-    /** The organization of the envelope, its header or its course does not match its trusted context. */
+    /** The organization or course does not match the trusted context. */
     ORGANIZATION_MISMATCH(IngestionFailureStage.ENVELOPE),
 
     /** The payload does not have the shape its event type requires. */

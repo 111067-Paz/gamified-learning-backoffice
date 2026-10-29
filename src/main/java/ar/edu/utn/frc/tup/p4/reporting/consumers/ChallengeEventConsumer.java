@@ -124,42 +124,16 @@ public class ChallengeEventConsumer {
             return;
         }
 
-        try {
-            envelope = envelope.withOrganizationId(organizationResolver.resolve(envelope, record));
-        } catch (IllegalArgumentException exception) {
-            log.error("Invalid organization context on {} partition={} offset={}",
-                    record.topic(), record.partition(), record.offset());
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "event organization does not match its trusted context");
-            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
-                    IngestionFailureReason.ORGANIZATION_MISMATCH, "event organization does not match its trusted context"));
+        envelope = withTrustedOrganizationOrDeadLetter(record, envelope);
+        if (envelope == null) {
             return;
         }
 
-        if (!courseOrganizationGuard.matchesKnownCourse(envelope.payload(), envelope.organizationId())) {
-            log.error("Challenge event organization conflicts with its stored course ownership on {} partition={} offset={}",
-                    record.topic(), record.partition(), record.offset());
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "event course does not match the stored organization");
-            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
-                    IngestionFailureReason.ORGANIZATION_MISMATCH, "event course does not match the stored organization"));
+        if (!hasIdentifiersOrDeadLetter(record, envelope)) {
             return;
         }
-
-        String eventId = envelope.eventId() == null ? null : envelope.eventId().toString();
+        String eventId = envelope.eventId().toString();
         String eventType = envelope.eventType();
-        if (eventId == null || eventType == null) {
-            log.error("Envelope without eventId/eventType on {} partition={} offset={}",
-                    record.topic(), record.partition(), record.offset());
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "envelope without eventId/eventType");
-            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
-                    IngestionFailureReason.MISSING_IDENTIFIERS, null));
-            return;
-        }
 
         // A catalog declaration of T03 shares this topic but is not a challenge
         // result: it is the catalog consumer's, so it is skipped before
@@ -230,6 +204,52 @@ public class ChallengeEventConsumer {
             return false;
         }
         return true;
+    }
+
+    // Null when the record was dead-lettered: the caller stops there. The
+    // failure keeps no organization, since the one of the record is disputed.
+    private EventEnvelope<JsonNode> withTrustedOrganizationOrDeadLetter(ConsumerRecord<String, String> record,
+            EventEnvelope<JsonNode> envelope) {
+        EventEnvelope<JsonNode> resolved;
+        try {
+            resolved = envelope.withOrganizationId(organizationResolver.resolve(envelope, record));
+        } catch (IllegalArgumentException exception) {
+            log.error("Invalid organization context on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterOrganizationMismatch(record, envelope, "event organization does not match its trusted context");
+            return null;
+        }
+        if (!courseOrganizationGuard.matchesKnownCourse(resolved.payload(), resolved.organizationId())) {
+            log.error("Challenge event organization conflicts with its stored course ownership on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterOrganizationMismatch(record, resolved, "event course does not match the stored organization");
+            return null;
+        }
+        return resolved;
+    }
+
+    // False when the record was dead-lettered: the caller stops there.
+    private boolean hasIdentifiersOrDeadLetter(ConsumerRecord<String, String> record,
+            EventEnvelope<JsonNode> envelope) {
+        if (envelope.eventId() != null && envelope.eventType() != null) {
+            return true;
+        }
+        log.error("Envelope without eventId/eventType on {} partition={} offset={}",
+                record.topic(), record.partition(), record.offset());
+        deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                "envelope without eventId/eventType");
+        ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
+                IngestionFailureReason.MISSING_IDENTIFIERS, null));
+        return false;
+    }
+
+    private void deadLetterOrganizationMismatch(ConsumerRecord<String, String> record,
+            EventEnvelope<JsonNode> envelope, String reason) {
+        deadLetterPublisher.publish(record.topic(), record.key(), record.value(), reason);
+        ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
+                IngestionFailureReason.ORGANIZATION_MISMATCH, reason));
     }
 
     /**

@@ -34,12 +34,13 @@ public interface IngestedEventRepository
     @Override
     Page<IngestedEvent> findAll(Specification<IngestedEvent> spec, Pageable pageable);
 
+    // The event detail of an organization account: empty as well when the
+    // event belongs to another organization.
     /**
-     * One event of an organization: the event detail of an organization account.
-     *
+     * One event of an organization.
      * @param id row of the event
      * @param organizationId organization of the caller
-     * @return the event, empty when it does not exist or belongs to another organization
+     * @return the event, empty when none matches
      */
     Optional<IngestedEvent> findByIdAndOrganizationId(UUID id, UUID organizationId);
 
