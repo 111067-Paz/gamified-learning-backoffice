@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -98,7 +99,12 @@ public class CourseParameterController {
      */
     @Operation(summary = "Validate a course override value",
             description = "Does not persist nor emit events. Invalid values answer 200 with valid=false. "
-                    + "Panel users (ADMIN, PROFESSOR) and services with backoffice.parameters.read.")
+                    + "Panel users (ADMIN, PROFESSOR) and services with backoffice.parameters.read. "
+                    + "A service must send organization_id: without it the answer is 404.",
+            parameters = @Parameter(in = ParameterIn.QUERY, name = "organization_id",
+                    description = "Organization of the override. Required for service credentials; "
+                            + "ignored for persons, whose organization comes from the Gateway",
+                    schema = @Schema(type = "string", format = "uuid")))
     @ApiResponses(value = {
             @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "Validation outcome"),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST, description = OpenApiResponses.BAD_REQUEST_DESC,

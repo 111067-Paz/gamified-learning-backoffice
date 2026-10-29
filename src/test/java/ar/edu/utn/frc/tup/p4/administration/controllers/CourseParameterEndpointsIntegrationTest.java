@@ -237,6 +237,57 @@ class CourseParameterEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.global_version").value(version));
     }
 
+    @Test
+    @DisplayName("validate by a service asserting its organization in the query, without the header, answers 200")
+    void validate_serviceWithOrganizationQuery_returns200() throws Exception {
+        // GIVEN the Gateway strips X-Organization-Id for service tokens: only the query carries it
+        int version = globalVersions().get("PAR-13");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+                .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM, TestOrganizations.ORGANIZATION_ID.toString())
+                .content("{\"value\": 5}"));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.global_version").value(version));
+    }
+
+    @Test
+    @DisplayName("validate by a service without header nor organization query answers 404")
+    void validate_serviceWithoutOrganization_returns404() throws Exception {
+        // GIVEN a service credential that asserts no organization
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+                .content("{\"value\": 5}"));
+
+        // THEN there is no fallback to a default organization
+        result.andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    @DisplayName("validate by a person with only the organization query, without the header, answers 404")
+    void validate_personWithOnlyOrganizationQuery_returns404() throws Exception {
+        // GIVEN a person: the query is ignored for persons, only the Gateway header counts
+        MockHttpServletRequestBuilder builder = post(BASE_URL + "/PAR-13/validate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", UUID.nameUUIDFromBytes("usr-admin".getBytes(StandardCharsets.UTF_8)).toString())
+                .header("X-User-Roles", "ADMIN")
+                .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM, TestOrganizations.ORGANIZATION_ID.toString())
+                .content("{\"value\": 5}");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(builder);
+
+        // THEN
+        result.andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
     @ParameterizedTest(name = "validate {0} with {1} answers code {2}")
     @CsvSource(delimiter = '|', textBlock = """
             PAR-04 | {"value": 150}                                      | OUT_OF_RANGE
