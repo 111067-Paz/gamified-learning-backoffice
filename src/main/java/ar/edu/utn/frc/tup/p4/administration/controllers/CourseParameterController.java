@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -44,12 +45,16 @@ public class CourseParameterController {
     /** Path key description. */
     private static final String KEY_DESCRIPTION = "Parameter identifier in registry (PAR-XX)";
 
+    /** SpEL expression authorizing parameter reads for persons or services. */
+    private static final String PARAMETER_READ_AUTH = "@parameterReadAuthorization.allowed()";
+
     /** Course parameter use cases. */
     private final CourseParameterService courseParameterService;
 
     /**
-     * Lists the course parameters with their current global value.
+     * Lists course parameters filtered by lifecycle status.
      *
+     * @param status lifecycle status filter (ACTIVE, DEPRECATED, or ALL)
      * @return COURSE parameters only
      */
     @Operation(summary = "Course parameter defaults",
@@ -63,9 +68,14 @@ public class CourseParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/course-defaults")
-    @PreAuthorize("@parameterReadAuthorization.allowed()")
-    public List<CourseParameterDefaultDto> getCourseDefaults() {
-        return courseParameterService.getCourseDefaults();
+    @PreAuthorize(PARAMETER_READ_AUTH)
+    public List<CourseParameterDefaultDto> getCourseDefaults(
+            @Parameter(description = "Filter by status: ACTIVE, DEPRECATED, or ALL", example = "ACTIVE")
+            @RequestParam(name = "status", required = false) String status) {
+        if (status == null || status.isBlank()) {
+            return courseParameterService.getCourseDefaults();
+        }
+        return courseParameterService.getCourseDefaults(status);
     }
 
     /**
@@ -86,7 +96,7 @@ public class CourseParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @GetMapping("/course-defaults/{key}")
-    @PreAuthorize("@parameterReadAuthorization.allowed()")
+    @PreAuthorize(PARAMETER_READ_AUTH)
     public CourseParameterDefaultDto getCourseDefault(
             @Parameter(description = KEY_DESCRIPTION, example = "PAR-12")
             @PathVariable("key") String key) {
@@ -120,7 +130,7 @@ public class CourseParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
     @PostMapping("/{key}/validate")
-    @PreAuthorize("@parameterReadAuthorization.allowed()")
+    @PreAuthorize(PARAMETER_READ_AUTH)
     public ValidationResult validate(
             @Parameter(description = KEY_DESCRIPTION, example = "PAR-12")
             @PathVariable("key") String key,

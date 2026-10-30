@@ -21,6 +21,14 @@ public interface ParameterDefinitionRepository extends JpaRepository<ParameterDe
     List<ParameterDefinition> findByParameterType(String parameterType);
 
     /**
+     * Finds definitions by classification, ordered by key.
+     *
+     * @param parameterType classification to filter by
+     * @return list of matching parameter definitions ordered by key
+     */
+    List<ParameterDefinition> findByParameterTypeOrderByParamKeyAsc(String parameterType);
+
+    /**
      * Finds definitions by classification and status, ordered by key.
      *
      * @param parameterType classification to filter by
