@@ -41,6 +41,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -67,6 +68,9 @@ class AlertThresholdServiceImplTest {
     private AlertThresholdRepository alertThresholdRepository;
 
     @Mock
+    private AlertBreachTracker breachTracker;
+
+    @Mock
     private AlertRepository alertRepository;
 
     @Mock
@@ -88,6 +92,7 @@ class AlertThresholdServiceImplTest {
                 Optional.of(courseOrganization(invocation.getArgument(0))));
         modelMapper = new ModelMapper();
         alertThresholdService = new AlertThresholdServiceImpl(
+                breachTracker,
                 alertThresholdRepository,
                 alertRepository,
                 courseOrganizationRepository,
@@ -316,6 +321,8 @@ class AlertThresholdServiceImplTest {
                 BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
                 OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
 
+        existing.setDurationMinutes(15);
+
         final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
                 .indicator(AlertIndicator.FAILURE_RATE)
                 .courseId(COURSE_ID)
@@ -334,6 +341,8 @@ class AlertThresholdServiceImplTest {
         assertNotNull(response);
         assertEquals(BigDecimal.valueOf(15), existing.getMinValue());
         assertEquals(BigDecimal.valueOf(35), existing.getMaxValue());
+        assertNull(existing.getDurationMinutes());
+        verify(breachTracker).reset(id);
         verify(reportScopeResolver).resolve(null);
         verify(alertThresholdRepository).save(existing);
     }

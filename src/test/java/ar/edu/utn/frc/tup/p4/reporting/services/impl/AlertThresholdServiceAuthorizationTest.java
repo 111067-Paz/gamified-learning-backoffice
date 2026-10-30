@@ -74,6 +74,9 @@ class AlertThresholdServiceAuthorizationTest {
     private AlertThresholdRepository alertThresholdRepository;
 
     @Mock
+    private AlertBreachTracker breachTracker;
+
+    @Mock
     private AlertRepository alertRepository;
 
     @Mock
@@ -99,7 +102,7 @@ class AlertThresholdServiceAuthorizationTest {
         authzProperties.getHeaders().setUserId("X-User-Id");
         authzProperties.getHeaders().setOrganizationId(OrganizationContext.ORGANIZATION_HEADER);
         authzProperties.getHeaders().setRoles("X-User-Roles");
-        service = new AlertThresholdServiceImpl(alertThresholdRepository, alertRepository,
+        service = new AlertThresholdServiceImpl(breachTracker, alertThresholdRepository, alertRepository,
                 courseOrganizationRepository,
                 new ReportScopeResolverImpl(teacherMembershipPort, tenantContext, courseOrganizationRepository,
                         permissionEvaluator, authzProperties),

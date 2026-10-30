@@ -264,6 +264,17 @@ The command is isolated in `AlertDeletionController` / `AlertDeletionService`.
 
 **`AlertThresholdRequestDto`**: `indicator`, `course_id` (null = global), `min_value`, `max_value`,
 `enabled`, `duration_minutes`.
+
+**Duración sostenida (H-10 / #13202):** `duration_minutes` es opcional; null activa
+la alerta en la primera evaluación fuera del rango. Si se configura, debe ser al menos
+15 y múltiplo de 15: la primera infracción observada inicia una ventana persistente y
+la alerta se crea cuando una evaluación posterior sigue fuera del rango y ya transcurrió
+esa duración. No cambia la frecuencia del scheduler ni constituye un monitoreo continuo
+entre evaluaciones. Volver al rango, editar, deshabilitar o eliminar el umbral reinicia
+la ventana. PUT con `duration_minutes: null` elimina una duración anterior. La ventana
+persiste ante reinicios, se mantiene separada para cada curso de un umbral global y
+pertenece a la organización del umbral (V158).
+
 **`AlertIndicator`**: `FAILURE_RATE`, `INACTIVITY_DAYS`, `HIGH_RISK_STUDENTS_RATE`, `DROPOUT_RATE`,
 `CSAT_SATISFACTION`, `CSAT_DETRACTORS`.
 **`ManualAlertRequestDto`**: `course_id`, `title` (≤ 120), `message` (≤ 450), `recipients`

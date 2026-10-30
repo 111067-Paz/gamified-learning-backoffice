@@ -108,6 +108,15 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 
 ## Migraciones relevantes
 
+`reporting.alert_breach` (V158, H-10 / Taiga #13202) conserva la primera observación
+fuera del rango por `threshold_id` y `course_id`. `breach_since` y
+`threshold_updated_at` son instantes UTC. La restricción única incluye el curso nulo
+(plataforma) y la FK elimina ventanas de umbrales eliminados físicamente. Cada ventana
+lleva el `organization_id` de su umbral, sin default ni backfill, y la tabla usa RLS
+forzada con la misma política de organización y curso/`ALL` que las alertas. No contiene respuestas
+individuales ni identifica alumnos. Un cambio de configuración o una recuperación del
+indicador elimina la ventana; no se recalcula tiempo histórico.
+
 | Versión | Aporte |
 |---|---|
 | V1–V8 | Outbox, parámetros, historial, idempotencia y metadatos del registro |
@@ -118,6 +127,7 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | V35–V38 | Definiciones dinámicas, SYS-01..05, alertas con duración y `notice_dispatch` |
 | V39–V42 | Integración Git global, flujo de instalación, SYS-06 |
 | V43–V48 | PAR-27, SYS-07, formatos/tipos de exportación, alertas manuales, capacidades de catálogo y filtros de exportación |
+| V158 | Ventanas persistentes de infracción para la duración sostenida de alertas, por organización (H-10) |
 
 ## Reglas de datos que no se negocian
 

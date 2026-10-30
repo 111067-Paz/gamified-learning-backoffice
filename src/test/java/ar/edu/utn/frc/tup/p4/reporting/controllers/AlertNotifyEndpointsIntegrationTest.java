@@ -58,6 +58,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -183,6 +184,13 @@ class AlertNotifyEndpointsIntegrationTest {
         mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
                 .andExpect(status().isOk());
 
+        // The first breach starts the window; a later evaluation must wait for its duration.
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert", Integer.class));
+        jdbcTemplate.update("UPDATE reporting.alert_breach SET breach_since = now() - interval '45 minutes' "
+                + "WHERE threshold_id = ?::uuid", thresholdId);
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+
         // WHEN
         final ResultActions result = mockMvc.perform(asUser(get("/api/backoffice/reports/alerts"), "ADMIN", ADMIN_ID)
                 .param("courseId", COURSE)
@@ -194,6 +202,53 @@ class AlertNotifyEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[0].threshold_id").value(thresholdId))
                 .andExpect(jsonPath("$[0].duration_minutes").value(45))
                 .andExpect(jsonPath("$[0].notified_at").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("H-10: recovery clears the persisted window before another breach")
+    void evaluate_recoveryThenNewBreach_restartsPersistedWindow() throws Exception {
+        // GIVEN
+        mockMvc.perform(asUser(post(THRESHOLDS_URL), "ADMIN", ADMIN_ID).content(thresholdBody(15)))
+                .andExpect(status().isCreated());
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        jdbcTemplate.update("UPDATE reporting.alert_breach SET breach_since = now() - interval '30 minutes'");
+        jdbcTemplate.update("UPDATE reporting.student_activity_summary SET challenges_failed = 0, "
+                + "challenges_passed = 4 WHERE course_id = ?", COURSE);
+        // WHEN
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        // THEN
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        jdbcTemplate.update("UPDATE reporting.student_activity_summary SET challenges_failed = 3, "
+                + "challenges_passed = 1 WHERE course_id = ?", COURSE);
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert", Integer.class));
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+    }
+
+    @Test
+    @DisplayName("H-10: changing a global duration clears every course window")
+    void updateThreshold_changedDuration_clearsAllCourseWindows() throws Exception {
+        // GIVEN
+        final String globalBody = thresholdBody(15)
+                .replace("\"course_id\": \"" + COURSE + "\"", "\"course_id\": null");
+        final MvcResult created = mockMvc.perform(asUser(post(THRESHOLDS_URL), "ADMIN", ADMIN_ID)
+                        .content(globalBody))
+                .andExpect(status().isCreated()).andReturn();
+        final String thresholdId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        // WHEN
+        mockMvc.perform(asUser(put(THRESHOLDS_URL + "/" + thresholdId), "ADMIN", ADMIN_ID)
+                        .content(globalBody.replace("\"duration_minutes\": 15", "\"duration_minutes\": 30")))
+                .andExpect(status().isOk());
+        // THEN
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert", Integer.class));
     }
 
     @ParameterizedTest(name = "duration_minutes = {0} is rejected with 400")

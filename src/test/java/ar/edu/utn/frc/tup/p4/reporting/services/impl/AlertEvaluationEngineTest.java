@@ -40,13 +40,66 @@ import static org.mockito.Mockito.when;
 class AlertEvaluationEngineTest {
 
     @Mock
+    private AlertBreachTracker breachTracker;
+
+    @Mock
     private AlertRepository alertRepository;
 
     private AlertEvaluationEngine engine;
 
     @BeforeEach
     void setUp() {
-        engine = new AlertEvaluationEngine(alertRepository);
+        engine = new AlertEvaluationEngine(alertRepository, breachTracker);
+    }
+
+    @Test
+    void evaluate_durationNotElapsed_createsNoAlert() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setMinValue(BigDecimal.TEN);
+        threshold.setDurationMinutes(15);
+        when(breachTracker.ready(threshold, "C-1")).thenReturn(false);
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.ONE);
+        // THEN
+        assertTrue(result.isEmpty());
+        verify(alertRepository, never()).save(any(Alert.class));
+    }
+
+    @Test
+    void evaluate_durationElapsed_createsAlert() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setIndicator(AlertIndicator.FAILURE_RATE);
+        threshold.setMinValue(BigDecimal.TEN);
+        threshold.setDurationMinutes(15);
+        when(breachTracker.ready(threshold, "C-1")).thenReturn(true);
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                threshold.getId(), "C-1", AlertStatus.ACTIVE)).thenReturn(Optional.empty());
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.ONE);
+        // THEN
+        assertTrue(result.isPresent());
+        assertEquals(15, result.orElseThrow().getDurationMinutes());
+    }
+
+    @Test
+    void evaluate_recoveredDuringWindow_clearsTimer() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setMinValue(BigDecimal.TEN);
+        threshold.setDurationMinutes(15);
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                threshold.getId(), "C-1", AlertStatus.ACTIVE)).thenReturn(Optional.empty());
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.TEN);
+        // THEN
+        assertTrue(result.isEmpty());
+        verify(breachTracker).clear(threshold.getId(), "C-1");
     }
 
     @Test
@@ -81,6 +134,7 @@ class AlertEvaluationEngineTest {
         final AlertThreshold threshold = new AlertThreshold();
         threshold.setId(UUID.randomUUID());
         threshold.setIndicator(AlertIndicator.DROPOUT_RATE);
+        threshold.setDurationMinutes(15);
         threshold.setMinValue(BigDecimal.ZERO);
         threshold.setMaxValue(BigDecimal.valueOf(15));
 
