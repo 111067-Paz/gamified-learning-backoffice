@@ -62,7 +62,7 @@ CREATE TABLE administration.git_installation_flow (
     CONSTRAINT ck_git_installation_flow_active_verification_id
         CHECK (verification_installation_id IS NULL OR verification_installation_id > 0),
     CONSTRAINT ck_git_installation_flow_active_return_path CHECK (
-        return_path IS NULL OR return_path ~ '^/o/[a-z0-9][a-z0-9-]{0,62}/admin/git-integration$')
+        return_path IS NULL OR return_path ~ '^/o/[a-z0-9][a-z0-9-]{0,62}/admin/settings$')
 );
 
 COMMENT ON TABLE administration.git_installation_flow

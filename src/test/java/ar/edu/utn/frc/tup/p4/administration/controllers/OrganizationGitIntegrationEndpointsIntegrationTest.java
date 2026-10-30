@@ -82,10 +82,10 @@ class OrganizationGitIntegrationEndpointsIntegrationTest {
     private static final String OLD_SCOPE = "backoffice.git.global-repository.read";
 
     /** Route persisted by organization A. */
-    private static final String RETURN_PATH = "/o/tup/admin/git-integration";
+    private static final String RETURN_PATH = "/o/tup/admin/settings";
 
     /** Route persisted by organization B. */
-    private static final String OTHER_RETURN_PATH = "/o/other/admin/git-integration";
+    private static final String OTHER_RETURN_PATH = "/o/other/admin/settings";
 
     /** First organization of the isolation proof. */
     private static final UUID ORGANIZATION_A = TestOrganizations.ORGANIZATION_ID;
@@ -295,7 +295,7 @@ class OrganizationGitIntegrationEndpointsIntegrationTest {
     void startInstallation_invalidReturnPath_returnsBadRequest() throws Exception {
         // WHEN / THEN
         mockMvc.perform(asAdmin(post(BASE_URL + "/installations"), ORGANIZATION_A)
-                        .content("{\"return_path\":\"https://evil.example/o/tup/admin/git-integration\"}"))
+                        .content("{\"return_path\":\"https://evil.example/o/tup/admin/settings\"}"))
                 .andExpect(status().isBadRequest());
         assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM administration.git_installation_flow", Integer.class).intValue());

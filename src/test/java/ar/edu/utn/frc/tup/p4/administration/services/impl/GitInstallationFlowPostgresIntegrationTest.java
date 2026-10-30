@@ -83,7 +83,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     private static final UUID ORGANIZATION_B = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
     /** Valid relative frontend route. */
-    private static final String RETURN_PATH = "/o/tup/admin/git-integration";
+    private static final String RETURN_PATH = "/o/tup/admin/settings";
 
     @Container
     private static final PostgreSQLContainer POSTGRES =
@@ -345,7 +345,7 @@ class GitInstallationFlowPostgresIntegrationTest {
     void completeInstallation_persistenceFailure_rollsBackConsume() {
         // GIVEN
         when(verifier.verify(INSTALLATION_ID)).thenReturn(verified(INSTALLATION_ID));
-        doThrow(new DataIntegrityViolationException("boom")).when(integrationRepositorySpy).save(any());
+        doThrow(new DataIntegrityViolationException("boom")).when(integrationRepositorySpy).saveAndFlush(any());
         String state = flowService.start(ORGANIZATION_A, ADMIN, RETURN_PATH).state();
 
         // WHEN / THEN

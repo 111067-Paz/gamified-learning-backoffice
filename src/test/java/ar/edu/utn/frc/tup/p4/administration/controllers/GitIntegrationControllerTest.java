@@ -65,7 +65,7 @@ class GitIntegrationControllerTest {
     private static final UUID ORGANIZATION_B = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
     /** Valid persisted frontend route. */
-    private static final String RETURN_PATH = "/o/tup/admin/git-integration";
+    private static final String RETURN_PATH = "/o/tup/admin/settings";
 
     /** Mocked use case port. */
     @Mock

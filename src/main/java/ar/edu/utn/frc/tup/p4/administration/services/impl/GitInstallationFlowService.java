@@ -37,16 +37,16 @@ public class GitInstallationFlowService {
     public static final String PENDING_FLOW_MESSAGE =
             "There is already a pending installation for this organization";
 
-    /** Message for a return path outside the focal frontend route. */
+    /** Message for a return path outside the settings frontend route. */
     public static final String INVALID_RETURN_PATH_MESSAGE =
-            "return_path must be a relative /o/<slug>/admin/git-integration path";
+            "return_path must be a relative /o/<slug>/admin/settings path";
 
     /**
      * Strict allowlist of the frontend return path: a relative organization
      * route, without a host, query, fragment, traversal or encoded segment.
      */
     private static final Pattern RETURN_PATH_PATTERN =
-            Pattern.compile("^/o/[a-z0-9][a-z0-9-]{0,62}/admin/git-integration$");
+            Pattern.compile("^/o/[a-z0-9][a-z0-9-]{0,62}/admin/settings$");
 
     /** Installation flows. */
     private final GitInstallationFlowRepository flowRepository;

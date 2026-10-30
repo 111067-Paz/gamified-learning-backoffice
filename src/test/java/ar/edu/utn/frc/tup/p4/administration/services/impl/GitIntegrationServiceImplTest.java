@@ -77,7 +77,7 @@ class GitIntegrationServiceImplTest {
     private static final String HASH_DISABLE = "hash-disable";
     private static final String HASH_ENABLE = "hash-enable";
     /** Valid relative frontend route. */
-    private static final String RETURN_PATH = "/o/tup/admin/git-integration";
+    private static final String RETURN_PATH = "/o/tup/admin/settings";
 
     /** Tenant A of the tests. */
     private static final UUID ORGANIZATION_A = UUID.fromString("11111111-1111-4111-8111-111111111111");

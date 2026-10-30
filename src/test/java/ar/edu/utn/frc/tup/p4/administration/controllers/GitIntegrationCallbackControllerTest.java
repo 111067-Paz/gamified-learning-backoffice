@@ -55,10 +55,10 @@ class GitIntegrationCallbackControllerTest {
     private static final String FRONTEND_ORIGIN = "https://backoffice.example";
 
     /** Return path persisted with the flow. */
-    private static final String RETURN_PATH = "/o/tup/admin/git-integration";
+    private static final String RETURN_PATH = "/o/tup/admin/settings";
 
     /** A second route that a session of another organization must never select. */
-    private static final String OTHER_RETURN_PATH = "/o/other/admin/git-integration";
+    private static final String OTHER_RETURN_PATH = "/o/other/admin/settings";
 
     /** Origins without a path, query or fragment. */
     private static final String FRONTEND_ORIGIN_WITH_PATH = "https://backoffice.example/admin";
@@ -179,7 +179,7 @@ class GitIntegrationCallbackControllerTest {
     @DisplayName("A persisted path outside the allowlist is never used for the redirect")
     void callback_persistedInvalidPath_doesNotRedirect() throws Exception {
         // GIVEN
-        ownState("https://evil.example/o/tup/admin/git-integration");
+        ownState("https://evil.example/o/tup/admin/settings");
 
         // WHEN / THEN
         mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))

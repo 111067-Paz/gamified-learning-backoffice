@@ -56,7 +56,7 @@ class GitInstallationFlowServiceTest {
     private static final UUID ORGANIZATION_B = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
     /** Valid relative frontend route. */
-    private static final String RETURN_PATH = "/o/tup/admin/git-integration";
+    private static final String RETURN_PATH = "/o/tup/admin/settings";
 
     @Mock
     private GitInstallationFlowRepository flowRepository;
@@ -128,18 +128,19 @@ class GitInstallationFlowServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "https://evil.example/o/tup/admin/git-integration",
-            "//evil.example/o/tup/admin/git-integration",
-            "/o/tup/admin/git-integration?x=1",
-            "/o/tup/admin/git-integration#fragment",
-            "/o/tup/../admin/git-integration",
-            "/o//admin/git-integration",
-            "/o/TUP/admin/git-integration",
-            "/o/tup/admin/git-integration/",
+            "https://evil.example/o/tup/admin/settings",
+            "//evil.example/o/tup/admin/settings",
+            "/o/tup/admin/settings?x=1",
+            "/o/tup/admin/settings#fragment",
+            "/o/tup/../admin/settings",
+            "/o//admin/settings",
+            "/o/TUP/admin/settings",
+            "/o/tup/admin/settings/",
             "/o/tup/other",
-            "/o/tup/admin/git-integration%2f..%2f",
-            "o/tup/admin/git-integration",
-            "\\o\\tup\\admin\\git-integration"
+            "/o/tup/admin/git-integration",
+            "/o/tup/admin/settings%2f..%2f",
+            "o/tup/admin/settings",
+            "\\o\\tup\\admin\\settings"
     })
     @DisplayName("start rejects any return path outside the strict allowlist")
     void start_invalidReturnPath_throwsBadRequest(String returnPath) {
@@ -475,7 +476,7 @@ class GitInstallationFlowServiceTest {
     @DisplayName("validateReturnPath accepts the focal organization route")
     void validateReturnPath_focalRoute_accepts() {
         // WHEN / THEN
-        service.validateReturnPath("/o/tup/admin/git-integration");
+        service.validateReturnPath("/o/tup/admin/settings");
         service.validateReturnPath(null);
         service.validateReturnPath(" ");
     }
@@ -485,7 +486,7 @@ class GitInstallationFlowServiceTest {
     void validateReturnPath_encodedTraversal_throwsBadRequest() {
         // WHEN / THEN
         BackofficeException thrown = assertThrows(BackofficeException.class,
-                () -> service.validateReturnPath("/o/tup/%2e%2e/admin/git-integration"));
+                () -> service.validateReturnPath("/o/tup/%2e%2e/admin/settings"));
         assertEquals(HttpStatus.BAD_REQUEST, thrown.getStatusCode());
     }
 }
