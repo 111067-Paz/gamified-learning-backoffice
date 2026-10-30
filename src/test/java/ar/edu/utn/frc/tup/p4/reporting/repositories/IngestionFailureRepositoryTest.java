@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EventCourseResolver;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -49,6 +50,7 @@ import static org.mockito.Mockito.mock;
  * Checks the queries of the ingestion monitor (V57) over a real database: the
  * recovery of a failure, the period counts and the filters of the lists.
  */
+@Tag("integration")
 @DataJpaTest
 class IngestionFailureRepositoryTest {
 
