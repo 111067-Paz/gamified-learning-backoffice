@@ -475,7 +475,30 @@ class CourseEventConsumerTest {
         verify(surveySummaryClosedParser).parse(any());
         verifyNoInteractions(surveyIngestion);
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUMMARY_CLOSED_ENVELOPE), anyString());
-        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUMMARY_CLOSED whose payload names another course than the record key routes to DLT")
+    void onCourseEvent_surveySummaryClosed_whenPayloadCourseDiffersFromKey_routesToDlt() {
+        // GIVEN a closed survey for a course the record key (the one checked against the organization) is not
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        SurveySummaryClosed foreign = new SurveySummaryClosed(
+                "cur-of-another-organization", TestOrganizations.ORGANIZATION_ID, 40, 31,
+                new SurveyCsatCounts(1, 2, 5, 12, 8, 3),
+                new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7));
+        when(surveySummaryClosedParser.parse(any())).thenReturn(Optional.of(foreign));
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE));
+
+        // THEN nothing is ingested and the event goes to the DLT
+        verifyNoInteractions(surveyIngestion);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUMMARY_CLOSED_ENVELOPE), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH && report.organizationId() == null));
     }
 
     @Test
@@ -505,6 +528,7 @@ class CourseEventConsumerTest {
 
         // THEN
         verify(deadLetterPublisher).publish(eq(TOPIC), isNull(), eq(SURVEY_SUMMARY_CLOSED_ENVELOPE), anyString());
-        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH));
     }
 }

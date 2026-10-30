@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
-import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureDiagnostics;
@@ -228,14 +227,29 @@ public class CourseEventConsumer {
                                           EventEnvelope<JsonNode> envelope,
                                           String eventId) {
         Optional<SurveySummaryClosed> parsed = surveySummaryClosedParser.parse(envelope.payload());
-        if (parsed.isPresent()) {
+        if (parsed.isPresent() && !parsed.get().courseId().equals(record.key())) {
+            // Only the record key was checked against the organization:
+            // a payload naming another course would overwrite a summary
+            // this organization does not own.
+            log.error("SURVEY_SUMMARY_CLOSED payload course differs from the record key on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "SURVEY_SUMMARY_CLOSED course does not match the record key");
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
+                    IngestionFailureReason.ORGANIZATION_MISMATCH,
+                    "SURVEY_SUMMARY_CLOSED course does not match the record key"));
+        } else if (parsed.isPresent()) {
             surveyIngestion.recordClosed(parsed.get().withOrganizationId(envelope.organizationId()));
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         } else {
             log.warn("Discarded unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload for eventId={}", eventId);
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload");
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
+                    IngestionFailureReason.INVALID_PAYLOAD,
+                    "unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload"));
         }
     }
 }
