@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertThresholdRequestDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertIndicator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -21,6 +22,9 @@ public class AlertThresholdValidator {
     /** Maximum character length for course identifiers. */
     private static final int COURSE_ID_MAX_LENGTH = 64;
 
+    /** Maximum percentage boundary allowed for percentage indicators. */
+    private static final BigDecimal MAX_PERCENTAGE = new BigDecimal("100.00");
+
     /** Minimum duration in minutes and interval step for alert thresholds. */
     private static final int MIN_DURATION_MINUTES = 15;
 
@@ -39,7 +43,7 @@ public class AlertThresholdValidator {
             throw new IllegalArgumentException(
                     "At least one boundary (min_value or max_value) must be provided");
         }
-        validateBoundaries(request.getMinValue(), request.getMaxValue());
+        validateBoundaries(request.getIndicator(), request.getMinValue(), request.getMaxValue());
         validateDuration(request.getDurationMinutes());
     }
 
@@ -58,11 +62,12 @@ public class AlertThresholdValidator {
     }
 
     /**
-     * Validates min and max boundary values.
+     * Validates min and max boundary values including percentage caps.
+     * @param indicator monitored indicator
      * @param min minimum boundary
      * @param max maximum boundary
      */
-    private void validateBoundaries(final BigDecimal min, final BigDecimal max) {
+    private void validateBoundaries(final AlertIndicator indicator, final BigDecimal min, final BigDecimal max) {
         if (min != null && min.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Minimum value cannot be negative");
         }
@@ -72,6 +77,23 @@ public class AlertThresholdValidator {
         if (min != null && max != null && min.compareTo(max) > 0) {
             throw new IllegalArgumentException("Minimum value cannot be greater than maximum value");
         }
+        if (isPercentageIndicator(indicator)) {
+            if (min != null && min.compareTo(MAX_PERCENTAGE) > 0) {
+                throw new IllegalArgumentException("Minimum value cannot exceed 100%");
+            }
+            if (max != null && max.compareTo(MAX_PERCENTAGE) > 0) {
+                throw new IllegalArgumentException("Maximum value cannot exceed 100%");
+            }
+        }
+    }
+
+    /**
+     * Determines whether an indicator represents a percentage (capped at 100).
+     * @param indicator indicator to inspect
+     * @return true if percentage indicator, false otherwise
+     */
+    private boolean isPercentageIndicator(final AlertIndicator indicator) {
+        return indicator != null && indicator != AlertIndicator.INACTIVITY_DAYS;
     }
 
     /**
