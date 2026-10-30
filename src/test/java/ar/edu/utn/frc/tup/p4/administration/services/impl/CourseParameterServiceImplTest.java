@@ -27,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -41,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -154,6 +156,51 @@ class CourseParameterServiceImplTest {
         // THEN
         assertTrue(result.isEmpty());
         verify(globalParameterRepository, never()).findByParamKeyIn(any());
+    }
+
+    @Test
+    @DisplayName("getCourseDefaults with ALL or null queries all definitions regardless of status")
+    void getCourseDefaults_withAllOrNullStatus_queriesAllDefinitions() {
+        // GIVEN
+        ParameterDefinition def1 = definition("PAR-01", "COURSE");
+        GlobalParameter global1 = global("PAR-01", 2);
+        when(parameterDefinitionRepository.findByParameterTypeOrderByParamKeyAsc("COURSE"))
+                .thenReturn(List.of(def1));
+        when(globalParameterRepository.findByParamKeyIn(List.of("PAR-01"))).thenReturn(List.of(global1));
+        when(parameterMapper.toDto(global1)).thenReturn(ParameterResponseDto.builder().key("PAR-01").version(2).build());
+
+        // WHEN
+        List<CourseParameterDefaultDto> resultAll = service.getCourseDefaults("ALL");
+        List<CourseParameterDefaultDto> resultNull = service.getCourseDefaults((String) null);
+
+        // THEN
+        assertEquals(1, resultAll.size());
+        assertEquals(1, resultNull.size());
+        verify(parameterDefinitionRepository, times(2))
+                .findByParameterTypeOrderByParamKeyAsc("COURSE");
+    }
+
+    @Test
+    @DisplayName("getCourseDefaults with DEPRECATED queries deprecated definitions")
+    void getCourseDefaults_withDeprecatedStatus_queriesDeprecatedDefinitions() {
+        // GIVEN
+        ParameterDefinition def1 = definition("PAR-99", "COURSE");
+        def1.setStatus("DEPRECATED");
+        GlobalParameter global1 = global("PAR-99", 5);
+        when(parameterDefinitionRepository.findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "DEPRECATED"))
+                .thenReturn(List.of(def1));
+        when(globalParameterRepository.findByParamKeyIn(List.of("PAR-99"))).thenReturn(List.of(global1));
+        when(parameterMapper.toDto(global1)).thenReturn(ParameterResponseDto.builder().key("PAR-99").version(5).status("CONFIRMED").build());
+
+        // WHEN
+        List<CourseParameterDefaultDto> result = service.getCourseDefaults("DEPRECATED");
+
+        // THEN
+        assertEquals(1, result.size());
+        assertEquals("PAR-99", result.get(0).getKey());
+        assertEquals("CONFIRMED", result.get(0).getStatus());
+        assertEquals("DEPRECATED", result.get(0).getLifecycleStatus());
+        verify(parameterDefinitionRepository).findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "DEPRECATED");
     }
 
     @Test
@@ -330,6 +377,49 @@ class CourseParameterServiceImplTest {
         assertTrue(result.isValid());
         assertTrue(result.getErrors().isEmpty());
         assertEquals(4, result.getGlobalVersion());
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride validates for the organization a service asserts in the query")
+    void validateCourseOverride_serviceAssertingOrganization_usesOrganizationOverrideVersion() {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "service");
+        request.setParameter(OrganizationContext.ORGANIZATION_QUERY_PARAM, ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        ParameterDefinition def = definition(KEY, "COURSE");
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID).paramKey(KEY).version(7).build();
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+        when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.of(global(KEY, 4)));
+        when(organizationParameterRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, KEY))
+                .thenReturn(Optional.of(override));
+        when(parameterValidationService.validate(def, 5)).thenReturn(ValidationResult.valid());
+
+        // WHEN
+        ValidationResult result = service.validateCourseOverride(KEY, 5);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertEquals(7, result.getGlobalVersion());
+        verify(organizationParameterRepository).findByOrganizationIdAndParamKey(ORGANIZATION_ID, KEY);
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride rejects a service that does not assert an organization")
+    void validateCourseOverride_serviceWithoutOrganization_throwsNotFound() {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "service");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(KEY, 5);
+
+        // THEN
+        assertThrows(ResponseStatusException.class, call);
+        verifyNoInteractions(parameterValidationService);
+        verifyNoInteractions(globalParameterRepository);
     }
 
     @Test

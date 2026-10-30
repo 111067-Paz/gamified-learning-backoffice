@@ -124,6 +124,15 @@ public class ChallengeEventConsumer {
             return;
         }
 
+        // A catalog declaration of T03 shares this topic but is not a challenge
+        // result: it is a global event that travels without organization, so it
+        // is skipped before the organization is resolved, deduplication and the
+        // ingestion counters.
+        if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(envelope.eventType())) {
+            log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), envelope.eventId());
+            return;
+        }
+
         envelope = withTrustedOrganizationOrDeadLetter(record, envelope);
         if (envelope == null) {
             return;
@@ -134,14 +143,6 @@ public class ChallengeEventConsumer {
         }
         String eventId = envelope.eventId().toString();
         String eventType = envelope.eventType();
-
-        // A catalog declaration of T03 shares this topic but is not a challenge
-        // result: it is the catalog consumer's, so it is skipped before
-        // deduplication and the ingestion counters.
-        if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
-            log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), eventId);
-            return;
-        }
 
         // Read before the eventId is reserved, as RawEnvelopeIngestor does: a
         // dead-lettered result can then be sent again once fixed, instead of
@@ -214,15 +215,16 @@ public class ChallengeEventConsumer {
         try {
             resolved = envelope.withOrganizationId(organizationResolver.resolve(envelope, record));
         } catch (IllegalArgumentException exception) {
-            log.error("Invalid organization context on {} partition={} offset={}",
-                    record.topic(), record.partition(), record.offset());
-            deadLetterOrganizationMismatch(record, envelope, "event organization does not match its trusted context");
+            log.error("Invalid organization context on {} partition={} offset={}: {}",
+                    record.topic(), record.partition(), record.offset(), exception.getMessage());
+            deadLetterOrganizationMismatch(record, envelope, "event organization does not match its trusted context",
+                    exception.getMessage());
             return null;
         }
         if (!courseOrganizationGuard.matchesKnownCourse(resolved.payload(), resolved.organizationId())) {
             log.error("Challenge event organization conflicts with its stored course ownership on {} partition={} offset={}",
                     record.topic(), record.partition(), record.offset());
-            deadLetterOrganizationMismatch(record, resolved, "event course does not match the stored organization");
+            deadLetterOrganizationMismatch(record, resolved, "event course does not match the stored organization", null);
             return null;
         }
         return resolved;
@@ -244,9 +246,12 @@ public class ChallengeEventConsumer {
         return false;
     }
 
+    // The DLT keeps the cause for whoever replays it; the failure row keeps
+    // only the fixed reason, as the monitor shows it.
     private void deadLetterOrganizationMismatch(ConsumerRecord<String, String> record,
-            EventEnvelope<JsonNode> envelope, String reason) {
-        deadLetterPublisher.publish(record.topic(), record.key(), record.value(), reason);
+            EventEnvelope<JsonNode> envelope, String reason, String cause) {
+        deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                cause == null ? reason : reason + ": " + cause);
         ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
                 SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
                 IngestionFailureReason.ORGANIZATION_MISMATCH, reason));

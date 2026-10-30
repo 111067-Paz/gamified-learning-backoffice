@@ -91,7 +91,7 @@ class CourseParameterEndpointsIntegrationTest {
     /** Wire fields of section 9.2: the ParameterResponseDto fields plus parameter_type and constraints. */
     private static final Set<String> COURSE_DEFAULT_FIELDS = Set.of("key", "name", "description", "value",
             "version", "status", "value_type", "consumers", "parameter_type", "constraints", "updated_at",
-            "owner_microservice", "origin", "readiness", "dynamic", "drift");
+            "owner_microservice", "origin", "readiness", "dynamic", "drift", "lifecycle_status");
 
     private final WebApplicationContext webApplicationContext;
     private final JdbcTemplate jdbcTemplate;
@@ -235,6 +235,100 @@ class CourseParameterEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.valid").value(true))
                 .andExpect(jsonPath("$.errors", empty()))
                 .andExpect(jsonPath("$.global_version").value(version));
+    }
+
+    @Test
+    @DisplayName("validate by a service asserting its organization in the query, without the header, answers 200")
+    void validate_serviceWithOrganizationQuery_returns200() throws Exception {
+        // GIVEN the Gateway strips X-Organization-Id for service tokens: only the query carries it
+        int version = globalVersions().get("PAR-13");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+                .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM, TestOrganizations.ORGANIZATION_ID.toString())
+                .content("{\"value\": 5}"));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.global_version").value(version));
+    }
+
+    @Test
+    @DisplayName("validate by a service without header nor organization query answers 404")
+    void validate_serviceWithoutOrganization_returns404() throws Exception {
+        // GIVEN a service credential that asserts no organization
+
+        // WHEN
+        ResultActions result = mockMvc.perform(asService(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+                .content("{\"value\": 5}"));
+
+        // THEN there is no fallback to a default organization
+        result.andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @ParameterizedTest(name = "validate by a service with organization_id={0} answers 404")
+    @ValueSource(strings = {"not-a-uuid", "%20%20"})
+    @DisplayName("validate by a service with an invalid or blank organization query answers 404")
+    void validate_serviceWithInvalidOrganizationQuery_returns404(String organization) throws Exception {
+        // GIVEN a query that is not a usable organization
+        // WHEN
+        ResultActions result = mockMvc.perform(post(BASE_URL + "/PAR-13/validate?organization_id=" + organization)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "service")
+                .header("X-Service-Id", "courses-service")
+                .header("X-Service-Scopes", READ_SCOPE)
+                .content("{\"value\": 5}"));
+
+        // THEN
+        result.andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("validate by a service whose query contradicts the header answers 404")
+    void validate_serviceWithContradictingHeader_returns404() throws Exception {
+        // GIVEN a header for one organization and a query for another
+        // WHEN
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+                .header(OrganizationContext.ORGANIZATION_HEADER, UUID.randomUUID().toString())
+                .content("{\"value\": 5}"));
+
+        // THEN
+        result.andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("validate by a service with the organization query repeated answers 404")
+    void validate_serviceWithRepeatedOrganizationQuery_returns404() throws Exception {
+        // GIVEN two organization values
+        // WHEN
+        ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
+                .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM, UUID.randomUUID().toString())
+                .content("{\"value\": 5}"));
+
+        // THEN
+        result.andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("validate by a person with only the organization query, without the header, answers 404")
+    void validate_personWithOnlyOrganizationQuery_returns404() throws Exception {
+        // GIVEN a person: the query is ignored for persons, only the Gateway header counts
+        MockHttpServletRequestBuilder builder = post(BASE_URL + "/PAR-13/validate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", UUID.nameUUIDFromBytes("usr-admin".getBytes(StandardCharsets.UTF_8)).toString())
+                .header("X-User-Roles", "ADMIN")
+                .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM, TestOrganizations.ORGANIZATION_ID.toString())
+                .content("{\"value\": 5}");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(builder);
+
+        // THEN
+        result.andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
     }
 
     @ParameterizedTest(name = "validate {0} with {1} answers code {2}")
@@ -472,10 +566,10 @@ class CourseParameterEndpointsIntegrationTest {
         return total == null ? 0 : total;
     }
 
-    /** Validation of an override is an organization operation: the Gateway forwards the organization of the caller. */
+    /** Validation of an override is an organization operation: the Gateway strips the header, so a service sends the query. */
     private static MockHttpServletRequestBuilder asServiceOfOrganization(MockHttpServletRequestBuilder builder,
                                                                          String scopes) {
         return asService(builder, scopes)
-                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
+                .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM, TestOrganizations.ORGANIZATION_ID.toString());
     }
 }

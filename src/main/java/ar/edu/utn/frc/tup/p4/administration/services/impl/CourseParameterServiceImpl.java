@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
@@ -63,10 +64,23 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     @Override
     @Transactional(readOnly = true)
     public List<CourseParameterDefaultDto> getCourseDefaults() {
+        return getCourseDefaults(STATUS_ACTIVE);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public List<CourseParameterDefaultDto> getCourseDefaults(String status) {
         // The Courses cache refresh (a service without organization) reads globals.
         Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
-        List<ParameterDefinition> definitions = parameterDefinitionRepository
-                .findByParameterTypeAndStatusOrderByParamKeyAsc(COURSE_TYPE, STATUS_ACTIVE);
+        List<ParameterDefinition> definitions;
+        if (status == null || "ALL".equalsIgnoreCase(status.trim())) {
+            definitions = parameterDefinitionRepository
+                    .findByParameterTypeOrderByParamKeyAsc(COURSE_TYPE);
+        } else {
+            definitions = parameterDefinitionRepository
+                    .findByParameterTypeAndStatusOrderByParamKeyAsc(COURSE_TYPE, status.trim().toUpperCase(Locale.ROOT));
+        }
         if (definitions.isEmpty()) {
             return List.of();
         }
@@ -111,7 +125,7 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     @Override
     @Transactional(readOnly = true)
     public ValidationResult validateCourseOverride(String paramKey, Object value) {
-        UUID organizationId = OrganizationContext.requireOrganizationId();
+        UUID organizationId = OrganizationContext.requireOrganizationIdOrServiceAssertion();
         ParameterDefinition definition = findCourseDefinition(paramKey);
         GlobalParameter global = globalParameterRepository.findByParamKey(paramKey)
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
@@ -172,6 +186,7 @@ public class CourseParameterServiceImpl implements CourseParameterService {
         dto.setUpdatedAt(base.getUpdatedAt());
         dto.setParameterType(definition.getParameterType());
         dto.setConstraints(definition.getValidationRules());
+        dto.setLifecycleStatus(definition.getStatus());
         return dto;
     }
 }

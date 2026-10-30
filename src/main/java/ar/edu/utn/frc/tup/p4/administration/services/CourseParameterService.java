@@ -20,6 +20,14 @@ public interface CourseParameterService {
     List<CourseParameterDefaultDto> getCourseDefaults();
 
     /**
+     * Lists course parameters filtered by lifecycle status.
+     *
+     * @param status lifecycle status (e.g. ACTIVE, DEPRECATED) or null for all
+     * @return course parameters, never containing SYSTEM ones
+     */
+    List<CourseParameterDefaultDto> getCourseDefaults(String status);
+
+    /**
      * Gets one course parameter with its current global value.
      *
      * @param paramKey parameter identifier
