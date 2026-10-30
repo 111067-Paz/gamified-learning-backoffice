@@ -1,4 +1,4 @@
--- V151: survey NPS summary and participation counts (HU13, contract §7.2).
+-- V162: survey NPS summary and participation counts (HU13, contract §7.2).
 --
 -- Adds participation aggregates (eligible_students and submissions) to
 -- reporting.survey_summary and creates reporting.survey_nps_summary to hold
@@ -6,7 +6,9 @@
 --
 -- Holds COUNTS ONLY: no author, no student, no teacher and no date or time of
 -- any kind (RF-ENC-04, RF-ENC-12). Row Level Security is enforced by course
--- and organization, matching the V28 and V150 policies.
+-- and organization, matching the V28 and V150 policies. organization_id has no
+-- default on purpose (an insert without it must fail) and is part of the key, so
+-- two organizations can hold the same course id.
 
 ALTER TABLE reporting.survey_summary
     ADD COLUMN IF NOT EXISTS eligible_students INT,
@@ -18,7 +20,7 @@ ALTER TABLE reporting.survey_summary
 
 CREATE TABLE IF NOT EXISTS reporting.survey_nps_summary (
     course_id        VARCHAR(64) NOT NULL,
-    organization_id  UUID        NOT NULL DEFAULT '00000000-0000-4000-8000-000000000001',
+    organization_id  UUID        NOT NULL,
     score_1          INT         NOT NULL DEFAULT 0,
     score_2          INT         NOT NULL DEFAULT 0,
     score_3          INT         NOT NULL DEFAULT 0,
@@ -30,7 +32,7 @@ CREATE TABLE IF NOT EXISTS reporting.survey_nps_summary (
     score_9          INT         NOT NULL DEFAULT 0,
     score_10         INT         NOT NULL DEFAULT 0,
 
-    CONSTRAINT pk_survey_nps_summary PRIMARY KEY (course_id),
+    CONSTRAINT pk_survey_nps_summary PRIMARY KEY (organization_id, course_id),
     CONSTRAINT ck_survey_nps_summary_course_not_blank CHECK (btrim(course_id) <> ''),
     CONSTRAINT ck_survey_nps_summary_course_not_scope_marker CHECK (course_id <> 'ALL'),
     CONSTRAINT ck_survey_nps_summary_score_1 CHECK (score_1 >= 0),

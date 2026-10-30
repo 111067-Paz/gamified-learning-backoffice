@@ -99,8 +99,8 @@ class SurveySummaryAnonymityTest {
 
     @Test
     @Tag("anonymity")
-    @DisplayName("The NPS summary key is only the course id")
-    void declaredFields_surveyNpsSummary_keyIsOnlyCourseId() {
+    @DisplayName("The NPS summary key is the organization and the course id, and nothing about a person")
+    void declaredFields_surveyNpsSummary_keyIsOrganizationAndCourse() {
         // GIVEN: the fields declared by SurveyNpsSummary
         Field[] declared = SurveyNpsSummary.class.getDeclaredFields();
 
@@ -111,6 +111,6 @@ class SurveySummaryAnonymityTest {
                 .toList();
 
         // THEN
-        assertEquals(List.of("courseId"), idFields);
+        assertEquals(List.of("organizationId", "courseId"), idFields);
     }
 }

@@ -1,10 +1,10 @@
 package ar.edu.utn.frc.tup.p4.reporting.entities;
 
-import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.NpsCounts;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.IdClass;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -19,6 +19,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "survey_nps_summary", schema = "reporting")
+@IdClass(SurveyNpsSummaryId.class)
 @Getter
 @Setter
 @NoArgsConstructor
@@ -30,12 +31,14 @@ public class SurveyNpsSummary {
 
     /** Course the NPS survey belongs to. */
     @Id
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
+    @Id
     @Column(name = "course_id", nullable = false, updatable = false, length = COURSE_ID_LENGTH)
     private String courseId;
 
     /** Organization that owns the course survey aggregate. */
-    @Column(name = "organization_id", nullable = false, updatable = false)
-    private UUID organizationId = OrganizationContext.TUP_ORGANIZATION_ID;
 
     /** Answers with score 1. */
     @Column(name = "score_1", nullable = false)

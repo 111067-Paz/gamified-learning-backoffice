@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.repositories;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyNpsSummary;
+import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyNpsSummaryId;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -10,7 +11,7 @@ import java.util.Optional;
  * Spring Data JPA repository for the survey NPS summaries.
  */
 @Repository
-public interface SurveyNpsSummaryRepository extends JpaRepository<SurveyNpsSummary, String> {
+public interface SurveyNpsSummaryRepository extends JpaRepository<SurveyNpsSummary, SurveyNpsSummaryId> {
 
     /**
      * Finds the NPS summary of one course.

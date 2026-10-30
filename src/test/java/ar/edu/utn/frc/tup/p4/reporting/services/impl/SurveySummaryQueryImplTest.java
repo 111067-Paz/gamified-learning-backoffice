@@ -103,7 +103,7 @@ class SurveySummaryQueryImplTest {
         // GIVEN
         when(surveySummaryRepository.findByCourseIdAndDimension("C-1", SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary("C-1", 3, 4, true)));
-        SurveyNpsSummary npsEntity = new SurveyNpsSummary("C-1", TestOrganizations.ORGANIZATION_ID,
+        SurveyNpsSummary npsEntity = new SurveyNpsSummary(TestOrganizations.ORGANIZATION_ID, "C-1",
                 0, 0, 0, 0, 0, 0, 0, 0, 2, 3);
         when(surveyNpsSummaryRepository.findByCourseId("C-1")).thenReturn(Optional.of(npsEntity));
 

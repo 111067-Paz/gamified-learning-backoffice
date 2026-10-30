@@ -12,11 +12,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Reads the V22 and V151 scripts as text, so the anonymity rules of the survey summary
+ * Reads the V22 and V162 scripts as text, so the anonymity rules of the survey summary
  * (RF-ENC-04, RF-ENC-12) are checked on every run, with or without Docker.
  * The real PostgreSQL behavior is covered in SurveySummaryMigrationIntegrationTest.
  */
@@ -27,14 +29,14 @@ class SurveySummaryMigrationScriptTest {
     /** Location of the V22 migration on the classpath. */
     private static final String SCRIPT_V22 = "db/migration/V22__reporting_survey_summary.sql";
 
-    /** Location of the V151 migration on the classpath. */
-    private static final String SCRIPT_V151 = "db/migration/V151__reporting_survey_nps_and_participation.sql";
+    /** Location of the V162 migration on the classpath. */
+    private static final String SCRIPT_V162 = "db/migration/V162__reporting_survey_nps_and_participation.sql";
 
     /** Counts the table keeps; each one must reject a negative value. */
     private static final List<String> COUNT_COLUMNS = List.of(
             "one_star", "two_stars", "three_stars", "four_stars", "five_stars", "abstentions");
 
-    /** NPS score columns in V151; each one must reject a negative value. */
+    /** NPS score columns in V162; each one must reject a negative value. */
     private static final List<String> NPS_SCORE_COLUMNS = List.of(
             "score_1", "score_2", "score_3", "score_4", "score_5",
             "score_6", "score_7", "score_8", "score_9", "score_10");
@@ -42,8 +44,8 @@ class SurveySummaryMigrationScriptTest {
     /** Script V22 in lower case, without comments and with single spaces. */
     private static String sqlV22;
 
-    /** Script V151 in lower case, without comments and with single spaces. */
-    private static String sqlV151;
+    /** Script V162 in lower case, without comments and with single spaces. */
+    private static String sqlV162;
 
     /**
      * Loads the scripts and normalizes them, dropping comments.
@@ -53,7 +55,7 @@ class SurveySummaryMigrationScriptTest {
     @BeforeAll
     static void loadScripts() throws IOException {
         sqlV22 = readNormalizedScript(SCRIPT_V22);
-        sqlV151 = readNormalizedScript(SCRIPT_V151);
+        sqlV162 = readNormalizedScript(SCRIPT_V162);
     }
 
     private static String readNormalizedScript(String resourcePath) throws IOException {
@@ -188,53 +190,71 @@ class SurveySummaryMigrationScriptTest {
     }
 
     // -------------------------------------------------------------------------
-    // V151 tests: NPS summary table and participation columns
+    // V162 tests: NPS summary table and participation columns
     // -------------------------------------------------------------------------
 
     @Test
     @Tag("migrations")
-    @DisplayName("V151 adds eligible_students and submissions to survey_summary")
-    void script_v151_addsEligibleStudentsAndSubmissions() {
-        // GIVEN: the normalized V151 script
+    @DisplayName("V162 adds eligible_students and submissions to survey_summary")
+    void script_v162_addsEligibleStudentsAndSubmissions() {
+        // GIVEN: the normalized V162 script
 
         // WHEN: checking table alterations
 
-        // THEN: V151 adds eligible_students and submissions with checks
-        assertTrue(sqlV151.contains("eligible_students"), "V151 must add eligible_students");
-        assertTrue(sqlV151.contains("submissions"), "V151 must add submissions");
-        assertTrue(sqlV151.contains("check (eligible_students is null or eligible_students >= 0)")
-                || sqlV151.contains("check (eligible_students >= 0)"), "eligible_students must have non-negative check");
-        assertTrue(sqlV151.contains("check (submissions is null or submissions >= 0)")
-                || sqlV151.contains("check (submissions >= 0)"), "submissions must have non-negative check");
+        // THEN: V162 adds eligible_students and submissions with checks
+        assertTrue(sqlV162.contains("eligible_students"), "V162 must add eligible_students");
+        assertTrue(sqlV162.contains("submissions"), "V162 must add submissions");
+        assertTrue(sqlV162.contains("check (eligible_students is null or eligible_students >= 0)")
+                || sqlV162.contains("check (eligible_students >= 0)"), "eligible_students must have non-negative check");
+        assertTrue(sqlV162.contains("check (submissions is null or submissions >= 0)")
+                || sqlV162.contains("check (submissions >= 0)"), "submissions must have non-negative check");
     }
 
     @Test
     @Tag("migrations")
-    @DisplayName("V151 creates reporting.survey_nps_summary table")
-    void script_v151_createsSurveyNpsSummaryTable() {
-        // GIVEN: normalized V151 script
+    @DisplayName("V162 creates reporting.survey_nps_summary table")
+    void script_v162_createsSurveyNpsSummaryTable() {
+        // GIVEN: normalized V162 script
         Pattern createTable = Pattern.compile("create table (if not exists )?reporting\\.survey_nps_summary");
 
         // WHEN
-        boolean createsTable = createTable.matcher(sqlV151).find();
+        boolean createsTable = createTable.matcher(sqlV162).find();
 
         // THEN
-        assertTrue(createsTable, "V151 must create reporting.survey_nps_summary");
-        assertTrue(sqlV151.contains("primary key (course_id)"), "V151 must key NPS summary by course_id");
+        assertTrue(createsTable, "V162 must create reporting.survey_nps_summary");
+        assertTrue(sqlV162.contains("primary key (organization_id, course_id)"),
+                "V162 must key NPS summary by organization and course, so two organizations can share a course id");
     }
 
     @Test
     @Tag("migrations")
-    @DisplayName("V151 declares all 10 NPS score columns with non-negative checks")
-    void script_v151_declaresNpsScoreColumnsAndChecks() {
+    @DisplayName("V162 gives organization_id of survey_nps_summary no default: an insert without it must fail")
+    void script_v162_organizationIdHasNoDefault() {
+        // GIVEN: normalized V162 script
+        Pattern organizationColumn = Pattern.compile("organization_id uuid not null( default [^,]+)?,");
+
+        // WHEN
+        java.util.regex.Matcher column = organizationColumn.matcher(sqlV162);
+
+        // THEN: the column is NOT NULL and carries neither the TUP default nor any other
+        assertTrue(column.find(), "V162 must declare organization_id uuid not null");
+        assertNull(column.group(1), "organization_id must have no default, an insert without it must fail");
+        assertFalse(sqlV162.contains("00000000-0000-4000-8000-000000000001"),
+                "V162 must not hardcode the TUP organization");
+    }
+
+    @Test
+    @Tag("migrations")
+    @DisplayName("V162 declares all 10 NPS score columns with non-negative checks")
+    void script_v162_declaresNpsScoreColumnsAndChecks() {
         // GIVEN: 10 score columns
 
         // WHEN: checking column definitions and check constraints
         List<String> missingColumns = NPS_SCORE_COLUMNS.stream()
-                .filter(col -> !sqlV151.contains(" " + col + " "))
+                .filter(col -> !sqlV162.contains(" " + col + " "))
                 .toList();
         List<String> unchecked = NPS_SCORE_COLUMNS.stream()
-                .filter(col -> !sqlV151.contains("check (" + col + " >= 0)"))
+                .filter(col -> !sqlV162.contains("check (" + col + " >= 0)"))
                 .toList();
 
         // THEN
@@ -244,51 +264,51 @@ class SurveySummaryMigrationScriptTest {
 
     @Test
     @Tag("migrations")
-    @DisplayName("V151 stores no date or time of any kind in survey_nps_summary")
-    void script_v151_declaresNoTemporalColumns() {
+    @DisplayName("V162 stores no date or time of any kind in survey_nps_summary")
+    void script_v162_declaresNoTemporalColumns() {
         // GIVEN
         List<String> temporalTypes = List.of("timestamp", "timestamptz", "date", "time", "interval");
 
         // WHEN
         List<String> used = temporalTypes.stream()
                 .filter(type -> Pattern.compile("(^|[^a-z_])" + Pattern.quote(type) + "([^a-z_]|$)")
-                        .matcher(sqlV151).find())
+                        .matcher(sqlV162).find())
                 .toList();
 
         // THEN
-        assertTrue(used.isEmpty(), "V151 must not declare temporal columns: " + used);
+        assertTrue(used.isEmpty(), "V162 must not declare temporal columns: " + used);
     }
 
     @Test
     @Tag("migrations")
-    @DisplayName("V151 stores no author or teacher columns")
-    void script_v151_declaresNoIdentifyingColumns() {
+    @DisplayName("V162 stores no author or teacher columns")
+    void script_v162_declaresNoIdentifyingColumns() {
         // GIVEN
         List<String> identifying = List.of("author", "respondent", "user", "teacher", "professor");
 
         // WHEN
         List<String> mentioned = identifying.stream()
-                .filter(sqlV151::contains)
+                .filter(sqlV162::contains)
                 .toList();
 
         // THEN
-        assertTrue(mentioned.isEmpty(), "V151 must not mention identifying terms: " + mentioned);
+        assertTrue(mentioned.isEmpty(), "V162 must not mention identifying terms: " + mentioned);
     }
 
     @Test
     @Tag("migrations")
-    @DisplayName("V151 enables and forces row level security on survey_nps_summary")
-    void script_v151_enforcesRowLevelSecurity() {
-        // GIVEN: normalized V151 script
+    @DisplayName("V162 enables and forces row level security on survey_nps_summary")
+    void script_v162_enforcesRowLevelSecurity() {
+        // GIVEN: normalized V162 script
 
         // WHEN: checking row level security commands
 
         // THEN: RLS is enabled, forced and policy is created
-        assertTrue(sqlV151.contains("alter table reporting.survey_nps_summary enable row level security;"),
-                "V151 must enable RLS on survey_nps_summary");
-        assertTrue(sqlV151.contains("alter table reporting.survey_nps_summary force row level security;"),
-                "V151 must force RLS on survey_nps_summary");
-        assertTrue(sqlV151.contains("create policy survey_nps_summary_by_organization_course"),
-                "V151 must create RLS policy for survey_nps_summary");
+        assertTrue(sqlV162.contains("alter table reporting.survey_nps_summary enable row level security;"),
+                "V162 must enable RLS on survey_nps_summary");
+        assertTrue(sqlV162.contains("alter table reporting.survey_nps_summary force row level security;"),
+                "V162 must force RLS on survey_nps_summary");
+        assertTrue(sqlV162.contains("create policy survey_nps_summary_by_organization_course"),
+                "V162 must create RLS policy for survey_nps_summary");
     }
 }
