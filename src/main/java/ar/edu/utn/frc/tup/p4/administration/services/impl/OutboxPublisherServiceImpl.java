@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.configs.OutboxPublisherProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -66,6 +67,7 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     @Scheduled(
             initialDelayString = "${outbox.publisher.initial-delay-ms}",
             fixedDelayString = "${outbox.publisher.fixed-delay-ms}")
+    @SchedulerLock(name = "outboxPublisher", lockAtMostFor = "PT5M")
     public void publishPendingMessages() {
         Pageable batch = PageRequest.of(0, outboxPublisherProperties.getBatchSize());
         List<OutboxMessage> pendingMessages = outboxMessageRepository.findReadyToPublish(

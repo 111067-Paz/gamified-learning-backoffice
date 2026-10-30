@@ -289,7 +289,13 @@ Reglas de nombre de rama:
 
 ## Limitaciones conocidas
 
-- Una sola instancia del publisher del outbox: el orden se garantiza con una instancia activa.
-  Con réplicas haría falta reservar filas (`FOR UPDATE SKIP LOCKED`) o un lock distribuido.
+- Con réplicas, cada tarea programada (publisher del outbox, proyección del modelo de lectura,
+  evaluador de alertas y limpieza de exportaciones) corre en una sola réplica a la vez: toma una fila
+  de `administration.shedlock` (V161, ShedLock). El orden del outbox sigue garantizado porque solo una
+  réplica publica por vez. `app.scheduling.lock.enabled=false` apaga el lock (solo para pruebas).
+- Si un listener de Kafka lanza una excepción (por ejemplo, la base cae un momento), el mensaje se
+  reintenta con espera creciente (`ingestion.listener.retry.*`: 4 reintentos, de 1 s a 30 s) y después va a
+  `<topic>.DLT` con el motivo en el header `x-dlt-reason`. Reintentar es seguro: los consumidores
+  deduplican por `event_id`. Reprocesar lo que quedó en la DLT es manual.
 - El compose local corre el perfil `prod` con Flyway permisivo; no es un compose de producción.
 - Los secretos de `.compose/.env` son de desarrollo.

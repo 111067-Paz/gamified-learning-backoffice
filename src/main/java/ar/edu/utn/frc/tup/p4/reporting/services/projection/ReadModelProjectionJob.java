@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.projection;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CohortStudentId;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -63,6 +64,7 @@ public class ReadModelProjectionJob {
     @Scheduled(
             initialDelayString = "${reporting.projection.initial-delay-ms:15000}",
             fixedDelayString = "${reporting.projection.fixed-delay-ms:60000}")
+    @SchedulerLock(name = "readModelProjection", lockAtMostFor = "PT15M")
     public synchronized void run() {
         if (!properties.isEnabled()) {
             return;
@@ -85,6 +87,7 @@ public class ReadModelProjectionJob {
     @Scheduled(
             initialDelayString = "${reporting.projection.risk-refresh-ms:3600000}",
             fixedDelayString = "${reporting.projection.risk-refresh-ms:3600000}")
+    @SchedulerLock(name = "readModelRiskRefresh", lockAtMostFor = "PT15M")
     public synchronized void refreshRisk() {
         if (!properties.isEnabled()) {
             return;
