@@ -27,7 +27,7 @@ autoriza localmente con `@PreAuthorize`.
 | `ADMIN` | `hasRole('ADMIN')` |
 | `ADMIN_OR_PROFESSOR` | `hasAnyRole('ADMIN','PROFESSOR')` |
 | `PARAMETER_READERS` | ADMIN/PROFESSOR, o `MS` con `backoffice.parameters.read` (o el legacy `SCOPE_READ_PARAMS`) |
-| `GIT_GLOBAL_REPOSITORY_READER` | ADMIN, o `MS` con `backoffice.git.global-repository.read` |
+| `GIT_ORGANIZATION_REPOSITORY_READER` | `MS` con `backoffice.git.organization-repository.read` |
 | `SETTINGS_READERS` | ADMIN/PROFESSOR, o `MS` con el scope de lectura de sistema |
 
 Roles reconocidos por el filtro: `ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`; `MS` solo para tokens
@@ -42,7 +42,7 @@ Rutas anónimas: `/ping`, `/api/backoffice/public/**`, `/actuator/health*`,
 |---|---|---:|---|
 | Parámetros | `/parameters` | 10 | Lectura: `PARAMETER_READERS`; escritura: `ADMIN` |
 | Sistema | `/system-settings` | 2 | Lectura: ADMIN/PROFESSOR/MS; escritura: `ADMIN` |
-| Git global | `/git-integrations/global-repository` | 4 + callback | `ADMIN`; resolución con scope |
+| Git por organización | `/git-integrations/organization-repository` | 4 + callback | `ADMIN` con contexto de organización; resolución M2M con scope |
 | Auditoría | `/audit` | 1 | `ADMIN` |
 | LLM | `/llm/**` | 15 | `ADMIN` |
 | Contratos y frescura | `/reports/contracts`, `/reports/health/freshness`, `/reports/ingestion/events` | 3 | `ADMIN` |
@@ -88,17 +88,17 @@ Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 
 `SYS-07` acepta `null` para borrar el logo; el resto valida contra `SystemSettingRules`.
 
-## Git global
+## Git por organización
 
 | Método | Path | Rol | Request | Response | Éxito |
 |---|---|---|---|---|---|
-| POST | `/git-integrations/global-repository/installations` | `ADMIN` | Body opcional, ignorado en runtime y documentado en OpenAPI: `{}` o `StartInstallationRequestDto` (`organization` legacy, deprecado) | `StartInstallationResponseDto` (`authorization_url`, `expires_at`) | 201 / 409 / 503 |
-| GET | `/git-integrations/global-repository` | `ADMIN` | — | `GitIntegrationResponseDto` | 200 / 404 |
-| PUT | `/git-integrations/global-repository` | `ADMIN` | `UpdateGitIntegrationRequestDto` (`enabled`) + `Idempotency-Key` | `GitIntegrationResponseDto` | 200 / 409 |
-| GET | `/git-integrations/global-repository/resolved` | `GIT_GLOBAL_REPOSITORY_READER` | — | `ResolvedGitIntegrationDto` | 200 / 404 |
-| GET | `/api/backoffice/public/git-integrations/github/callback` | público | `installation_id`, `setup_action`, `state` | redirect `302` a `frontend-return-url` con `result`; sin URL de retorno: `204` cancelación, `200` éxito | 302 / 204 / 200 / 400 / 409 |
+| POST | `/git-integrations/organization-repository/installations` | `ADMIN` de la organización | Body opcional `{ "return_path": "/o/<slug>/admin/settings" }`; `organization` legacy se ignora | `StartInstallationResponseDto` (`authorization_url`, `expires_at`) | 201 / 400 / 409 / 503 |
+| GET | `/git-integrations/organization-repository` | `ADMIN` de la organización | — | `GitIntegrationResponseDto` con `organization_id` | 200 / 404 |
+| PUT | `/git-integrations/organization-repository` | `ADMIN` de la organización | `UpdateGitIntegrationRequestDto` (`enabled`) + `Idempotency-Key` | `GitIntegrationResponseDto` con `organization_id` | 200 / 404 / 409 |
+| GET | `/git-integrations/organization-repository/resolved` | `GIT_ORGANIZATION_REPOSITORY_READER` | `organization_id` UUID obligatorio | `ResolvedGitIntegrationDto` con `organization_id` | 200 / 400 / 404 / 409 |
+| GET | `/api/backoffice/public/git-integrations/github/callback` | público | `installation_id`, `setup_action`, `state` | redirect `302` al origen frontend configurado + `return_path` persistido con `result`; sin ruta persistida: `204` cancelación, `200` éxito | 302 / 204 / 200 / 400 / 409 / 422 |
 
-> **Git global:** el `POST /installations` ya no recibe `organization`; el campo legacy del body está deprecado, se ignora y no determina el vínculo. La organización canónica sale de la verificación contra Practical Challenges. El callback vincula el `installation_id` al `state` antes de la llamada remota, permite reintentar el mismo id, rechaza uno distinto y conserva el switch `enabled` al reinstalar. Sin `frontend-return-url`, una cancelación válida responde `204` sin cuerpo y una instalación completada responde `200`. Los rechazos terminales del verificador son `400/404/422` (target no organización); `401/403` de autenticación M2M, los `5xx`/timeout/rate limit y la respuesta inconsistente del verificador son transitorios. La verificación saliente requiere el scope `practical-challenge.github.installation.verify` para `backoffice-service`; su grant debe comprobarse en plataforma y no se infiere del catálogo local.
+> **Git por organización:** el tenant de una persona sale sólo de `X-Organization-Id`; nunca de body, query ni header libre. `POST /installations` sólo acepta `return_path` relativo con la allowlist `/o/<slug>/admin/settings` (sin host, query, fragmento, `..` ni segmentos codificados); un valor inválido es `400` y no crea flujo. La ruta se guarda con el flujo y el callback la usa bajo el origen configurado; la sesión del navegador no puede cambiarla. Sin ruta persistida no se inventa un redirect (`200`/`204`). El callback vincula el `installation_id` al `state` antes de la llamada remota, permite reintentar el mismo id, rechaza uno distinto y conserva el switch `enabled` al reinstalar. El login de organización de GitHub sale de la verificación contra Practical Challenges; el tenant de AulaQuest sale del flujo persistido. La verificación no acredita la propiedad externa de la instalación: rige el primer registro exitoso de `installation_id`, sin prueba de ownership externo. Los rechazos terminales del verificador son `400/404/422` (target no organización); `401/403` de autenticación M2M, los `5xx`/timeout/rate limit y la respuesta inconsistente del verificador son transitorios. La verificación saliente requiere el scope `practical-challenge.github.installation.verify` para `backoffice-service`; su grant debe comprobarse en plataforma y no se infiere del catálogo local.
 
 ## Auditoría
 
@@ -311,7 +311,7 @@ The command is isolated in `AlertDeletionController` / `AlertDeletionService`.
 
 | Header | Cuándo | Quién lo manda |
 |---|---|---|
-| `Idempotency-Key` | `PUT /parameters/{key}`, `PUT /git-integrations/...`, `POST /alerts/manual`, `POST /llm/golden-set/runs` (opcional) | Cliente |
+| `Idempotency-Key` | `PUT /parameters/{key}`, `PUT /git-integrations/organization-repository`, `POST /alerts/manual`, `POST /llm/golden-set/runs` (opcional) | Cliente |
 | `X-User-Id` | Todas las rutas privadas | Gateway (el servicio lo lee para auditoría) |
 | `traceparent`, `X-Request-Id` | Todas | Gateway |
 

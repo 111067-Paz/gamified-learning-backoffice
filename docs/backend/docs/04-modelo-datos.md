@@ -29,9 +29,10 @@
 | `system_setting` | Parámetros de sistema SYS-01..07 | `setting_key` (PK), `value` TEXT, `value_type` (`TEXT`/`JSON`), `version`, `updated_by` |
 | `outbox_message` | Transactional Outbox | `id`, `aggregate_type`, `aggregate_id`, `param_key` (partition key), `event_type`, `payload`, `status`, `created_at`, `published_at`, `next_attempt_at`, `attempts`, `request_id`, `traceparent` |
 | `idempotency_key` | Respuesta cacheada por `Idempotency-Key` | `id` (PK), `param_key`, `response_body`, `created_at` |
-| `git_integration` | Repositorio Git global (GitHub App) | `scope`, `provider`, `organization`, `api_base_url`, `installation_id`, `enabled`, `status`, `version` |
-| `git_installation_flow` | Flujo OAuth de instalación | `state_hash`, `requested_organization`, `expires_at`, `consumed_at`, `installation_id` |
-| `git_integration_idempotency` | Idempotencia del `PUT` de configuración | `id` (PK), `request_hash`, `created_at` |
+| `git_integration` | Repositorio Git por organización (GitHub App) | `organization_id` (UNIQUE), `installation_id` (UNIQUE), `provider`, `organization` (login GitHub), `api_base_url`, `enabled`, `status`, `version` |
+| `git_installation_flow` | Flujo OAuth de instalación activo | `organization_id` (NOT NULL), `state_hash`, `return_path`, `expires_at`, `consumed_at`, `installation_id` |
+| `git_integration_idempotency` | Idempotencia del `PUT` de configuración | `(organization_id, id)` (PK), `request_hash`, `created_at` |
+| `git_integration_legacy`, `git_installation_flow_legacy`, `git_integration_idempotency_legacy` | Archivo intacto previo a V157 | columnas originales, sin tenant inventado ni `consumed_at` fabricado |
 
 ## Esquema `reporting` (15 tablas)
 
@@ -116,9 +117,10 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | V24–V30 | Alineación con Skill Hub, export jobs, checkpoints, resultados por desafío y regla de tasas |
 | V31–V34 | `PAR-12` snake_case, curva de niveles, enteros, dominios institucionales |
 | V35–V38 | Definiciones dinámicas, SYS-01..05, alertas con duración y `notice_dispatch` |
-| V39–V42 | Integración Git global, flujo de instalación, SYS-06 |
+| V39–V42 | Integración Git, flujo de instalación, SYS-06 |
 | V43–V48 | PAR-27, SYS-07, formatos/tipos de exportación, alertas manuales, capacidades de catálogo y filtros de exportación |
 | V156 | `export_job.report_definition`: definición (con el período resuelto) de un export `DYNAMIC_METRICS` |
+| V157 | Integración Git por organización; archivo legacy y clave compuesta de idempotencia |
 
 ## Reglas de datos que no se negocian
 
