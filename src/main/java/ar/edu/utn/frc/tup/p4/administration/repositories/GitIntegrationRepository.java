@@ -17,4 +17,11 @@ public interface GitIntegrationRepository extends JpaRepository<GitIntegration, 
      * @return the integration, if that organization ever configured it
      */
     Optional<GitIntegration> findByOrganizationId(UUID organizationId);
+
+    /**
+     * Finds which organization already owns a GitHub installation.
+     * @param installationId GitHub installation to look up
+     * @return the integration that has already claimed the installation
+     */
+    Optional<GitIntegration> findByInstallationId(long installationId);
 }

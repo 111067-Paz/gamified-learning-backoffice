@@ -1,40 +1,37 @@
 -- V155__organization_git_integration.sql
 -- GitHub App integration scoped by AulaQuest organization (issue #199 follow-up).
--- The previous singleton rows are not invented a tenant: only the exact legacy
--- integration authorized by the rollout is mapped to TUP. Legacy flows and
--- idempotency keys are archived intact, without assigning a tenant or a
--- fabricated consumed_at.
+-- Previous singleton integration rows are archived without assigning a tenant.
+-- An operator may migrate an explicitly approved installation after this schema
+-- upgrade using the runbook; Flyway never attributes legacy rows to an organization.
 
 -- 1. One integration per organization.
 ALTER TABLE administration.git_integration
-    ADD COLUMN IF NOT EXISTS organization_id UUID;
+    RENAME TO git_integration_legacy;
 
-UPDATE administration.git_integration
-SET organization_id = '00000000-0000-4000-8000-000000000001'
-WHERE organization = 'Plataforma-Unificada-TPI'
-  AND installation_id = 176609885
-  AND scope = 'GLOBAL_REPOSITORY';
+COMMENT ON TABLE administration.git_integration_legacy
+    IS 'Archived pre-V155 Git integration rows; no organization is inferred by Flyway';
 
-DO $$
-BEGIN
-    IF EXISTS (SELECT 1 FROM administration.git_integration WHERE organization_id IS NULL) THEN
-        RAISE EXCEPTION 'administration.git_integration has a legacy row that is not mapped to an explicit organization; refusing to assign a tenant';
-    END IF;
-END
-$$;
-
-ALTER TABLE administration.git_integration
-    ALTER COLUMN organization_id SET NOT NULL;
-
-ALTER TABLE administration.git_integration
-    DROP CONSTRAINT IF EXISTS uq_git_integration_scope;
-ALTER TABLE administration.git_integration
-    DROP CONSTRAINT IF EXISTS ck_git_integration_scope;
-ALTER TABLE administration.git_integration
-    DROP COLUMN IF EXISTS scope;
-
-ALTER TABLE administration.git_integration
-    ADD CONSTRAINT uq_git_integration_organization_id UNIQUE (organization_id);
+CREATE TABLE administration.git_integration (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    organization_id UUID         NOT NULL,
+    provider        VARCHAR(20)  NOT NULL,
+    organization    VARCHAR(100) NOT NULL,
+    api_base_url    VARCHAR(255) NOT NULL,
+    installation_id BIGINT      NOT NULL,
+    enabled         BOOLEAN      NOT NULL,
+    status          VARCHAR(20)  NOT NULL,
+    created_by      VARCHAR(100),
+    created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_by      VARCHAR(100),
+    updated_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version         BIGINT       NOT NULL DEFAULT 0,
+    CONSTRAINT uq_git_integration_organization_id UNIQUE (organization_id),
+    CONSTRAINT uq_git_integration_installation_id UNIQUE (installation_id),
+    CONSTRAINT ck_git_integration_provider CHECK (provider IN ('GITHUB')),
+    CONSTRAINT ck_git_integration_status CHECK (status IN ('ACTIVE', 'DISABLED')),
+    CONSTRAINT ck_git_integration_organization CHECK (length(trim(organization)) > 0),
+    CONSTRAINT ck_git_integration_api_base_url CHECK (length(trim(api_base_url)) > 0)
+);
 
 COMMENT ON TABLE administration.git_integration
     IS 'Git integration per organization; one row per organization, no secrets';

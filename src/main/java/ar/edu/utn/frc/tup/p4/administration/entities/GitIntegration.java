@@ -68,7 +68,7 @@ public class GitIntegration {
     private String apiBaseUrl;
 
     /** Installation id assigned by GitHub. */
-    @Column(name = "installation_id", nullable = false)
+    @Column(name = "installation_id", nullable = false, unique = true)
     private Long installationId;
 
     /** On/off switch managed by the administrator. */

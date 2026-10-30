@@ -29,10 +29,10 @@
 | `system_setting` | Parámetros de sistema SYS-01..07 | `setting_key` (PK), `value` TEXT, `value_type` (`TEXT`/`JSON`), `version`, `updated_by` |
 | `outbox_message` | Transactional Outbox | `id`, `aggregate_type`, `aggregate_id`, `param_key` (partition key), `event_type`, `payload`, `status`, `created_at`, `published_at`, `next_attempt_at`, `attempts`, `request_id`, `traceparent` |
 | `idempotency_key` | Respuesta cacheada por `Idempotency-Key` | `id` (PK), `param_key`, `response_body`, `created_at` |
-| `git_integration` | Repositorio Git por organización (GitHub App) | `organization_id` (UNIQUE), `provider`, `organization` (login GitHub), `api_base_url`, `installation_id`, `enabled`, `status`, `version` |
+| `git_integration` | Repositorio Git por organización (GitHub App) | `organization_id` (UNIQUE), `installation_id` (UNIQUE), `provider`, `organization` (login GitHub), `api_base_url`, `enabled`, `status`, `version` |
 | `git_installation_flow` | Flujo OAuth de instalación activo | `organization_id` (NOT NULL), `state_hash`, `return_path`, `expires_at`, `consumed_at`, `installation_id` |
 | `git_integration_idempotency` | Idempotencia del `PUT` de configuración | `(organization_id, id)` (PK), `request_hash`, `created_at` |
-| `git_installation_flow_legacy`, `git_integration_idempotency_legacy` | Archivo intacto previo a V155 | columnas originales, sin tenant inventado ni `consumed_at` fabricado |
+| `git_integration_legacy`, `git_installation_flow_legacy`, `git_integration_idempotency_legacy` | Archivo intacto previo a V155 | columnas originales, sin tenant inventado ni `consumed_at` fabricado |
 
 ## Esquema `reporting` (15 tablas)
 

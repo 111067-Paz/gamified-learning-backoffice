@@ -488,27 +488,36 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("V155 scopes one Git integration per organization and rejects a second row of the same tenant")
-    void migrate_v155_enforcesOneIntegrationPerOrganization() throws SQLException {
+    @DisplayName("V155 enforces one integration per organization and one owner per installation")
+    void migrate_v155_enforcesUniqueOrganizationAndInstallation() throws SQLException {
         // GIVEN
         String integration = "INSERT INTO administration.git_integration (organization_id, provider, organization, "
                 + "api_base_url, installation_id, enabled, status) "
-                + "VALUES (?::uuid, 'GITHUB', 'org-a', 'https://api.github.com', 1, true, 'ACTIVE')";
+                + "VALUES (?::uuid, 'GITHUB', 'org-a', 'https://api.github.com', ?, true, 'ACTIVE')";
 
         // WHEN / THEN
         try (Connection connection = openConnection()) {
             try (PreparedStatement first = connection.prepareStatement(integration)) {
                 first.setString(1, "11111111-1111-4111-8111-111111111111");
+                first.setLong(2, 1L);
                 assertEquals(1, first.executeUpdate());
             }
             try (PreparedStatement second = connection.prepareStatement(integration)) {
                 second.setString(1, "11111111-1111-4111-8111-111111111111");
+                second.setLong(2, 2L);
                 SQLException violation = assertThrows(SQLException.class, second::executeUpdate);
                 assertEquals("23505", violation.getSQLState(), "organization_id must be unique");
             }
             try (PreparedStatement other = connection.prepareStatement(integration)) {
                 other.setString(1, "22222222-2222-4222-8222-222222222222");
+                other.setLong(2, 2L);
                 assertEquals(1, other.executeUpdate(), "A different organization must be accepted");
+            }
+            try (PreparedStatement duplicateInstallation = connection.prepareStatement(integration)) {
+                duplicateInstallation.setString(1, "33333333-3333-4333-8333-333333333333");
+                duplicateInstallation.setLong(2, 1L);
+                SQLException violation = assertThrows(SQLException.class, duplicateInstallation::executeUpdate);
+                assertEquals("23505", violation.getSQLState(), "installation_id must be unique across organizations");
             }
             try (Statement cleanup = connection.createStatement()) {
                 cleanup.executeUpdate("DELETE FROM administration.git_integration");

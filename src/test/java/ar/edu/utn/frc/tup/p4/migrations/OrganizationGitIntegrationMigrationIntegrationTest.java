@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.p4.migrations;
 
 import org.flywaydb.core.Flyway;
-import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -26,17 +25,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * V155 upgrade proof: empty database, the one authorized legacy row, an unknown
- * legacy row that must fail clearly, and the untampered archive of legacy flows
- * and idempotency keys.
+ * V155 upgrade proof: empty database, archived legacy integration rows without
+ * inferred ownership, and the untampered archive of flows and idempotency keys.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("V155 organization Git integration migration on PostgreSQL")
 class OrganizationGitIntegrationMigrationIntegrationTest {
-
-    /** TUP organization used by the only authorized legacy mapping. */
-    private static final String TUP_ORGANIZATION = "00000000-0000-4000-8000-000000000001";
 
     /** GitHub login of the authorized legacy row. */
     private static final String LEGACY_GITHUB_ORGANIZATION = "Plataforma-Unificada-TPI";
@@ -125,8 +120,8 @@ class OrganizationGitIntegrationMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("The exact authorized legacy row keeps its id, installation, state and audit and gets TUP")
-    void migrate_exactLegacyRow_preservesEverythingAndMapsTup() throws SQLException {
+    @DisplayName("The exact legacy row is archived without assigning an organization")
+    void migrate_exactLegacyRow_archivesWithoutAssigningOrganization() throws SQLException {
         // GIVEN
         migrateTo("154");
         insertLegacyIntegration(LEGACY_GITHUB_ORGANIZATION, LEGACY_INSTALLATION_ID);
@@ -135,8 +130,8 @@ class OrganizationGitIntegrationMigrationIntegrationTest {
         migrateToLatest();
 
         // THEN
-        String sql = "SELECT id, installation_id, enabled, status, created_by, created_at, updated_by, updated_at, "
-                + "organization_id FROM administration.git_integration";
+        String sql = "SELECT id, installation_id, enabled, status, created_by, updated_by "
+                + "FROM administration.git_integration_legacy";
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
@@ -147,24 +142,41 @@ class OrganizationGitIntegrationMigrationIntegrationTest {
             assertEquals("DISABLED", resultSet.getString("status"));
             assertEquals("creator", resultSet.getString("created_by"));
             assertEquals("updater", resultSet.getString("updated_by"));
-            assertEquals(TUP_ORGANIZATION, resultSet.getString("organization_id"));
-            assertFalse(resultSet.next(), "Exactly the legacy row remains");
+            assertFalse(resultSet.next(), "Exactly the legacy row is archived");
+        }
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery("SELECT count(*) FROM administration.git_integration")) {
+            assertTrue(resultSet.next());
+            assertEquals(0, resultSet.getInt(1), "Legacy rows must not enter the active tenant table");
         }
     }
 
     @Test
-    @DisplayName("An unknown legacy integration fails the migration instead of being assigned to TUP")
-    void migrate_unknownLegacyRow_failsClearly() throws SQLException {
+    @DisplayName("An unknown legacy integration is archived without blocking schema migration")
+    void migrate_unknownLegacyRow_archivesWithoutAssigningOrganization() throws SQLException {
         // GIVEN
         migrateTo("154");
         insertLegacyIntegration("Another-Organization", 999999L);
 
         // WHEN
-        FlywayException thrown = assertThrows(FlywayException.class, this::migrateToLatest);
+        migrateToLatest();
 
         // THEN
-        assertTrue(thrown.getMessage() != null && thrown.getMessage().contains("not mapped"),
-                "The migration must state that the legacy row has no explicit mapping");
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(
+                     "SELECT organization FROM administration.git_integration_legacy")) {
+            assertTrue(resultSet.next(), "The unknown row must be retained for operator review");
+            assertEquals("Another-Organization", resultSet.getString(1));
+            assertFalse(resultSet.next());
+        }
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery("SELECT count(*) FROM administration.git_integration")) {
+            assertTrue(resultSet.next());
+            assertEquals(0, resultSet.getInt(1), "Unknown rows must not become active integrations");
+        }
     }
 
     @Test

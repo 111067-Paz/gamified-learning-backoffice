@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationAlreadyLinkedException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationVerificationException;
 import ar.edu.utn.frc.tup.p4.administration.services.GitIntegrationService;
 import ar.edu.utn.frc.tup.p4.administration.services.impl.GitInstallationFlowService;
@@ -149,6 +150,8 @@ public class GitIntegrationCallbackController {
             }
             gitIntegrationService.completeInstallation(installationId, state);
             return RESULT_COMPLETED;
+        } catch (GitInstallationAlreadyLinkedException alreadyLinked) {
+            return RESULT_FAILED;
         } catch (BusinessConflictException invalidState) {
             return RESULT_INVALID_STATE;
         } catch (GitInstallationVerificationException verificationFailure) {

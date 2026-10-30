@@ -318,6 +318,30 @@ class OrganizationGitIntegrationEndpointsIntegrationTest {
     }
 
     @Test
+    @DisplayName("A callback cannot link an installation already owned by another organization")
+    void callback_installationAlreadyLinkedToAnotherOrganization_isRejected() throws Exception {
+        // GIVEN
+        complete(ORGANIZATION_A, startInstallation(ORGANIZATION_A, RETURN_PATH), INSTALLATION_A);
+        String stateB = startInstallation(ORGANIZATION_B, OTHER_RETURN_PATH);
+
+        // WHEN / THEN
+        MvcResult result = mockMvc.perform(get("/api/backoffice/public/git-integrations/github/callback")
+                        .param("state", stateB)
+                        .param("installation_id", String.valueOf(INSTALLATION_A)))
+                .andExpect(status().isFound())
+                .andReturn();
+        assertTrue(result.getResponse().getHeader("Location").endsWith("?result=installation_failed"));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM administration.git_integration", Integer.class).intValue());
+        assertEquals(ORGANIZATION_A.toString(), jdbcTemplate.queryForObject(
+                "SELECT organization_id::text FROM administration.git_integration WHERE installation_id = ?",
+                String.class, INSTALLATION_A));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM administration.git_integration WHERE organization_id = ?",
+                Integer.class, ORGANIZATION_B).intValue());
+    }
+
+    @Test
     @DisplayName("An archived legacy state is invalid, is not forwarded and changes no integration")
     void callback_archivedLegacyState_isInvalidAndChangesNothing() throws Exception {
         // GIVEN

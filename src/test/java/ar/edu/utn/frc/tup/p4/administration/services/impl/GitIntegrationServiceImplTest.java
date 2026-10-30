@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationIdempotency;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationIdempotencyId;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationStatus;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitProvider;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationAlreadyLinkedException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationVerificationException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GitIntegrationMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GitIntegrationIdempotencyRepository;
@@ -18,6 +19,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.configs.GitIntegrationProperties;
+import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -35,6 +37,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -225,7 +228,7 @@ class GitIntegrationServiceImplTest {
         verify(verifier).verify(INSTALLATION_ID);
         verify(flowService).complete(STATE, INSTALLATION_ID);
         ArgumentCaptor<GitIntegration> captor = ArgumentCaptor.forClass(GitIntegration.class);
-        verify(integrationRepository).save(captor.capture());
+        verify(integrationRepository).saveAndFlush(captor.capture());
         GitIntegration saved = captor.getValue();
         assertEquals(ORGANIZATION_A, saved.getOrganizationId());
         assertEquals(GitProvider.GITHUB, saved.getProvider());
@@ -253,12 +256,55 @@ class GitIntegrationServiceImplTest {
         service.completeInstallation("99", STATE);
 
         // THEN
-        verify(integrationRepository).save(existing);
+        verify(integrationRepository).saveAndFlush(existing);
         assertEquals(99L, existing.getInstallationId());
         assertFalse(existing.isEnabled(), "A new installation does not silently re-enable the integration");
         assertEquals(GitIntegrationStatus.ACTIVE, existing.getStatus());
         assertEquals(NOW, existing.getUpdatedAt());
         verify(integrationRepository, never()).findByOrganizationId(ORGANIZATION_B);
+    }
+
+    @Test
+    @DisplayName("completeInstallation rejects an installation already linked to another organization")
+    void completeInstallation_installationAlreadyLinkedToAnotherOrganization_returnsConflict() {
+        // GIVEN
+        givenTransaction();
+        when(verifier.verify(INSTALLATION_ID)).thenReturn(verified(INSTALLATION_ID));
+        when(flowService.complete(STATE, INSTALLATION_ID))
+                .thenReturn(new GitInstallationFlowService.Completion(ORGANIZATION_B, ADMIN));
+        when(integrationRepository.findByInstallationId(INSTALLATION_ID))
+                .thenReturn(Optional.of(integration(ORGANIZATION_A, true, GitIntegrationStatus.ACTIVE)));
+
+        // WHEN
+        BusinessConflictException thrown = assertThrows(BusinessConflictException.class,
+                () -> service.completeInstallation(String.valueOf(INSTALLATION_ID), STATE));
+
+        // THEN
+        assertEquals("The GitHub installation is already linked to another organization", thrown.getReason());
+        verify(integrationRepository, never()).saveAndFlush(any());
+        verify(flowService).cancelForCallback(STATE);
+    }
+
+    @Test
+    @DisplayName("completeInstallation maps a concurrent installation uniqueness race to conflict")
+    void completeInstallation_concurrentInstallationClaim_returnsConflict() {
+        // GIVEN
+        givenTransaction();
+        when(verifier.verify(INSTALLATION_ID)).thenReturn(verified(INSTALLATION_ID));
+        when(flowService.complete(STATE, INSTALLATION_ID))
+                .thenReturn(new GitInstallationFlowService.Completion(ORGANIZATION_B, ADMIN));
+        when(integrationRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("duplicate",
+                new ConstraintViolationException("duplicate installation", new SQLException("duplicate"),
+                        "uq_git_integration_installation_id")));
+
+        // WHEN
+        GitInstallationAlreadyLinkedException thrown = assertThrows(GitInstallationAlreadyLinkedException.class,
+                () -> service.completeInstallation(String.valueOf(INSTALLATION_ID), STATE));
+
+        // THEN
+        assertEquals("The GitHub installation is already linked to another organization", thrown.getReason());
+        verify(transactionManager).rollback(any());
+        verify(flowService).cancelForCallback(STATE);
     }
 
     @Test
@@ -445,7 +491,7 @@ class GitIntegrationServiceImplTest {
         when(flowService.complete(STATE, INSTALLATION_ID))
                 .thenReturn(new GitInstallationFlowService.Completion(ORGANIZATION_A, ADMIN));
         when(integrationRepository.findByOrganizationId(ORGANIZATION_A)).thenReturn(Optional.empty());
-        when(integrationRepository.save(any())).thenThrow(new DataIntegrityViolationException("boom"));
+        when(integrationRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("boom"));
 
         // WHEN / THEN
         assertThrows(DataIntegrityViolationException.class,

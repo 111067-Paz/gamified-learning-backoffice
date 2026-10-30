@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationIdempotency;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationIdempotencyId;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationStatus;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitProvider;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationAlreadyLinkedException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.GitInstallationVerificationException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GitIntegrationMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GitIntegrationIdempotencyRepository;
@@ -20,9 +21,11 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.configs.GitIntegrationProperties;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -136,11 +139,22 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
         flowService.claimVerification(state, parsedInstallationId);
         VerifiedGitInstallationDto verified = verify(parsedInstallationId, state);
         validateVerified(verified, parsedInstallationId);
-        new TransactionTemplate(transactionManager).execute(status -> {
-            GitInstallationFlowService.Completion completion = flowService.complete(state, parsedInstallationId);
-            persistVerified(verified, completion.organizationId(), completion.requestedBy());
-            return null;
-        });
+        try {
+            new TransactionTemplate(transactionManager).execute(status -> {
+                GitInstallationFlowService.Completion completion = flowService.complete(state, parsedInstallationId);
+                persistVerified(verified, completion.organizationId(), completion.requestedBy());
+                return null;
+            });
+        } catch (BusinessConflictException conflict) {
+            cancelTerminalInstallationFlow(state);
+            throw conflict;
+        } catch (DataIntegrityViolationException failure) {
+            if (!isInstallationUniquenessViolation(failure)) {
+                throw failure;
+            }
+            cancelTerminalInstallationFlow(state);
+            throw new GitInstallationAlreadyLinkedException(failure);
+        }
     }
 
     /**
@@ -237,6 +251,11 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
     }
 
     private void persistVerified(VerifiedGitInstallationDto verified, UUID organizationId, String actorId) {
+        integrationRepository.findByInstallationId(verified.getInstallationId())
+                .filter(existing -> !organizationId.equals(existing.getOrganizationId()))
+                .ifPresent(existing -> {
+                    throw new GitInstallationAlreadyLinkedException();
+                });
         Instant now = now();
         GitIntegration integration = integrationRepository.findByOrganizationId(organizationId)
                 .orElseGet(() -> newIntegration(organizationId, actorId, now));
@@ -247,7 +266,7 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
         integration.setStatus(GitIntegrationStatus.ACTIVE);
         integration.setUpdatedBy(actorId);
         integration.setUpdatedAt(now);
-        integrationRepository.save(integration);
+        integrationRepository.saveAndFlush(integration);
     }
 
     private GitIntegration loadIntegration(UUID organizationId) {
@@ -284,6 +303,17 @@ public class GitIntegrationServiceImpl implements GitIntegrationService {
         } catch (DataAccessException | TransactionException persistenceFailure) {
             LOG.warn("Could not cancel the installation flow: {}", persistenceFailure.getClass().getSimpleName());
         }
+    }
+
+    private boolean isInstallationUniquenessViolation(DataIntegrityViolationException failure) {
+        Throwable cause = failure;
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException constraintFailure) {
+                return "uq_git_integration_installation_id".equals(constraintFailure.getConstraintName());
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     private String buildAuthorizationUrl(String state) {
