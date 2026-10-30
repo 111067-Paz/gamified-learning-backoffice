@@ -73,6 +73,30 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
+    @DisplayName("V155 rejects a recovered failure without its recovery instant and a stage outside the list, and accepts an unscoped mismatch")
+    void migrate_v155_ingestionFailureChecksItsStatusAndStage() throws SQLException {
+        // GIVEN
+        final String insert = "INSERT INTO reporting.ingestion_failure (source_team, topic, kafka_partition, "
+                + "kafka_offset, consumer, stage, reason_code, dead_lettered, attempts, status, failed_at, "
+                + "recovered_at) VALUES ('T03', 'challenges.events', 0, 1, 'c', '%s', 'MALFORMED_ENVELOPE', "
+                + "TRUE, 1, '%s', now(), %s)";
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            assertEquals(1, statement.executeUpdate(String.format(insert, "ENVELOPE", "FAILED", "NULL")));
+            assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(String.format(insert, "ENVELOPE", "RECOVERED", "NULL")));
+            assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(String.format(insert, "QUEUE", "FAILED", "NULL")));
+            assertEquals(1, statement.executeUpdate("INSERT INTO reporting.ingestion_failure (source_team, topic, "
+                    + "kafka_partition, kafka_offset, consumer, stage, reason_code, dead_lettered, attempts, status, "
+                    + "failed_at, organization_id) VALUES ('T03', 'challenges.events', 0, 2, 'c', 'ENVELOPE', "
+                    + "'ORGANIZATION_MISMATCH', TRUE, 1, 'FAILED', now(), NULL)"));
+            statement.executeUpdate("DELETE FROM reporting.ingestion_failure");
+        }
+    }
+
+    @Test
     @DisplayName("V156 adds the optional JSONB report definition of the dynamic export jobs")
     void migrate_v156_addsTheNullableJsonbReportDefinitionOfTheExportJobs() throws SQLException {
         // GIVEN

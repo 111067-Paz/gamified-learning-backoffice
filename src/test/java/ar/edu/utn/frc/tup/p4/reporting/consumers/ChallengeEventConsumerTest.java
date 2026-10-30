@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.exceptions.DeadLetterPublishException;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
@@ -25,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -43,6 +45,7 @@ class ChallengeEventConsumerTest {
     private static final String TOPIC = "challenges.events";
     private static final Set<String> T05_TYPES = Set.of("CHALLENGE_COMPLETED");
     private static final String CONSUMER_NAME = "challenges-results-consumer";
+    private static final String RESENT_EVENT_ID = "4b1e2c3d-0011-4a5b-8c6d-000000000011";
     private static final String VALID_ENVELOPE = "{"
             + "\"event_id\":\"18c9d0e1-f2a3-4456-78bc-901234567890\","
             + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,"
@@ -221,7 +224,9 @@ class ChallengeEventConsumerTest {
 
         // THEN
         verify(deadLetterPublisher).publish(TOPIC, "alu-1", MISSING_PRODUCER, "envelope without producer");
-        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T03".equals(report.sourceTeam())
+                && TOPIC.equals(report.topic()) && report.deadLettered()
+                && report.reason() == IngestionFailureReason.MISSING_PRODUCER));
         verifyNoInteractions(processedEventRegistry, rawEnvelopeIngestor);
     }
 
@@ -234,7 +239,9 @@ class ChallengeEventConsumerTest {
         // THEN
         verify(deadLetterPublisher).publish(TOPIC, "alu-1", MISSING_EVENT_TYPE,
                 "envelope without eventId/eventType");
-        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T03".equals(report.sourceTeam())
+                && TOPIC.equals(report.topic()) && report.deadLettered()
+                && report.reason() == IngestionFailureReason.MISSING_IDENTIFIERS));
         verifyNoInteractions(processedEventRegistry, rawEnvelopeIngestor);
     }
 
@@ -246,7 +253,9 @@ class ChallengeEventConsumerTest {
 
         // THEN
         verify(deadLetterPublisher).publish(TOPIC, "alu-1", BLANK_PRODUCER, "envelope without producer");
-        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T03".equals(report.sourceTeam())
+                && TOPIC.equals(report.topic()) && report.deadLettered()
+                && report.reason() == IngestionFailureReason.MISSING_PRODUCER));
         verifyNoInteractions(processedEventRegistry, rawEnvelopeIngestor);
     }
 
@@ -324,7 +333,6 @@ class ChallengeEventConsumerTest {
     @DisplayName("A payload that cannot be mapped to ChallengeCompletedPayload is logged, sent to the DLT "
             + "and does not throw")
     void onChallengeEvent_malformedPayload_sendsToDlt() {
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         assertThatCode(() -> challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD)))
                 .doesNotThrowAnyException();
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(MALFORMED_PAYLOAD), anyString());
@@ -385,7 +393,9 @@ class ChallengeEventConsumerTest {
         challengeEventConsumer.onChallengeEvent(record(null, MALFORMED_ENVELOPE));
 
         // THEN
-        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T03".equals(report.sourceTeam())
+                && TOPIC.equals(report.topic()) && report.deadLettered()
+                && report.reason() == IngestionFailureReason.MALFORMED_ENVELOPE));
     }
 
     @Test
@@ -395,21 +405,32 @@ class ChallengeEventConsumerTest {
         challengeEventConsumer.onChallengeEvent(record(null, MISSING_EVENT_ID));
 
         // THEN
-        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T03".equals(report.sourceTeam())
+                && TOPIC.equals(report.topic()) && report.deadLettered()
+                && report.reason() == IngestionFailureReason.MISSING_IDENTIFIERS));
     }
 
     @Test
     @DisplayName("A payload that cannot be mapped is recorded as dead-lettered, not as processed")
     void onChallengeEvent_malformedPayload_recordsDeadLetteredOnly() {
-        // GIVEN
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
-
         // WHEN
         challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD));
 
         // THEN
-        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T03".equals(report.sourceTeam())
+                && TOPIC.equals(report.topic()) && report.deadLettered()
+                && report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
         verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("An unusable payload is dead-lettered before its eventId is reserved, so a fixed resend is processed")
+    void onChallengeEvent_malformedPayload_neverReservesTheEventId() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", MALFORMED_PAYLOAD));
+
+        // THEN
+        verify(processedEventRegistry, never()).shouldProcess(any(), anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -420,7 +441,9 @@ class ChallengeEventConsumerTest {
 
         // THEN
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(NON_UUID_EVENT_ID), anyString());
-        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T03".equals(report.sourceTeam())
+                && TOPIC.equals(report.topic()) && report.deadLettered()
+                && report.reason() == IngestionFailureReason.MALFORMED_ENVELOPE));
         verifyNoInteractions(processedEventRegistry);
     }
 
@@ -428,7 +451,6 @@ class ChallengeEventConsumerTest {
     @DisplayName("A failed DLT publish propagates, so the transaction rolls back and the offset is not committed")
     void onChallengeEvent_dltPublishFails_propagates() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString())).thenReturn(true);
         doThrow(new DeadLetterPublishException("challenges.events.DLT", new IllegalStateException("broker down")))
                 .when(deadLetterPublisher).publish(anyString(), any(), anyString(), anyString());
 
@@ -467,6 +489,105 @@ class ChallengeEventConsumerTest {
 
         // THEN
         verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher, rawEnvelopeIngestor);
+    }
+
+    @Test
+    @DisplayName("A CHALLENGE_COMPLETED without payload is dead-lettered as INVALID_PAYLOAD before its eventId is reserved")
+    void onChallengeEvent_missingPayload_deadLettersAsInvalidPayload() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", completedWithPayload(null)));
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), anyString(), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> report.reason() == IngestionFailureReason.INVALID_PAYLOAD
+                && ChallengeEventConsumer.MISSING_PAYLOAD.equals(report.detail())
+                && TestOrganizations.ORGANIZATION_ID.equals(report.organizationId())));
+        verifyNoInteractions(processedEventRegistry);
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("A CHALLENGE_COMPLETED with a JSON null payload is dead-lettered as INVALID_PAYLOAD before its eventId is reserved")
+    void onChallengeEvent_nullPayload_deadLettersAsInvalidPayload() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", completedWithPayload("null")));
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), anyString(), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> report.reason() == IngestionFailureReason.INVALID_PAYLOAD
+                && ChallengeEventConsumer.MISSING_PAYLOAD.equals(report.detail())));
+        verifyNoInteractions(processedEventRegistry);
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    @DisplayName("After a null payload, the fixed resend with the same eventId is processed")
+    void onChallengeEvent_nullPayloadThenFixedResend_processesTheResend() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        challengeEventConsumer.onChallengeEvent(record("alu-1", completedWithPayload("null")));
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1",
+                completedWithPayload("{\"student_id\":\"alu-1\",\"course_id\":\"cur-1\"}")));
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess(TestOrganizations.ORGANIZATION_ID, RESENT_EVENT_ID,
+                "CHALLENGE_COMPLETED", TOPIC, CONSUMER_NAME);
+        verify(ingestionRecorder).record(eq("T03"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("The failure detail of an unusable payload never carries the values of the payload")
+    void onChallengeEvent_payloadWithSensitiveValue_keepsOnlyASafeDiagnostic() {
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1",
+                completedWithPayload("{\"tiempo_resolucion_segundos\":\"alumno@example.com\"}")));
+
+        // THEN
+        verify(ingestionRecorder).recordFailure(argThat(report -> report.reason() == IngestionFailureReason.INVALID_PAYLOAD
+                && !report.detail().contains("alumno@example.com")
+                && report.detail().contains("tiempo_resolucion_segundos")));
+    }
+
+    @Test
+    @DisplayName("An event whose organization does not match its trusted context is a failure without organization")
+    void onChallengeEvent_untrustedOrganization_recordsMismatchWithoutOrganization() {
+        // GIVEN
+        when(organizationResolver.resolve(any(), any()))
+                .thenThrow(new IllegalArgumentException("Event organization does not match its Kafka header"));
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-9843"), eq(VALID_ENVELOPE), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH
+                && report.organizationId() == null && report.deadLettered()));
+        verifyNoInteractions(processedEventRegistry);
+    }
+
+    @Test
+    @DisplayName("An event whose course belongs to another organization is a failure without organization")
+    void onChallengeEvent_courseOfAnotherOrganization_recordsMismatchWithoutOrganization() {
+        // GIVEN
+        when(courseOrganizationGuard.matchesKnownCourse(any(), any(UUID.class))).thenReturn(false);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-9843", VALID_ENVELOPE));
+
+        // THEN
+        verify(ingestionRecorder).recordFailure(argThat(report -> report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH
+                && report.organizationId() == null));
+        verifyNoInteractions(processedEventRegistry);
+    }
+
+    private static String completedWithPayload(String payload) {
+        return "{\"event_id\":\"" + RESENT_EVENT_ID + "\",\"event_type\":\"CHALLENGE_COMPLETED\","
+                + "\"event_version\":1,\"timestamp\":\"2026-10-04T15:20:00Z\","
+                + "\"producer\":\"tema-03-challenges-service\""
+                + (payload == null ? "" : ",\"payload\":" + payload) + "}";
     }
 
     @Test

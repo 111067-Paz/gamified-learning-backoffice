@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.reporting.controllers.ManualAlertController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.contracts.ReadContractController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiExportController;
+import ar.edu.utn.frc.tup.p4.reporting.controllers.panel.PlatformTeacherPanelController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -92,6 +93,13 @@ class PermissionSplitTest {
     void reportsRead() {
         assertEquals(Set.of("ADMIN", "PROFESSOR"), rolesOf(ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic
                 .ReportMetricController.class, "listMetrics", BackofficePermissions.REPORTS_READ));
+    }
+
+    @Test
+    @DisplayName("the teacher panel of every course of the organization is ADMIN only under org-reports.read")
+    void platformTeacherPanel() {
+        assertEquals(Set.of("ADMIN"), rolesOf(PlatformTeacherPanelController.class, "getPlatformTeacherPanel",
+                BackofficePermissions.ORGANIZATION_REPORTS_READ));
     }
 
     @Test
