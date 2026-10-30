@@ -216,7 +216,7 @@ los mismos nombres y reglas que `/reports/run`:
 ```
 
 - El curso sale de la definición: sin `course_id` es toda la plataforma (solo ADMIN). Un `course_id` del
-  pedido solo puede repetir el de la definición.
+  pedido solo puede repetir el de la definición; si es otro, 400 `BACKOFFICE_EXPORT_COURSE_MISMATCH`.
 - La plantilla es la del usuario que pide el export (otra o inexistente: 404). Se resuelve al pedirlo.
 - Las reglas de la definición y los límites del período (SYS-05) se juzgan **al pedir el export**: un error
   responde 400, 403, 404 o 422 y no crea el job. El período queda resuelto (`from` y `to`) en
@@ -224,8 +224,17 @@ los mismos nombres y reglas que `/reports/run`:
 - Columnas: una por dimensión del `group_by`, una por métrica que se puede calcular hoy (con su unidad) y
   `Período`. Una métrica no calculable no tiene columna; si no queda ninguna, 400
   `BACKOFFICE_REPORT_METRIC_REQUIRED`. Sin dato es una celda vacía, nunca `0`.
+- **El archivo no avisa qué métricas se omitieron.** `/reports/run` las informa en `unavailable_metrics` y
+  el constructor del front deshabilita las que el catálogo no ofrece, así que solo se omiten en una
+  definición vieja (una plantilla guardada antes de que cambiara el catálogo, por ejemplo).
+- **Los nombres de los cursos.** Salen por su nombre cuando el `ExportNameResolver` lo conoce. Hoy el único
+  que existe es `NoOpExportNameResolver`, que no resuelve nombres: un reporte de plataforma agrupado por
+  curso los nombra por su posición («Curso 1», «Curso 2»…) y uno de un solo curso dice «Curso sin nombre».
+  Para nombrarlos falta el adaptador a Cursos (T02). Un identificador nunca llega al archivo.
+- Un valor del motor que el archivo no puede leer (una semana que no es una fecha, un nivel de riesgo que no
+  existe) queda como celda vacía; el job no falla por eso.
 - Sin `config` ni `template_id`, o con las dos: 400 `BACKOFFICE_REPORT_SOURCE_AMBIGUOUS`. `config` y
-  `template_id` en otro tipo de export: 400.
+  `template_id` en otro tipo de export: 400 `BACKOFFICE_EXPORT_DEFINITION_NOT_ALLOWED`.
 - Un reporte que supera los intentos permitidos (`reporting.dynamic.max-facts`) deja el job en `FAILED` con
   el mensaje del error de negocio en `error_message`.
 
