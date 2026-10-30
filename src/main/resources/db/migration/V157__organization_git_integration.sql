@@ -1,4 +1,4 @@
--- V155__organization_git_integration.sql
+-- V157__organization_git_integration.sql
 -- GitHub App integration scoped by AulaQuest organization (issue #199 follow-up).
 -- Previous singleton integration rows are archived without assigning a tenant.
 -- An operator may migrate an explicitly approved installation after this schema
@@ -9,7 +9,7 @@ ALTER TABLE administration.git_integration
     RENAME TO git_integration_legacy;
 
 COMMENT ON TABLE administration.git_integration_legacy
-    IS 'Archived pre-V155 Git integration rows; no organization is inferred by Flyway';
+    IS 'Archived pre-V157 Git integration rows; no organization is inferred by Flyway';
 
 CREATE TABLE administration.git_integration (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -45,7 +45,7 @@ ALTER TABLE administration.git_installation_flow
     RENAME TO git_installation_flow_legacy;
 
 COMMENT ON TABLE administration.git_installation_flow_legacy
-    IS 'Archived pre-V155 installation flows; kept as history without an assigned tenant';
+    IS 'Archived pre-V157 installation flows; kept as history without an assigned tenant';
 
 CREATE TABLE administration.git_installation_flow (
     id                          UUID         NOT NULL,
@@ -85,7 +85,7 @@ ALTER TABLE administration.git_integration_idempotency
     RENAME TO git_integration_idempotency_legacy;
 
 COMMENT ON TABLE administration.git_integration_idempotency_legacy
-    IS 'Archived pre-V155 idempotency keys; invalidated as responses because they have no tenant';
+    IS 'Archived pre-V157 idempotency keys; invalidated as responses because they have no tenant';
 
 CREATE TABLE administration.git_integration_idempotency (
     organization_id UUID         NOT NULL,

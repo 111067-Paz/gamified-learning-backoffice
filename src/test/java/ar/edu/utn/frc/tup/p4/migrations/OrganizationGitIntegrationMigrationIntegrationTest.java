@@ -25,12 +25,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * V155 upgrade proof: empty database, archived legacy integration rows without
+ * V157 upgrade proof: empty database, archived legacy integration rows without
  * inferred ownership, and the untampered archive of flows and idempotency keys.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
-@DisplayName("V155 organization Git integration migration on PostgreSQL")
+@DisplayName("V157 organization Git integration migration on PostgreSQL")
 class OrganizationGitIntegrationMigrationIntegrationTest {
 
     /** GitHub login of the authorized legacy row. */

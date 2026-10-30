@@ -73,6 +73,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class TeacherPanelRlsIntegrationTest {
 
     private static final String PANEL_PATH = "/api/backoffice/reports/courses/{courseId}/teacher";
+    private static final String PLATFORM_PANEL_PATH = "/api/backoffice/reports/platform/teacher";
     private static final String COURSE_A = "CURS-A";
     private static final String COURSE_B = "CURS-B";
     private static final String UNKNOWN_COURSE = "CURS-Z";
@@ -340,6 +341,31 @@ class TeacherPanelRlsIntegrationTest {
 
         // THEN
         assertEquals(DENIED_MESSAGE, denial.getMessage());
+    }
+
+    @Test
+    @DisplayName("The panel of the platform shows every course of the ADMIN's organization and none of another")
+    void getPlatformTeacherPanel_admin_returnsOnlyItsOrganizationCourses() throws Exception {
+        // GIVEN: a course of another organization, loaded through the superuser that bypasses RLS
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
+                "CURS-OTHER", TestOrganizations.OTHER_ORGANIZATION_ID);
+        jdbcTemplate.update("INSERT INTO reporting.student_activity_summary (organization_id, course_id, student_id, "
+                        + "attempts, passed, failed, challenges_passed, challenges_failed, risk_level) "
+                        + "VALUES (?, 'CURS-OTHER', 'other-red', 1, 0, 1, 0, 1, 'RED')",
+                TestOrganizations.OTHER_ORGANIZATION_ID);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(get(PLATFORM_PANEL_PATH)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", ADMIN)
+                .header("X-User-Roles", "ADMIN")
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString()));
+
+        // THEN: the three enrollments of courses A and B, ordered by course then student
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$.students.length()").value(3))
+                .andExpect(jsonPath("$.students[*].student_id", contains("a-green", "a-red", "b-green")))
+                .andExpect(jsonPath("$.risk_distribution.RED").value(1));
     }
 
     private static MockHttpServletRequestBuilder panelAs(String userId, String roles, String courseId) {

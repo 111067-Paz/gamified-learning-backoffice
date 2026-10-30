@@ -29,7 +29,7 @@ public interface GitInstallationFlowRepository extends JpaRepository<GitInstalla
     Optional<GitInstallationFlow> findByStateHash(String stateHash);
 
     /**
-     * Tells whether the archived pre-V155 history contains a state hash. It only
+     * Tells whether the archived pre-V157 history contains a state hash. It only
      * distinguishes an own legacy state from a foreign one: the archived row is
      * never consumed, assigned a tenant or reported as a success.
      * @param stateHash SHA-256 hex of the state

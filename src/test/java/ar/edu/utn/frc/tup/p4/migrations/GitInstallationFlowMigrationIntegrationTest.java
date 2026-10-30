@@ -31,11 +31,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Integration tests for the V155 organization flow schema on PostgreSQL.
+ * Integration tests for the V157 organization flow schema on PostgreSQL.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
-@DisplayName("Integration tests for the V155 git installation flow on PostgreSQL")
+@DisplayName("Integration tests for the V157 git installation flow on PostgreSQL")
 class GitInstallationFlowMigrationIntegrationTest {
 
     private static final String UNIQUE_VIOLATION = "23505";
@@ -62,8 +62,8 @@ class GitInstallationFlowMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V155 keeps the legacy flow table archived and creates an active table without the old scope")
-    void migrate_v155_archivesLegacyAndCreatesActiveFlowTable() throws SQLException {
+    @DisplayName("V157 keeps the legacy flow table archived and creates an active table without the old scope")
+    void migrate_v157_archivesLegacyAndCreatesActiveFlowTable() throws SQLException {
         // GIVEN
         String legacySql = "SELECT to_regclass('administration.git_installation_flow_legacy') IS NOT NULL AS legacy";
         String oldColumnSql = "SELECT count(*) FROM information_schema.columns "
@@ -242,8 +242,8 @@ class GitInstallationFlowMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V155 archives the idempotency keys and gives the active table a tenant key")
-    void migrate_v155_archivesIdempotencyAndCreatesCompositeKey() throws SQLException {
+    @DisplayName("V157 archives the idempotency keys and gives the active table a tenant key")
+    void migrate_v157_archivesIdempotencyAndCreatesCompositeKey() throws SQLException {
         // GIVEN
         String legacySql = "SELECT to_regclass('administration.git_integration_idempotency_legacy') IS NOT NULL AS legacy";
         String pkSql = "SELECT a.attname FROM pg_index i "

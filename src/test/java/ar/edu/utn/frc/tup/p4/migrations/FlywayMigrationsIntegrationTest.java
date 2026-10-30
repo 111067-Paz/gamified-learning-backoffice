@@ -61,15 +61,69 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V155")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV155() {
+    @DisplayName("Every migration applies on an empty database, up to V157")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV157() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("155", migrateResult.targetSchemaVersion);
+        assertEquals("157", migrateResult.targetSchemaVersion);
+    }
+
+    @Test
+    @DisplayName("V155 rejects a recovered failure without its recovery instant and a stage outside the list, and accepts an unscoped mismatch")
+    void migrate_v155_ingestionFailureChecksItsStatusAndStage() throws SQLException {
+        // GIVEN
+        final String insert = "INSERT INTO reporting.ingestion_failure (source_team, topic, kafka_partition, "
+                + "kafka_offset, consumer, stage, reason_code, dead_lettered, attempts, status, failed_at, "
+                + "recovered_at) VALUES ('T03', 'challenges.events', 0, 1, 'c', '%s', 'MALFORMED_ENVELOPE', "
+                + "TRUE, 1, '%s', now(), %s)";
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            assertEquals(1, statement.executeUpdate(String.format(insert, "ENVELOPE", "FAILED", "NULL")));
+            assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(String.format(insert, "ENVELOPE", "RECOVERED", "NULL")));
+            assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(String.format(insert, "QUEUE", "FAILED", "NULL")));
+            assertEquals(1, statement.executeUpdate("INSERT INTO reporting.ingestion_failure (source_team, topic, "
+                    + "kafka_partition, kafka_offset, consumer, stage, reason_code, dead_lettered, attempts, status, "
+                    + "failed_at, organization_id) VALUES ('T03', 'challenges.events', 0, 2, 'c', 'ENVELOPE', "
+                    + "'ORGANIZATION_MISMATCH', TRUE, 1, 'FAILED', now(), NULL)"));
+            statement.executeUpdate("DELETE FROM reporting.ingestion_failure");
+        }
+    }
+
+    @Test
+    @DisplayName("V156 adds the optional JSONB report definition of the dynamic export jobs")
+    void migrate_v156_addsTheNullableJsonbReportDefinitionOfTheExportJobs() throws SQLException {
+        // GIVEN
+        String columnSql = "SELECT data_type, is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'reporting' AND table_name = 'export_job' "
+                + "AND column_name = 'report_definition'";
+        String insertSql = "INSERT INTO reporting.export_job (organization_id, id, requester_id, requester_role, "
+                + "export_type, format, status, expires_at, created_at, report_definition) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', gen_random_uuid(), 'admin-v156', 'ADMIN', "
+                + "'DYNAMIC_METRICS', 'CSV', 'PENDING', now(), now(), "
+                + "'{\"metrics\":[\"APPROVAL_RATE\"],\"from\":\"2026-10-01\",\"to\":\"2026-10-28\"}'::jsonb) "
+                + "RETURNING report_definition -> 'metrics' ->> 0 AS metric";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(columnSql)) {
+                assertTrue(resultSet.next(), "V156 must add reporting.export_job.report_definition");
+                assertEquals("jsonb", resultSet.getString("data_type"));
+                assertEquals("YES", resultSet.getString("is_nullable"));
+            }
+            try (ResultSet resultSet = statement.executeQuery(insertSql)) {
+                assertTrue(resultSet.next());
+                assertEquals("APPROVAL_RATE", resultSet.getString("metric"));
+            }
+            statement.executeUpdate("DELETE FROM reporting.export_job WHERE requester_id = 'admin-v156'");
+        }
     }
 
     @Test
@@ -488,8 +542,8 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("V155 enforces one integration per organization and one owner per installation")
-    void migrate_v155_enforcesUniqueOrganizationAndInstallation() throws SQLException {
+    @DisplayName("V157 enforces one integration per organization and one owner per installation")
+    void migrate_v157_enforcesUniqueOrganizationAndInstallation() throws SQLException {
         // GIVEN
         String integration = "INSERT INTO administration.git_integration (organization_id, provider, organization, "
                 + "api_base_url, installation_id, enabled, status) "
@@ -526,8 +580,8 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("V155 removes the singleton scope column and does not seed an integration on an empty database")
-    void migrate_v155_removesScopeWithoutSeedingIntegration() throws SQLException {
+    @DisplayName("V157 removes the singleton scope column and does not seed an integration on an empty database")
+    void migrate_v157_removesScopeWithoutSeedingIntegration() throws SQLException {
         // GIVEN
         String columnSql = "SELECT count(*) FROM information_schema.columns "
                 + "WHERE table_schema = 'administration' AND table_name = 'git_integration' "

@@ -42,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -155,6 +156,51 @@ class CourseParameterServiceImplTest {
         // THEN
         assertTrue(result.isEmpty());
         verify(globalParameterRepository, never()).findByParamKeyIn(any());
+    }
+
+    @Test
+    @DisplayName("getCourseDefaults with ALL or null queries all definitions regardless of status")
+    void getCourseDefaults_withAllOrNullStatus_queriesAllDefinitions() {
+        // GIVEN
+        ParameterDefinition def1 = definition("PAR-01", "COURSE");
+        GlobalParameter global1 = global("PAR-01", 2);
+        when(parameterDefinitionRepository.findByParameterTypeOrderByParamKeyAsc("COURSE"))
+                .thenReturn(List.of(def1));
+        when(globalParameterRepository.findByParamKeyIn(List.of("PAR-01"))).thenReturn(List.of(global1));
+        when(parameterMapper.toDto(global1)).thenReturn(ParameterResponseDto.builder().key("PAR-01").version(2).build());
+
+        // WHEN
+        List<CourseParameterDefaultDto> resultAll = service.getCourseDefaults("ALL");
+        List<CourseParameterDefaultDto> resultNull = service.getCourseDefaults((String) null);
+
+        // THEN
+        assertEquals(1, resultAll.size());
+        assertEquals(1, resultNull.size());
+        verify(parameterDefinitionRepository, times(2))
+                .findByParameterTypeOrderByParamKeyAsc("COURSE");
+    }
+
+    @Test
+    @DisplayName("getCourseDefaults with DEPRECATED queries deprecated definitions")
+    void getCourseDefaults_withDeprecatedStatus_queriesDeprecatedDefinitions() {
+        // GIVEN
+        ParameterDefinition def1 = definition("PAR-99", "COURSE");
+        def1.setStatus("DEPRECATED");
+        GlobalParameter global1 = global("PAR-99", 5);
+        when(parameterDefinitionRepository.findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "DEPRECATED"))
+                .thenReturn(List.of(def1));
+        when(globalParameterRepository.findByParamKeyIn(List.of("PAR-99"))).thenReturn(List.of(global1));
+        when(parameterMapper.toDto(global1)).thenReturn(ParameterResponseDto.builder().key("PAR-99").version(5).status("CONFIRMED").build());
+
+        // WHEN
+        List<CourseParameterDefaultDto> result = service.getCourseDefaults("DEPRECATED");
+
+        // THEN
+        assertEquals(1, result.size());
+        assertEquals("PAR-99", result.get(0).getKey());
+        assertEquals("CONFIRMED", result.get(0).getStatus());
+        assertEquals("DEPRECATED", result.get(0).getLifecycleStatus());
+        verify(parameterDefinitionRepository).findByParameterTypeAndStatusOrderByParamKeyAsc("COURSE", "DEPRECATED");
     }
 
     @Test
