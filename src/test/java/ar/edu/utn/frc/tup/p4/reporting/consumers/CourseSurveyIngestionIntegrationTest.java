@@ -303,6 +303,7 @@ class CourseSurveyIngestionIntegrationTest {
                 + "\"event_version\":1,"
                 + "\"timestamp\":\"2026-12-01T03:00:00Z\","
                 + "\"producer\":\"" + PRODUCER + "\","
+                + "\"organization_id\":\"" + TestOrganizations.ORGANIZATION_ID_VALUE + "\","
                 + "\"payload\":" + payloadJson
                 + "}";
     }

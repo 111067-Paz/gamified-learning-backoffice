@@ -159,7 +159,7 @@ class CsatKpiRowsTest {
     }
 
     @Test
-    @DisplayName("forCourse leaves the abstentions empty, not 0, when an available course does not report them")
+    @DisplayName("forCourse leaves the abstentions and the stars empty, not 0, when an available course reports neither")
     void forCourse_availableWithoutAbstentions_leavesThemEmpty() {
         // GIVEN
         CsatKpiDto kpi = available("C-1");
@@ -171,7 +171,7 @@ class CsatKpiRowsTest {
 
         // THEN
         assertEquals("", row.get(5));
-        assertEquals(List.of("0", "0", "0", "0", "0"), row.subList(6, 11));
+        assertEquals(List.of("", "", "", "", ""), row.subList(6, 11));
     }
 
     @Test
