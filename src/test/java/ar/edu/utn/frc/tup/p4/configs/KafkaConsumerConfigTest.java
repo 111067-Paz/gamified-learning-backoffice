@@ -14,6 +14,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.kafka.listener.ConsumerRecordRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.MessageListenerContainer;
+import org.springframework.mock.env.MockEnvironment;
 
 import java.util.List;
 
@@ -134,7 +135,11 @@ class KafkaConsumerConfigTest {
     void kafkaListenerErrorHandler_failingRecord_isRetriedThenDeadLettered() {
         // GIVEN: two retries with a 1 ms wait, so the test does not sleep
         DefaultErrorHandler handler = new KafkaConsumerConfig()
-                .kafkaListenerErrorHandler(deadLetterPublisher, 2, 1L, 1.0, 1L);
+                .kafkaListenerErrorHandler(deadLetterPublisher, new MockEnvironment()
+                        .withProperty("ingestion.listener.retry.max-retries", "2")
+                        .withProperty("ingestion.listener.retry.initial-interval-ms", "1")
+                        .withProperty("ingestion.listener.retry.multiplier", "1.0")
+                        .withProperty("ingestion.listener.retry.max-interval-ms", "1"));
         ConsumerRecord<String, String> record = new ConsumerRecord<>(TOPIC, 0, 3L, "k", "{}");
         Exception failure = new IllegalStateException("database is down");
 
