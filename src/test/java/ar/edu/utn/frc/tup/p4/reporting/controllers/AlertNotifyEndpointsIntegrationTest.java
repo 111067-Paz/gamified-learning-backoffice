@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -18,6 +17,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -483,8 +486,6 @@ class AlertNotifyEndpointsIntegrationTest {
     }
 
     @Test
-    @Disabled("Bug found in cross testing: notifyAlert reads the alert before applying the RLS scope, "
-            + "so it returns 404 under a non-superuser role (issue #211)")
     @DisplayName("S3-28 under RLS: notify works when the transaction runs as a non-superuser role")
     void notifyAlert_underRowLevelSecurityAsApplicationRole_marksTheAlert() {
         // GIVEN an unprivileged role, so FORCE ROW LEVEL SECURITY applies as in a non-superuser deployment
@@ -494,15 +495,50 @@ class AlertNotifyEndpointsIntegrationTest {
                 ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
 
         // WHEN
-        final AlertResponseDto response = writeTransaction.execute(status -> {
-            jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
-            return alertEvaluatorService.notifyAlert(alertId, null);
-        });
+        final AlertResponseDto response = notifyUnderRls(alertId, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertNotNull(response);
         assertEquals(1, response.getDispatchedNoticesCount());
         assertNotNull(notifiedAt(alertId));
+    }
+
+    @Test
+    @DisplayName("An organization admin cannot notify another organization's alert under RLS")
+    void notifyAlert_otherOrganizationUnderRls_leavesAlertAndOutboxUnchanged() {
+        // GIVEN
+        createApplicationRole();
+        final UUID alertId = insertActiveAlert(COURSE, "FAILURE_RATE");
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+        final Integer before = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM administration.outbox_message", Integer.class);
+
+        // WHEN
+        assertThrows(ResourceNotFoundException.class,
+                () -> notifyUnderRls(alertId, TestOrganizations.OTHER_ORGANIZATION_ID));
+
+        // THEN
+        assertNull(notifiedAt(alertId));
+        assertEquals(before, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM administration.outbox_message", Integer.class));
+    }
+
+    private AlertResponseDto notifyUnderRls(final UUID alertId, final UUID organizationId) {
+        final MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", ADMIN_ID);
+        request.addHeader("X-User-Roles", "ADMIN");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            return writeTransaction.execute(status -> {
+                jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
+                return alertEvaluatorService.notifyAlert(alertId, null);
+            });
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
     }
 
     private static MockHttpServletRequestBuilder asUser(final MockHttpServletRequestBuilder builder,

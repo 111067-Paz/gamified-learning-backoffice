@@ -8,7 +8,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -163,10 +162,6 @@ class ParameterValidationIntegrationTest {
     }
 
     @Test
-    @Disabled("Finding of the cross-testing: ParameterValueRules.normalize only writes whole numbers as "
-            + "integers for the fixed INTEGER_KEYS of the seeded PAR-xx, not for every INTEGER definition, so "
-            + "a definition created with POST /parameters keeps 7.0. Tracked in #253. "
-            + "Enable it when normalize follows value_type.")
     @DisplayName("PUT of a whole decimal on an INTEGER parameter stores it as an integer")
     void update_wholeDecimalOnInteger_isStoredAsInteger() throws Exception {
         // GIVEN an INTEGER definition between 1 and 10 whose default is 5
@@ -177,7 +172,12 @@ class ParameterValidationIntegrationTest {
 
         // THEN it is accepted and stored as the integer 7, not as 7.0
         result.andExpect(status().isOk());
-        assertSameJson(number(7), storedJson(key));
+        String stored = jdbcTemplate.queryForObject(
+                "SELECT value::text FROM administration.organization_parameter"
+                        + " WHERE organization_id = ? AND param_key = ?", String.class,
+                TestOrganizations.ORGANIZATION_ID, key);
+        assertSameJson(number(7), objectMapper.readTree(stored));
+        assertSameJson(number(5), storedJson(key));
     }
 
     @Test
