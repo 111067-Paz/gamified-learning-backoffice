@@ -381,4 +381,34 @@ class CourseEventConsumerTest {
         verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher);
     }
 
+    @Test
+    @DisplayName("A catalog declaration without organization is skipped before the organization is resolved")
+    void onCourseEvent_catalogDeclaration_isSkippedWithoutResolvingOrganization() {
+        // GIVEN
+        ConsumerRecord<String, String> catalogRecord = record("T02_COURSES", CATALOG_ENVELOPE);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(catalogRecord);
+
+        // THEN
+        verifyNoInteractions(organizationResolver);
+    }
+
+    @Test
+    @DisplayName("A rejected organization context goes to the DLT with the real cause")
+    void onCourseEvent_organizationRejected_deadLettersWithCause() {
+        // GIVEN
+        when(organizationResolver.resolve(any(), any()))
+                .thenThrow(new IllegalArgumentException("Event organization is unknown or suspended"));
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(ROSTER_UPDATED_ENVELOPE),
+                eq("event organization does not match its trusted context: "
+                        + "Event organization is unknown or suspended"));
+        verifyNoInteractions(processedEventRegistry);
+    }
+
 }

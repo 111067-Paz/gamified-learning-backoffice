@@ -101,13 +101,21 @@ public class CourseEventConsumer {
             return;
         }
 
+        // A catalog declaration shares this topic but is not a course event: it
+        // is a global event that travels without organization, so it is skipped
+        // before the organization is resolved, deduplication and the counters.
+        if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(envelope.eventType())) {
+            log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), envelope.eventId());
+            return;
+        }
+
         try {
             envelope = envelope.withOrganizationId(organizationResolver.resolve(envelope, record));
         } catch (IllegalArgumentException exception) {
-            log.error("Invalid organization context on {} partition={} offset={}",
-                    record.topic(), record.partition(), record.offset());
+            log.error("Invalid organization context on {} partition={} offset={}: {}",
+                    record.topic(), record.partition(), record.offset(), exception.getMessage());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "event organization does not match its trusted context");
+                    "event organization does not match its trusted context: " + exception.getMessage());
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
             return;
         }
@@ -120,15 +128,6 @@ public class CourseEventConsumer {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope without eventId/eventType");
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
-            return;
-        }
-
-        // A catalog declaration shares this topic but is not a course event: its
-        // key is the declaring microservice, not a course id. It is the catalog
-        // consumer's, so it is skipped before deduplication and the ingestion
-        // counters.
-        if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
-            log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), eventId);
             return;
         }
 

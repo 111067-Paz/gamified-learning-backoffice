@@ -18,6 +18,12 @@ public final class OrganizationContext {
     /** Gateway header carrying the verified organization identifier. */
     public static final String ORGANIZATION_HEADER = "X-Organization-Id";
 
+    /** Query parameter with which a service credential asserts its organization. */
+    public static final String ORGANIZATION_QUERY_PARAM = "organization_id";
+
+    /** Number of {@code organization_id} values a service may send. */
+    private static final int MAX_ORGANIZATION_VALUES = 1;
+
     /** Principal type header value of a service credential. */
     private static final String SERVICE_PRINCIPAL_TYPE = "service";
 
@@ -41,11 +47,7 @@ public final class OrganizationContext {
         if (!StringUtils.hasText(value)) {
             return Optional.empty();
         }
-        try {
-            return Optional.of(UUID.fromString(value.trim()));
-        } catch (IllegalArgumentException exception) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND, exception);
-        }
+        return Optional.of(parseOrganizationId(value));
     }
 
     /**
@@ -56,6 +58,47 @@ public final class OrganizationContext {
     public static UUID requireOrganizationId() {
         return currentOrganizationId()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND));
+    }
+
+    /**
+     * Organization of a person (Gateway header) or of a service (query).
+     * It does not authorize: the caller restricts it to trusted services,
+     * which may name any organization. Anything ambiguous answers 404.
+     *
+     * @return the organization of the person or the one the service asserts
+     */
+    public static UUID requireOrganizationIdOrServiceAssertion() {
+        Optional<UUID> fromHeader = currentOrganizationId();
+        Optional<UUID> asserted = serviceAssertedOrganizationId();
+        if (fromHeader.isPresent() && asserted.isPresent() && !fromHeader.get().equals(asserted.get())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
+        }
+        return fromHeader.or(() -> asserted)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND));
+    }
+
+    // Only a service may assert an organization; persons ignore the query.
+    private static Optional<UUID> serviceAssertedOrganizationId() {
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (!(attributes instanceof ServletRequestAttributes servletAttributes) || !isServiceRequest()) {
+            return Optional.empty();
+        }
+        String[] values = servletAttributes.getRequest().getParameterValues(ORGANIZATION_QUERY_PARAM);
+        if (values == null || values.length == 0) {
+            return Optional.empty();
+        }
+        if (values.length > MAX_ORGANIZATION_VALUES) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
+        }
+        return StringUtils.hasText(values[0]) ? Optional.of(parseOrganizationId(values[0])) : Optional.empty();
+    }
+
+    private static UUID parseOrganizationId(String value) {
+        try {
+            return UUID.fromString(value.trim());
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND, exception);
+        }
     }
 
     /**
