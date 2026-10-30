@@ -469,4 +469,34 @@ class ChallengeEventConsumerTest {
         verifyNoInteractions(processedEventRegistry, ingestionRecorder, deadLetterPublisher, rawEnvelopeIngestor);
     }
 
+    @Test
+    @DisplayName("A catalog declaration without organization is skipped before the organization is resolved")
+    void onChallengeEvent_catalogDeclaration_isSkippedWithoutResolvingOrganization() {
+        // GIVEN
+        ConsumerRecord<String, String> catalogRecord = record("T03_CHALLENGES", CATALOG_ENVELOPE);
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(catalogRecord);
+
+        // THEN
+        verifyNoInteractions(organizationResolver);
+    }
+
+    @Test
+    @DisplayName("A rejected organization context goes to the DLT with the real cause")
+    void onChallengeEvent_organizationRejected_deadLettersWithCause() {
+        // GIVEN
+        when(organizationResolver.resolve(any(), any()))
+                .thenThrow(new IllegalArgumentException("Event organization is unknown or suspended"));
+
+        // WHEN
+        challengeEventConsumer.onChallengeEvent(record("alu-1", VALID_ENVELOPE));
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("alu-1"), eq(VALID_ENVELOPE),
+                eq("event organization does not match its trusted context: "
+                        + "Event organization is unknown or suspended"));
+        verifyNoInteractions(processedEventRegistry);
+    }
+
 }
