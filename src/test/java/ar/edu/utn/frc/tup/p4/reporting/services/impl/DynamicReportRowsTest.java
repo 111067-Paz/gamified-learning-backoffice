@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEnginePrope
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPlan;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -25,6 +26,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +38,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
 @DisplayName("DynamicReportRows")
 class DynamicReportRowsTest {
@@ -325,5 +328,61 @@ class DynamicReportRowsTest {
         // THEN
         assertThat(table.rows()).extracting(cells -> cells.get(0))
                 .containsExactly("Riesgo alto", "Riesgo medio", "Riesgo bajo");
+    }
+
+    @Test
+    @DisplayName("build writes an empty cell for a week the engine gives in a shape that cannot be read")
+    void build_unreadableWeek_writesAnEmptyCellAndKeepsTheRow() {
+        // GIVEN
+        List<ReportMetric> metrics = List.of(ReportMetric.ACTIVE_STUDENTS);
+        ReportConfigDto definition = definition(metrics, List.of(ReportDimension.WEEK));
+        stubEngine(definition, metrics, COURSE_SCOPE, List.of(
+                row(Map.of(ReportDimension.WEEK, "next monday"), Map.of(ReportMetric.ACTIVE_STUDENTS, BigDecimal.TEN))));
+
+        // WHEN
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+
+        // THEN
+        assertThat(table.rows()).containsExactly(List.of("", "10", PERIOD_CELL));
+    }
+
+    @Test
+    @DisplayName("build writes an empty cell for a risk level it does not know")
+    void build_unknownRiskLevel_writesAnEmptyCellAndKeepsTheRow() {
+        // GIVEN
+        List<ReportMetric> metrics = List.of(ReportMetric.RISK_DISTRIBUTION);
+        ReportConfigDto definition = definition(metrics, List.of(ReportDimension.RISK_LEVEL));
+        stubEngine(definition, metrics, COURSE_SCOPE, List.of(
+                row(Map.of(ReportDimension.RISK_LEVEL, "PURPLE"), Map.of(ReportMetric.RISK_DISTRIBUTION, BigDecimal.ONE)),
+                row(Map.of(ReportDimension.RISK_LEVEL, "RED"), Map.of(ReportMetric.RISK_DISTRIBUTION, BigDecimal.TWO))));
+
+        // WHEN
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+
+        // THEN
+        assertThat(table.rows()).containsExactly(
+                List.of("", "1", PERIOD_CELL),
+                List.of("Riesgo alto", "2", PERIOD_CELL));
+    }
+
+    @Test
+    @DisplayName("build writes an empty cell for every dimension the engine gave no value")
+    void build_dimensionsWithoutValue_writeEmptyCellsInsteadOfFailing() {
+        // GIVEN
+        List<ReportMetric> metrics = List.of(ReportMetric.ACTIVE_STUDENTS);
+        ReportConfigDto definition = definition(metrics, List.of(ReportDimension.WEEK, ReportDimension.RISK_LEVEL,
+                ReportDimension.COURSE, ReportDimension.CHALLENGE));
+        Map<ReportDimension, String> withoutValues = new EnumMap<>(ReportDimension.class);
+        for (ReportDimension dimension : ReportDimension.values()) {
+            withoutValues.put(dimension, null);
+        }
+        stubEngine(definition, metrics, COURSE_SCOPE,
+                List.of(row(withoutValues, Map.of(ReportMetric.ACTIVE_STUDENTS, BigDecimal.TEN))));
+
+        // WHEN
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+
+        // THEN
+        assertThat(table.rows()).containsExactly(List.of("", "", "", "", "10", PERIOD_CELL));
     }
 }

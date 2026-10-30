@@ -19,12 +19,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -42,6 +42,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
 @DisplayName("DynamicExportDefinitionCodec")
 class DynamicExportDefinitionCodecTest {
@@ -98,33 +99,36 @@ class DynamicExportDefinitionCodecTest {
     }
 
     @Test
-    @DisplayName("resolve for another export type refuses an inline config with a 400")
-    void resolve_otherTypeWithConfig_throwsBadRequest() {
+    @DisplayName("resolve for another export type refuses an inline config with a 400 and its own code")
+    void resolve_otherTypeWithConfig_throwsDefinitionNotAllowed() {
         // GIVEN
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.TEACHER_PANEL)
                 .config(config("C-1", List.of(ReportMetric.APPROVAL_RATE))).build();
 
         // WHEN
-        ResponseStatusException thrown = assertThrows(ResponseStatusException.class,
+        InvalidReportDefinitionException thrown = assertThrows(InvalidReportDefinitionException.class,
                 () -> codec.resolve(ExportType.TEACHER_PANEL, request, REQUESTER));
 
         // THEN
-        assertThat(thrown.getStatusCode().value()).isEqualTo(HttpStatus.BAD_REQUEST.value());
+        assertThat(thrown.getErrorCode()).isEqualTo(BackofficeErrorCode.BACKOFFICE_EXPORT_DEFINITION_NOT_ALLOWED);
+        assertThat(thrown.getErrorCode().getHttpStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(thrown.getParams()).containsEntry("fields", List.of("template_id", "config"));
     }
 
     @Test
-    @DisplayName("resolve for another export type refuses a template id with a 400")
-    void resolve_otherTypeWithTemplateId_throwsBadRequest() {
+    @DisplayName("resolve for another export type refuses a template id with a 400 and its own code")
+    void resolve_otherTypeWithTemplateId_throwsDefinitionNotAllowed() {
         // GIVEN
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.COHORT_SUMMARY)
                 .templateId(TEMPLATE_ID).build();
 
         // WHEN
-        ResponseStatusException thrown = assertThrows(ResponseStatusException.class,
+        InvalidReportDefinitionException thrown = assertThrows(InvalidReportDefinitionException.class,
                 () -> codec.resolve(ExportType.COHORT_SUMMARY, request, REQUESTER));
 
         // THEN
-        assertThat(thrown.getStatusCode().value()).isEqualTo(HttpStatus.BAD_REQUEST.value());
+        assertThat(thrown.getErrorCode()).isEqualTo(BackofficeErrorCode.BACKOFFICE_EXPORT_DEFINITION_NOT_ALLOWED);
+        assertThat(thrown.getErrorCode().getHttpStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test
@@ -240,34 +244,36 @@ class DynamicExportDefinitionCodecTest {
 
     @Test
     @DisplayName("resolve refuses a course_id in the request that differs from the definition")
-    void resolve_requestCourseDiffers_throwsBadRequest() {
+    void resolve_requestCourseDiffers_throwsCourseMismatch() {
         // GIVEN
         when(periodResolver.resolve(any(), any())).thenReturn(PERIOD);
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS)
                 .courseId("C-2").config(config("C-1", List.of(ReportMetric.APPROVAL_RATE))).build();
 
         // WHEN
-        ResponseStatusException thrown = assertThrows(ResponseStatusException.class,
+        InvalidReportDefinitionException thrown = assertThrows(InvalidReportDefinitionException.class,
                 () -> codec.resolve(ExportType.DYNAMIC_METRICS, request, REQUESTER));
 
         // THEN
-        assertThat(thrown.getStatusCode().value()).isEqualTo(HttpStatus.BAD_REQUEST.value());
+        assertThat(thrown.getErrorCode()).isEqualTo(BackofficeErrorCode.BACKOFFICE_EXPORT_COURSE_MISMATCH);
+        assertThat(thrown.getErrorCode().getHttpStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(thrown.getParams()).containsEntry("field", "course_id");
     }
 
     @Test
     @DisplayName("resolve refuses a course_id in the request when the definition is for the whole platform")
-    void resolve_requestCourseWithPlatformDefinition_throwsBadRequest() {
+    void resolve_requestCourseWithPlatformDefinition_throwsCourseMismatch() {
         // GIVEN
         when(periodResolver.resolve(any(), any())).thenReturn(PERIOD);
         ExportRequestDto request = ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS)
                 .courseId("C-1").config(config(null, List.of(ReportMetric.APPROVAL_RATE))).build();
 
         // WHEN
-        ResponseStatusException thrown = assertThrows(ResponseStatusException.class,
+        InvalidReportDefinitionException thrown = assertThrows(InvalidReportDefinitionException.class,
                 () -> codec.resolve(ExportType.DYNAMIC_METRICS, request, REQUESTER));
 
         // THEN
-        assertThat(thrown.getStatusCode().value()).isEqualTo(HttpStatus.BAD_REQUEST.value());
+        assertThat(thrown.getErrorCode()).isEqualTo(BackofficeErrorCode.BACKOFFICE_EXPORT_COURSE_MISMATCH);
     }
 
     @Test

@@ -23,13 +23,17 @@ public class ExecutableMetrics {
     /**
      * Keeps the metrics that can be computed today.
      *
-     * @param requested metrics of a report definition, in column order
-     * @return the executable ones, in the same order
+     * @param requested metrics of a definition, in column order; may be null
+     * @return the executable ones, in the same order; empty when none is
      */
     public List<ReportMetric> of(final List<ReportMetric> requested) {
+        if (requested == null || requested.isEmpty()) {
+            return List.of();
+        }
         final Set<ReportMetric> offered = availability.availableMetrics();
         return requested.stream()
-                .filter(metric -> MetricRules.ruleOf(metric).executable() && offered.contains(metric))
+                .filter(metric -> metric != null && MetricRules.ruleOf(metric).executable()
+                        && offered.contains(metric))
                 .toList();
     }
 }

@@ -17,7 +17,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -155,14 +154,16 @@ public class DynamicExportDefinitionCodec {
     // The course lives in the definition; the request may only repeat it.
     private static void checkCourse(final String requestedCourseId, final String definitionCourseId) {
         if (StringUtils.hasText(requestedCourseId) && !requestedCourseId.trim().equals(definitionCourseId)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "course_id must match the course of the report definition");
+            throw new InvalidReportDefinitionException(BackofficeErrorCode.BACKOFFICE_EXPORT_COURSE_MISMATCH,
+                    Map.of("field", "course_id"), "course_id must match the course of the report definition");
         }
     }
 
+    // Only the dynamic metrics export runs a report, so only it takes a definition.
     private static void checkAbsent(final ExportRequestDto request) {
         if (request.getTemplateId() != null || request.getConfig() != null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            throw new InvalidReportDefinitionException(BackofficeErrorCode.BACKOFFICE_EXPORT_DEFINITION_NOT_ALLOWED,
+                    Map.of("fields", List.of("template_id", "config")),
                     "config and template_id are accepted only for DYNAMIC_METRICS exports");
         }
     }

@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -198,14 +199,35 @@ public class DynamicReportRows {
         return cells;
     }
 
+    // A value of the engine this file cannot read is an empty cell: one odd value
+    // must not turn the whole export into a failed job.
     private static String dimensionCell(final ReportDimension dimension, final String value,
                                         final Map<String, String> courses, final Map<String, String> challenges) {
+        if (value == null) {
+            return EMPTY;
+        }
         return switch (dimension) {
-            case WEEK -> WEEK_PREFIX + DAY.format(LocalDate.parse(value));
-            case RISK_LEVEL -> StudentRows.riskLabel(RiskLevel.valueOf(value));
-            case COURSE -> courses.get(value);
-            case CHALLENGE -> challenges.get(value);
+            case WEEK -> weekCell(value);
+            case RISK_LEVEL -> riskCell(value);
+            case COURSE -> courses.getOrDefault(value, EMPTY);
+            case CHALLENGE -> challenges.getOrDefault(value, EMPTY);
         };
+    }
+
+    private static String weekCell(final String value) {
+        try {
+            return WEEK_PREFIX + DAY.format(LocalDate.parse(value));
+        } catch (DateTimeParseException unreadable) {
+            return EMPTY;
+        }
+    }
+
+    private static String riskCell(final String value) {
+        try {
+            return StudentRows.riskLabel(RiskLevel.valueOf(value));
+        } catch (IllegalArgumentException unknown) {
+            return EMPTY;
+        }
     }
 
     // The metrics are the columns right after the dimensions.
