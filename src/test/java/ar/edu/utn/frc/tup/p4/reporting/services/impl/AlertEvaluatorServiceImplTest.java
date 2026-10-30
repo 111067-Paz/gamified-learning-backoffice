@@ -1002,7 +1002,7 @@ class AlertEvaluatorServiceImplTest {
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
         when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.isStudentEnrolled(eq(COURSE_ID), any())).thenReturn(true);
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -1018,7 +1018,7 @@ class AlertEvaluatorServiceImplTest {
                 .apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
         organizationScopeOrder.verify(alertRepository).findById(alertId);
         verify(reportScopeResolver).resolve(COURSE_ID);
-        verify(manualNoticeService, times(2)).notify(any(ManualNoticeRequestDto.class), any(String.class), any(String.class));
+        verify(manualNoticeService, times(2)).notify(any(ManualNoticeRequestDto.class), any(String.class), any(String.class), any());
         verify(alertRepository).markNotified(eq(alertId), any(), any());
     }
 
@@ -1044,7 +1044,7 @@ class AlertEvaluatorServiceImplTest {
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
         when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(summaries);
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -1053,7 +1053,8 @@ class AlertEvaluatorServiceImplTest {
         // THEN
         assertNotNull(result);
         assertEquals(1, result.getDispatchedNoticesCount());
-        verify(manualNoticeService, times(1)).notify(any(ManualNoticeRequestDto.class), eq("alert-" + alertId + "-student-" + highRiskStudentId), any(String.class));
+        verify(manualNoticeService, times(1)).notify(any(ManualNoticeRequestDto.class), eq("alert-" + alertId + "-student-" + highRiskStudentId), any(String.class),
+                any());
     }
 
     @Test
@@ -1077,7 +1078,7 @@ class AlertEvaluatorServiceImplTest {
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
         when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(summaries);
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -1086,7 +1087,8 @@ class AlertEvaluatorServiceImplTest {
         // THEN
         assertNotNull(result);
         assertEquals(1, result.getDispatchedNoticesCount());
-        verify(manualNoticeService, times(1)).notify(any(ManualNoticeRequestDto.class), eq("alert-" + alertId + "-student-" + failedStudentId), any(String.class));
+        verify(manualNoticeService, times(1)).notify(any(ManualNoticeRequestDto.class), eq("alert-" + alertId + "-student-" + failedStudentId), any(String.class),
+                any());
     }
 
     @Test
@@ -1142,7 +1144,7 @@ class AlertEvaluatorServiceImplTest {
         final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         assertTrue(ex.getReason().contains("No affected students found"));
-        verify(manualNoticeService, never()).notify(any(), any(), any());
+        verify(manualNoticeService, never()).notify(any(), any(), any(), any());
     }
 
     @Test
@@ -1165,7 +1167,7 @@ class AlertEvaluatorServiceImplTest {
         // THEN
         assertThrows(AccessDeniedException.class, action);
         verify(alertRepository, never()).markNotified(any(), any(), any());
-        verify(manualNoticeService, never()).notify(any(), any(), any());
+        verify(manualNoticeService, never()).notify(any(), any(), any(), any());
     }
 
     @Test
@@ -1191,7 +1193,7 @@ class AlertEvaluatorServiceImplTest {
         when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(summaries);
         doThrow(new RuntimeException("Kafka notice dispatch failure"))
-                .when(manualNoticeService).notify(any(), any(), any());
+                .when(manualNoticeService).notify(any(), any(), any(), any());
 
         // WHEN
         final Executable action = () -> alertEvaluatorService.notifyAlert(alertId, null);
@@ -1227,7 +1229,7 @@ class AlertEvaluatorServiceImplTest {
         final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         assertTrue(ex.getReason().contains("is not enrolled in course"));
-        verify(manualNoticeService, never()).notify(any(), any(), any());
+        verify(manualNoticeService, never()).notify(any(), any(), any(), any());
     }
 
     @Test
@@ -1250,7 +1252,7 @@ class AlertEvaluatorServiceImplTest {
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
         when(alertRepository.markNotified(eq(alertId), any(), any())).thenReturn(1);
         when(cohortSummaryQuery.isStudentEnrolled(eq(COURSE_ID), any())).thenReturn(true);
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -1261,7 +1263,8 @@ class AlertEvaluatorServiceImplTest {
         verify(manualNoticeService).notify(
                 argThat(req -> req.getReason().length() == 450),
                 any(String.class),
-                any(String.class)
+                any(String.class),
+                any()
         );
     }
 

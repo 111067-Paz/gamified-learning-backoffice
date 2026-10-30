@@ -14,7 +14,7 @@ import java.util.UUID;
 /**
  * Notice sent by a teacher or ADMIN to a cohort student (S3-31).
  *
- * <p>The idempotency key avoids duplicate notice dispatches.</p>
+ * <p>The idempotency key avoids duplicate notice dispatches inside an organization.</p>
  */
 @Entity
 @Table(name = "notice_dispatch", schema = "reporting")
@@ -40,8 +40,12 @@ public class NoticeDispatch {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
+    /** Organization of the course; the idempotency key is unique inside it. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
+
     /** Client key that makes the notice idempotent. */
-    @Column(name = "idempotency_key", nullable = false, unique = true,
+    @Column(name = "idempotency_key", nullable = false,
             updatable = false, length = IDEMPOTENCY_KEY_MAX_LENGTH)
     private String idempotencyKey;
 
