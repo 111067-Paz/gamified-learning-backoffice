@@ -85,7 +85,7 @@ class CourseParameterControllerSecurityTest {
         when(courseParameterService.getCourseDefaults()).thenReturn(List.of());
 
         // WHEN
-        Executable call = () -> controller.getCourseDefaults();
+        Executable call = () -> controller.getCourseDefaults(null);
 
         // THEN
         assertDoesNotThrow(call);
@@ -100,7 +100,7 @@ class CourseParameterControllerSecurityTest {
         when(courseParameterService.getCourseDefaults()).thenReturn(List.of());
 
         // WHEN
-        Executable call = () -> controller.getCourseDefaults();
+        Executable call = () -> controller.getCourseDefaults(null);
 
         // THEN
         assertDoesNotThrow(call);
@@ -114,7 +114,7 @@ class CourseParameterControllerSecurityTest {
         when(courseParameterService.getCourseDefaults()).thenReturn(List.of());
 
         // WHEN
-        Executable call = () -> controller.getCourseDefaults();
+        Executable call = () -> controller.getCourseDefaults(null);
 
         // THEN
         assertDoesNotThrow(call);
@@ -127,7 +127,7 @@ class CourseParameterControllerSecurityTest {
         authenticateWith("ROLE_STUDENT");
 
         // WHEN
-        Executable call = () -> controller.getCourseDefaults();
+        Executable call = () -> controller.getCourseDefaults(null);
 
         // THEN
         assertThrows(AccessDeniedException.class, call);
@@ -141,7 +141,7 @@ class CourseParameterControllerSecurityTest {
         authenticateWith("ROLE_MS");
 
         // WHEN
-        Executable call = () -> controller.getCourseDefaults();
+        Executable call = () -> controller.getCourseDefaults(null);
 
         // THEN
         assertThrows(AccessDeniedException.class, call);
