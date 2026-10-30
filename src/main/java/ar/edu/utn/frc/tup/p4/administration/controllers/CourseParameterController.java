@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.common.ErrorApi;
 import ar.edu.utn.frc.tup.p4.configs.OpenApiResponses;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -37,6 +38,9 @@ public class CourseParameterController {
 
     /** Not found response description. */
     private static final String NOT_FOUND_DESCRIPTION = "Parameter does not exist or is a SYSTEM parameter";
+    /** Not found response description of validate, which also needs an organization. */
+    private static final String VALIDATE_NOT_FOUND_DESCRIPTION = NOT_FOUND_DESCRIPTION
+            + ", or no valid organization (a service without organization_id)";
     /** Path key description. */
     private static final String KEY_DESCRIPTION = "Parameter identifier in registry (PAR-XX)";
 
@@ -98,14 +102,19 @@ public class CourseParameterController {
      */
     @Operation(summary = "Validate a course override value",
             description = "Does not persist nor emit events. Invalid values answer 200 with valid=false. "
-                    + "Panel users (ADMIN, PROFESSOR) and services with backoffice.parameters.read.")
+                    + "Panel users (ADMIN, PROFESSOR) and services with backoffice.parameters.read. "
+                    + "A service must send organization_id: without it the answer is 404.",
+            parameters = @Parameter(in = ParameterIn.QUERY, name = "organization_id",
+                    description = "Organization of the override. Required for service credentials; "
+                            + "ignored for persons, whose organization comes from the Gateway",
+                    schema = @Schema(type = "string", format = "uuid")))
     @ApiResponses(value = {
             @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "Validation outcome"),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_BAD_REQUEST, description = OpenApiResponses.BAD_REQUEST_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_FORBIDDEN, description = OpenApiResponses.FORBIDDEN_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
-            @ApiResponse(responseCode = OpenApiResponses.HTTP_NOT_FOUND, description = NOT_FOUND_DESCRIPTION,
+            @ApiResponse(responseCode = OpenApiResponses.HTTP_NOT_FOUND, description = VALIDATE_NOT_FOUND_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(responseCode = OpenApiResponses.HTTP_SERVER_ERROR, description = OpenApiResponses.SERVER_ERROR_DESC,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
