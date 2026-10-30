@@ -111,7 +111,7 @@ public class CourseParameterServiceImpl implements CourseParameterService {
     @Override
     @Transactional(readOnly = true)
     public ValidationResult validateCourseOverride(String paramKey, Object value) {
-        UUID organizationId = OrganizationContext.requireOrganizationId();
+        UUID organizationId = OrganizationContext.requireOrganizationIdOrServiceAssertion();
         ParameterDefinition definition = findCourseDefinition(paramKey);
         GlobalParameter global = globalParameterRepository.findByParamKey(paramKey)
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));

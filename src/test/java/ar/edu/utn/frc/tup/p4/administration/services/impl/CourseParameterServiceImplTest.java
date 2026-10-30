@@ -27,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -330,6 +331,49 @@ class CourseParameterServiceImplTest {
         assertTrue(result.isValid());
         assertTrue(result.getErrors().isEmpty());
         assertEquals(4, result.getGlobalVersion());
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride validates for the organization a service asserts in the query")
+    void validateCourseOverride_serviceAssertingOrganization_usesOrganizationOverrideVersion() {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "service");
+        request.setParameter(OrganizationContext.ORGANIZATION_QUERY_PARAM, ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        ParameterDefinition def = definition(KEY, "COURSE");
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID).paramKey(KEY).version(7).build();
+        when(parameterDefinitionRepository.findById(KEY)).thenReturn(Optional.of(def));
+        when(globalParameterRepository.findByParamKey(KEY)).thenReturn(Optional.of(global(KEY, 4)));
+        when(organizationParameterRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, KEY))
+                .thenReturn(Optional.of(override));
+        when(parameterValidationService.validate(def, 5)).thenReturn(ValidationResult.valid());
+
+        // WHEN
+        ValidationResult result = service.validateCourseOverride(KEY, 5);
+
+        // THEN
+        assertTrue(result.isValid());
+        assertEquals(7, result.getGlobalVersion());
+        verify(organizationParameterRepository).findByOrganizationIdAndParamKey(ORGANIZATION_ID, KEY);
+    }
+
+    @Test
+    @DisplayName("validateCourseOverride rejects a service that does not assert an organization")
+    void validateCourseOverride_serviceWithoutOrganization_throwsNotFound() {
+        // GIVEN
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "service");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+        // WHEN
+        Executable call = () -> service.validateCourseOverride(KEY, 5);
+
+        // THEN
+        assertThrows(ResponseStatusException.class, call);
+        verifyNoInteractions(parameterValidationService);
+        verifyNoInteractions(globalParameterRepository);
     }
 
     @Test
