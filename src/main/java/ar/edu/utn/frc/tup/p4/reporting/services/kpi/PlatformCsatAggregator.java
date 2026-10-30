@@ -8,7 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Builds the platform CSAT, NPS and participation view of the ADMIN from per-course aggregates.
+ * Builds the platform CSAT, NPS and participation view of the ADMIN.
  * Pure: no Spring, no I/O.
  */
 public final class PlatformCsatAggregator {

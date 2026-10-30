@@ -29,16 +29,15 @@ public class SurveyNpsSummary {
     /** Maximum character length of the course identifier. */
     private static final int COURSE_ID_LENGTH = 64;
 
-    /** Course the NPS survey belongs to. */
+    /** Organization that owns the course survey aggregate. */
     @Id
     @Column(name = "organization_id", nullable = false, updatable = false)
     private UUID organizationId;
 
+    /** Course the NPS survey belongs to. */
     @Id
     @Column(name = "course_id", nullable = false, updatable = false, length = COURSE_ID_LENGTH)
     private String courseId;
-
-    /** Organization that owns the course survey aggregate. */
 
     /** Answers with score 1. */
     @Column(name = "score_1", nullable = false)

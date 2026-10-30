@@ -48,7 +48,7 @@ final class CsatKpiRows {
     /** State without answers. */
     static final String NO_DATA = "Sin datos";
 
-    /** Status the KPI carries when its values can be shown, even if the CSAT has no answers. */
+    /** Status of a KPI whose values can be shown, even with no CSAT answers. */
     private static final String AVAILABLE_STATUS = "AVAILABLE";
 
     /** Lowest star of the distribution. */
@@ -115,7 +115,7 @@ final class CsatKpiRows {
         if (kpi.isAvailableAfterCourseClose()) {
             return AFTER_COURSE_CLOSE;
         }
-        // An available KPI without a CSAT (NPS only, or everyone abstained) has no satisfaction share
+        // An available KPI without a CSAT (NPS only, or all abstained) has no share
         // but still shows its participation and NPS.
         return kpi.getSatisfiedPct() == null && !AVAILABLE_STATUS.equals(kpi.getStatus()) ? NO_DATA : AVAILABLE;
     }
