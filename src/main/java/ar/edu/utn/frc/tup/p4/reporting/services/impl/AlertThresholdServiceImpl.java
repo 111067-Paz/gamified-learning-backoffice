@@ -131,7 +131,10 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
 
         threshold.setMinValue(request.getMinValue());
         threshold.setMaxValue(request.getMaxValue());
-        threshold.setDurationMinutes(request.getDurationMinutes());
+        // An absent field keeps the duration: only an explicit null clears it.
+        if (request.isDurationMinutesPresent()) {
+            threshold.setDurationMinutes(request.getDurationMinutes());
+        }
         breachTracker.reset(threshold.getId());
 
         if (request.getEnabled() != null) {

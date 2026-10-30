@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.AlertBreach;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertBreachRepository;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,6 +30,7 @@ import static org.mockito.Mockito.when;
 /** Elapsed observation windows, with a controlled clock and no sleeps. */
 @Tag("unit")
 @ExtendWith(MockitoExtension.class)
+@DisplayName("H-10 sustained breach windows: elapsed duration, restarts and organization")
 class AlertBreachTrackerTest {
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-10-26T12:00:00Z");
     private static final String COURSE = "COURSE-A";
@@ -51,7 +53,8 @@ class AlertBreachTrackerTest {
                 Clock.fixed(Instant.from(NOW), ZoneOffset.UTC));
     }
 
-    @ParameterizedTest
+    @ParameterizedTest(name = "{0} s of a 15-minute duration elapsed: ready = {1}")
+    @DisplayName("ready: alerts only once the configured duration has fully elapsed")
     @CsvSource({"0,false", "899,false", "900,true", "901,true"})
     void ready_elapsedBoundary_usesConfiguredDuration(final long seconds, final boolean expected) {
         // GIVEN
@@ -65,6 +68,7 @@ class AlertBreachTrackerTest {
     }
 
     @Test
+    @DisplayName("ready: a threshold changed after the window started restarts it and does not alert")
     void ready_changedConfiguration_restartsWindow() {
         // GIVEN
         final AlertBreach breach = window(NOW.minusHours(1));
@@ -81,6 +85,7 @@ class AlertBreachTrackerTest {
     }
 
     @Test
+    @DisplayName("ready: a window missing after the start fails instead of alerting")
     void ready_missingWindow_failsWithoutAlert() {
         // GIVEN
         when(repository.findByThresholdIdAndCourseId(threshold.getId(), COURSE))
@@ -90,6 +95,7 @@ class AlertBreachTrackerTest {
     }
 
     @Test
+    @DisplayName("ready: the first breach starts the window in the organization of the threshold")
     void ready_firstBreach_startsWindowInTheThresholdOrganization() {
         // GIVEN
         when(repository.findByThresholdIdAndCourseId(threshold.getId(), COURSE))
@@ -101,6 +107,7 @@ class AlertBreachTrackerTest {
     }
 
     @Test
+    @DisplayName("ready: a threshold without organization fails before writing a window")
     void ready_thresholdWithoutOrganization_failsBeforeWritingAWindow() {
         // GIVEN
         threshold.setOrganizationId(null);

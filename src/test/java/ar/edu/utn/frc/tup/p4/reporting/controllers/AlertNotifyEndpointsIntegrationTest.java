@@ -14,6 +14,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -45,6 +47,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
@@ -249,6 +252,45 @@ class AlertNotifyEndpointsIntegrationTest {
         // THEN
         assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
         assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert", Integer.class));
+    }
+
+    @ParameterizedTest(name = "{0}: the stored 45 minutes become {2}")
+    @MethodSource("durationUpdates")
+    @DisplayName("H-10: PUT keeps the duration when the field is absent, clears it on null and applies a value")
+    void updateThreshold_durationFieldPresence_appliesOnlyWhatTheBodyCarries(final String scenario,
+                                                                            final String durationField,
+                                                                            final Integer expected)
+            throws Exception {
+        // GIVEN
+        final MvcResult created = mockMvc.perform(asUser(post(THRESHOLDS_URL), "ADMIN", ADMIN_ID)
+                        .content(thresholdBody(45)))
+                .andExpect(status().isCreated()).andReturn();
+        final String thresholdId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+        final String body = "{\"indicator\": \"FAILURE_RATE\", \"course_id\": \"" + COURSE + "\", "
+                + "\"min_value\": 0.00, \"max_value\": 20.00, \"enabled\": true" + durationField + "}";
+
+        // WHEN
+        mockMvc.perform(asUser(put(THRESHOLDS_URL + "/" + thresholdId), "ADMIN", ADMIN_ID).content(body))
+                .andExpect(status().isOk());
+
+        // THEN: a later read returns what was stored, and the other fields were applied
+        final MvcResult read = mockMvc.perform(asUser(get(THRESHOLDS_URL + "/" + thresholdId), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk()).andReturn();
+        final Map<String, Object> threshold = JsonPath.read(read.getResponse().getContentAsString(), "$");
+        assertEquals(expected, threshold.get("duration_minutes"));
+        assertEquals(expected, jdbcTemplate.queryForObject(
+                "SELECT duration_minutes FROM reporting.alert_threshold WHERE id = ?::uuid",
+                Integer.class, thresholdId));
+        assertEquals(0, new BigDecimal("20").compareTo(jdbcTemplate.queryForObject(
+                "SELECT max_value FROM reporting.alert_threshold WHERE id = ?::uuid",
+                BigDecimal.class, thresholdId)));
+    }
+
+    static Stream<Arguments> durationUpdates() {
+        return Stream.of(
+                Arguments.of("absent field", "", 45),
+                Arguments.of("explicit null", ", \"duration_minutes\": null", null),
+                Arguments.of("valid duration", ", \"duration_minutes\": 60", 60));
     }
 
     @ParameterizedTest(name = "duration_minutes = {0} is rejected with 400")

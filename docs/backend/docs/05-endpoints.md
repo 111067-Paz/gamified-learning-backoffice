@@ -309,7 +309,8 @@ la alerta en la primera evaluación fuera del rango. Si se configura, debe ser a
 la alerta se crea cuando una evaluación posterior sigue fuera del rango y ya transcurrió
 esa duración. No cambia la frecuencia del scheduler ni constituye un monitoreo continuo
 entre evaluaciones. Volver al rango, editar, deshabilitar o eliminar el umbral reinicia
-la ventana. PUT con `duration_minutes: null` elimina una duración anterior. La ventana
+la ventana. En el PUT, `duration_minutes: null` explícito elimina la duración anterior
+y un cuerpo sin el campo la conserva (un cliente que no lo envía no la borra). La ventana
 persiste ante reinicios, se mantiene separada para cada curso de un umbral global y
 pertenece a la organización del umbral (V158).
 
