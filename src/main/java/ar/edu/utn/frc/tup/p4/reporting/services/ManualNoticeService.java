@@ -15,7 +15,7 @@ public interface ManualNoticeService {
      * @param request student, course and reason
      * @param idempotencyKey client key for idempotency
      * @param actorId user who requests the notice
-     * @param organizationId organization of the course; the notice and its event carry it
+     * @param organizationId organization of the course, carried by the notice
      * @return stored notice with replayed flag
      */
     ManualNoticeResultDto notify(ManualNoticeRequestDto request, String idempotencyKey, String actorId,

@@ -14,7 +14,7 @@ import java.util.UUID;
 /**
  * Notice sent by a teacher or ADMIN to a cohort student (S3-31).
  *
- * <p>The idempotency key avoids duplicate notice dispatches inside an organization.</p>
+ * <p>The idempotency key avoids duplicate dispatches inside an organization.</p>
  */
 @Entity
 @Table(name = "notice_dispatch", schema = "reporting")
