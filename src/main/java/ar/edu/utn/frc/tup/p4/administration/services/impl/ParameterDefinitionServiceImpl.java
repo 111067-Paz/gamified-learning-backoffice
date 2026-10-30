@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.ParameterDefinitionCreatedPayloadDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.audit.AdministrativeAuditEventDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
@@ -9,12 +10,20 @@ import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
+import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterDefinitionService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
@@ -31,6 +40,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -49,6 +62,27 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     /** Version of the parameter value on creation. */
     private static final int INITIAL_VERSION = 1;
 
+    /** Prefix reserved for manually-created organization parameters. */
+    private static final String ORGANIZATION_KEY_PREFIX = "org.";
+
+    /** Server-assigned owner for a free organization parameter. */
+    private static final String ORGANIZATION_PARAMETER_OWNER = "T12_BACKOFFICE";
+
+    /** Classification required for a free organization parameter. */
+    private static final String ORGANIZATION_PARAMETER_TYPE = "COURSE";
+
+    /** Role recorded for admin changes. */
+    private static final String ACTOR_ROLE_ADMIN = "ADMIN";
+
+    /** Value types supported by the parameter validation strategies. */
+    private static final Set<String> SUPPORTED_VALUE_TYPES = Set.of(
+            "INTEGER", "DECIMAL", "BOOLEAN", "STRING", "OBJECT", "ARRAY");
+
+    /** Owners accepted by the platform definition route. */
+    private static final Set<String> SUPPORTED_OWNERS = Set.of(
+            "T01_USERS", "T02_COURSES", "T03_CHALLENGES", "T05_PRACTICES", "T07_LLM",
+            "T08_ACCOUNTING", "T09_MARKET", "T10_ROADMAP", "T12_BACKOFFICE");
+
     /**
      * Repository for accessing parameter definitions metadata.
      */
@@ -56,6 +90,15 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
 
     /** Stores or describes parameterCapabilityRepository. */
     private final ParameterCapabilityRepository parameterCapabilityRepository;
+
+    /** Metadata for organization-owned definitions. */
+    private final OrganizationParameterDefinitionRepository organizationParameterDefinitionRepository;
+
+    /** Current organization values. */
+    private final OrganizationParameterRepository organizationParameterRepository;
+
+    /** Immutable organization value history. */
+    private final OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
 
     /**
      * Repository for accessing runtime global parameter entities.
@@ -77,21 +120,37 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
      */
     private final DomainEventOutbox domainEventOutbox;
 
+    /** Transactional change-event recorder. */
+    private final ParameterChangeRecorder parameterChangeRecorder;
+
+    /** Transactional administrative audit publisher. */
+    private final AdministrativeAuditPublisher administrativeAuditPublisher;
+
     /**
      * {@inheritDoc}
      */
     @Override
     @Transactional
     public ParameterDefinitionResponseDto createDefinition(ParameterDefinitionRequestDto request, String actorId) {
-        // The definition, its default and its history are shared by every organization.
-        if (OrganizationContext.currentOrganizationId().isPresent()) {
-            throw new BackofficeException(HttpStatus.FORBIDDEN,
-                    "Parameter definitions are shared by every organization: only the platform creates them");
+        Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
+        if (organizationId.isPresent()) {
+            return createOrganizationDefinition(request, actorId, organizationId.get());
         }
+        OrganizationContext.requirePlatformContext();
+        return createPlatformDefinition(request, actorId);
+    }
+
+    private ParameterDefinitionResponseDto createPlatformDefinition(ParameterDefinitionRequestDto request,
+                                                                    String actorId) {
         String key = request.getParamKey().trim();
+        String owner = requireSupportedOwner(request.getOwnerMicroservice());
+        if (key.startsWith(ORGANIZATION_KEY_PREFIX)) {
+            throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
+                    Map.of("param_key", key), "The org. prefix is reserved for organization parameters");
+        }
 
         ParameterCapability offeredCapability = parameterCapabilityRepository
-                .findByOwnerMicroserviceAndParamKey(request.getOwnerMicroservice().trim(), key)
+                .findByOwnerMicroserviceAndParamKey(owner, key)
                 .filter(capability -> "OFFERED".equals(capability.getStatus())).orElse(null);
         if (offeredCapability != null && (!offeredCapability.getValueType().equals(request.getValueType())
                 || !Objects.equals(offeredCapability.getValidationRules(), request.getValidationRules()))) {
@@ -109,11 +168,12 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .paramKey(key)
                 .name(request.getName().trim())
                 .description(request.getDescription())
-                .ownerMicroservice(request.getOwnerMicroservice().trim())
+                .ownerMicroservice(owner)
                 .parameterType(request.getParameterType())
                 .valueType(request.getValueType())
                 .validationRules(request.getValidationRules())
                 .defaultValue(request.getDefaultValue())
+                .scope("PLATFORM")
                 .status("ACTIVE")
                 .origin(offeredCapability == null ? "MANUAL" : "DECLARED")
                 .createdAt(nowUtc)
@@ -156,6 +216,140 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         return enrich(saved);
     }
 
+    private ParameterDefinitionResponseDto createOrganizationDefinition(ParameterDefinitionRequestDto request,
+                                                                         String actorId, UUID organizationId) {
+        String key = request.getParamKey().trim();
+        ParameterCapability capability = null;
+        String owner;
+        String origin;
+        String parameterType;
+        String valueType;
+        Object validationRules;
+        if (key.startsWith(ORGANIZATION_KEY_PREFIX)) {
+            if (!key.matches("^org\\.[a-zA-Z0-9][a-zA-Z0-9_.-]*$")) {
+                throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
+                        Map.of("param_key", key), "Organization parameter keys must start with org. and a name");
+            }
+            if (request.getOwnerMicroservice() != null
+                    && !ORGANIZATION_PARAMETER_OWNER.equals(request.getOwnerMicroservice().trim())) {
+                throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
+                        Map.of("param_key", key), "Organization-owned parameters must use the server-owned owner");
+            }
+            if (!ORGANIZATION_PARAMETER_TYPE.equals(request.getParameterType())) {
+                throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
+                        Map.of("param_key", key), "Organization-owned parameters must be classified as COURSE");
+            }
+            owner = ORGANIZATION_PARAMETER_OWNER;
+            origin = "MANUAL";
+            parameterType = ORGANIZATION_PARAMETER_TYPE;
+            valueType = request.getValueType();
+            validationRules = request.getValidationRules();
+            if (!SUPPORTED_VALUE_TYPES.contains(valueType)) {
+                throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
+                        Map.of("param_key", key), "Organization parameter value_type is not supported");
+            }
+        } else {
+            owner = requireSupportedOwner(request.getOwnerMicroservice());
+            capability = parameterCapabilityRepository.findByOwnerMicroserviceAndParamKey(owner, key)
+                    .filter(entry -> "OFFERED".equals(entry.getStatus())).orElse(null);
+            if (capability == null || "PLATFORM".equals(capability.getScope())) {
+                throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
+                        Map.of("param_key", key), "An organization definition requires an offered organization capability");
+            }
+            if (!Objects.equals(capability.getValueType(), request.getValueType())
+                    || !Objects.equals(capability.getValidationRules(), request.getValidationRules())
+                    || !Objects.equals(capability.getParameterType(), request.getParameterType())) {
+                throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
+                        Map.of("param_key", key), "Parameter definition does not match the offered capability");
+            }
+            parameterType = capability.getParameterType();
+            valueType = capability.getValueType();
+            validationRules = capability.getValidationRules();
+            origin = "DECLARED";
+        }
+        if (organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(organizationId, key).isPresent()
+                || organizationParameterRepository.findByOrganizationIdAndParamKey(organizationId, key).isPresent()) {
+            throw new BackofficeException(HttpStatus.CONFLICT, "Parameter definition already exists: " + key);
+        }
+
+        LocalDateTime nowUtc = LocalDateTime.now(ZoneOffset.UTC);
+        String creator = actorId != null && !actorId.isBlank() ? actorId : "SYSTEM";
+        ParameterDefinition validationDefinition = ParameterDefinition.builder()
+                .paramKey(key)
+                .name(request.getName().trim())
+                .description(request.getDescription())
+                .ownerMicroservice(owner)
+                .parameterType(parameterType)
+                .valueType(valueType)
+                .validationRules(validationRules)
+                .defaultValue(request.getDefaultValue())
+                .scope("ORGANIZATION")
+                .status("ACTIVE")
+                .origin(origin)
+                .createdAt(nowUtc)
+                .createdBy(creator)
+                .build();
+        parameterValidationService.validateOrThrow(validationDefinition, request.getDefaultValue());
+
+        OrganizationParameterDefinition organizationDefinition = new OrganizationParameterDefinition();
+        organizationDefinition.setOrganizationId(organizationId);
+        organizationDefinition.setParamKey(key);
+        organizationDefinition.setName(request.getName().trim());
+        organizationDefinition.setDescription(request.getDescription());
+        organizationDefinition.setOwnerMicroservice(owner);
+        organizationDefinition.setParameterType(parameterType);
+        organizationDefinition.setValueType(valueType);
+        organizationDefinition.setValidationRules(validationRules);
+        organizationDefinition.setDefaultValue(request.getDefaultValue());
+        organizationDefinition.setStatus("ACTIVE");
+        organizationDefinition.setOrigin(origin);
+        organizationDefinition.setCreatedAt(nowUtc);
+        organizationDefinition.setCreatedBy(creator);
+        OrganizationParameterDefinition saved = organizationParameterDefinitionRepository.save(organizationDefinition);
+        organizationParameterRepository.save(OrganizationParameter.builder()
+                .organizationId(organizationId)
+                .paramKey(key)
+                .value(request.getDefaultValue())
+                .version(INITIAL_VERSION)
+                .updatedBy(creator)
+                .updatedAt(nowUtc)
+                .build());
+        organizationParameterHistoryRepository.save(OrganizationParameterHistory.builder()
+                .organizationId(organizationId)
+                .paramKey(key)
+                .value(request.getDefaultValue())
+                .version(INITIAL_VERSION)
+                .reason("Initial organization parameter definition creation")
+                .updatedBy(creator)
+                .updatedAt(nowUtc)
+                .build());
+
+        GlobalParameter changeEvent = GlobalParameter.builder()
+                .paramKey(key)
+                .name(saved.getName())
+                .description(saved.getDescription())
+                .value(saved.getDefaultValue())
+                .version(INITIAL_VERSION)
+                .status("CONFIRMED")
+                .valueType(saved.getValueType())
+                .consumers(extractShortConsumer(saved.getOwnerMicroservice()))
+                .parameterType(saved.getParameterType())
+                .updatedBy(creator)
+                .updatedAt(nowUtc)
+                .build();
+        parameterChangeRecorder.record(changeEvent, null, organizationId);
+        administrativeAuditPublisher.publish(AdministrativeAuditEventDto.builder()
+                .action(AuditActions.PARAMETER_DEFINITION_CREATED)
+                .target("OrganizationParameterDefinition")
+                .targetKey(key)
+                .newValue(Map.of("organization_id", organizationId.toString(), "default_value",
+                        request.getDefaultValue()))
+                .actorId(creator)
+                .actorRole(ACTOR_ROLE_ADMIN)
+                .build(), organizationId);
+        return enrich(saved, capability);
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -166,10 +360,17 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         Map<String, ParameterCapability> capabilities = parameterCapabilityRepository.findAll().stream()
                 .collect(Collectors.toMap(capability -> capabilityKey(capability.getOwnerMicroservice(),
                         capability.getParamKey()), capability -> capability, (first, second) -> first));
-        return parameterDefinitionRepository.findAll().stream()
+        TreeMap<String, ParameterDefinitionResponseDto> definitions = new TreeMap<>();
+        parameterDefinitionRepository.findAll().stream()
                 .map(definition -> enrich(definition, capabilities.get(capabilityKey(
                         definition.getOwnerMicroservice(), definition.getParamKey()))))
-                .toList();
+                .forEach(definition -> definitions.put(definition.getParamKey(), definition));
+        OrganizationContext.organizationOrGlobalForService().ifPresent(organizationId ->
+                organizationParameterDefinitionRepository.findAllByOrganizationIdOrderByParamKeyAsc(organizationId)
+                        .stream().map(definition -> enrich(definition, capabilities.get(capabilityKey(
+                                definition.getOwnerMicroservice(), definition.getParamKey()))))
+                        .forEach(definition -> definitions.put(definition.getParamKey(), definition)));
+        return List.copyOf(definitions.values());
     }
 
     /**
@@ -178,6 +379,15 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     @Override
     @Transactional(readOnly = true)
     public ParameterDefinitionResponseDto getDefinitionByKey(String paramKey) {
+        Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
+        if (organizationId.isPresent()) {
+            Optional<OrganizationParameterDefinition> organizationDefinition =
+                    organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(
+                            organizationId.get(), paramKey);
+            if (organizationDefinition.isPresent()) {
+                return enrich(organizationDefinition.get());
+            }
+        }
         ParameterDefinition definition = parameterDefinitionRepository.findById(paramKey)
                 .orElseThrow(() -> new ParameterNotFoundException(paramKey));
         return enrich(definition);
@@ -236,6 +446,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .createdAt(entity.getCreatedAt())
                 .createdBy(entity.getCreatedBy())
                 .origin(entity.getOrigin())
+                .scope(entity.getScope() == null ? "PLATFORM" : entity.getScope())
                 .build();
     }
 
@@ -253,6 +464,47 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
             response.setDrift(capability.isDrift());
         }
         return response;
+    }
+
+    private ParameterDefinitionResponseDto enrich(OrganizationParameterDefinition definition) {
+        ParameterCapability capability = parameterCapabilityRepository
+                .findByOwnerMicroserviceAndParamKey(definition.getOwnerMicroservice(), definition.getParamKey())
+                .orElse(null);
+        return enrich(definition, capability);
+    }
+
+    private ParameterDefinitionResponseDto enrich(OrganizationParameterDefinition definition,
+                                                  ParameterCapability capability) {
+        ParameterDefinitionResponseDto response = ParameterDefinitionResponseDto.builder()
+                .paramKey(definition.getParamKey())
+                .name(definition.getName())
+                .description(definition.getDescription())
+                .ownerMicroservice(definition.getOwnerMicroservice())
+                .scope("ORGANIZATION")
+                .parameterType(definition.getParameterType())
+                .valueType(definition.getValueType())
+                .validationRules(definition.getValidationRules())
+                .defaultValue(definition.getDefaultValue())
+                .status(definition.getStatus())
+                .createdAt(definition.getCreatedAt())
+                .createdBy(definition.getCreatedBy())
+                .origin(definition.getOrigin())
+                .dynamic(true)
+                .drift(false)
+                .build();
+        if (capability != null) {
+            response.setReadiness(capability.getReadiness());
+            response.setDrift(capability.isDrift());
+        }
+        return response;
+    }
+
+    private String requireSupportedOwner(String owner) {
+        if (owner == null || !SUPPORTED_OWNERS.contains(owner.trim())) {
+            throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
+                    Map.of(), "owner_microservice must identify a supported microservice");
+        }
+        return owner.trim();
     }
 
     private static String capabilityKey(String owner, String paramKey) {

@@ -112,8 +112,8 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
     }
 
     /**
-     * Builds the six-field platform envelope and serializes it as JSON; the
-     * only method to replace once the official envelope class is available.
+     * Builds the platform envelope with explicit nullable organization routing and serializes it
+     * as JSON; this is the only method to replace once the official envelope class is available.
      *
      * @param payload business payload of the event
      * @param organizationId owning organization, or null for the platform default
@@ -126,9 +126,7 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
         envelope.put("event_version", EVENT_VERSION);
         envelope.put("timestamp", Instant.now().toString());
         envelope.put("producer", PRODUCER);
-        if (organizationId != null) {
-            envelope.put("organization_id", organizationId);
-        }
+        envelope.put("organization_id", organizationId);
         envelope.put("payload", payload);
         try {
             return objectMapper.writeValueAsString(envelope);

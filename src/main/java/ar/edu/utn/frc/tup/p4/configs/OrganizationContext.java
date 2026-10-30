@@ -1,12 +1,13 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import org.springframework.http.HttpStatus;
 import org.springframework.util.StringUtils;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
-import org.springframework.web.server.ResponseStatusException;
-
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,14 +22,11 @@ public final class OrganizationContext {
     /** Query parameter with which a service credential asserts its organization. */
     public static final String ORGANIZATION_QUERY_PARAM = "organization_id";
 
-    /** Number of {@code organization_id} values a service may send. */
+    /** Number of {@code organization_id} values a caller may send. */
     private static final int MAX_ORGANIZATION_VALUES = 1;
 
-    /** Principal type header value of a service credential. */
-    private static final String SERVICE_PRINCIPAL_TYPE = "service";
-
-    /** Generic message used when an organization cannot be resolved. */
-    private static final String ORGANIZATION_NOT_FOUND = "Resource not found";
+    /** Invalid organization assertion detail. */
+    private static final String ORGANIZATION_QUERY_INVALID = "organization_id must be a single valid UUID";
 
     private OrganizationContext() {
     }
@@ -47,7 +45,7 @@ public final class OrganizationContext {
         if (!StringUtils.hasText(value)) {
             return Optional.empty();
         }
-        return Optional.of(parseOrganizationId(value));
+        return Optional.of(parseOrganizationId(value, ORGANIZATION_HEADER));
     }
 
     /**
@@ -56,48 +54,53 @@ public final class OrganizationContext {
      * @return the current organization identifier
      */
     public static UUID requireOrganizationId() {
-        return currentOrganizationId()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND));
+        Optional<UUID> organizationId = currentOrganizationId();
+        if (organizationId.isEmpty()) {
+            throw new BackofficeException(HttpStatus.FORBIDDEN, BackofficeErrorCode.ORGANIZATION_REQUIRED,
+                    Map.of(), "Organization context is required");
+        }
+        assertQueryMatches(organizationId.get());
+        return organizationId.get();
     }
 
     /**
-     * Organization of a person (Gateway header) or of a service (query).
-     * It does not authorize: the caller restricts it to trusted services,
-     * which may name any organization. Anything ambiguous answers 404.
+     * Requires the trusted Gateway organization header and compares an optional query assertion.
+     * The query never supplies or replaces the header context.
      *
-     * @return the organization of the person or the one the service asserts
+     * @return organization identifier from the Gateway header
      */
     public static UUID requireOrganizationIdOrServiceAssertion() {
-        Optional<UUID> fromHeader = currentOrganizationId();
-        Optional<UUID> asserted = serviceAssertedOrganizationId();
-        if (fromHeader.isPresent() && asserted.isPresent() && !fromHeader.get().equals(asserted.get())) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
-        }
-        return fromHeader.or(() -> asserted)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND));
+        return requireOrganizationId();
     }
 
-    // Only a service may assert an organization; persons ignore the query.
-    private static Optional<UUID> serviceAssertedOrganizationId() {
+    /** Compares the optional query assertion to the trusted organization header. */
+    private static void assertQueryMatches(UUID organizationId) {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
-        if (!(attributes instanceof ServletRequestAttributes servletAttributes) || !isServiceRequest()) {
-            return Optional.empty();
+        if (!(attributes instanceof ServletRequestAttributes servletAttributes)) {
+            return;
         }
         String[] values = servletAttributes.getRequest().getParameterValues(ORGANIZATION_QUERY_PARAM);
         if (values == null || values.length == 0) {
-            return Optional.empty();
+            return;
         }
-        if (values.length > MAX_ORGANIZATION_VALUES) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
+        if (values.length != MAX_ORGANIZATION_VALUES || !StringUtils.hasText(values[0])) {
+            throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.VALIDATION_INVALID_FORMAT,
+                    Map.of("field", ORGANIZATION_QUERY_PARAM), ORGANIZATION_QUERY_INVALID);
         }
-        return StringUtils.hasText(values[0]) ? Optional.of(parseOrganizationId(values[0])) : Optional.empty();
+        UUID assertedOrganizationId = parseOrganizationId(values[0], ORGANIZATION_QUERY_PARAM);
+        if (!organizationId.equals(assertedOrganizationId)) {
+            throw new BackofficeException(HttpStatus.FORBIDDEN, BackofficeErrorCode.ORGANIZATION_MISMATCH,
+                    Map.of("field", ORGANIZATION_QUERY_PARAM),
+                    "organization_id does not match the organization context");
+        }
     }
 
-    private static UUID parseOrganizationId(String value) {
+    private static UUID parseOrganizationId(String value, String field) {
         try {
             return UUID.fromString(value.trim());
         } catch (IllegalArgumentException exception) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND, exception);
+            throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.VALIDATION_INVALID_FORMAT,
+                    Map.of("field", field), field + " must be a valid UUID", exception);
         }
     }
 
@@ -110,20 +113,10 @@ public final class OrganizationContext {
      */
     public static Optional<UUID> organizationOrGlobalForService() {
         Optional<UUID> organizationId = currentOrganizationId();
-        if (organizationId.isPresent() || isServiceRequest() || !isRequestThread()) {
-            return organizationId;
+        if (organizationId.isPresent()) {
+            assertQueryMatches(organizationId.get());
         }
-        throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
-    }
-
-    private static boolean isRequestThread() {
-        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes;
-    }
-
-    private static boolean isServiceRequest() {
-        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
-                && SERVICE_PRINCIPAL_TYPE.equalsIgnoreCase(
-                        attributes.getRequest().getHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE));
+        return organizationId;
     }
 
     /**
@@ -131,7 +124,14 @@ public final class OrganizationContext {
      */
     public static void requirePlatformContext() {
         if (currentOrganizationId().isPresent()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ORGANIZATION_NOT_FOUND);
+            throw new BackofficeException(HttpStatus.FORBIDDEN, BackofficeErrorCode.FORBIDDEN,
+                    "This operation requires platform context");
+        }
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (attributes instanceof ServletRequestAttributes servletAttributes
+                && servletAttributes.getRequest().getParameterValues(ORGANIZATION_QUERY_PARAM) != null) {
+            throw new BackofficeException(HttpStatus.FORBIDDEN, BackofficeErrorCode.ORGANIZATION_REQUIRED,
+                    Map.of(), "Organization context is required for organization-scoped operations");
         }
     }
 }

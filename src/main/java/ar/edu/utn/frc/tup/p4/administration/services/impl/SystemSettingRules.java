@@ -353,6 +353,9 @@ final class SystemSettingRules {
 
     private static String checkInstitutionalDomain(String key, Object value) {
         List<String> rawDomains = extractDomainStrings(key, value);
+        if (rawDomains.isEmpty()) {
+            return "[]";
+        }
         List<String> normalizedDomains = new ArrayList<>();
         for (String raw : rawDomains) {
             if (raw == null || raw.isBlank()) {
@@ -368,10 +371,6 @@ final class SystemSettingRules {
             if (!normalizedDomains.contains(domain)) {
                 normalizedDomains.add(domain);
             }
-        }
-        if (normalizedDomains.isEmpty()) {
-            throw new InvalidParameterValueException(VALUE_FOR + key
-                    + " must contain at least one valid domain name");
         }
         return normalizedDomains.stream()
                 .map(d -> "\"" + d + "\"")

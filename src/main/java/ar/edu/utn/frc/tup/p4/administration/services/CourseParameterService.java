@@ -27,6 +27,9 @@ public interface CourseParameterService {
      */
     List<CourseParameterDefaultDto> getCourseDefaults(String status);
 
+    /** Lists effective COURSE values for the required organization context. */
+    List<CourseParameterDefaultDto> getEffectiveCourseDefaults();
+
     /**
      * Gets one course parameter with its current global value.
      *

@@ -7,12 +7,21 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionR
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
@@ -25,6 +34,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -53,6 +65,15 @@ class ParameterDefinitionServiceImplTest {
     private ParameterCapabilityRepository parameterCapabilityRepository;
 
     @Mock
+    private OrganizationParameterDefinitionRepository organizationParameterDefinitionRepository;
+
+    @Mock
+    private OrganizationParameterRepository organizationParameterRepository;
+
+    @Mock
+    private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
+
+    @Mock
     private GlobalParameterRepository globalParameterRepository;
 
     @Mock
@@ -64,6 +85,12 @@ class ParameterDefinitionServiceImplTest {
     @Mock
     private DomainEventOutbox domainEventOutbox;
 
+    @Mock
+    private ParameterChangeRecorder parameterChangeRecorder;
+
+    @Mock
+    private AdministrativeAuditPublisher administrativeAuditPublisher;
+
     private ParameterDefinitionServiceImpl service;
 
     @BeforeEach
@@ -71,32 +98,109 @@ class ParameterDefinitionServiceImplTest {
         service = new ParameterDefinitionServiceImpl(
                 parameterDefinitionRepository,
                 parameterCapabilityRepository,
+                organizationParameterDefinitionRepository,
+                organizationParameterRepository,
+                organizationParameterHistoryRepository,
                 globalParameterRepository,
                 globalParameterHistoryRepository,
                 parameterValidationService,
-                domainEventOutbox
+                domainEventOutbox,
+                parameterChangeRecorder,
+                administrativeAuditPublisher
         );
     }
 
     @Test
-    @DisplayName("createDefinition is rejected for an organization request before any shared write")
-    void createDefinition_organizationRequest_isForbiddenBeforeAnyWrite() {
-        org.springframework.mock.web.MockHttpServletRequest http = new org.springframework.mock.web.MockHttpServletRequest();
+    @DisplayName("createDefinition creates an organization-owned org key without a client owner")
+    void createDefinition_organizationRequest_createsScopedDefinition() {
+        MockHttpServletRequest http = new MockHttpServletRequest();
         http.addHeader("X-Organization-Id", "10000000-0000-4000-8000-000000000001");
-        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
-                new org.springframework.web.context.request.ServletRequestAttributes(http));
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(http));
         try {
             ParameterDefinitionRequestDto request = ParameterDefinitionRequestDto.builder()
-                    .paramKey("DYN-01").name("Dyn").ownerMicroservice("users").build();
+                    .paramKey("org.course.label").name("Course label").parameterType("COURSE")
+                    .valueType("STRING").defaultValue("Intro").build();
+            when(organizationParameterDefinitionRepository.save(any(OrganizationParameterDefinition.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+            when(organizationParameterRepository.findByOrganizationIdAndParamKey(any(), eq("org.course.label")))
+                    .thenReturn(Optional.empty());
+            when(organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(any(),
+                    eq("org.course.label"))).thenReturn(Optional.empty());
 
-            BackofficeException ex = org.junit.jupiter.api.Assertions.assertThrows(BackofficeException.class,
-                    () -> service.createDefinition(request, "admin-user"));
+            ParameterDefinitionResponseDto response = service.createDefinition(request, "admin-user");
 
-            org.junit.jupiter.api.Assertions.assertEquals(HttpStatus.FORBIDDEN.value(), ex.getStatusCode().value());
-            org.mockito.Mockito.verifyNoInteractions(parameterDefinitionRepository, globalParameterRepository,
-                    globalParameterHistoryRepository, domainEventOutbox);
+            assertEquals("ORGANIZATION", response.getScope());
+            assertEquals("T12_BACKOFFICE", response.getOwnerMicroservice());
+            verify(organizationParameterDefinitionRepository).save(any(OrganizationParameterDefinition.class));
+            verify(organizationParameterRepository).save(any(OrganizationParameter.class));
+            verify(organizationParameterHistoryRepository).save(any(OrganizationParameterHistory.class));
+            verify(parameterChangeRecorder).record(any(GlobalParameter.class), eq(null), any());
+            verify(administrativeAuditPublisher).publish(any(), any());
         } finally {
-            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+            RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
+    @DisplayName("createDefinition pairs an organization definition with an offered organization capability")
+    void createDefinition_organizationCapability_createsScopedDefinition() {
+        // GIVEN
+        MockHttpServletRequest requestContext = new MockHttpServletRequest();
+        requestContext.addHeader("X-Organization-Id", "10000000-0000-4000-8000-000000000001");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(requestContext));
+        try {
+            Map<String, Object> rules = Map.of("min", 1, "max", 10);
+            ParameterDefinitionRequestDto request = ParameterDefinitionRequestDto.builder()
+                    .paramKey("t10.course.limit").name("Course limit").ownerMicroservice("T10_ROADMAP")
+                    .parameterType("COURSE").valueType("INTEGER").validationRules(rules).defaultValue(5).build();
+            ParameterCapability capability = ParameterCapability.builder().ownerMicroservice("T10_ROADMAP")
+                    .paramKey("t10.course.limit").parameterType("COURSE").valueType("INTEGER")
+                    .validationRules(rules).scope("ORGANIZATION").status("OFFERED").build();
+            when(parameterCapabilityRepository.findByOwnerMicroserviceAndParamKey(
+                    "T10_ROADMAP", "t10.course.limit")).thenReturn(Optional.of(capability));
+            when(organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(any(),
+                    eq("t10.course.limit"))).thenReturn(Optional.empty());
+            when(organizationParameterRepository.findByOrganizationIdAndParamKey(any(),
+                    eq("t10.course.limit"))).thenReturn(Optional.empty());
+            when(organizationParameterDefinitionRepository.save(any(OrganizationParameterDefinition.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+
+            // WHEN
+            ParameterDefinitionResponseDto result = service.createDefinition(request, "admin-user");
+
+            // THEN
+            assertEquals("ORGANIZATION", result.getScope());
+            assertEquals("DECLARED", result.getOrigin());
+            verify(organizationParameterDefinitionRepository).save(any(OrganizationParameterDefinition.class));
+            verify(globalParameterRepository, never()).save(any());
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
+    @DisplayName("createDefinition rejects a PLATFORM capability in organization context")
+    void createDefinition_platformCapability_rejectsOrganizationCreation() {
+        // GIVEN
+        MockHttpServletRequest requestContext = new MockHttpServletRequest();
+        requestContext.addHeader("X-Organization-Id", "10000000-0000-4000-8000-000000000001");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(requestContext));
+        try {
+            ParameterDefinitionRequestDto request = ParameterDefinitionRequestDto.builder()
+                    .paramKey("t10.platform.limit").name("Platform limit").ownerMicroservice("T10_ROADMAP")
+                    .parameterType("COURSE").valueType("INTEGER").defaultValue(5).build();
+            ParameterCapability capability = ParameterCapability.builder().ownerMicroservice("T10_ROADMAP")
+                    .paramKey("t10.platform.limit").parameterType("COURSE").valueType("INTEGER")
+                    .scope("PLATFORM").status("OFFERED").build();
+            when(parameterCapabilityRepository.findByOwnerMicroserviceAndParamKey(
+                    "T10_ROADMAP", "t10.platform.limit")).thenReturn(Optional.of(capability));
+
+            // WHEN / THEN
+            assertThrows(BackofficeException.class, () -> service.createDefinition(request, "admin-user"));
+            verify(organizationParameterDefinitionRepository, never()).save(any());
+            verify(globalParameterRepository, never()).save(any());
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
         }
     }
 

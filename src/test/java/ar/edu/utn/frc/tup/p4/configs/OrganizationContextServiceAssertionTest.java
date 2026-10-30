@@ -4,11 +4,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
@@ -36,9 +37,10 @@ class OrganizationContextServiceAssertionTest {
         return request;
     }
 
-    private void assertNotFound(Runnable call) {
-        ResponseStatusException exception = assertThrows(ResponseStatusException.class, call::run);
-        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+    private void assertError(Runnable call, HttpStatus status, BackofficeErrorCode code) {
+        BackofficeException exception = assertThrows(BackofficeException.class, call::run);
+        assertEquals(status, exception.getStatusCode());
+        assertEquals(code, exception.getErrorCode());
     }
 
     @Test
@@ -56,17 +58,15 @@ class OrganizationContextServiceAssertionTest {
     }
 
     @Test
-    @DisplayName("requireOrganizationIdOrServiceAssertion returns the organization a service asserts in the query")
-    void requireOrganizationIdOrServiceAssertion_serviceWithQueryParam_returnsAssertedOrganization() {
+    @DisplayName("requireOrganizationIdOrServiceAssertion rejects query-only service context")
+    void requireOrganizationIdOrServiceAssertion_serviceWithQueryParam_requiresHeader() {
         // GIVEN
         MockHttpServletRequest request = bindRequest(true);
         request.setParameter(OrganizationContext.ORGANIZATION_QUERY_PARAM, ORGANIZATION_ID.toString());
 
         // WHEN
-        UUID result = OrganizationContext.requireOrganizationIdOrServiceAssertion();
-
-        // THEN
-        assertEquals(ORGANIZATION_ID, result);
+        assertError(OrganizationContext::requireOrganizationIdOrServiceAssertion, HttpStatus.FORBIDDEN,
+                BackofficeErrorCode.ORGANIZATION_REQUIRED);
     }
 
     @Test
@@ -86,79 +86,89 @@ class OrganizationContextServiceAssertionTest {
 
     @Test
     @DisplayName("requireOrganizationIdOrServiceAssertion rejects a service without organization")
-    void requireOrganizationIdOrServiceAssertion_serviceWithoutOrganization_isNotFound() {
+    void requireOrganizationIdOrServiceAssertion_serviceWithoutOrganization_isForbidden() {
         // GIVEN
         bindRequest(true);
 
         // WHEN / THEN
-        assertNotFound(OrganizationContext::requireOrganizationIdOrServiceAssertion);
+        assertError(OrganizationContext::requireOrganizationIdOrServiceAssertion, HttpStatus.FORBIDDEN,
+                BackofficeErrorCode.ORGANIZATION_REQUIRED);
     }
 
     @Test
     @DisplayName("requireOrganizationIdOrServiceAssertion rejects a blank organization query of a service")
-    void requireOrganizationIdOrServiceAssertion_serviceWithBlankQueryParam_isNotFound() {
+    void requireOrganizationIdOrServiceAssertion_serviceWithBlankQueryParam_isBadRequest() {
         // GIVEN
         MockHttpServletRequest request = bindRequest(true);
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString());
         request.setParameter(OrganizationContext.ORGANIZATION_QUERY_PARAM, "   ");
 
         // WHEN / THEN
-        assertNotFound(OrganizationContext::requireOrganizationIdOrServiceAssertion);
+        assertError(OrganizationContext::requireOrganizationIdOrServiceAssertion, HttpStatus.BAD_REQUEST,
+                BackofficeErrorCode.VALIDATION_INVALID_FORMAT);
     }
 
     @Test
     @DisplayName("requireOrganizationIdOrServiceAssertion rejects a repeated query parameter")
-    void requireOrganizationIdOrServiceAssertion_serviceWithRepeatedQueryParam_isNotFound() {
+    void requireOrganizationIdOrServiceAssertion_serviceWithRepeatedQueryParam_isBadRequest() {
         // GIVEN
         MockHttpServletRequest request = bindRequest(true);
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString());
         request.setParameter(OrganizationContext.ORGANIZATION_QUERY_PARAM,
                 ORGANIZATION_ID.toString(), OTHER_ORGANIZATION_ID.toString());
 
         // WHEN / THEN
-        assertNotFound(OrganizationContext::requireOrganizationIdOrServiceAssertion);
+        assertError(OrganizationContext::requireOrganizationIdOrServiceAssertion, HttpStatus.BAD_REQUEST,
+                BackofficeErrorCode.VALIDATION_INVALID_FORMAT);
     }
 
     @Test
     @DisplayName("requireOrganizationIdOrServiceAssertion rejects a query that is not a UUID")
-    void requireOrganizationIdOrServiceAssertion_serviceWithInvalidUuid_isNotFound() {
+    void requireOrganizationIdOrServiceAssertion_serviceWithInvalidUuid_isBadRequest() {
         // GIVEN
         MockHttpServletRequest request = bindRequest(true);
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString());
         request.setParameter(OrganizationContext.ORGANIZATION_QUERY_PARAM, "not-a-uuid");
 
         // WHEN / THEN
-        assertNotFound(OrganizationContext::requireOrganizationIdOrServiceAssertion);
+        assertError(OrganizationContext::requireOrganizationIdOrServiceAssertion, HttpStatus.BAD_REQUEST,
+                BackofficeErrorCode.VALIDATION_INVALID_FORMAT);
     }
 
     @Test
     @DisplayName("requireOrganizationIdOrServiceAssertion rejects a query that contradicts the header")
-    void requireOrganizationIdOrServiceAssertion_serviceWithContradictingHeader_isNotFound() {
+    void requireOrganizationIdOrServiceAssertion_serviceWithContradictingHeader_isForbidden() {
         // GIVEN
         MockHttpServletRequest request = bindRequest(true);
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, ORGANIZATION_ID.toString());
         request.setParameter(OrganizationContext.ORGANIZATION_QUERY_PARAM, OTHER_ORGANIZATION_ID.toString());
 
         // WHEN / THEN
-        assertNotFound(OrganizationContext::requireOrganizationIdOrServiceAssertion);
+        assertError(OrganizationContext::requireOrganizationIdOrServiceAssertion, HttpStatus.FORBIDDEN,
+                BackofficeErrorCode.ORGANIZATION_MISMATCH);
     }
 
     @Test
     @DisplayName("requireOrganizationIdOrServiceAssertion ignores the query of a person")
-    void requireOrganizationIdOrServiceAssertion_personWithQueryParamOnly_isNotFound() {
+    void requireOrganizationIdOrServiceAssertion_personWithQueryParamOnly_isForbidden() {
         // GIVEN
         MockHttpServletRequest request = bindRequest(false);
         request.setParameter(OrganizationContext.ORGANIZATION_QUERY_PARAM, ORGANIZATION_ID.toString());
 
         // WHEN / THEN
-        assertNotFound(OrganizationContext::requireOrganizationIdOrServiceAssertion);
+        assertError(OrganizationContext::requireOrganizationIdOrServiceAssertion, HttpStatus.FORBIDDEN,
+                BackofficeErrorCode.ORGANIZATION_REQUIRED);
     }
 
     @Test
     @DisplayName("requireOrganizationIdOrServiceAssertion rejects a thread outside any request")
-    void requireOrganizationIdOrServiceAssertion_noRequest_isNotFound() {
+    void requireOrganizationIdOrServiceAssertion_noRequest_isForbidden() {
         // GIVEN
         RequestContextHolder.resetRequestAttributes();
 
         // WHEN / THEN
-        assertNotFound(OrganizationContext::requireOrganizationIdOrServiceAssertion);
+        assertError(OrganizationContext::requireOrganizationIdOrServiceAssertion, HttpStatus.FORBIDDEN,
+                BackofficeErrorCode.ORGANIZATION_REQUIRED);
     }
 
     @Test

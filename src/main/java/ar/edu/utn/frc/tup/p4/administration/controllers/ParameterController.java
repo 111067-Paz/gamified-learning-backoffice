@@ -134,6 +134,15 @@ public class ParameterController {
         return parameterService.findByKey(key);
     }
 
+    /** Resolves an organization's override or the platform default for one key. */
+    @Operation(summary = "Effective parameter value for an organization",
+            description = "Requires X-Organization-Id. Resolves the organization override before the platform default.")
+    @PreAuthorize("@parameterReadAuthorization.allowed()")
+    @GetMapping("/{key}/effective")
+    public ParameterResponseDto findEffectiveByKey(@PathVariable String key) {
+        return parameterService.findEffectiveByKey(key);
+    }
+
     /**
      * Modifies a parameter, going forward and creating a new version.
      * @param key parameter identifier, e.g. "PAR-01"

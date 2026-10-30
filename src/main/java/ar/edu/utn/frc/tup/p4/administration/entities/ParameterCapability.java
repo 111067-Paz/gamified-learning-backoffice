@@ -50,6 +50,10 @@ public class ParameterCapability {
     /** Stores or describes @Column(name. */
     @Column(name = "parameter_type", length = ENUM_VALUE_LENGTH, nullable = false)
     private String parameterType;
+    /** Scope declared by the capability owner; absent wire values default to ORGANIZATION. */
+    @Column(name = "scope", length = ENUM_VALUE_LENGTH, nullable = false)
+    @Builder.Default
+    private String scope = "ORGANIZATION";
     /** Stores or describes @Column(name. */
     @Column(name = "value_type", length = ENUM_VALUE_LENGTH, nullable = false)
     private String valueType;

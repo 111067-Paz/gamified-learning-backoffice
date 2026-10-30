@@ -451,7 +451,7 @@ class ParameterDefinitionCatalogIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /parameters/definitions/{key} returns PAR-26 as a SYSTEM array with its rule")
+    @DisplayName("GET /parameters/definitions/{key} returns PAR-26 as an empty SYSTEM array with its rule")
     void getDefinitionByKey_seededSystemArray_returnsItsMetadata() throws Exception {
         // GIVEN PAR-26 seeded as a SYSTEM array
         // WHEN
@@ -463,7 +463,7 @@ class ParameterDefinitionCatalogIntegrationTest {
                 .andExpect(jsonPath("$.parameter_type").value("SYSTEM"))
                 .andExpect(jsonPath("$.value_type").value("ARRAY"))
                 .andExpect(jsonPath("$.validation_rules.rule").value("email_domains"))
-                .andExpect(jsonPath("$.default_value[0]").value("frc.utn.edu.ar"));
+                .andExpect(jsonPath("$.default_value").isEmpty());
     }
 
     @Test

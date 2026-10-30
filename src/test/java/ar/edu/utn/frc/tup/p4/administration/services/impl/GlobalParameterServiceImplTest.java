@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
@@ -84,6 +85,9 @@ class GlobalParameterServiceImplTest {
 
     @Mock
     private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
+
+    @Mock
+    private OrganizationParameterDefinitionRepository organizationParameterDefinitionRepository;
 
     @Mock
     private IdempotencyKeyGuard idempotencyKeyGuard;
@@ -178,6 +182,27 @@ class GlobalParameterServiceImplTest {
         // THEN
         assertEquals(1, result.size());
         assertEquals("PAR-13", result.getFirst().getKey());
+    }
+
+    @Test
+    @DisplayName("findEffectiveByKey resolves PAR-26 without an override as unrestricted")
+    void findEffectiveByKey_par26WithoutOverride_returnsEmptyList() {
+        // GIVEN
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-26").name("Institutional email domains").parameterType("SYSTEM")
+                .valueType("ARRAY").defaultValue(List.of())
+                .validationRules(Map.of("min_items", 0, "rule", "email_domains")).status("ACTIVE")
+                .build();
+        when(parameterDefinitionRepository.findById("PAR-26")).thenReturn(Optional.of(definition));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findEffectiveByKey("PAR-26");
+
+        // THEN
+        assertEquals(List.of(), result.getValue());
+        assertEquals(0, result.getVersion());
+        assertEquals(ORGANIZATION_ID, result.getOrganizationId());
+        verify(globalParameterRepository).findByParamKey("PAR-26");
     }
 
     @Test
@@ -293,14 +318,19 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("findAll still hides the catalogue from a person without organization")
-    void findAll_personWithoutOrganization_isNotFound() {
+    @DisplayName("findAll without organization context returns platform defaults")
+    void findAll_withoutOrganization_returnsGlobalCatalog() {
         // GIVEN
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+        when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
 
-        // WHEN / THEN
-        assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                () -> globalParameterService.findAll());
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        assertEquals(1, result.size());
+        assertEquals("PAR-13", result.getFirst().getKey());
+        verify(organizationParameterRepository, never()).findAllByOrganizationId(any());
     }
 
     @Test

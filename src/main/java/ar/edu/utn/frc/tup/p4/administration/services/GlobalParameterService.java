@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Use case port for the global parameters registry (HU01).
@@ -31,6 +32,12 @@ public interface GlobalParameterService {
      * @throws java.util.NoSuchElementException if the key is not in the registry
      */
     ParameterResponseDto findByKey(String key);
+
+    /** Resolves the organization override or platform default for the required organization context. */
+    ParameterResponseDto findEffectiveByKey(String key);
+
+    /** Idempotently initializes PAR-26 from ORGANIZATION_CREATED, including an empty domain list. */
+    void initializeOrganizationDomains(UUID organizationId, List<String> domains);
 
     // Throws ParameterNotFoundException for an unknown key and
     // InvalidParameterValueException when the value breaks its rule. Replaying

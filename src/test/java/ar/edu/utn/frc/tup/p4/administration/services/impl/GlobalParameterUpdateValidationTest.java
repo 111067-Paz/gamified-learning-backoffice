@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
@@ -83,6 +84,9 @@ class GlobalParameterUpdateValidationTest {
     private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
 
     @Mock
+    private OrganizationParameterDefinitionRepository organizationParameterDefinitionRepository;
+
+    @Mock
     private IdempotencyKeyGuard idempotencyKeyGuard;
 
     @Mock
@@ -114,7 +118,8 @@ class GlobalParameterUpdateValidationTest {
         ParameterValidationServiceImpl validation =
                 new ParameterValidationServiceImpl(strategies, parameterDefinitionRepository);
         service = new GlobalParameterServiceImpl(globalParameterRepository, organizationParameterRepository,
-                globalParameterHistoryRepository, organizationParameterHistoryRepository, new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
+                globalParameterHistoryRepository, organizationParameterHistoryRepository,
+                organizationParameterDefinitionRepository, new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
                 administrativeAuditPublisher, validation,
                 parameterDefinitionRepository, parameterCapabilityRepository);
         org.mockito.Mockito.lenient().when(idempotencyKeyGuard.findCached(org.mockito.ArgumentMatchers.anyString(),

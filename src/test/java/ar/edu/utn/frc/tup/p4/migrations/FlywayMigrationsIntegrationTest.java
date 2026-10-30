@@ -61,15 +61,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V157")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV157() {
+    @DisplayName("Every migration applies on an empty database, up to V158")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV158() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("157", migrateResult.targetSchemaVersion);
+        assertEquals("158", migrateResult.targetSchemaVersion);
     }
 
     @Test
@@ -463,25 +463,26 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("V34 seeds PAR-26 as a CONFIRMED array for T01, version 1, with its v1 history row")
-    void migrate_v34_seedsPar26InstitutionalEmailDomains() throws SQLException {
+    @DisplayName("V158 removes the global PAR-26 value and leaves an empty unrestricted definition")
+    void migrate_v158_removesGlobalPar26Value() throws SQLException {
         // GIVEN
-        String sql = "SELECT p.value::text AS value, p.version, p.status, p.value_type, p.consumers, "
+        String sql = "SELECT (SELECT count(*) FROM administration.global_parameter "
+                + "WHERE param_key = 'PAR-26') AS global_rows, d.default_value::text AS default_value, "
+                + "d.validation_rules ->> 'min_items' AS min_items, d.validation_rules ->> 'rule' AS rule, "
                 + "(SELECT count(*) FROM administration.global_parameter_history h "
-                + "WHERE h.param_key = p.param_key AND h.version = 1) AS history_rows "
-                + "FROM administration.global_parameter p WHERE p.param_key = 'PAR-26'";
+                + "WHERE h.param_key = d.param_key AND h.version = 1) AS history_rows "
+                + "FROM administration.parameter_definition d WHERE d.param_key = 'PAR-26'";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
-            assertTrue(resultSet.next(), "V34 must seed PAR-26");
-            assertEquals("[\"frc.utn.edu.ar\"]", resultSet.getString("value"));
-            assertEquals(1, resultSet.getInt("version"));
-            assertEquals("CONFIRMED", resultSet.getString("status"));
-            assertEquals("ARRAY", resultSet.getString("value_type"));
-            assertEquals("T01", resultSet.getString("consumers"));
-            assertEquals(1, resultSet.getInt("history_rows"), "PAR-26 needs exactly one v1 history row");
+            assertTrue(resultSet.next(), "PAR-26 definition must remain available for validation");
+            assertEquals(0, resultSet.getInt("global_rows"));
+            assertEquals("[]", resultSet.getString("default_value"));
+            assertEquals("0", resultSet.getString("min_items"));
+            assertEquals("email_domains", resultSet.getString("rule"));
+            assertEquals(1, resultSet.getInt("history_rows"), "V34 audit history is retained");
         }
     }
 
@@ -491,7 +492,7 @@ class FlywayMigrationsIntegrationTest {
         // GIVEN
         String countSql = "SELECT count(*) FROM administration.parameter_definition";
         String courseClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-12'";
-        String systemClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-26'";
+        String systemClassificationSql = "SELECT parameter_type FROM administration.parameter_definition WHERE param_key = 'PAR-26'";
         String integerBoundsSql = "SELECT param_key, validation_rules ->> 'min' AS min_val, validation_rules ->> 'max' AS max_val "
                 + "FROM administration.parameter_definition "
                 + "WHERE param_key IN ('PAR-06', 'PAR-08', 'PAR-13', 'PAR-16', 'PAR-17', 'PAR-18', 'PAR-24')";
