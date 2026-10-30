@@ -29,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping({"${app.api.private-path:/api/backoffice}/reports", "/api/reports"})
 @RequiredArgsConstructor
-@Tag(name = "Teacher panel", description = "HU12 - panel of one course")
+@Tag(name = "Teacher panel", description = "HU12 - panel of one course, or of the whole platform for ADMIN")
 public class TeacherPanelController {
 
     /** Service for aggregating teacher panel data. */

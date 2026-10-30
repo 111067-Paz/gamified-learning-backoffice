@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
@@ -26,6 +27,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -225,7 +227,9 @@ class CourseEventConsumerTest {
         // THEN
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(ROSTER_UPDATED_ENVELOPE), anyString());
         verifyNoInteractions(processedEventRegistry);
-        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH && report.deadLettered()
+                && report.organizationId() == null));
     }
 
     @Test
@@ -252,7 +256,9 @@ class CourseEventConsumerTest {
         courseEventConsumer.onCourseEvent(malformedRecord);
 
         // THEN
-        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), isNull(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && TOPIC.equals(report.topic()) && report.deadLettered()
+                && report.reason() == IngestionFailureReason.MALFORMED_ENVELOPE));
     }
 
     @Test
@@ -265,7 +271,9 @@ class CourseEventConsumerTest {
         courseEventConsumer.onCourseEvent(missingTypeRecord);
 
         // THEN
-        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && TOPIC.equals(report.topic()) && report.deadLettered()
+                && report.reason() == IngestionFailureReason.MISSING_IDENTIFIERS));
     }
 
     @Test
@@ -278,7 +286,9 @@ class CourseEventConsumerTest {
         courseEventConsumer.onCourseEvent(missingIdRecord);
 
         // THEN
-        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && TOPIC.equals(report.topic()) && report.deadLettered()
+                && report.reason() == IngestionFailureReason.MISSING_IDENTIFIERS));
     }
 
     @Test
@@ -346,7 +356,8 @@ class CourseEventConsumerTest {
         // THEN nothing is ingested and the event goes to the DLT
         verifyNoInteractions(surveyIngestion);
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUBMITTED_ENVELOPE), anyString());
-        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH && report.organizationId() == null));
     }
 
     @Test
@@ -365,7 +376,9 @@ class CourseEventConsumerTest {
         verify(surveyParser).parse(any());
         verifyNoInteractions(surveyIngestion);
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUBMITTED_ENVELOPE), anyString());
-        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DEAD_LETTERED));
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && TOPIC.equals(report.topic()) && report.deadLettered()
+                && report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
     }
 
     @Test

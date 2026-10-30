@@ -26,19 +26,25 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Integration tests for the V40 pending index and the V54 verified binding on PostgreSQL.
+ * Integration tests for the V157 organization flow schema on PostgreSQL.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
-@DisplayName("Integration tests for V40/V54 git installation flow on PostgreSQL")
+@DisplayName("Integration tests for the V157 git installation flow on PostgreSQL")
 class GitInstallationFlowMigrationIntegrationTest {
 
     private static final String UNIQUE_VIOLATION = "23505";
-    private static final String CHECK_VIOLATION = "23514";
+    private static final String NOT_NULL_VIOLATION = "23502";
+    /** Tenant A for the flow constraints. */
+    private static final String ORGANIZATION_A = "11111111-1111-4111-8111-111111111111";
+
+    /** Tenant B for the flow constraints. */
+    private static final String ORGANIZATION_B = "22222222-2222-4222-8222-222222222222";
 
     @Container
     private static final PostgreSQLContainer POSTGRES =
@@ -56,45 +62,82 @@ class GitInstallationFlowMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V40 creates unique partial index uq_git_installation_flow_pending on pending flows")
-    void migrate_v40_createsPartialUniqueIndex() throws SQLException {
+    @DisplayName("V157 keeps the legacy flow table archived and creates an active table without the old scope")
+    void migrate_v157_archivesLegacyAndCreatesActiveFlowTable() throws SQLException {
         // GIVEN
-        String sql = "SELECT indexname, indexdef FROM pg_indexes "
-                + "WHERE schemaname = 'administration' AND tablename = 'git_installation_flow' "
-                + "AND indexname = 'uq_git_installation_flow_pending'";
+        String legacySql = "SELECT to_regclass('administration.git_installation_flow_legacy') IS NOT NULL AS legacy";
+        String oldColumnSql = "SELECT count(*) FROM information_schema.columns "
+                + "WHERE table_schema = 'administration' AND table_name = 'git_installation_flow' "
+                + "AND column_name IN ('integration_scope', 'requested_organization')";
+        String organizationSql = "SELECT is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'administration' AND table_name = 'git_installation_flow' "
+                + "AND column_name = 'organization_id'";
+        String returnPathSql = "SELECT count(*) FROM information_schema.columns "
+                + "WHERE table_schema = 'administration' AND table_name = 'git_installation_flow' "
+                + "AND column_name = 'return_path'";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
-             Statement statement = connection.createStatement();
-             ResultSet resultSet = statement.executeQuery(sql)) {
-            assertTrue(resultSet.next(), "Missing index administration.uq_git_installation_flow_pending");
-            String definition = resultSet.getString("indexdef");
-            assertTrue(definition.contains("UNIQUE INDEX"), "Index must be unique");
-            assertTrue(definition.contains("consumed_at IS NULL"), "Index must be partial on pending");
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(legacySql)) {
+                assertTrue(resultSet.next());
+                assertTrue(resultSet.getBoolean("legacy"), "The legacy flow table must be archived");
+            }
+            try (ResultSet resultSet = statement.executeQuery(oldColumnSql)) {
+                assertTrue(resultSet.next());
+                assertEquals(0, resultSet.getInt(1), "The active table must not keep the singleton columns");
+            }
+            try (ResultSet resultSet = statement.executeQuery(organizationSql)) {
+                assertTrue(resultSet.next());
+                assertEquals("NO", resultSet.getString("is_nullable"), "organization_id must be NOT NULL");
+            }
+            try (ResultSet resultSet = statement.executeQuery(returnPathSql)) {
+                assertTrue(resultSet.next());
+                assertEquals(1, resultSet.getInt(1), "The active flow must persist return_path");
+            }
         }
     }
 
     @Test
-    @DisplayName("Two simultaneous pending flows on the same scope violate the unique index")
-    void insert_twoPendingFlows_violatesPartialUniqueIndex() throws SQLException {
+    @DisplayName("The active flow table requires an organization")
+    void insert_flowWithoutOrganization_isRejected() throws SQLException {
         // GIVEN
         String sql = "INSERT INTO administration.git_installation_flow "
-                + "(id, integration_scope, requested_organization, state_hash, requested_by, expires_at) "
-                + "VALUES (?, 'GLOBAL_REPOSITORY', 'org-test', ?, 'admin', CURRENT_TIMESTAMP + INTERVAL '15 minutes')";
+                + "(id, state_hash, requested_by, expires_at) "
+                + "VALUES (?, 'no-org-state', 'admin', CURRENT_TIMESTAMP + INTERVAL '15 minutes')";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, UUID.randomUUID());
+            SQLException violation = assertThrows(SQLException.class, statement::executeUpdate);
+            assertEquals(NOT_NULL_VIOLATION, violation.getSQLState());
+        }
+    }
+
+    @Test
+    @DisplayName("Two simultaneous pending flows of one organization violate the partial unique index")
+    void insert_twoPendingFlowsOfOneOrganization_violatesPartialUniqueIndex() throws SQLException {
+        // GIVEN
+        String sql = "INSERT INTO administration.git_installation_flow "
+                + "(id, organization_id, state_hash, requested_by, expires_at) "
+                + "VALUES (?, ?::uuid, ?, 'admin', CURRENT_TIMESTAMP + INTERVAL '15 minutes')";
 
         // WHEN / THEN
         try (Connection connection = openConnection()) {
             try (PreparedStatement first = connection.prepareStatement(sql)) {
                 first.setObject(1, UUID.randomUUID());
-                first.setString(2, "state-hash-1");
+                first.setString(2, ORGANIZATION_A);
+                first.setString(3, "state-hash-1");
                 assertEquals(1, first.executeUpdate());
             }
 
             try (PreparedStatement second = connection.prepareStatement(sql)) {
                 second.setObject(1, UUID.randomUUID());
-                second.setString(2, "state-hash-2");
+                second.setString(2, ORGANIZATION_A);
+                second.setString(3, "state-hash-2");
                 SQLException violation = assertThrows(SQLException.class, second::executeUpdate);
-                assertEquals(UNIQUE_VIOLATION, violation.getSQLState(), "Pending scope must be unique");
+                assertEquals(UNIQUE_VIOLATION, violation.getSQLState(), "Pending organization must be unique");
             } finally {
                 try (Statement cleanup = connection.createStatement()) {
                     cleanup.executeUpdate("DELETE FROM administration.git_installation_flow");
@@ -104,12 +147,41 @@ class GitInstallationFlowMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("Concurrent insertions on PostgreSQL yield exactly one winner and one unique violation")
+    @DisplayName("Two organizations can hold a pending flow at the same time")
+    void insert_pendingFlowsOfTwoOrganizations_succeeds() throws SQLException {
+        // GIVEN
+        String sql = "INSERT INTO administration.git_installation_flow "
+                + "(id, organization_id, state_hash, requested_by, expires_at) "
+                + "VALUES (?, ?::uuid, ?, 'admin', CURRENT_TIMESTAMP + INTERVAL '15 minutes')";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection()) {
+            try (PreparedStatement first = connection.prepareStatement(sql);
+                 PreparedStatement second = connection.prepareStatement(sql)) {
+                first.setObject(1, UUID.randomUUID());
+                first.setString(2, ORGANIZATION_A);
+                first.setString(3, "state-hash-a");
+                assertEquals(1, first.executeUpdate());
+
+                second.setObject(1, UUID.randomUUID());
+                second.setString(2, ORGANIZATION_B);
+                second.setString(3, "state-hash-b");
+                assertEquals(1, second.executeUpdate());
+            } finally {
+                try (Statement cleanup = connection.createStatement()) {
+                    cleanup.executeUpdate("DELETE FROM administration.git_installation_flow");
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Concurrent insertions for one organization yield exactly one winner")
     void insert_concurrentPendingFlows_exactlyOneSucceeds() throws Exception {
         // GIVEN
         String sql = "INSERT INTO administration.git_installation_flow "
-                + "(id, integration_scope, requested_organization, state_hash, requested_by, expires_at) "
-                + "VALUES (?, 'GLOBAL_REPOSITORY', 'org-test', ?, 'admin', CURRENT_TIMESTAMP + INTERVAL '15 minutes')";
+                + "(id, organization_id, state_hash, requested_by, expires_at) "
+                + "VALUES (?, ?::uuid, ?, 'admin', CURRENT_TIMESTAMP + INTERVAL '15 minutes')";
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
@@ -117,7 +189,8 @@ class GitInstallationFlowMigrationIntegrationTest {
                 try (Connection conn = openConnection();
                      PreparedStatement stmt = conn.prepareStatement(sql)) {
                     stmt.setObject(1, UUID.randomUUID());
-                    stmt.setString(2, "concurrent-state-hash-1");
+                    stmt.setString(2, ORGANIZATION_A);
+                    stmt.setString(3, "concurrent-state-hash-1");
                     return stmt.executeUpdate();
                 }
             };
@@ -125,7 +198,8 @@ class GitInstallationFlowMigrationIntegrationTest {
                 try (Connection conn = openConnection();
                      PreparedStatement stmt = conn.prepareStatement(sql)) {
                     stmt.setObject(1, UUID.randomUUID());
-                    stmt.setString(2, "concurrent-state-hash-2");
+                    stmt.setString(2, ORGANIZATION_A);
+                    stmt.setString(3, "concurrent-state-hash-2");
                     return stmt.executeUpdate();
                 }
             };
@@ -168,48 +242,30 @@ class GitInstallationFlowMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V54 allows a null legacy organization and binds a positive verification id")
-    void migrate_v52_allowsNullOrganizationAndBindsVerificationId() throws SQLException {
+    @DisplayName("V157 archives the idempotency keys and gives the active table a tenant key")
+    void migrate_v157_archivesIdempotencyAndCreatesCompositeKey() throws SQLException {
         // GIVEN
-        String columnsSql = "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
-                + "WHERE table_schema = 'administration' AND table_name = 'git_installation_flow' "
-                + "AND column_name IN ('requested_organization', 'verification_installation_id') "
-                + "ORDER BY column_name";
-        String insertSql = "INSERT INTO administration.git_installation_flow "
-                + "(id, integration_scope, requested_organization, state_hash, requested_by, expires_at, "
-                + "verification_installation_id) "
-                + "VALUES (?, 'GLOBAL_REPOSITORY', NULL, ?, 'admin', "
-                + "CURRENT_TIMESTAMP + INTERVAL '15 minutes', ?)";
+        String legacySql = "SELECT to_regclass('administration.git_integration_idempotency_legacy') IS NOT NULL AS legacy";
+        String pkSql = "SELECT a.attname FROM pg_index i "
+                + "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) "
+                + "WHERE i.indrelid = 'administration.git_integration_idempotency'::regclass "
+                + "AND i.indisprimary ORDER BY a.attname";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement()) {
-            try (ResultSet resultSet = statement.executeQuery(columnsSql)) {
-                assertTrue(resultSet.next(), "requested_organization must exist");
-                assertEquals("requested_organization", resultSet.getString("column_name"));
-                assertEquals("YES", resultSet.getString("is_nullable"), "V54 must drop the NOT NULL");
-                assertTrue(resultSet.next(), "verification_installation_id must exist");
-                assertEquals("verification_installation_id", resultSet.getString("column_name"));
-                assertEquals("bigint", resultSet.getString("data_type"));
-                assertEquals("YES", resultSet.getString("is_nullable"));
+            try (ResultSet resultSet = statement.executeQuery(legacySql)) {
+                assertTrue(resultSet.next());
+                assertTrue(resultSet.getBoolean("legacy"), "The legacy idempotency table must be archived");
             }
-            try (PreparedStatement insert = connection.prepareStatement(insertSql)) {
-                insert.setObject(1, UUID.randomUUID());
-                insert.setString(2, "v52-state-hash-1");
-                insert.setLong(3, 42L);
-                assertEquals(1, insert.executeUpdate());
-            }
-            try (PreparedStatement invalid = connection.prepareStatement(insertSql)) {
-                invalid.setObject(1, UUID.randomUUID());
-                invalid.setString(2, "v52-state-hash-2");
-                invalid.setLong(3, 0L);
-                SQLException violation = assertThrows(SQLException.class, invalid::executeUpdate);
-                assertEquals(CHECK_VIOLATION, violation.getSQLState(), "The verification id must be positive");
-            } finally {
-                try (Statement cleanup = connection.createStatement()) {
-                    cleanup.executeUpdate("DELETE FROM administration.git_installation_flow");
+            List<String> primaryKey = new ArrayList<>();
+            try (ResultSet resultSet = statement.executeQuery(pkSql)) {
+                while (resultSet.next()) {
+                    primaryKey.add(resultSet.getString("attname"));
                 }
             }
+            assertEquals(List.of("id", "organization_id"), primaryKey);
+            assertFalse(primaryKey.isEmpty());
         }
     }
 

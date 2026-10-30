@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Implementation of {@link CohortSummaryQuery} port for cohort read models.
@@ -42,6 +43,20 @@ public class CohortSummaryQueryImpl implements CohortSummaryQuery {
             throw new IllegalArgumentException("Course ID must not be null or blank");
         }
         return studentActivitySummaryRepository.findByCourseId(courseId.trim()).stream()
+                .map(entity -> modelMapper.map(entity, StudentActivitySummaryDto.class))
+                .toList();
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public List<StudentActivitySummaryDto> getPlatformSummary(UUID organizationId) {
+        if (organizationId == null) {
+            throw new IllegalArgumentException("Organization ID must not be null");
+        }
+        return studentActivitySummaryRepository
+                .findByOrganizationIdOrderByCourseIdAscStudentIdAsc(organizationId).stream()
                 .map(entity -> modelMapper.map(entity, StudentActivitySummaryDto.class))
                 .toList();
     }
