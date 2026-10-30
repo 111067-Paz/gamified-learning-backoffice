@@ -57,7 +57,12 @@ public class ReportExportController {
                     + "`PARAMETERS_AUDIT` ignores course_id (platform-wide); its author column shows a neutral "
                     + "label until a user-name adapter is available. It takes the optional `filters` of GET /audit "
                     + "(resource, actor_id, event_type, from, to) and holds the same rows the audit screen shows; "
-                    + "`filters` on any other type is rejected with 400.")
+                    + "`filters` on any other type is rejected with 400. "
+                    + "`DYNAMIC_METRICS` runs a dynamic report (POST /reports/run) and writes all its rows: send "
+                    + "exactly one of `config` (the definition) or `template_id` (a template of the caller). The "
+                    + "course comes from the definition (none = the whole platform, ADMIN only) and the period is "
+                    + "resolved when the export is requested. `config` and `template_id` on any other type are "
+                    + "rejected with 400.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "202",
@@ -67,12 +72,24 @@ public class ReportExportController {
                     responseCode = "400",
                     description = "Bad Request - invalid request payload; course_id is mandatory for "
                             + "COHORT_SUMMARY, TEACHER_PANEL and STUDENTS_AT_RISK; filters is only for "
-                            + "PARAMETERS_AUDIT and filters.from must not be after filters.to",
+                            + "PARAMETERS_AUDIT and filters.from must not be after filters.to; a DYNAMIC_METRICS "
+                            + "definition that breaks the report rules (unknown metric or dimension, none computable, "
+                            + "both or neither of config and template_id, a period that ends before it starts, a "
+                            + "course_id that differs from the definition)",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "403",
                     description = "Forbidden - caller lacks access to the requested scope; "
-                            + "PARAMETERS_AUDIT is ADMIN-only",
+                            + "PARAMETERS_AUDIT is ADMIN-only; a DYNAMIC_METRICS course the caller may not read",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Not Found - the DYNAMIC_METRICS template does not exist or belongs to someone else",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = "422",
+                    description = "Unprocessable - the DYNAMIC_METRICS period is out of the limits, or the saved "
+                            + "template no longer passes the report rules",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = "500",

@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportJobSummaryProjection;
@@ -77,6 +78,9 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** Checks the filters of an audit export and keeps them in the job. */
     private final AuditExportFilterCodec filterCodec;
 
+    /** Resolves the report definition of a dynamic export for its job. */
+    private final DynamicExportDefinitionCodec definitionCodec;
+
     /**
      * {@inheritDoc}
      */
@@ -96,14 +100,18 @@ public class ReportExportServiceImpl implements ReportExportService {
         final String requesterId = caller.getName();
         final boolean isAdmin = accessGuard.isAdmin(caller);
         final String requesterRole = isAdmin ? "ADMIN" : "PROFESSOR";
-        final String courseId = resolveCourseId(type, request.getCourseId());
+        // A dynamic export takes its course from its definition;
+        // the definition is null for every other type.
+        final ReportConfigDto definition = definitionCodec.resolve(type, request, requesterId);
+        final String courseId = definition != null
+                ? definition.getCourseId() : resolveCourseId(type, request.getCourseId());
 
         validateTypeAccess(type, isAdmin, courseId);
         filterCodec.check(type, request.getFilters());
         validateScope(isAdmin, courseId);
 
         tenantContext.apply(ReportScope.forOrganization(organizationId));
-        final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId, organizationId);
+        final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId, organizationId, definition);
         final ExportJob savedJob = exportJobRepository.save(job);
         dispatchAfterCommit(savedJob.getId());
 
@@ -205,7 +213,8 @@ public class ReportExportServiceImpl implements ReportExportService {
                                       final String requesterId,
                                       final String requesterRole,
                                       final String courseId,
-                                      final UUID organizationId) {
+                                      final UUID organizationId,
+                                      final ReportConfigDto definition) {
         final ExportFormat format = request.getFormat() != null ? request.getFormat() : ExportFormat.CSV;
         final UUID jobId = UUID.randomUUID();
         final OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
@@ -225,6 +234,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         job.setExpiresAt(expiresAt);
         job.setCreatedAt(now);
         job.setFilters(filterCodec.toColumn(request.getFilters()));
+        job.setReportDefinition(definitionCodec.toColumn(definition));
         return job;
     }
 

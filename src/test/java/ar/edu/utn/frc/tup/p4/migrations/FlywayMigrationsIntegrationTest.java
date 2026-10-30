@@ -61,15 +61,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V155")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV155() {
+    @DisplayName("Every migration applies on an empty database, up to V156")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV156() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("155", migrateResult.targetSchemaVersion);
+        assertEquals("156", migrateResult.targetSchemaVersion);
     }
 
     @Test
@@ -93,6 +93,36 @@ class FlywayMigrationsIntegrationTest {
                     + "failed_at, organization_id) VALUES ('T03', 'challenges.events', 0, 2, 'c', 'ENVELOPE', "
                     + "'ORGANIZATION_MISMATCH', TRUE, 1, 'FAILED', now(), NULL)"));
             statement.executeUpdate("DELETE FROM reporting.ingestion_failure");
+        }
+    }
+
+    @Test
+    @DisplayName("V156 adds the optional JSONB report definition of the dynamic export jobs")
+    void migrate_v156_addsTheNullableJsonbReportDefinitionOfTheExportJobs() throws SQLException {
+        // GIVEN
+        String columnSql = "SELECT data_type, is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'reporting' AND table_name = 'export_job' "
+                + "AND column_name = 'report_definition'";
+        String insertSql = "INSERT INTO reporting.export_job (organization_id, id, requester_id, requester_role, "
+                + "export_type, format, status, expires_at, created_at, report_definition) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', gen_random_uuid(), 'admin-v156', 'ADMIN', "
+                + "'DYNAMIC_METRICS', 'CSV', 'PENDING', now(), now(), "
+                + "'{\"metrics\":[\"APPROVAL_RATE\"],\"from\":\"2026-10-01\",\"to\":\"2026-10-28\"}'::jsonb) "
+                + "RETURNING report_definition -> 'metrics' ->> 0 AS metric";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            try (ResultSet resultSet = statement.executeQuery(columnSql)) {
+                assertTrue(resultSet.next(), "V156 must add reporting.export_job.report_definition");
+                assertEquals("jsonb", resultSet.getString("data_type"));
+                assertEquals("YES", resultSet.getString("is_nullable"));
+            }
+            try (ResultSet resultSet = statement.executeQuery(insertSql)) {
+                assertTrue(resultSet.next());
+                assertEquals("APPROVAL_RATE", resultSet.getString("metric"));
+            }
+            statement.executeUpdate("DELETE FROM reporting.export_job WHERE requester_id = 'admin-v156'");
         }
     }
 

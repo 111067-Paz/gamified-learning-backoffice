@@ -24,7 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Upgrades a database already at V154, the last version of develop before the
  * ingestion monitor, with the same strict Flyway settings as production
  * (out-of-order off): V155 must apply on top of it and validate afterwards.
- * FlywayMigrationsIntegrationTest covers the empty database.
+ * The upgrade stops at V155, so migrations added after it do not change what
+ * this test proves. FlywayMigrationsIntegrationTest covers the empty database.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -56,14 +57,14 @@ class FlywayUpgradeFromV154IntegrationTest {
         assertEquals("154", base.targetSchemaVersion);
 
         // WHEN
-        MigrateResult upgrade = flyway("latest").migrate();
+        MigrateResult upgrade = flyway("155").migrate();
 
         // THEN
         assertTrue(upgrade.success);
         assertEquals(1, upgrade.migrationsExecuted);
         assertEquals("154", upgrade.initialSchemaVersion);
         assertEquals("155", upgrade.targetSchemaVersion);
-        ValidateResult validation = flyway("latest").validateWithResult();
+        ValidateResult validation = flyway("155").validateWithResult();
         assertTrue(validation.validationSuccessful, validation.getAllErrorMessages());
         try (Connection connection = DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(),
                 POSTGRES.getPassword());

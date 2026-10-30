@@ -4,12 +4,14 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
 import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
-import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
+import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
@@ -28,9 +30,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Set;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -46,6 +47,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     /** Message stored on a failed job; the exception detail stays in the log. */
     private static final String GENERIC_FAILURE = "Export failed";
+
+    /** Longest message a failed job can store: the size of its error_message column. */
+    private static final int ERROR_MESSAGE_MAX_LENGTH = 500;
 
     /** Repository for managing export job entities. */
     private final ExportJobRepository exportJobRepository;
@@ -73,6 +77,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     /** Revalidates the permission of the requester when the job runs. */
     private final PermissionEvaluator permissionEvaluator;
+
+    /** Reads back the report definition a dynamic metrics export stored. */
+    private final DynamicExportDefinitionCodec definitionCodec;
 
     /**
      * {@inheritDoc}
@@ -107,11 +114,10 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
             // 2b. Read rows under the job's scope; build the bytes outside transactions
             final OffsetDateTime generatedAt = OffsetDateTime.now(ZoneOffset.UTC);
             final String timestamp = generatedAt.format(FILE_TS_FORMATTER);
-            final List<String> headers = datasetFormatter.getHeaders(job.getExportType());
-            final List<List<String>> rows = readRows(job, generatedAt);
+            final ExportTable table = readTable(job, generatedAt);
 
             final ExportFileWriter writer = fileWriters.writerFor(job.getFormat());
-            final byte[] fileBytes = writer.write(ExportTable.of(headers, rows));
+            final byte[] fileBytes = writer.write(table);
             final String courseLabel = job.getCourseId() != null
                     ? datasetFormatter.getCourseFileLabel(job.getCourseId()) : "";
             final String fileName = ExportFileNames.fileName(job.getExportType(), writer.extension(),
@@ -136,7 +142,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                     tenantContext.apply(ReportScope.forOrganization(job.getOrganizationId()));
                     final ExportJob failedJob = exportJobRepository.findById(jobId).orElse(job);
                     failedJob.setStatus(ExportStatus.FAILED);
-                    failedJob.setErrorMessage(GENERIC_FAILURE);
+                    failedJob.setErrorMessage(failureMessageOf(ex));
                     failedJob.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
                     exportJobRepository.save(failedJob);
                 });
@@ -144,6 +150,17 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 log.error("Failed to persist FAILED status for export job {}", jobId, persistenceEx);
             }
         }
+    }
+
+    // A business rule of the report engine (e.g. a report that is too large) tells the
+    // user what to change and carries no data, so it is kept; any other failure keeps
+    // the generic message and its detail stays in the log.
+    private static String failureMessageOf(final Exception ex) {
+        if (!(ex instanceof BusinessRuleViolationException) || ex.getMessage() == null) {
+            return GENERIC_FAILURE;
+        }
+        final String message = ex.getMessage();
+        return message.length() > ERROR_MESSAGE_MAX_LENGTH ? message.substring(0, ERROR_MESSAGE_MAX_LENGTH) : message;
     }
 
     // The worker has no JWT of the person: it asks the evaluator with the actor
@@ -168,7 +185,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     // This thread has no request: the scope comes from the job, authorized
     // when it was requested. A read-only transaction gets the RLS role too, so
     // the V20 policies apply even when the application user is a superuser.
-    private List<List<String>> readRows(final ExportJob job, final OffsetDateTime generatedAt) {
+    private ExportTable readTable(final ExportJob job, final OffsetDateTime generatedAt) {
         final TransactionTemplate readTx = new TransactionTemplate(transactionManager);
         readTx.setReadOnly(true);
         final ReportScope scope = job.getCourseId() != null
@@ -176,8 +193,12 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 : ReportScope.forOrganization(job.getOrganizationId());
         return readTx.execute(status -> {
             tenantContext.apply(scope);
-            return datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
-                    filterCodec.toFilter(job.getFilters()), job.getOrganizationId());
+            if (job.getExportType() == ExportType.DYNAMIC_METRICS) {
+                return datasetFormatter.getDynamicTable(definitionCodec.toDefinition(job.getReportDefinition()), scope);
+            }
+            return ExportTable.of(datasetFormatter.getHeaders(job.getExportType()),
+                    datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
+                            filterCodec.toFilter(job.getFilters()), job.getOrganizationId()));
         });
     }
 
