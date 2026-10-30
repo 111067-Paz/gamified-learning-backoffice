@@ -16,6 +16,9 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepo
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import java.sql.SQLException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -380,4 +383,50 @@ class ParameterDefinitionServiceImplTest {
         // THEN
         assertEquals("Parameter not found with key: PAR-99", ex.getMessage());
     }
+    @Test
+    @DisplayName("A concurrent duplicate definition is a conflict before dependent writes")
+    void createDefinition_duplicatePrimaryKey_returnsConflict() {
+        // GIVEN
+        ParameterDefinitionRequestDto request = ParameterDefinitionRequestDto.builder()
+                .paramKey("dynamic.limit").name("Limit").ownerMicroservice("T10_ROADMAP")
+                .valueType("INTEGER").defaultValue(5).build();
+        when(parameterDefinitionRepository.save(any(ParameterDefinition.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        DataIntegrityViolationException failure = new DataIntegrityViolationException("duplicate",
+                new ConstraintViolationException("duplicate", new SQLException("duplicate", "23505"),
+                        "parameter_definition_pkey"));
+        doThrow(failure).when(parameterDefinitionRepository).flush();
+
+        // WHEN
+        BackofficeException exception = assertThrows(BackofficeException.class,
+                () -> service.createDefinition(request, "platform-admin"));
+
+        // THEN
+        assertEquals(HttpStatus.CONFLICT.value(), exception.getStatusCode().value());
+        verify(globalParameterRepository, never()).save(any());
+        verify(globalParameterHistoryRepository, never()).save(any());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("Unrelated database integrity failures are not mislabeled as duplicate definitions")
+    void createDefinition_otherConstraint_rethrowsOriginalFailure() {
+        // GIVEN
+        ParameterDefinitionRequestDto request = ParameterDefinitionRequestDto.builder()
+                .paramKey("dynamic.limit").name("Limit").ownerMicroservice("T10_ROADMAP")
+                .valueType("INTEGER").defaultValue(5).build();
+        DataIntegrityViolationException failure = new DataIntegrityViolationException("other constraint",
+                new ConstraintViolationException("other", new SQLException("other", "23514"), "other_check"));
+        when(parameterDefinitionRepository.save(any(ParameterDefinition.class))).thenThrow(failure);
+
+        // WHEN
+        DataIntegrityViolationException exception = assertThrows(DataIntegrityViolationException.class,
+                () -> service.createDefinition(request, "platform-admin"));
+
+        // THEN
+        assertEquals(failure, exception);
+        verify(globalParameterRepository, never()).save(any());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
 }

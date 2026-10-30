@@ -12,7 +12,6 @@ import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -402,11 +401,6 @@ class ParameterDefinitionEventIntegrationTest {
     }
 
     @Test
-    @Disabled("bug: the loser of a concurrent creation of the same key answers 500 instead of the documented 409."
-            + " Both requests pass the existsById check before either commits; the second one fails on"
-            + " parameter_definition_pkey at commit with DataIntegrityViolationException, which only the"
-            + " catch-all handler maps (500 'An internal server error occurred'). Observed: [201, 500]."
-            + " The data stays consistent (see createDefinition_concurrentSameKey_keepsOneDefinitionAndOneEvent).")
     @DisplayName("The loser of a concurrent creation of the same key answers 409, as documented")
     void createDefinition_concurrentSameKey_loserReturns409() throws Exception {
         // GIVEN two ADMIN requests racing for the same new key
