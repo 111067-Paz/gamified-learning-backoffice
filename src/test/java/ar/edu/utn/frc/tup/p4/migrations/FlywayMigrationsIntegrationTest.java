@@ -61,15 +61,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V156")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV156() {
+    @DisplayName("Every migration applies on an empty database, up to V157")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV157() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("156", migrateResult.targetSchemaVersion);
+        assertEquals("157", migrateResult.targetSchemaVersion);
     }
 
     @Test
@@ -542,49 +542,62 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("V39 allows one global Git integration and one flow per state hash")
-    void migrate_v39_enforcesSingleIntegrationAndUniqueStateHash() throws SQLException {
+    @DisplayName("V157 enforces one integration per organization and one owner per installation")
+    void migrate_v157_enforcesUniqueOrganizationAndInstallation() throws SQLException {
         // GIVEN
-        String integration = "INSERT INTO administration.git_integration (scope, provider, organization, "
+        String integration = "INSERT INTO administration.git_integration (organization_id, provider, organization, "
                 + "api_base_url, installation_id, enabled, status) "
-                + "VALUES ('GLOBAL_REPOSITORY', 'GITHUB', 'org-a', 'https://api.github.com', 1, true, 'ACTIVE')";
-        String flow = "INSERT INTO administration.git_installation_flow (integration_scope, "
-                + "requested_organization, state_hash, expires_at) "
-                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-1', now())";
+                + "VALUES (?::uuid, 'GITHUB', 'org-a', 'https://api.github.com', ?, true, 'ACTIVE')";
 
         // WHEN / THEN
-        try (Connection connection = openConnection();
-             Statement statement = connection.createStatement()) {
-            statement.executeUpdate(integration);
-            SQLException secondIntegration = assertThrows(SQLException.class,
-                    () -> statement.executeUpdate(integration));
-            assertEquals("23505", secondIntegration.getSQLState(), "scope must be unique");
-            statement.executeUpdate(flow);
-            SQLException secondFlow = assertThrows(SQLException.class, () -> statement.executeUpdate(flow));
-            assertEquals("23505", secondFlow.getSQLState(), "state_hash must be unique");
-            statement.executeUpdate("DELETE FROM administration.git_installation_flow");
-            statement.executeUpdate("DELETE FROM administration.git_integration");
+        try (Connection connection = openConnection()) {
+            try (PreparedStatement first = connection.prepareStatement(integration)) {
+                first.setString(1, "11111111-1111-4111-8111-111111111111");
+                first.setLong(2, 1L);
+                assertEquals(1, first.executeUpdate());
+            }
+            try (PreparedStatement second = connection.prepareStatement(integration)) {
+                second.setString(1, "11111111-1111-4111-8111-111111111111");
+                second.setLong(2, 2L);
+                SQLException violation = assertThrows(SQLException.class, second::executeUpdate);
+                assertEquals("23505", violation.getSQLState(), "organization_id must be unique");
+            }
+            try (PreparedStatement other = connection.prepareStatement(integration)) {
+                other.setString(1, "22222222-2222-4222-8222-222222222222");
+                other.setLong(2, 2L);
+                assertEquals(1, other.executeUpdate(), "A different organization must be accepted");
+            }
+            try (PreparedStatement duplicateInstallation = connection.prepareStatement(integration)) {
+                duplicateInstallation.setString(1, "33333333-3333-4333-8333-333333333333");
+                duplicateInstallation.setLong(2, 1L);
+                SQLException violation = assertThrows(SQLException.class, duplicateInstallation::executeUpdate);
+                assertEquals("23505", violation.getSQLState(), "installation_id must be unique across organizations");
+            }
+            try (Statement cleanup = connection.createStatement()) {
+                cleanup.executeUpdate("DELETE FROM administration.git_integration");
+            }
         }
     }
 
     @Test
-    @DisplayName("V40 enforces at most one pending flow per integration scope")
-    void migrate_v40_enforcesUniquePendingFlowPerScope() throws SQLException {
+    @DisplayName("V157 removes the singleton scope column and does not seed an integration on an empty database")
+    void migrate_v157_removesScopeWithoutSeedingIntegration() throws SQLException {
         // GIVEN
-        String flow1 = "INSERT INTO administration.git_installation_flow (integration_scope, "
-                + "requested_organization, state_hash, expires_at) "
-                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-v40-1', now())";
-        String flow2 = "INSERT INTO administration.git_installation_flow (integration_scope, "
-                + "requested_organization, state_hash, expires_at) "
-                + "VALUES ('GLOBAL_REPOSITORY', 'org-a', 'hash-v40-2', now())";
+        String columnSql = "SELECT count(*) FROM information_schema.columns "
+                + "WHERE table_schema = 'administration' AND table_name = 'git_integration' "
+                + "AND column_name = 'scope'";
+        String countSql = "SELECT count(*) FROM administration.git_integration";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
-             Statement statement = connection.createStatement()) {
-            statement.executeUpdate(flow1);
-            SQLException secondFlow = assertThrows(SQLException.class, () -> statement.executeUpdate(flow2));
-            assertEquals("23505", secondFlow.getSQLState(), "pending flow must be unique per scope");
-            statement.executeUpdate("DELETE FROM administration.git_installation_flow");
+             Statement statement = connection.createStatement();
+             ResultSet columns = statement.executeQuery(columnSql)) {
+            assertTrue(columns.next());
+            assertEquals(0, columns.getInt(1), "The singleton scope column must be gone");
+            try (ResultSet rows = statement.executeQuery(countSql)) {
+                assertTrue(rows.next());
+                assertEquals(0, rows.getInt(1), "An empty database must not seed a production integration");
+            }
         }
     }
 

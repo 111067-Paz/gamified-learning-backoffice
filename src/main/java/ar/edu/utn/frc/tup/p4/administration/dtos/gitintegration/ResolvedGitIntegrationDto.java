@@ -6,6 +6,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.UUID;
+
 /**
  * Technical view for Practicos. It deliberately carries no internal status,
  * actor, switch or any secret.
@@ -15,6 +17,10 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class ResolvedGitIntegrationDto {
+
+    /** AulaQuest organization UUID that owns the integration. */
+    @JsonProperty("organization_id")
+    private UUID organizationId;
 
     /** Git provider, e.g. GITHUB. */
     @JsonProperty("provider")

@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.administration.controllers;
 
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallationRequestDto;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.parameters.RequestBody;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -16,8 +15,9 @@ import java.util.Arrays;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Freezes the OpenAPI documentation of the optional legacy installation body without
- * restoring its runtime binding.
+ * Freezes the OpenAPI documentation of the optional installation body: only the
+ * relative return_path is authoritative, and the legacy GitHub organization is
+ * ignored as a tenant source.
  */
 @Tag("unit")
 @DisplayName("OpenAPI contract for GitIntegrationController")
@@ -30,11 +30,10 @@ class GitIntegrationOpenApiContractTest {
     private static final Method CALLBACK = callbackMethod();
 
     private static Method startInstallationMethod() {
-        try {
-            return GitIntegrationController.class.getMethod("startInstallation", String.class);
-        } catch (NoSuchMethodException exception) {
-            throw new IllegalStateException(exception);
-        }
+        return Arrays.stream(GitIntegrationController.class.getDeclaredMethods())
+                .filter(method -> "startInstallation".equals(method.getName()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("Missing startInstallation"));
     }
 
     private static Method callbackMethod() {
@@ -60,38 +59,34 @@ class GitIntegrationOpenApiContractTest {
     }
 
     @Test
-    @DisplayName("startInstallation documents the optional legacy body as ignored")
-    void startInstallation_documentsOptionalIgnoredLegacyBody() throws NoSuchFieldException {
-        // GIVEN the composed annotation declared on the endpoint
-        // WHEN the Swagger annotations are resolved the same way springdoc does
-        RequestBody body = AnnotatedElementUtils.findMergedAnnotation(START_INSTALLATION, RequestBody.class);
+    @DisplayName("startInstallation documents the optional return_path and the ignored legacy organization")
+    void startInstallation_documentsOptionalReturnPath() {
+        // GIVEN the operation declared on the endpoint
+        // WHEN
         Operation operation = AnnotatedElementUtils.findMergedAnnotation(START_INSTALLATION, Operation.class);
 
-        // THEN the body is optional, documents the deprecated organization and is never authoritative
-        assertThat(START_INSTALLATION.isAnnotationPresent(LegacyGitInstallationBody.class)).isTrue();
+        // THEN
         assertThat(operation).isNotNull();
-        assertThat(operation.description()).contains("optional", "absent", "{}", "legacy", "verified installation");
-        assertThat(body).isNotNull();
-        assertThat(body.required()).isFalse();
-        assertThat(body.description()).contains("Optional", "ignored", "organization");
-        assertThat(body.content()).hasSize(1);
-        assertThat(body.content()[0].schema().implementation()).isEqualTo(StartInstallationRequestDto.class);
-        assertThat(StartInstallationRequestDto.class.getDeclaredField("organization").getType())
-                .isEqualTo(String.class);
+        assertThat(operation.description()).contains("return_path", "relative", "organization", "ignored");
+        assertThat(StartInstallationRequestDto.class.getDeclaredFields())
+                .extracting(field -> field.getName())
+                .containsExactlyInAnyOrder("organization", "returnPath");
     }
 
     @Test
-    @DisplayName("startInstallation keeps the body out of runtime binding")
-    void startInstallation_doesNotBindTheBody() {
-        // GIVEN the endpoint signature
+    @DisplayName("startInstallation binds the optional body but never a free tenant")
+    void startInstallation_bindsOnlyOptions() {
+        // GIVEN
         Parameter[] parameters = START_INSTALLATION.getParameters();
 
-        // WHEN / THEN only the Gateway actor header reaches the controller, never a request body
-        assertThat(parameters).hasSize(1);
-        assertThat(START_INSTALLATION.getParameterTypes()).containsExactly(String.class);
+        // WHEN / THEN the actor header and the optional request body reach the controller
+        assertThat(parameters).hasSize(2);
         assertThat(parameters[0].isAnnotationPresent(RequestHeader.class)).isTrue();
-        assertThat(Arrays.stream(parameters[0].getAnnotations())
+        assertThat(Arrays.stream(parameters[1].getAnnotations())
                 .map(annotation -> annotation.annotationType().getName()))
-                .doesNotContain("org.springframework.web.bind.annotation.RequestBody");
+                .contains("org.springframework.web.bind.annotation.RequestBody");
+        assertThat(StartInstallationRequestDto.class.getDeclaredFields())
+                .extracting(field -> field.getName())
+                .containsExactlyInAnyOrder("organization", "returnPath");
     }
 }

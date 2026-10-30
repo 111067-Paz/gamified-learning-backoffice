@@ -2,8 +2,6 @@ package ar.edu.utn.frc.tup.p4.administration.entities;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -18,8 +16,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Temporary installation flow started by an administrator. Only the hash of the
- * {@code state} is stored; the plain value exists once, in the authorization URL.
+ * Temporary installation flow started by an administrator of one organization.
+ * Only the hash of the {@code state} is stored; the plain value exists once, in
+ * the authorization URL.
  */
 @Entity
 @Table(name = "git_installation_flow", schema = "administration")
@@ -33,8 +32,8 @@ public class GitInstallationFlow {
     /** Length of a SHA-256 value in hex. */
     public static final int STATE_HASH_LENGTH = 64;
 
-    /** Maximum length of a code column. */
-    private static final int CODE_LENGTH = 30;
+    /** Maximum length of the validated relative return path. */
+    private static final int RETURN_PATH_LENGTH = 512;
 
     /** Maximum length of an actor identifier. */
     private static final int ACTOR_LENGTH = 100;
@@ -45,15 +44,13 @@ public class GitInstallationFlow {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    /** Scope the flow belongs to. */
-    @Enumerated(EnumType.STRING)
-    @Column(name = "integration_scope", nullable = false, updatable = false, length = CODE_LENGTH)
-    private GitIntegrationScope integrationScope;
+    /** Organization that owns the flow. */
+    @Column(name = "organization_id", nullable = false, updatable = false)
+    private UUID organizationId;
 
-    /** Legacy manually requested organization; null for verified flows. */
-    @Column(name = "requested_organization", updatable = false,
-            length = GitIntegration.ORGANIZATION_MAX_LENGTH)
-    private String requestedOrganization;
+    /** Validated relative frontend path used only for navigation after the callback. */
+    @Column(name = "return_path", updatable = false, length = RETURN_PATH_LENGTH)
+    private String returnPath;
 
     /** Installation id bound to this state before the remote verification. */
     @Column(name = "verification_installation_id")

@@ -55,7 +55,7 @@ en `X-User-Roles`. Un token de servicio sin `MS` queda autenticado con sus scope
 | Scope | Autoridad resultante |
 |---|---|
 | `backoffice.parameters.read` | bare authority `backoffice.parameters.read` |
-| `backoffice.git.global-repository.read` | bare authority `backoffice.git.global-repository.read` |
+| `backoffice.git.organization-repository.read` | bare authority `backoffice.git.organization-repository.read` |
 | `READ_PARAMS` (legacy) | `SCOPE_READ_PARAMS` |
 
 Los scopes de otros servicios que viajan en el mismo token se descartan en silencio (nivel debug):
@@ -70,7 +70,7 @@ no son un error, simplemente no aplican acá.
 | `ADMIN` | `hasRole('ADMIN')` |
 | `ADMIN_OR_PROFESSOR` | `hasAnyRole('ADMIN','PROFESSOR')` |
 | `PARAMETER_READERS` | ADMIN/PROFESSOR, o `MS` con `backoffice.parameters.read` o `SCOPE_READ_PARAMS` |
-| `GIT_GLOBAL_REPOSITORY_READER` | ADMIN, o `MS` con `backoffice.git.global-repository.read` |
+| `GIT_ORGANIZATION_REPOSITORY_READER` | `MS` con `backoffice.git.organization-repository.read` |
 
 No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega a
 `SecurityExpressions`.
@@ -84,8 +84,8 @@ No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega 
 | Definiciones de parámetros (alta) | ✅ | ❌ | ❌ |
 | System settings (lectura) | ✅ | ✅ | ✅ |
 | System settings (escritura) | ✅ | ❌ | ❌ |
-| Git global (gestión) | ✅ | ❌ | ❌ |
-| Git global (`/resolved`) | ✅ | ❌ | ✅ (`git.global-repository.read`) |
+| Git por organización (gestión) | ✅ con contexto de organización | ❌ | ❌ |
+| Git por organización (`/resolved`) | ❌ | ❌ | ✅ (`git.organization-repository.read`) + `organization_id` |
 | Auditoría | ✅ | ❌ | ❌ |
 | LLM (todo) | ✅ | ❌ | ❌ |
 | Contratos, frescura, ingesta | ✅ | ❌ | ❌ |
@@ -130,6 +130,35 @@ No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega 
 - **403** `FORBIDDEN`: identidad válida sin permiso.
 - Ambos se emiten como `application/problem+json` desde `ErrorApiSecurityHandler` (ocurren en la
   cadena de filtros, antes del `DispatcherServlet`).
+
+## Callback público de GitHub App (integración Git por organización)
+
+- La ruta `GET /api/backoffice/public/git-integrations/github/callback` es pública a nivel de
+  transporte: no lleva headers de identidad del Gateway y se autoriza sólo con el `state` de único
+  uso, aleatorio y persistido como SHA-256. Un `state` ajeno no se valida como propio: se inspecciona
+  su formato y hash (incluidos los legacy) sólo para decidir si pertenece a Backoffice y, si no
+  pertenece y `GIT_COURSE_CALLBACK_URL` está configurado, se reenvía a Cursos; si la variable está
+  vacía, aplica el resultado de error previo.
+- El `state` **identifica el tenant solicitante**: el flujo persistido guarda el `organization_id`
+  que lo inició desde el contexto confiable del Gateway. El callback nunca toma el tenant de la
+  sesión del navegador ni de un `organization_id` enviado en el callback.
+- **Límite abierto (P1):** el `state` no acredita la **propiedad externa** de la instalación. El
+  verificador actual (Prácticos vía Gateway) sólo comprueba que la instalación existe para la App,
+  que tiene un login de organización de GitHub y que `target_type=Organization`; no devuelve ni
+  compara el tenant de AulaQuest. Por eso un callback con el `installation_id` de A y un `state`
+  válido de B podría asociar la instalación de A a B si A todavía no tiene fila local.
+  `UNIQUE (installation_id)` sólo bloquea al segundo solicitante; no demuestra propiedad.
+- La política de producto es **primer registro gana**, confirmada por Kron el 2026-10-30:
+  `installation_id` único, sin prueba de ownership externo. Ese caso es el comportamiento aceptado,
+  no un defecto que este alcance corrija. El criterio P1 del reviewer (que el primer callback no
+  pueda apropiarse de una instalación externa aún no local) sigue **abierto y sin satisfacer**,
+  pendiente de una nueva revisión; un mecanismo nuevo de acreditación no forma parte del alcance
+  decidido ahora. La entrega actual no autoriza deploy, cambios en datos vivos ni operación legacy
+  manual; ese límite es de la entrega, no un gate derivado de P1.
+- La lectura M2M exige `ROLE_MS` y el scope exacto `backoffice.git.organization-repository.read`, y
+  filtra por el `organization_id` que envía el llamador; no prueba que el llamador esté autorizado
+  para esa organización ni la propiedad externa de la instalación. La audiencia `backoffice-service`
+  la valida el Gateway.
 
 ## Rate limiting
 
