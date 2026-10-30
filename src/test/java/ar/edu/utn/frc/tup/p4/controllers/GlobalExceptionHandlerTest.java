@@ -434,7 +434,7 @@ public class GlobalExceptionHandlerTest {
         // THEN
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         assertEquals(MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
-        assertEquals(URI.create("organization-required"), response.getBody().getType());
+        assertEquals(URI.create("https://tpi.utn.frc/errors/organization-required"), response.getBody().getType());
     }
 
     @Test
@@ -450,7 +450,7 @@ public class GlobalExceptionHandlerTest {
         // THEN
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         assertEquals(MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
-        assertEquals(URI.create("organization-mismatch"), response.getBody().getType());
+        assertEquals(URI.create("https://tpi.utn.frc/errors/organization-mismatch"), response.getBody().getType());
     }
 
     @Test

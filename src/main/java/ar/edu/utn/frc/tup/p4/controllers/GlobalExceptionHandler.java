@@ -307,9 +307,9 @@ public class GlobalExceptionHandler {
         ResponseEntity<ProblemDetail> response = buildProblemResponse(resolvedStatus, ex.getErrorCode(),
                 ex.getParams(), ex.getErrors(), message, null);
         if (response.getBody() != null && ex.getErrorCode() == BackofficeErrorCode.ORGANIZATION_REQUIRED) {
-            response.getBody().setType(URI.create("organization-required"));
+            response.getBody().setType(URI.create("https://tpi.utn.frc/errors/organization-required"));
         } else if (response.getBody() != null && ex.getErrorCode() == BackofficeErrorCode.ORGANIZATION_MISMATCH) {
-            response.getBody().setType(URI.create("organization-mismatch"));
+            response.getBody().setType(URI.create("https://tpi.utn.frc/errors/organization-mismatch"));
         }
         return response;
     }
