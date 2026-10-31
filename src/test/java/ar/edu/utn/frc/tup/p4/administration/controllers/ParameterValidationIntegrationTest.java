@@ -172,10 +172,7 @@ class ParameterValidationIntegrationTest {
 
         // THEN it is accepted and stored as the integer 7, not as 7.0
         result.andExpect(status().isOk());
-        String stored = jdbcTemplate.queryForObject(
-                "SELECT value::text FROM administration.organization_parameter"
-                        + " WHERE organization_id = ? AND param_key = ?", String.class,
-                TestOrganizations.ORGANIZATION_ID, key);
+        String stored = jdbcTemplate.queryForObject(OVERRIDE_VALUE_SQL, String.class, key);
         assertSameJson(number(7), objectMapper.readTree(stored));
         assertSameJson(number(5), storedJson(key));
     }
