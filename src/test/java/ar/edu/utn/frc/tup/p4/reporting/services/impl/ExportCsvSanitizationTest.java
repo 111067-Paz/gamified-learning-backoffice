@@ -66,6 +66,9 @@ class ExportCsvSanitizationTest {
     @Mock
     private ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository organizationHistoryRepository;
 
+    @Mock
+    private DynamicReportRows dynamicReportRows;
+
     private ReportDatasetFormatter formatter;
 
     private final CsvStreamGeneratorImpl generator = new CsvStreamGeneratorImpl();
@@ -74,7 +77,8 @@ class ExportCsvSanitizationTest {
     void setUp() {
         ReportEngineProperties engineProperties = new ReportEngineProperties();
         formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver,
-                new ParameterAuditRows(organizationHistoryRepository, nameResolver, engineProperties, new ObjectMapper()));
+                new ParameterAuditRows(organizationHistoryRepository, nameResolver, engineProperties, new ObjectMapper()),
+                dynamicReportRows);
     }
 
     @Test

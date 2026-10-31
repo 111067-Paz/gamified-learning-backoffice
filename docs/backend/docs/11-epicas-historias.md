@@ -53,8 +53,8 @@ acción administrativa.
   target, valores anterior y nuevo sanitizados.
 - `GET /api/backoffice/audit` con filtros por tipo de evento y entidad, y DTO enriquecido
   (`entity_type`, `summary_label`, `old_value`, `new_value`) para el diff visual.
-- Integración global de GitHub (issue #199): `git_integration`, `git_installation_flow` y
-  `git_integration_idempotency`, con callback público y `state` de TTL corto.
+- Integración GitHub por organización (issue #199): `git_integration`, `git_installation_flow` y
+  `git_integration_idempotency`, con callback público, `state` de TTL corto y archivo legacy intacto.
 
 **Historias.** US-03 (borde de seguridad e identidades) · HU de auditoría (SL-04) · git
 integration (#199).

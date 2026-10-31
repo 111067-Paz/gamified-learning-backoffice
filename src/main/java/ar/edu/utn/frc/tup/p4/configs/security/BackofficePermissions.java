@@ -64,7 +64,10 @@ public final class BackofficePermissions {
     /** Manage the organization LLM configuration through T07. */
     public static final String LLM_WRITE = "backoffice.llm.write";
 
-    /** Manage the global Git installation and repository (platform). */
+    /**
+     * Manage the Git installation and repository of the active organization
+     * (organization; ADMIN and ORG_ADMIN through the permission packs).
+     */
     public static final String GIT_WRITE = "backoffice.git.write";
 
     /** Constants holder: it must not be instantiated. */

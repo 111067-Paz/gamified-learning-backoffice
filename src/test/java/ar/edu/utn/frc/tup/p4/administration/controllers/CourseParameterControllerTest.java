@@ -81,6 +81,22 @@ class CourseParameterControllerTest {
     }
 
     @Test
+    @DisplayName("GET course-defaults with status filter returns 200")
+    void getCourseDefaults_withStatus_delegatesToService() throws Exception {
+        // GIVEN
+        CourseParameterDefaultDto dto = courseDefault();
+        when(courseParameterService.getCourseDefaults("DEPRECATED")).thenReturn(List.of(dto));
+
+        // WHEN
+        ResultActions result = mockMvc.perform(get(BASE_URL + "/course-defaults").param("status", "DEPRECATED"));
+
+        // THEN
+        result.andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].key").value("PAR-12"));
+        verify(courseParameterService).getCourseDefaults("DEPRECATED");
+    }
+
+    @Test
     @DisplayName("GET course-defaults/{key} returns 200")
     void getCourseDefault_courseKey_returnsOk() throws Exception {
         // GIVEN

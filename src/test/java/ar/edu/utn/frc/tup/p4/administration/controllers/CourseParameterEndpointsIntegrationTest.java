@@ -91,7 +91,7 @@ class CourseParameterEndpointsIntegrationTest {
     /** Wire fields of section 9.2: the ParameterResponseDto fields plus parameter_type and constraints. */
     private static final Set<String> COURSE_DEFAULT_FIELDS = Set.of("key", "name", "description", "value",
             "version", "status", "value_type", "consumers", "parameter_type", "constraints", "updated_at",
-            "owner_microservice", "origin", "readiness", "dynamic", "drift");
+            "owner_microservice", "origin", "readiness", "dynamic", "drift", "lifecycle_status");
 
     private final WebApplicationContext webApplicationContext;
     private final JdbcTemplate jdbcTemplate;
@@ -479,7 +479,7 @@ class CourseParameterEndpointsIntegrationTest {
 
     static Stream<Arguments> forbiddenCallers() {
         return combine(List.of("user:STUDENT", "user:GESTOR", "service:MS", "service:backoffice.parameters.read",
-                "service:MS,backoffice.git.global-repository.read"));
+                "service:MS,backoffice.git.organization-repository.read"));
     }
 
     private static Stream<Arguments> combine(List<String> callers) {

@@ -123,6 +123,10 @@ public enum BackofficeErrorCode {
     BACKOFFICE_EXPORT_EXPIRED(HttpStatus.GONE, "Export link expired"),
     /** Export not ready error code. */
     BACKOFFICE_EXPORT_NOT_READY(HttpStatus.BAD_REQUEST, "Export job not ready"),
+    /** Export request whose course differs from the course of its report definition. */
+    BACKOFFICE_EXPORT_COURSE_MISMATCH(HttpStatus.BAD_REQUEST, "Export course mismatch"),
+    /** Report definition sent with an export type that does not run a report. */
+    BACKOFFICE_EXPORT_DEFINITION_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "Export definition not allowed"),
     /** Export failed error code. */
     BACKOFFICE_EXPORT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Export job failed"),
 

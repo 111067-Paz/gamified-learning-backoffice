@@ -23,12 +23,12 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * V161 and the lock provider on PostgreSQL: while a replica holds a task, the
+ * V165 and the lock provider on PostgreSQL: while a replica holds a task, the
  * other one gets no lock for it, and the lock is free again once released.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
-@DisplayName("Integration tests for V161 shedlock on PostgreSQL")
+@DisplayName("Integration tests for V165 shedlock on PostgreSQL")
 class ShedlockMigrationIntegrationTest {
 
     private static final Duration AT_MOST = Duration.ofMinutes(5);
@@ -38,6 +38,9 @@ class ShedlockMigrationIntegrationTest {
             new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
 
     private static LockProvider lockProvider;
+
+    /** Second replica: its own provider over its own connections. */
+    private static LockProvider otherReplica;
 
     @BeforeAll
     static void migrate() {
@@ -51,6 +54,8 @@ class ShedlockMigrationIntegrationTest {
         DataSource dataSource = new DriverManagerDataSource(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         lockProvider = new SchedulerLockConfig().lockProvider(dataSource);
+        otherReplica = new SchedulerLockConfig().lockProvider(new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
     }
 
     private static LockConfiguration lockOf(String name) {
@@ -86,5 +91,28 @@ class ShedlockMigrationIntegrationTest {
         assertThat(cleanup).isPresent();
         outbox.get().unlock();
         cleanup.get().unlock();
+    }
+
+    // Why the outbox publisher stops its batch before lockAtMostFor: the
+    // lease is not renewed, so a replica still working past it no longer
+    // excludes the other one.
+    @Test
+    @DisplayName("a second replica takes a task whose lease expired even if the first one is still running it")
+    void lock_leaseExpiredWhileRunning_isTakenByTheOtherReplica() throws InterruptedException {
+        // GIVEN: replica A holds the task with a short lease and does not release it
+        LockConfiguration shortLease = new LockConfiguration(Instant.now(), "it-slow-task",
+                Duration.ofSeconds(1), Duration.ZERO);
+        Optional<SimpleLock> slow = lockProvider.lock(shortLease);
+        assertThat(slow).isPresent();
+        assertThat(otherReplica.lock(shortLease)).isEmpty();
+
+        // WHEN: A keeps working past its lease
+        Thread.sleep(1_500);
+
+        // THEN: replica B gets the task while A would still be running
+        Optional<SimpleLock> takenOver = otherReplica.lock(new LockConfiguration(Instant.now(), "it-slow-task",
+                Duration.ofSeconds(1), Duration.ZERO));
+        assertThat(takenOver).isPresent();
+        takenOver.get().unlock();
     }
 }

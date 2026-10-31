@@ -143,6 +143,13 @@ class ReportExportRlsIntegrationTest {
                 .header(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
     }
 
+    /** A dynamic report of the risk distribution by risk level and course; no course means the platform. */
+    private static String dynamicBody(String courseId) {
+        String courseField = courseId == null ? "" : "\"course_id\":\"" + courseId + "\",";
+        return "{\"export_type\":\"DYNAMIC_METRICS\",\"config\":{" + courseField
+                + "\"metrics\":[\"RISK_DISTRIBUTION\"],\"group_by\":[\"RISK_LEVEL\",\"COURSE\"]}}";
+    }
+
     private static MockHttpServletRequestBuilder exportRequest(String body) {
         return post(EXPORTS_PATH).contentType(MediaType.APPLICATION_JSON).content(body);
     }
@@ -221,6 +228,85 @@ class ReportExportRlsIntegrationTest {
 
         // THEN
         response.andExpect(status().isNotFound());
+        assertThat(exportJobs()).isZero();
+    }
+
+    @Test
+    @DisplayName("Scenario 1: ADMIN exports a dynamic report without a course and gets the courses of its organization")
+    void requestExport_adminDynamicWithoutCourse_getsTheCoursesOfItsOrganization() throws Exception {
+        // GIVEN: an ADMIN of the organization of course A asking for a report with no course
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(dynamicBody(null)), ADMIN, "ADMIN"));
+
+        // THEN: one data row, the course of this organization and not the one of organization B
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        String csv = download(jobId, ADMIN, "ADMIN");
+        assertThat(csv.lines().count()).isEqualTo(2);
+        assertThat(csv).doesNotContain(COURSE_A, COURSE_B);
+    }
+
+    @Test
+    @DisplayName("An ADMIN of organization B gets only its own course in a dynamic report")
+    void requestExport_adminOfAnotherOrganizationDynamic_getsOnlyItsOwnCourses() throws Exception {
+        // GIVEN: organization B has one course with one student, like organization A
+        // WHEN
+        ResultActions response = mockMvc.perform(
+                asOrganization(exportRequest(dynamicBody(null)), ADMIN, "ADMIN", ORGANIZATION_B));
+
+        // THEN: its file has one data row, which is not the one of the other organization
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        String csv = mockMvc.perform(asOrganization(get(EXPORTS_PATH + "/{id}/download", jobId), ADMIN, "ADMIN",
+                        ORGANIZATION_B))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(csv.lines().count()).isEqualTo(2);
+        assertThat(csv).doesNotContain(COURSE_A, COURSE_B);
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor exports a dynamic report of the course and the file only has that course")
+    void requestExport_professorDynamicOfTheCourse_generatesOnlyThatCourse() throws Exception {
+        // GIVEN: PROFESSOR_A teaches course A, and both courses have a student
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
+
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(dynamicBody(COURSE_A)), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN: one data row, and the row level security keeps course B out of it
+        response.andExpect(status().isAccepted());
+        UUID jobId = jobIdOf(response.andReturn());
+        awaitCompleted(jobId);
+        String csv = download(jobId, PROFESSOR_A, "PROFESSOR");
+        assertThat(csv.lines().count()).isEqualTo(2);
+        assertThat(csv).contains("Curso sin nombre").doesNotContain(COURSE_A, COURSE_B);
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor asking for a dynamic report of another organization's course gets 404")
+    void requestExport_professorDynamicForeignCourse_returns404AndSavesNothing() throws Exception {
+        // GIVEN: course B belongs to another organization
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(dynamicBody(COURSE_B)), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isNotFound());
+        assertThat(exportJobs()).isZero();
+    }
+
+    @Test
+    @DisplayName("Scenario 2: a professor asking for a dynamic report with no course gets 403, nothing is saved")
+    void requestExport_professorDynamicWithoutCourse_returns403AndSavesNothing() throws Exception {
+        // GIVEN a dynamic definition with no course, which covers the whole organization
+        // WHEN
+        ResultActions response = mockMvc.perform(as(exportRequest(dynamicBody(null)), PROFESSOR_A, "PROFESSOR"));
+
+        // THEN
+        response.andExpect(status().isForbidden());
         assertThat(exportJobs()).isZero();
     }
 

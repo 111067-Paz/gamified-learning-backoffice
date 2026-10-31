@@ -12,7 +12,7 @@ import javax.sql.DataSource;
 
 /**
  * Lets one replica at a time run each scheduled task. The lock lives in
- * administration.shedlock (V161) and uses the database clock, so replicas
+ * administration.shedlock (V165) and uses the database clock, so replicas
  * with skewed clocks agree on when a lock expires. Switch it off with
  * app.scheduling.lock.enabled=false (the unit and H2 tests do).
  */

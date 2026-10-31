@@ -104,7 +104,7 @@ public final class GatewayAuthenticationFilter extends OncePerRequestFilter {
      * no SCOPE_ prefix).
      */
     private static final Set<String> ALLOWED_BARE_SERVICE_SCOPES =
-            Set.of("backoffice.parameters.read", "backoffice.git.global-repository.read");
+            Set.of("backoffice.parameters.read", "backoffice.git.organization-repository.read");
 
     /** Logger del filtro de borde. */
     private static final Logger LOG =

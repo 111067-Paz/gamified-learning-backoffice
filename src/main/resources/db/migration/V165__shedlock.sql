@@ -1,4 +1,4 @@
--- V161: lock table of ShedLock. With more than one replica every @Scheduled task (outbox
+-- V165: lock table of ShedLock. With more than one replica every @Scheduled task (outbox
 -- publisher, read model projection, alert evaluation, export cleanup) used to run on all of them.
 -- A task takes its row (name) until lock_until; the other replicas skip that run. The table is not
 -- scoped by organization: a lock guards a task of the whole service, not the data of a tenant.
