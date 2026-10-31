@@ -308,7 +308,8 @@ class CourseParameterEndpointsIntegrationTest {
         // GIVEN two organization values
         // WHEN
         ResultActions result = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/PAR-13/validate"), READ_SCOPE)
-                .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM, UUID.randomUUID().toString())
+                .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM,
+                        TestOrganizations.ORGANIZATION_ID.toString(), UUID.randomUUID().toString())
                 .content("{\"value\": 5}"));
 
         // THEN

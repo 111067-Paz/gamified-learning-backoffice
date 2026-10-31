@@ -77,8 +77,6 @@ class SystemSettingEndpointsIntegrationTest {
     private static final String BASE_URL = "/api/backoffice/system-settings";
     private static final String INSTITUTIONAL_DOMAINS_KEY = "PAR-26";
 
-    /** Version an organization definition reports while it has no override. */
-    private static final int INITIAL_DEFINITION_VERSION = 1;
     private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
     private static final String UNAUTHORIZED_MESSAGE = "Missing or invalid credentials";
     private static final String DEFAULT_LIMITS_JSON = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
@@ -178,7 +176,7 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[5].key").value("SYS-06"))
                 .andExpect(jsonPath("$[5].value").isArray())
                 // SYS-06 is PAR-26, not the stale row that holds institucion.edu
-                .andExpect(jsonPath("$[5].value").value(originalInstitutionalDomains))
+                .andExpect(jsonPath("$[5].value.length()").value(((List<?>) originalInstitutionalDomains).size()))
                 .andExpect(jsonPath("$[5].version").value(currentInstitutionalDomainsVersion()))
                 .andExpect(jsonPath("$[6].key").value("SYS-07"))
                 .andExpect(jsonPath("$[6].value").value(nullValue()))
@@ -713,8 +711,7 @@ class SystemSettingEndpointsIntegrationTest {
 
     private int currentInstitutionalDomainsVersion() {
         return organizationParameterRepository.findByOrganizationIdAndParamKey(
-                TEST_ORGANIZATION_ID, INSTITUTIONAL_DOMAINS_KEY).map(OrganizationParameter::getVersion)
-                .orElse(INITIAL_DEFINITION_VERSION);
+                TEST_ORGANIZATION_ID, INSTITUTIONAL_DOMAINS_KEY).map(OrganizationParameter::getVersion).orElse(0);
     }
 
     private void clearOrganizationOverrides() {

@@ -24,7 +24,7 @@ class PlatformResourceInterceptorTest {
     }
 
     @Test
-    void preHandle_organizationOnPlatformResource_returnsForbidden() {
+    void preHandle_organizationOnPlatformResource_returnsForbidden() throws NoSuchMethodException {
         // GIVEN
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, "00000000-0000-4000-8000-0000000000b2");
