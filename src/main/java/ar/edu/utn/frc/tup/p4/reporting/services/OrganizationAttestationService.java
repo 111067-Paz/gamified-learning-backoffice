@@ -10,8 +10,8 @@ public interface OrganizationAttestationService {
 
     /**
      * Registers the organization as active when it is still unknown.
-     * Anything but a person with a valid UUID is ignored, and data access
-     * failures never reach the caller.
+     * Anything but a person with a valid UUID is ignored, and no failure
+     * reaches the caller.
      *
      * @param principalType raw {@code X-Principal-Type} header, may be null
      * @param organizationHeader raw {@code X-Organization-Id}, may be null
