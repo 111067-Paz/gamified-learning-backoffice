@@ -13,14 +13,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
-import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -37,6 +38,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -503,37 +505,55 @@ class AlertNotifyEndpointsIntegrationTest {
         assertNotNull(notifiedAt(alertId));
     }
 
-    @Test
-    @DisplayName("An organization admin cannot notify another organization's alert under RLS")
-    void notifyAlert_otherOrganizationUnderRls_leavesAlertAndOutboxUnchanged() {
+    @ParameterizedTest
+    @CsvSource({"true,false,ADMIN", "true,true,ADMIN", "false,false,ADMIN", "false,true,ADMIN",
+            "true,false,PROFESSOR", "true,true,PROFESSOR", "false,false,PROFESSOR", "false,true,PROFESSOR"})
+    @DisplayName("Cross-organization notification is hidden with or without database RLS")
+    void notifyAlert_otherOrganization_leavesAllNotificationStateUnchanged(
+            boolean restrictedRole, boolean nullCourse, String role) {
         // GIVEN
         createApplicationRole();
         final UUID alertId = insertActiveAlert(COURSE, "FAILURE_RATE");
+        if (nullCourse) {
+            jdbcTemplate.update("UPDATE reporting.alert SET course_id = NULL WHERE id = ?", alertId);
+        }
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+                ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
         final Integer before = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM administration.outbox_message", Integer.class);
 
         // WHEN
-        assertThrows(ResourceNotFoundException.class,
-                () -> notifyUnderRls(alertId, TestOrganizations.OTHER_ORGANIZATION_ID));
+        ResponseStatusException failure = assertThrows(ResponseStatusException.class,
+                () -> notifyUnderScope(alertId, TestOrganizations.OTHER_ORGANIZATION_ID, restrictedRole, role));
 
         // THEN
+        assertEquals(HttpStatus.NOT_FOUND, failure.getStatusCode());
         assertNull(notifiedAt(alertId));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.notice_dispatch", Integer.class));
         assertEquals(before, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM administration.outbox_message", Integer.class));
     }
 
     private AlertResponseDto notifyUnderRls(final UUID alertId, final UUID organizationId) {
+        return notifyUnderScope(alertId, organizationId, true, "ADMIN");
+    }
+
+    private AlertResponseDto notifyUnderScope(final UUID alertId, final UUID organizationId,
+                                             final boolean restrictedRole, final String role) {
         final MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
         request.addHeader("X-Principal-Type", "user");
         request.addHeader("X-User-Id", ADMIN_ID);
-        request.addHeader("X-User-Roles", "ADMIN");
+        request.addHeader("X-User-Roles", role);
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         try {
             return writeTransaction.execute(status -> {
-                jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
+                if (restrictedRole) {
+                    jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
+                } else {
+                    assertEquals(true, jdbcTemplate.queryForObject(
+                            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user", Boolean.class));
+                }
                 return alertEvaluatorService.notifyAlert(alertId, null);
             });
         } finally {
