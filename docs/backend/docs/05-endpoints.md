@@ -314,6 +314,18 @@ y un cuerpo sin el campo la conserva (un cliente que no lo envía no la borra). 
 persiste ante reinicios, se mantiene separada para cada curso de un umbral global y
 pertenece a la organización del umbral (V158).
 
+Límites de la medición:
+- **Margen de 1 minuto.** La duración se da por cumplida cuando falta menos de un minuto
+  (`AlertBreachTracker.OBSERVATION_TOLERANCE`). Dos corridas del cron de 15 minutos
+  pueden llegar a un mismo curso unos segundos antes de los 15 minutos; sin el margen, la
+  alerta se correría una corrida entera. Una evaluación manual puede dispararla, como
+  mucho, un minuto antes de la duración.
+- **Los huecos no cortan la ventana.** Solo la cortan una medición dentro del rango o un
+  cambio del umbral. Una corrida que no mide (métrica sin dato o muestra insuficiente) o un
+  período sin evaluaciones, por ejemplo con el servicio caído, no la reinician: la
+  siguiente medición fuera del rango cuenta desde la primera infracción observada.
+- **Cada PUT reinicia las ventanas**, aunque no cambie nada o solo cambie `enabled`.
+
 **`AlertIndicator`**: `FAILURE_RATE`, `INACTIVITY_DAYS`, `HIGH_RISK_STUDENTS_RATE`, `DROPOUT_RATE`,
 `CSAT_SATISFACTION`, `CSAT_DETRACTORS`.
 **`ManualAlertRequestDto`**: `course_id`, `title` (≤ 120), `message` (≤ 450), `recipients`

@@ -294,6 +294,7 @@ class AlertNotifyEndpointsIntegrationTest {
     static Stream<Arguments> durationUpdates() {
         return Stream.of(
                 Arguments.of("absent field", "", 45),
+                Arguments.of("presence flag without the field", ", \"durationMinutesPresent\": true", 45),
                 Arguments.of("explicit null", ", \"duration_minutes\": null", null),
                 Arguments.of("valid duration", ", \"duration_minutes\": 60", 60));
     }

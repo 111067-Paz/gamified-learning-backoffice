@@ -53,11 +53,17 @@ class AlertBreachTrackerTest {
                 Clock.fixed(Instant.from(NOW), ZoneOffset.UTC));
     }
 
-    @ParameterizedTest(name = "{0} s of a 15-minute duration elapsed: ready = {1}")
-    @DisplayName("ready: alerts only once the configured duration has fully elapsed")
-    @CsvSource({"0,false", "899,false", "900,true", "901,true"})
-    void ready_elapsedBoundary_usesConfiguredDuration(final long seconds, final boolean expected) {
+    @ParameterizedTest(name = "{1} s of a {0}-minute duration elapsed: ready = {2}")
+    @DisplayName("ready: alerts once the configured duration, less one minute of scheduler slack, has elapsed")
+    @CsvSource({
+        "15,0,false", "15,839,false", "15,840,true", "15,898,true", "15,900,true",
+        "45,1800,false", "45,2639,false", "45,2640,true", "45,2700,true"
+    })
+    void ready_elapsedBoundary_usesConfiguredDurationLessTolerance(final int durationMinutes,
+                                                                   final long seconds,
+                                                                   final boolean expected) {
         // GIVEN
+        threshold.setDurationMinutes(durationMinutes);
         final AlertBreach breach = window(NOW.minusSeconds(seconds));
         when(repository.findByThresholdIdAndCourseId(threshold.getId(), COURSE))
                 .thenReturn(Optional.of(breach));

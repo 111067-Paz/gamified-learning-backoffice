@@ -514,6 +514,7 @@ class AlertThresholdServiceImplTest {
         assertFalse(existing.isEnabled());
         assertEquals(AlertStatus.RESOLVED, activeAlert.getStatus());
         verify(alertRepository).save(activeAlert);
+        verify(breachTracker).reset(id);
     }
 
     @Test
@@ -551,7 +552,7 @@ class AlertThresholdServiceImplTest {
     }
 
     @Test
-    @DisplayName("deleteThreshold: soft-deletes and resolves active alerts")
+    @DisplayName("deleteThreshold: soft-deletes, clears its sustained windows and resolves active alerts")
     void deleteThreshold_existingThreshold_performsSoftDelete() {
         // GIVEN
         final UUID id = UUID.randomUUID();
@@ -578,6 +579,8 @@ class AlertThresholdServiceImplTest {
         verify(reportScopeResolver).resolve(null);
         verify(alertThresholdRepository).save(existing);
         verify(alertRepository).save(activeAlert);
+        // The soft delete does not fire ON DELETE CASCADE, so the windows are removed here.
+        verify(breachTracker).reset(id);
     }
 
     @Test

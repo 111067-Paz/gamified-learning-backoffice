@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -53,6 +54,7 @@ class AlertEvaluationEngineTest {
     }
 
     @Test
+    @DisplayName("evaluate: a breach before the duration elapses creates no alert")
     void evaluate_durationNotElapsed_createsNoAlert() {
         // GIVEN
         final AlertThreshold threshold = new AlertThreshold();
@@ -68,6 +70,7 @@ class AlertEvaluationEngineTest {
     }
 
     @Test
+    @DisplayName("evaluate: a breach after the duration elapses creates the alert")
     void evaluate_durationElapsed_createsAlert() {
         // GIVEN
         final AlertThreshold threshold = new AlertThreshold();
@@ -87,6 +90,7 @@ class AlertEvaluationEngineTest {
     }
 
     @Test
+    @DisplayName("evaluate: a value back in range clears the sustained window")
     void evaluate_recoveredDuringWindow_clearsTimer() {
         // GIVEN
         final AlertThreshold threshold = new AlertThreshold();
@@ -125,6 +129,8 @@ class AlertEvaluationEngineTest {
         assertEquals(AlertStatus.ACTIVE, result.get().getStatus());
         assertEquals(BigDecimal.valueOf(65), result.get().getCurrentValue());
         verify(alertRepository).save(any(Alert.class));
+        // Without a duration the first breach alerts and no window is kept.
+        verifyNoInteractions(breachTracker);
     }
 
     @Test

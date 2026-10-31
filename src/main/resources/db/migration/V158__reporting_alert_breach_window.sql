@@ -43,14 +43,16 @@ CREATE POLICY alert_breach_by_organization_course ON reporting.alert_breach
                      OR current_setting('app.current_course', true) = 'ALL'
                      OR current_setting('app.current_course', true) = course_id)));
 
+-- backoffice_rls only reads (PostgresTenantContext switches to it in read-only transactions),
+-- like the rest of reporting since V20. The evaluator writes the windows as the application user.
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'backoffice_rls') THEN
-        GRANT SELECT, INSERT, UPDATE, DELETE ON reporting.alert_breach TO backoffice_rls;
+        GRANT SELECT ON reporting.alert_breach TO backoffice_rls;
     ELSE
-        RAISE WARNING 'Role backoffice_rls is missing; grant SELECT, INSERT, UPDATE, DELETE on reporting.alert_breach after creating the configured RLS role.';
+        RAISE WARNING 'Role backoffice_rls is missing; after creating it, grant SELECT on reporting.alert_breach so the RLS read role can read the sustained windows.';
     END IF;
 EXCEPTION WHEN insufficient_privilege THEN
-    RAISE WARNING 'Grant for backoffice_rls not applied (%). Sustained alerts will fail until it is applied manually: GRANT SELECT, INSERT, UPDATE, DELETE ON reporting.alert_breach TO backoffice_rls;', SQLERRM;
+    RAISE WARNING 'Grant for backoffice_rls not applied (%). The RLS read role cannot read the sustained windows until it is applied manually: GRANT SELECT ON reporting.alert_breach TO backoffice_rls;', SQLERRM;
 END
 $$;

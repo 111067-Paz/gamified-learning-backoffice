@@ -82,8 +82,13 @@ class FlywayMigrationsIntegrationTest {
                     visible.add(rows.getString(1));
                 }
             }
-            final SQLException denied = assertThrows(SQLException.class,
+            // The read role only gets SELECT: even rows it can see are not writable.
+            final SQLException deniedInsert = assertThrows(SQLException.class,
                     () -> statement.executeUpdate(insert + "'WINDOW-D', now())"));
+            final SQLException deniedUpdate = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("UPDATE reporting.alert_breach SET breach_since = now()"));
+            final SQLException deniedDelete = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("DELETE FROM reporting.alert_breach"));
             statement.execute("SET app.current_organization = '" + otherOrganizationId + "'");
             statement.execute("SET app.current_course = 'ALL'");
             final boolean otherOrganizationSeesRows;
@@ -97,7 +102,10 @@ class FlywayMigrationsIntegrationTest {
             assertEquals("23505", duplicate.getSQLState());
             assertEquals("23502", withoutOrganization.getSQLState());
             assertEquals(List.of("PLATFORM", "WINDOW-A"), visible);
-            assertEquals("42501", denied.getSQLState());
+            for (final SQLException denied : List.of(deniedInsert, deniedUpdate, deniedDelete)) {
+                assertEquals("42501", denied.getSQLState());
+                assertTrue(denied.getMessage().contains("permission denied"), denied.getMessage());
+            }
             assertFalse(otherOrganizationSeesRows);
         }
     }

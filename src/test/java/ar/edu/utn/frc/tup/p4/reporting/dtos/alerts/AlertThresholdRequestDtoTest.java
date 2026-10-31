@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.reporting.dtos.alerts;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -52,10 +54,10 @@ class AlertThresholdRequestDtoTest {
     }
 
     @Test
-    @DisplayName("read: a duration value is present, and the flag cannot be set from the body")
+    @DisplayName("read: a duration value is present")
     void read_durationValue_isPresent() {
         // GIVEN
-        final String body = BODY_PREFIX + ", \"duration_minutes\": 45, \"durationMinutesPresent\": false}";
+        final String body = BODY_PREFIX + ", \"duration_minutes\": 45}";
 
         // WHEN
         final AlertThresholdRequestDto request = mapper.readValue(body, AlertThresholdRequestDto.class);
@@ -63,6 +65,21 @@ class AlertThresholdRequestDtoTest {
         // THEN
         assertTrue(request.isDurationMinutesPresent());
         assertEquals(45, request.getDurationMinutes());
+    }
+
+    @ParameterizedTest(name = "body flag {0}")
+    @DisplayName("read: a presence flag in the body does not mark an absent duration as present")
+    @ValueSource(strings = {"durationMinutesPresent", "duration_minutes_present"})
+    void read_presenceFlagWithoutDuration_isNotPresent(final String flagName) {
+        // GIVEN: without @JsonIgnore this body would clear the stored duration
+        final String body = BODY_PREFIX + ", \"" + flagName + "\": true}";
+
+        // WHEN
+        final AlertThresholdRequestDto request = mapper.readValue(body, AlertThresholdRequestDto.class);
+
+        // THEN
+        assertFalse(request.isDurationMinutesPresent());
+        assertNull(request.getDurationMinutes());
     }
 
     @Test

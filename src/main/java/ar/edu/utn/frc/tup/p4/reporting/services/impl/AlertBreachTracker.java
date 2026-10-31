@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Objects;
@@ -19,6 +20,12 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Transactional(propagation = Propagation.MANDATORY)
 public class AlertBreachTracker {
+    /**
+     * Slack for the time each run takes to reach a pair: two ticks of a 15-minute cron can
+     * observe it a few seconds less than 15 minutes apart, which would push the alert one tick.
+     */
+    static final Duration OBSERVATION_TOLERANCE = Duration.ofMinutes(1);
+
     /** Persistent windows with course-level RLS. */
     private final AlertBreachRepository repository;
     /** Shared, replaceable application clock. */
@@ -28,7 +35,7 @@ public class AlertBreachTracker {
      * Starts or resumes the window and checks its elapsed duration.
      * @param threshold current threshold configuration
      * @param courseId observed course or platform
-     * @return true at or after the configured duration
+     * @return true once the configured duration, less {@link #OBSERVATION_TOLERANCE}, has elapsed
      */
     public boolean ready(final AlertThreshold threshold, final String courseId) {
         // The window is owned by the organization of its threshold.
@@ -43,7 +50,10 @@ public class AlertBreachTracker {
             breach.setThresholdUpdatedAt(threshold.getUpdatedAt());
             repository.saveAndFlush(breach);
         }
-        return !now.isBefore(breach.getBreachSince().plusMinutes(threshold.getDurationMinutes()));
+        final OffsetDateTime due = breach.getBreachSince()
+                .plusMinutes(threshold.getDurationMinutes())
+                .minus(OBSERVATION_TOLERANCE);
+        return !now.isBefore(due);
     }
 
     /**

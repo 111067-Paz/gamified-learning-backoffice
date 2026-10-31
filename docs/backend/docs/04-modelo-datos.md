@@ -109,15 +109,6 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 
 ## Migraciones relevantes
 
-`reporting.alert_breach` (V158, H-10 / Taiga #13202) conserva la primera observación
-fuera del rango por `threshold_id` y `course_id`. `breach_since` y
-`threshold_updated_at` son instantes UTC. La restricción única incluye el curso nulo
-(plataforma) y la FK elimina ventanas de umbrales eliminados físicamente. Cada ventana
-lleva el `organization_id` de su umbral, sin default ni backfill, y la tabla usa RLS
-forzada con la misma política de organización y curso/`ALL` que las alertas. No contiene respuestas
-individuales ni identifica alumnos. Un cambio de configuración o una recuperación del
-indicador elimina la ventana; no se recalcula tiempo histórico.
-
 | Versión | Aporte |
 |---|---|
 | V1–V8 | Outbox, parámetros, historial, idempotencia y metadatos del registro |
@@ -131,6 +122,17 @@ indicador elimina la ventana; no se recalcula tiempo histórico.
 | V156 | `export_job.report_definition`: definición (con el período resuelto) de un export `DYNAMIC_METRICS` |
 | V157 | Integración Git por organización; archivo legacy y clave compuesta de idempotencia |
 | V158 | Ventanas persistentes de infracción para la duración sostenida de alertas, por organización (H-10) |
+
+`reporting.alert_breach` (V158, H-10 / Taiga #13202) conserva la primera observación
+fuera del rango por `threshold_id` y `course_id`. `breach_since` y
+`threshold_updated_at` son instantes UTC. La restricción única incluye el curso nulo
+(plataforma) y la FK elimina ventanas de umbrales eliminados físicamente; el borrado
+lógico las elimina desde el servicio. Cada ventana lleva el `organization_id` de su
+umbral, sin default ni backfill, y la tabla usa RLS forzada con la misma política de
+organización y curso/`ALL` que las alertas. El evaluador escribe con el usuario de la
+aplicación; `backoffice_rls` solo tiene `SELECT`, como el resto de `reporting`. No
+contiene respuestas individuales ni identifica alumnos. Un cambio de configuración o
+una recuperación del indicador elimina la ventana; no se recalcula tiempo histórico.
 
 ## Reglas de datos que no se negocian
 

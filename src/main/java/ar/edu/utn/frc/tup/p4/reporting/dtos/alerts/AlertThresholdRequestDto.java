@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -60,8 +61,13 @@ public class AlertThresholdRequestDto {
     @JsonProperty("duration_minutes")
     private Integer durationMinutes;
 
-    /** Whether the body carried duration_minutes, even as an explicit null. */
+    /**
+     * Whether the body carried duration_minutes, even as an explicit null. Only
+     * {@link #setDurationMinutes(Integer)} sets it: the body cannot (@JsonIgnore) and
+     * there is no public setter.
+     */
     @JsonIgnore
+    @Setter(AccessLevel.NONE)
     private boolean durationMinutesPresent;
 
     /**
