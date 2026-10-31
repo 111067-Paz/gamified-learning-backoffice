@@ -78,6 +78,7 @@ public class SurveyIngestionServiceImpl implements SurveyIngestionService {
             return created;
         });
 
+        // A block the event does not carry keeps what the open survey already counted.
         if (closed.csatCounts() != null) {
             summary.setOneStar(closed.csatCounts().oneStar());
             summary.setTwoStars(closed.csatCounts().twoStars());
@@ -85,21 +86,17 @@ public class SurveyIngestionServiceImpl implements SurveyIngestionService {
             summary.setFourStars(closed.csatCounts().fourStars());
             summary.setFiveStars(closed.csatCounts().fiveStars());
             summary.setAbstentions(closed.csatCounts().abstentions());
-        } else {
-            summary.setOneStar(0);
-            summary.setTwoStars(0);
-            summary.setThreeStars(0);
-            summary.setFourStars(0);
-            summary.setFiveStars(0);
-            summary.setAbstentions(0);
         }
-        summary.setEligibleStudents(closed.eligibleStudents());
+        if (closed.eligibleStudents() != null) {
+            summary.setEligibleStudents(closed.eligibleStudents());
+        }
         summary.setSubmissions(closed.submissions());
         summary.setSurveyClosed(true);
         surveySummaryRepository.save(summary);
 
         if (closed.npsCounts() != null) {
-            SurveyNpsSummary npsSummary = surveyNpsSummaryRepository.findByCourseId(closed.courseId())
+            SurveyNpsSummary npsSummary = surveyNpsSummaryRepository.findByOrganizationIdAndCourseId(
+                    closed.organizationId(), closed.courseId())
                     .orElseGet(() -> {
                         SurveyNpsSummary created = new SurveyNpsSummary();
                         created.setCourseId(closed.courseId());

@@ -64,8 +64,10 @@ DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'backoffice_rls') THEN
         GRANT SELECT ON reporting.survey_nps_summary TO backoffice_rls;
+    ELSE
+        RAISE WARNING 'Role backoffice_rls does not exist: after creating it, grant SELECT on reporting.survey_nps_summary.';
     END IF;
 EXCEPTION
-    WHEN OTHERS THEN
-        NULL;
+    WHEN insufficient_privilege THEN
+        RAISE WARNING 'Grant for backoffice_rls not applied (%). Apply it manually: GRANT SELECT ON reporting.survey_nps_summary TO backoffice_rls;', SQLERRM;
 END $$;

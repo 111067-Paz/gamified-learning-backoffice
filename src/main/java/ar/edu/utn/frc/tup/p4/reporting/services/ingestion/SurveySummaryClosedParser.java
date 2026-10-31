@@ -140,8 +140,14 @@ public class SurveySummaryClosedParser {
             return Optional.empty();
         }
 
-        if (dto.getSubmissions() != null && dto.getSubmissions() < 0) {
-            log.debug("Negative submissions in SURVEY_SUMMARY_CLOSED");
+        // PAR-18 is measured on people (R3): without submissions the sample would fall back to star answers.
+        if (dto.getSubmissions() == null || dto.getSubmissions() < 0) {
+            log.debug("Missing or negative submissions in SURVEY_SUMMARY_CLOSED");
+            return Optional.empty();
+        }
+
+        if (dto.getEligibleStudents() != null && dto.getSubmissions() > dto.getEligibleStudents()) {
+            log.debug("More submissions than eligible students in SURVEY_SUMMARY_CLOSED");
             return Optional.empty();
         }
 
@@ -156,7 +162,8 @@ public class SurveySummaryClosedParser {
         NpsCounts npsCounts = null;
         if (dto.getNps() != null) {
             npsCounts = parseNps(dto.getNps());
-            if (npsCounts == null) {
+            // NPS is one question: nobody answers it twice.
+            if (npsCounts == null || npsCounts.responses() > dto.getSubmissions()) {
                 return Optional.empty();
             }
         }

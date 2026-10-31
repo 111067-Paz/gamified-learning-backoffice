@@ -477,12 +477,6 @@ components:
         size: { type: integer }
         total_elements: { type: integer, format: int64 }
         freshness: { $ref: '#/components/schemas/DataFreshness' }
-        participation:
-          $ref: '#/components/schemas/ParticipationKpi'
-        nps:
-          $ref: '#/components/schemas/NpsKpi'
-        targets:
-          $ref: '#/components/schemas/CsatTargets'
     ParticipationKpi:
       type: object
       nullable: true
@@ -582,3 +576,9 @@ components:
           type: boolean
           description: Enough answers, but the survey has not closed yet. The name is frozen; it is the survey closing that counts.
         freshness: { $ref: '#/components/schemas/DataFreshness' }
+        participation:
+          $ref: '#/components/schemas/ParticipationKpi'
+        nps:
+          $ref: '#/components/schemas/NpsKpi'
+        targets:
+          $ref: '#/components/schemas/CsatTargets'

@@ -219,6 +219,62 @@ class SurveySummaryClosedParserTest {
     }
 
     @Test
+    @DisplayName("Submissions are required: PAR-18 is measured on people, so a payload without them is discarded (R3)")
+    void parse_submissionsOmitted_returnsEmpty() throws Exception {
+        // GIVEN
+        JsonNode payload = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"eligible_students\": 40,"
+                + " \"csat\": {\"distribution\": {\"1\": 9}}}");
+
+        // WHEN
+        Optional<SurveySummaryClosed> parsed = parser.parse(payload);
+
+        // THEN
+        assertThat(parsed).isEmpty();
+    }
+
+    @Test
+    @DisplayName("More submissions than eligible students is inconsistent and is discarded")
+    void parse_submissionsAboveEligible_returnsEmpty() throws Exception {
+        // GIVEN
+        JsonNode payload = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"eligible_students\": 10,"
+                + " \"submissions\": 11}");
+
+        // WHEN
+        Optional<SurveySummaryClosed> parsed = parser.parse(payload);
+
+        // THEN
+        assertThat(parsed).isEmpty();
+    }
+
+    @Test
+    @DisplayName("NPS has one question, so more NPS answers than submissions is inconsistent and is discarded")
+    void parse_npsAnswersAboveSubmissions_returnsEmpty() throws Exception {
+        // GIVEN
+        JsonNode payload = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"eligible_students\": 40,"
+                + " \"submissions\": 5, \"nps\": {\"distribution\": {\"9\": 4, \"10\": 2}}}");
+
+        // WHEN
+        Optional<SurveySummaryClosed> parsed = parser.parse(payload);
+
+        // THEN
+        assertThat(parsed).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Submissions equal to eligible students and NPS answers equal to submissions are accepted")
+    void parse_boundaryTotals_returnsSummary() throws Exception {
+        // GIVEN
+        JsonNode payload = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"eligible_students\": 6,"
+                + " \"submissions\": 6, \"nps\": {\"distribution\": {\"9\": 4, \"10\": 2}}}");
+
+        // WHEN
+        Optional<SurveySummaryClosed> parsed = parser.parse(payload);
+
+        // THEN
+        assertThat(parsed).isPresent();
+    }
+
+    @Test
     @DisplayName("Null or null-node payload returns empty")
     void parse_nullPayload_returnsEmpty() {
         // GIVEN

@@ -226,6 +226,11 @@ public class CourseEventConsumer {
     private void handleSurveySummaryClosed(ConsumerRecord<String, String> record,
                                           EventEnvelope<JsonNode> envelope,
                                           String eventId) {
+        if (!surveyIngestionProperties.isT02SurveyEnabled()) {
+            log.debug("SURVEY_SUMMARY_CLOSED ignored: reporting.ingestion.t02-survey-enabled is off");
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+            return;
+        }
         Optional<SurveySummaryClosed> parsed = surveySummaryClosedParser.parse(envelope.payload());
         if (parsed.isPresent() && !parsed.get().courseId().equals(record.key())) {
             // Only the record key was checked against the organization:

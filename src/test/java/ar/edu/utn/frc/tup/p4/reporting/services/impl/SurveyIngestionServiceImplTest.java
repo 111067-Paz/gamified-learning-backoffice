@@ -173,7 +173,7 @@ class SurveyIngestionServiceImplTest {
         UUID orgId = UUID.randomUUID();
         when(repository.findByCourseIdAndDimension("COH-NEW", SurveyDimension.COURSE))
                 .thenReturn(Optional.empty());
-        when(npsRepository.findByCourseId("COH-NEW"))
+        when(npsRepository.findByOrganizationIdAndCourseId(orgId, "COH-NEW"))
                 .thenReturn(Optional.empty());
 
         SurveySummaryClosed event = new SurveySummaryClosed("COH-NEW", orgId, 40, 31,
@@ -202,5 +202,32 @@ class SurveyIngestionServiceImplTest {
         assertThat(savedNps.getScore3()).isEqualTo(1);
         assertThat(savedNps.getScore9()).isEqualTo(8);
         assertThat(savedNps.getScore10()).isEqualTo(7);
+    }
+
+    @Test
+    @DisplayName("recordClosed: an event without CSAT block keeps the counts the open survey already has")
+    void recordClosed_whenCsatOmitted_keepsAccumulatedCounts() {
+        // GIVEN
+        UUID orgId = UUID.randomUUID();
+        SurveySummary openRow = new SurveySummary("COH-OPEN", SurveyDimension.COURSE, orgId,
+                1, 2, 3, 4, 5, 6, false, null, null);
+        when(repository.findByCourseIdAndDimension("COH-OPEN", SurveyDimension.COURSE))
+                .thenReturn(Optional.of(openRow));
+        SurveySummaryClosed event = new SurveySummaryClosed("COH-OPEN", orgId, 40, 31, null, null);
+
+        // WHEN
+        ingestionService.recordClosed(event);
+
+        // THEN
+        ArgumentCaptor<SurveySummary> captor = ArgumentCaptor.forClass(SurveySummary.class);
+        verify(repository).save(captor.capture());
+        SurveySummary saved = captor.getValue();
+        assertThat(saved.getOneStar()).isEqualTo(1);
+        assertThat(saved.getThreeStars()).isEqualTo(3);
+        assertThat(saved.getFiveStars()).isEqualTo(5);
+        assertThat(saved.getAbstentions()).isEqualTo(6);
+        assertThat(saved.getSubmissions()).isEqualTo(31);
+        assertThat(saved.isSurveyClosed()).isTrue();
+        verify(npsRepository, never()).save(any());
     }
 }

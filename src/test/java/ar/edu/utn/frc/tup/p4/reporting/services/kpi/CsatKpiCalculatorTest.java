@@ -435,6 +435,25 @@ class CsatKpiCalculatorTest {
     }
 
     @Test
+    @DisplayName("NPS answers below PAR-18 are hidden even when enough people submitted the survey")
+    void calculate_npsAnswersBelowMinimum_npsIsHidden() {
+        // GIVEN: 20 people submitted, but only 4 of them answered the NPS question
+        SurveyCounts survey = new SurveyCounts(1, 2, 5, 12, 8, 3, true, 40, 20);
+        NpsCounts fewAnswers = new NpsCounts(0, 0, 0, 0, 0, 0, 0, 0, 3, 1);
+        NpsCounts enoughAnswers = new NpsCounts(0, 0, 0, 0, 0, 0, 0, 1, 3, 1);
+
+        // WHEN
+        CsatKpiResult hidden = CsatKpiCalculator.calculate(survey, fewAnswers, MIN_RESPONSES);
+        CsatKpiResult shown = CsatKpiCalculator.calculate(survey, enoughAnswers, MIN_RESPONSES);
+
+        // THEN
+        assertEquals(KpiStatus.AVAILABLE, hidden.status());
+        assertNull(hidden.nps());
+        assertNotNull(shown.nps());
+        assertEquals(5, shown.nps().responses());
+    }
+
+    @Test
     @DisplayName("Without NPS block, nps is null even when status is AVAILABLE")
     void calculate_withoutNpsBlock_npsIsNullWhenAvailable() {
         // GIVEN

@@ -68,7 +68,7 @@ public final class CsatKpiCalculator {
         if (!counts.surveyClosed()) {
             return hidden(KpiStatus.AVAILABLE_AFTER_COURSE_CLOSE, responses, counts.submissions());
         }
-        return available(counts, npsCounts, responses);
+        return available(counts, npsCounts, responses, minResponses);
     }
 
     /**
@@ -88,9 +88,11 @@ public final class CsatKpiCalculator {
      * @param counts survey aggregate
      * @param npsCounts NPS aggregate, or null
      * @param responses emitted star answers; zero when the survey has no CSAT block or everyone abstained
+     * @param minResponses minimum answers to show values (PAR-18)
      * @return the visible KPIs
      */
-    private static CsatKpiResult available(SurveyCounts counts, NpsCounts npsCounts, int responses) {
+    private static CsatKpiResult available(SurveyCounts counts, NpsCounts npsCounts, int responses,
+                                           int minResponses) {
         // The sample is measured on people (R3), so a closed survey can pass the minimum with no star
         // answer: its template had no CSAT scale, or everyone abstained. There is no share to compute
         // and no distribution to show, as in contract §7.3, and dividing by zero would fail.
@@ -107,7 +109,7 @@ public final class CsatKpiCalculator {
                 : null;
 
         ParticipationKpi participation = buildParticipation(counts.eligibleStudents(), counts.submissions());
-        NpsKpi nps = buildNps(npsCounts);
+        NpsKpi nps = buildNps(npsCounts, minResponses);
 
         return new CsatKpiResult(KpiStatus.AVAILABLE, responses, counts.abstentions(), distribution,
                 satisfaction, detractors, SATISFACTION_TARGET, DETRACTORS_TARGET,
@@ -135,10 +137,11 @@ public final class CsatKpiCalculator {
      * Builds Net Promoter Score metrics from raw counts.
      *
      * @param counts raw NPS counts
-     * @return NPS metrics or null if counts is null
+     * @param minResponses minimum answers to show values (PAR-18)
+     * @return NPS metrics, or null when there are no counts or too few answers to keep them anonymous
      */
-    private static NpsKpi buildNps(NpsCounts counts) {
-        if (counts == null) {
+    private static NpsKpi buildNps(NpsCounts counts, int minResponses) {
+        if (counts == null || counts.responses() < minResponses) {
             return null;
         }
         int responses = counts.responses();

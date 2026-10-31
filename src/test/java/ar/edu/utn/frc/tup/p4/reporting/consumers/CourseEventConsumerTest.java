@@ -442,6 +442,7 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("SURVEY_SUMMARY_CLOSED with valid payload parses and records closed survey (contract §7.1)")
     void onCourseEvent_surveySummaryClosed_whenValid_recordsClosed() {
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
         // GIVEN
         when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(true);
@@ -463,6 +464,7 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("SURVEY_SUMMARY_CLOSED with privacy violation or unparseable payload routes to DLT (rule A7)")
     void onCourseEvent_surveySummaryClosed_whenPrivacyViolationOrUnparseable_routesToDlt() {
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
         // GIVEN
         when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(true);
@@ -482,6 +484,7 @@ class CourseEventConsumerTest {
     @Test
     @DisplayName("SURVEY_SUMMARY_CLOSED whose payload names another course than the record key routes to DLT")
     void onCourseEvent_surveySummaryClosed_whenPayloadCourseDiffersFromKey_routesToDlt() {
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
         // GIVEN a closed survey for a course the record key (the one checked against the organization) is not
         when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(true);
@@ -499,6 +502,22 @@ class CourseEventConsumerTest {
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUMMARY_CLOSED_ENVELOPE), anyString());
         verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
                 && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH && report.organizationId() == null));
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUMMARY_CLOSED is ignored while reporting.ingestion.t02-survey-enabled is off")
+    void onCourseEvent_surveySummaryClosed_whenFlagOff_isIgnored() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE));
+
+        // THEN
+        verifyNoInteractions(surveySummaryClosedParser, surveyIngestion, deadLetterPublisher);
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
     }
 
     @Test
