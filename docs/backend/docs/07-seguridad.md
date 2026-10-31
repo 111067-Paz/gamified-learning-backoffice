@@ -44,8 +44,11 @@ una petición de persona autenticada con `X-Organization-Id` (UUID válido) term
 MVC (`afterCompletion`) inserta la organización en `reporting.organization_status` como `ACTIVE` con
 `event_timestamp` = epoch, únicamente si falta (`ON CONFLICT DO NOTHING`).
 
-- **Solo peticiones autorizadas:** una respuesta 401/403 o una excepción sin manejar no registra nada. Un 404 sí
-  registra: la persona fue autorizada y la fila faltante es justamente el síntoma que esto corrige.
+- **Solo peticiones autorizadas:** un 401/403 del filtro de seguridad corta la petición antes del `DispatcherServlet`,
+  así que el interceptor ni siquiera corre. Lo que el chequeo de estado del interceptor cubre es el 403 de
+  `@PreAuthorize` (resuelto por `GlobalExceptionHandler`): esa petición no registra nada, ni tampoco una que terminó
+  con una excepción sin manejar. Un 404 sí registra: la persona fue autorizada y la fila faltante es justamente el
+  síntoma que esto corrige.
 - Un evento de Users siempre gana: `apply()` reemplaza la fila aunque su timestamp sea anterior al momento de la
   atestación. Una fila existente nunca se sobrescribe, así que la atestación **nunca reactiva** una organización
   `SUSPENDED`: si se pierde el `ORGANIZATION_REACTIVATED` de Users, Reporting la sigue viendo suspendida.
@@ -59,9 +62,14 @@ MVC (`afterCompletion`) inserta la organización en `reporting.organization_stat
   el Gateway puede forjar las cabeceras de persona y registrar cualquier UUID como `ACTIVE`, con lo que
   `KafkaOrganizationResolver` deja de rechazar sus eventos. Es el mismo supuesto que sostiene al resto de las
   cabeceras de identidad: el puerto no debe ser alcanzable fuera de la red del Gateway.
+  Al arrancar con la atestación encendida y el secreto vacío, `OrganizationAttestationWebConfig` deja un `WARN` en el
+  log de cada ambiente.
 - Es una desviación del camino "solo eventos de ciclo de vida" de `tpi-adopt-organizations`, pendiente de
   confirmar con Identidad y Usuarios. Si Backoffice obtiene lectura del espejo de Redis, la atestación se reemplaza
   por esa lectura.
+- **Interruptor:** `reporting.organization-attestation.enabled` (variable `REPORTING_ORGANIZATION_ATTESTATION_ENABLED`,
+  `true` por defecto). Con `false` el interceptor no se registra; requiere reiniciar el servicio, no un despliegue
+  nuevo. Las filas ya atestiguadas quedan.
 
 #### Reproceso tras el despliegue
 
