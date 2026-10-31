@@ -138,6 +138,7 @@ tienen default en el código.
 | `INGESTION_T05_EVENT_TYPES` | vacío | Lista blanca de T05 |
 | `INGESTION_T02_SURVEY_ENABLED` | `false` | `SURVEY_SUBMITTED` de T02 |
 | `REPORTING_PROJECTION_ENABLED` | `true` | Job de proyección al read model |
+| `REPORTING_ORGANIZATION_ATTESTATION_ENABLED` | `true` | Registro de la organización atestiguada por el Gateway (`07-seguridad.md`) |
 | `REPORTING_PROJECTION_T02_ROSTER_ENABLED` | `false` | Padrón de T02 en vez de derivarlo de T03 |
 | `REPORTING_PROJECTION_FIXED_DELAY_MS` | `60000` | Frecuencia de proyección |
 | `REPORTING_RISK_REFRESH_MS` | `3600000` | Refresco periódico de riesgo |
