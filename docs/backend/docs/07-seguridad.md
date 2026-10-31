@@ -37,6 +37,52 @@ Cliente → API Gateway (T01)
 `X-Request-Id` solo se acepta si cumple `[A-Za-z0-9._-]{1,64}`; si no, se descarta (no se refleja
 en logs).
 
+### Registro de organización atestiguado por el Gateway
+
+El Gateway solo deja pasar a una persona cuando Users tiene su organización `ACTIVE` en Redis. Por eso, cuando
+una petición de persona autenticada con `X-Organization-Id` (UUID válido) termina **autorizada**, un interceptor
+MVC (`afterCompletion`) inserta la organización en `reporting.organization_status` como `ACTIVE` con
+`event_timestamp` = epoch, únicamente si falta (`ON CONFLICT DO NOTHING`).
+
+- **Solo peticiones autorizadas:** un 401/403 del filtro de seguridad corta la petición antes del `DispatcherServlet`,
+  así que el interceptor ni siquiera corre. Lo que el chequeo de estado del interceptor cubre es el 403 de
+  `@PreAuthorize` (resuelto por `GlobalExceptionHandler`): esa petición no registra nada, ni tampoco una que terminó
+  con una excepción sin manejar. Un 404 sí registra: la persona fue autorizada y la fila faltante es justamente el
+  síntoma que esto corrige.
+- Un evento de Users siempre gana: `apply()` reemplaza la fila aunque su timestamp sea anterior al momento de la
+  atestación. Una fila existente nunca se sobrescribe, así que la atestación **nunca reactiva** una organización
+  `SUSPENDED`: si se pierde el `ORGANIZATION_REACTIVATED` de Users, Reporting la sigue viendo suspendida.
+- Los servicios (`X-Principal-Type: service`) no atestiguan, ni tampoco un UUID inválido o ausente.
+- Caché por JVM, acotada a 10 000 organizaciones: una organización guardada se omite durante 1 h y una que falló,
+  durante 1 min (sin reintento en cada petición). Al vencer, o al llenarse la caché, solo se repite un `INSERT`
+  idempotente; con varias instancias cada una hace el suyo. Cualquier fallo se registra en WARN (solo id y clase)
+  y no afecta la petición.
+- **Modelo de confianza:** la atestación vale lo que valga el aislamiento de red. Con
+  `app.security.gateway.shared-secret` vacío (el caso de T01 hoy), quien alcance el puerto de Backoffice sin pasar por
+  el Gateway puede forjar las cabeceras de persona y registrar cualquier UUID como `ACTIVE`, con lo que
+  `KafkaOrganizationResolver` deja de rechazar sus eventos. Es el mismo supuesto que sostiene al resto de las
+  cabeceras de identidad: el puerto no debe ser alcanzable fuera de la red del Gateway.
+  Al arrancar con la atestación encendida y el secreto vacío, `OrganizationAttestationWebConfig` deja un `WARN` en el
+  log de cada ambiente.
+- Es una desviación del camino "solo eventos de ciclo de vida" de `tpi-adopt-organizations`, pendiente de
+  confirmar con Identidad y Usuarios. Si Backoffice obtiene lectura del espejo de Redis, la atestación se reemplaza
+  por esa lectura.
+- **Interruptor:** `reporting.organization-attestation.enabled` (variable `REPORTING_ORGANIZATION_ATTESTATION_ENABLED`,
+  `true` por defecto). Con `false` el interceptor no se registra; requiere reiniciar el servicio, no un despliegue
+  nuevo. Las filas ya atestiguadas quedan.
+
+#### Reproceso tras el despliegue
+
+La atestación no repara por sí sola `course_organization`: los eventos ya rechazados quedaron en la DLT. Nunca se
+registraron en `processed_event`, así que reprocesarlos los aplica; los ya procesados se deduplican.
+
+1. Un administrador abre Backoffice, lo que registra la organización. Verificarlo en `reporting.organization_status`.
+2. Con `backoffice-service` detenido, resetear al offset más antiguo el grupo de `ingestion.consumer.group-id`
+   (`tema-12-backoffice-group` por defecto) en `courses.events`. Iniciar el servicio y esperar LAG 0.
+3. Recién entonces repetir en `challenges.events`. El orden importa: `ChallengeEventConsumer` vuelve a mandar a la
+   DLT un evento cuyo curso todavía no está en `course_organization`.
+4. Las filas viejas de `ingestion_failure` y los mensajes de la DLT quedan; no se borran solos.
+
 ## Roles y autoridades
 
 Roles de persona reconocidos: **`ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`**.
@@ -55,7 +101,7 @@ en `X-User-Roles`. Un token de servicio sin `MS` queda autenticado con sus scope
 | Scope | Autoridad resultante |
 |---|---|
 | `backoffice.parameters.read` | bare authority `backoffice.parameters.read` |
-| `backoffice.git.global-repository.read` | bare authority `backoffice.git.global-repository.read` |
+| `backoffice.git.organization-repository.read` | bare authority `backoffice.git.organization-repository.read` |
 | `READ_PARAMS` (legacy) | `SCOPE_READ_PARAMS` |
 
 Los scopes de otros servicios que viajan en el mismo token se descartan en silencio (nivel debug):
@@ -70,7 +116,7 @@ no son un error, simplemente no aplican acá.
 | `ADMIN` | `hasRole('ADMIN')` |
 | `ADMIN_OR_PROFESSOR` | `hasAnyRole('ADMIN','PROFESSOR')` |
 | `PARAMETER_READERS` | ADMIN/PROFESSOR, o `MS` con `backoffice.parameters.read` o `SCOPE_READ_PARAMS` |
-| `GIT_GLOBAL_REPOSITORY_READER` | ADMIN, o `MS` con `backoffice.git.global-repository.read` |
+| `GIT_ORGANIZATION_REPOSITORY_READER` | `MS` con `backoffice.git.organization-repository.read` |
 
 No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega a
 `SecurityExpressions`.
@@ -84,8 +130,8 @@ No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega 
 | Definiciones de parámetros (alta) | ✅ | ❌ | ❌ |
 | System settings (lectura) | ✅ | ✅ | ✅ |
 | System settings (escritura) | ✅ | ❌ | ❌ |
-| Git global (gestión) | ✅ | ❌ | ❌ |
-| Git global (`/resolved`) | ✅ | ❌ | ✅ (`git.global-repository.read`) |
+| Git por organización (gestión) | ✅ con contexto de organización | ❌ | ❌ |
+| Git por organización (`/resolved`) | ❌ | ❌ | ✅ (`git.organization-repository.read`) + `organization_id` |
 | Auditoría | ✅ | ❌ | ❌ |
 | LLM (todo) | ✅ | ❌ | ❌ |
 | Contratos, frescura, ingesta | ✅ | ❌ | ❌ |
@@ -130,6 +176,35 @@ No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega 
 - **403** `FORBIDDEN`: identidad válida sin permiso.
 - Ambos se emiten como `application/problem+json` desde `ErrorApiSecurityHandler` (ocurren en la
   cadena de filtros, antes del `DispatcherServlet`).
+
+## Callback público de GitHub App (integración Git por organización)
+
+- La ruta `GET /api/backoffice/public/git-integrations/github/callback` es pública a nivel de
+  transporte: no lleva headers de identidad del Gateway y se autoriza sólo con el `state` de único
+  uso, aleatorio y persistido como SHA-256. Un `state` ajeno no se valida como propio: se inspecciona
+  su formato y hash (incluidos los legacy) sólo para decidir si pertenece a Backoffice y, si no
+  pertenece y `GIT_COURSE_CALLBACK_URL` está configurado, se reenvía a Cursos; si la variable está
+  vacía, aplica el resultado de error previo.
+- El `state` **identifica el tenant solicitante**: el flujo persistido guarda el `organization_id`
+  que lo inició desde el contexto confiable del Gateway. El callback nunca toma el tenant de la
+  sesión del navegador ni de un `organization_id` enviado en el callback.
+- **Límite abierto (P1):** el `state` no acredita la **propiedad externa** de la instalación. El
+  verificador actual (Prácticos vía Gateway) sólo comprueba que la instalación existe para la App,
+  que tiene un login de organización de GitHub y que `target_type=Organization`; no devuelve ni
+  compara el tenant de AulaQuest. Por eso un callback con el `installation_id` de A y un `state`
+  válido de B podría asociar la instalación de A a B si A todavía no tiene fila local.
+  `UNIQUE (installation_id)` sólo bloquea al segundo solicitante; no demuestra propiedad.
+- La política de producto es **primer registro gana**, confirmada por Kron el 2026-10-30:
+  `installation_id` único, sin prueba de ownership externo. Ese caso es el comportamiento aceptado,
+  no un defecto que este alcance corrija. El criterio P1 del reviewer (que el primer callback no
+  pueda apropiarse de una instalación externa aún no local) sigue **abierto y sin satisfacer**,
+  pendiente de una nueva revisión; un mecanismo nuevo de acreditación no forma parte del alcance
+  decidido ahora. La entrega actual no autoriza deploy, cambios en datos vivos ni operación legacy
+  manual; ese límite es de la entrega, no un gate derivado de P1.
+- La lectura M2M exige `ROLE_MS` y el scope exacto `backoffice.git.organization-repository.read`, y
+  filtra por el `organization_id` que envía el llamador; no prueba que el llamador esté autorizado
+  para esa organización ni la propiedad externa de la instalación. La audiencia `backoffice-service`
+  la valida el Gateway.
 
 ## Rate limiting
 

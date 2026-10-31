@@ -580,7 +580,7 @@ class SystemSettingEndpointsIntegrationTest {
         // THEN
         result.andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.message").value("Value for SYS-01 must be es or en"));
+                .andExpect(jsonPath("$.message").value("Value for SYS-01 must be es, en or pt"));
 
         SystemSetting stored = systemSettingRepository.findById("SYS-01").orElseThrow();
         assertEquals("es", stored.getValue());

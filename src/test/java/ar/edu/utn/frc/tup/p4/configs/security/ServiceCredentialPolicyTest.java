@@ -96,7 +96,7 @@ class ServiceCredentialPolicyTest {
                 List.of("backoffice.parameters.read"),
                 List.of("ROLE_MS", "backoffice.parameters.read"),
                 List.of("ROLE_MS", "SCOPE_READ_PARAMS"),
-                List.of("ROLE_MS", "backoffice.git.global-repository.read"));
+                List.of("ROLE_MS", "backoffice.git.organization-repository.read"));
         Set<String> failures = new TreeSet<>();
 
         // WHEN

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.mappers;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.freshness.DataFreshnessDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.kpi.CsatKpiDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CsatKpiResult;
+import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CsatTargets;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.KpiStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,8 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The mapper turns the calculation result into the frozen DTO of S2-00. The
- * DTO has no status field, so the status travels as two flags, and a hidden
+ * The mapper turns the calculation result into the DTO of S2-00. The status
+ * travels by name and, for the clients of S2-00, also as two flags. A hidden
  * value must be null (never zero): a zero would still tell something.
  */
 @Tag("unit")
@@ -39,10 +40,12 @@ class CsatKpiMapperTest {
 
     private static CsatKpiResult result(KpiStatus status, int responses, Integer abstentions,
                                         List<Integer> distribution, String satisfaction, String detractors) {
+        final BigDecimal satTarget = BigDecimal.valueOf(80);
+        final BigDecimal detTarget = BigDecimal.TEN;
         return new CsatKpiResult(status, responses, abstentions, distribution,
                 satisfaction == null ? null : new BigDecimal(satisfaction),
                 detractors == null ? null : new BigDecimal(detractors),
-                BigDecimal.valueOf(80), BigDecimal.TEN);
+                satTarget, detTarget, null, null, new CsatTargets(satTarget, detTarget));
     }
 
     private static DataFreshnessDto freshness() {
@@ -131,6 +134,22 @@ class CsatKpiMapperTest {
         assertEquals(20L, dto.getResponses());
         assertNull(dto.getAbstentions());
         assertTrue(dto.getDistribution().isEmpty());
+    }
+
+    @Test
+    @DisplayName("Every calculation status travels in the DTO by name, so a client never infers it from the flags")
+    void toDto_everyStatus_travelsByName() {
+        // GIVEN: one result per status
+        CsatKpiResult available = result(KpiStatus.AVAILABLE, 10, 2, List.of(1, 2, 3, 2, 2), "40.0", "30.0");
+        CsatKpiResult insufficient = result(KpiStatus.INSUFFICIENT_SAMPLE, 3, null, List.of(), null, null);
+        CsatKpiResult open = result(KpiStatus.AVAILABLE_AFTER_COURSE_CLOSE, 20, null, List.of(), null, null);
+        CsatKpiResult noData = result(KpiStatus.NO_DATA, 0, null, List.of(), null, null);
+
+        // WHEN / THEN
+        assertEquals("AVAILABLE", mapper.toDto(COURSE_ID, available, freshness()).getStatus());
+        assertEquals("INSUFFICIENT_SAMPLE", mapper.toDto(COURSE_ID, insufficient, freshness()).getStatus());
+        assertEquals("AVAILABLE_AFTER_COURSE_CLOSE", mapper.toDto(COURSE_ID, open, freshness()).getStatus());
+        assertEquals("NO_DATA", mapper.toDto(COURSE_ID, noData, freshness()).getStatus());
     }
 
     @Test

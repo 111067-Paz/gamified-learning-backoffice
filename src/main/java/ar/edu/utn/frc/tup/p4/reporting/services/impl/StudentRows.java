@@ -52,7 +52,13 @@ final class StudentRows {
         return value != null ? String.valueOf(value) : "0";
     }
 
-    private static String riskLabel(final RiskLevel level) {
+    /**
+     * Readable label of a risk level, shared with the dynamic report export.
+     *
+     * @param level risk level, possibly null
+     * @return the label; empty when the level is null
+     */
+    static String riskLabel(final RiskLevel level) {
         if (level == null) {
             return "";
         }

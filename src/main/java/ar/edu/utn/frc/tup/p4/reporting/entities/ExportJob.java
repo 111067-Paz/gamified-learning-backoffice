@@ -132,6 +132,15 @@ public class ExportJob {
     private Object filters;
 
     /**
+     * Definition of a DYNAMIC_METRICS export, as its wire names in JSON, with the
+     * period already resolved; null for every other type.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Convert(converter = JsonValueConverter.class)
+    @Column(name = "report_definition")
+    private Object reportDefinition;
+
+    /**
      * Initializes identifiers and timestamps before persisting.
      */
     @PrePersist

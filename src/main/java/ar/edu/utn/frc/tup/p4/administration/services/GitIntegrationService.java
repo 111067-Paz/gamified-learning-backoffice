@@ -4,19 +4,23 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.GitIntegrationRe
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.ResolvedGitIntegrationDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.StartInstallationResponseDto;
 
+import java.util.UUID;
+
 /**
- * Use cases of the global Git integration used by Practicos to create template
- * repositories (issue #199). No secret is stored or returned by any of them.
+ * Use cases of the organization Git integration used by Practicos to create
+ * template repositories. No secret is stored or returned by any of them.
  */
 public interface GitIntegrationService {
 
     /**
-     * Starts an installation flow for the global repository. The organization is
-     * no longer requested: it comes from the verified installation response.
+     * Starts an installation flow for one organization. The GitHub login comes
+     * from the verified response; the tenant is the trusted Gateway organization.
+     * @param organizationId organization that owns the flow
      * @param actorId administrator that starts the flow
+     * @param returnPath validated relative frontend path, or null
      * @return the authorization URL and the instant the flow expires
      */
-    StartInstallationResponseDto startInstallation(String actorId);
+    StartInstallationResponseDto startInstallation(UUID organizationId, String actorId, String returnPath);
 
     /**
      * Completes the installation received from the GitHub callback. The state is
@@ -33,23 +37,26 @@ public interface GitIntegrationService {
     void cancelInstallation(String state);
 
     /**
-     * Reads the administrative view of the integration.
+     * Reads the administrative view of the organization integration.
+     * @param organizationId organization to read
      * @return the current configuration
      */
-    GitIntegrationResponseDto find();
+    GitIntegrationResponseDto find(UUID organizationId);
 
     /**
-     * Enables or disables the integration, once per Idempotency-Key.
+     * Enables or disables the organization integration, once per organization and key.
+     * @param organizationId organization to change
      * @param enabled new value of the switch
      * @param idempotencyKey key of the request
      * @param actorId administrator that makes the change
      * @return the resulting configuration
      */
-    GitIntegrationResponseDto updateEnabled(boolean enabled, String idempotencyKey, String actorId);
+    GitIntegrationResponseDto updateEnabled(UUID organizationId, boolean enabled, String idempotencyKey, String actorId);
 
     /**
-     * Resolves the integration for Practicos.
+     * Resolves the integration of one organization for Practicos.
+     * @param organizationId organization to resolve
      * @return the technical view, only when the integration is active and enabled
      */
-    ResolvedGitIntegrationDto resolve();
+    ResolvedGitIntegrationDto resolve(UUID organizationId);
 }

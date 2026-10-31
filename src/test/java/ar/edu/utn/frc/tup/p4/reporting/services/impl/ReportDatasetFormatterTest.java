@@ -6,10 +6,13 @@ import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistor
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +42,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -57,9 +61,6 @@ class ReportDatasetFormatterTest {
     private static final List<String> STUDENT_HEADERS = List.of("Alumno", "Curso", "Intentos", "Intentos aprobados",
             "Intentos desaprobados", "Desafíos aprobados", "Desafíos desaprobados", "Vidas agotadas",
             "Nivel de riesgo", "Última actividad");
-
-    /** Readable columns of the dynamic metrics export. */
-    private static final List<String> METRIC_HEADERS = List.of("Métrica", "Curso", "Valor", "Generado el");
 
     /** Instant the exports of these tests are generated at: 09:00 in Cordoba. */
     private static final OffsetDateTime GENERATED_AT = OffsetDateTime.of(2026, 10, 8, 12, 0, 0, 0, ZoneOffset.UTC);
@@ -95,6 +96,9 @@ class ReportDatasetFormatterTest {
     @Mock
     private OrganizationParameterHistoryRepository organizationHistoryRepository;
 
+    @Mock
+    private DynamicReportRows dynamicReportRows;
+
     private ReportEngineProperties engineProperties;
 
     private ReportDatasetFormatter formatter;
@@ -103,7 +107,8 @@ class ReportDatasetFormatterTest {
     void setUp() {
         engineProperties = new ReportEngineProperties();
         formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver,
-                new ParameterAuditRows(organizationHistoryRepository, nameResolver, engineProperties, new ObjectMapper()));
+                new ParameterAuditRows(organizationHistoryRepository, nameResolver, engineProperties, new ObjectMapper()),
+                dynamicReportRows);
     }
 
     @Test
@@ -127,13 +132,13 @@ class ReportDatasetFormatterTest {
     }
 
     @Test
-    @DisplayName("getHeaders for DYNAMIC_METRICS returns the metric columns")
-    void getHeaders_dynamicMetrics_returnsMetricColumns() {
+    @DisplayName("getHeaders for DYNAMIC_METRICS has no columns by type: they depend on the definition")
+    void getHeaders_dynamicMetrics_returnsNoColumns() {
         // GIVEN / WHEN
         List<String> headers = formatter.getHeaders(ExportType.DYNAMIC_METRICS);
 
         // THEN
-        assertEquals(METRIC_HEADERS, headers);
+        assertEquals(List.of(), headers);
     }
 
     @Test
@@ -540,35 +545,41 @@ class ReportDatasetFormatterTest {
     }
 
     @Test
-    @DisplayName("getRows for a dynamic report without course targets the ALL course")
-    void getRows_dynamicMetricsWithoutCourse_targetsAll() {
+    @DisplayName("getRows for a dynamic report is refused: its table is built from the definition")
+    void getRows_dynamicMetrics_throwsUnsupported() {
         // GIVEN / WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.DYNAMIC_METRICS, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
+        Executable action = () -> formatter.getRows(ExportType.DYNAMIC_METRICS, "C-1", GENERATED_AT,
+                AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
-        assertEquals(List.of(List.of("Resumen de métricas dinámicas", "Todos los cursos", "Correcto",
-                "08/10/2026 09:00")), rows);
+        UnsupportedOperationException ex = assertThrows(UnsupportedOperationException.class, action);
+        assertEquals(ReportDatasetFormatter.DYNAMIC_NEEDS_DEFINITION, ex.getMessage());
     }
 
     @Test
-    @DisplayName("getRows for a dynamic report with course targets that course")
-    void getRows_dynamicMetricsWithCourse_targetsThatCourse() {
-        // GIVEN / WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.DYNAMIC_METRICS, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
+    @DisplayName("getDynamicTable hands the definition and the scope to the dynamic rows")
+    void getDynamicTable_definition_delegatesToTheDynamicRows() {
+        // GIVEN
+        ReportConfigDto definition = ReportConfigDto.builder().courseId("C-1").build();
+        ReportScope scope = ReportScope.forCourse("C-1", TestOrganizations.ORGANIZATION_ID);
+        ExportTable table = ExportTable.of(List.of("Alumnos activos", "Período"), List.of(List.of("3", "x")));
+        when(dynamicReportRows.build(definition, scope)).thenReturn(table);
+
+        // WHEN
+        ExportTable result = formatter.getDynamicTable(definition, scope);
 
         // THEN
-        assertEquals(List.of(List.of("Resumen de métricas dinámicas", "Curso sin nombre", "Correcto",
-                "08/10/2026 09:00")), rows);
+        assertSame(table, result);
     }
 
     @Test
-    @DisplayName("getHeaders with a null export type falls back to the metric columns")
-    void getHeaders_nullType_returnsMetricColumns() {
+    @DisplayName("getHeaders with a null export type has no columns")
+    void getHeaders_nullType_returnsNoColumns() {
         // GIVEN / WHEN
         List<String> headers = formatter.getHeaders(null);
 
         // THEN
-        assertEquals(METRIC_HEADERS, headers);
+        assertEquals(List.of(), headers);
     }
 
     @Test
@@ -692,7 +703,9 @@ class ReportDatasetFormatterTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @EnumSource(value = ExportType.class, mode = EnumSource.Mode.EXCLUDE, names = "AI_CONSUMPTION_METRICS")
+    // DYNAMIC_METRICS has no rows by type: DynamicReportRowsTest covers its cells.
+    @EnumSource(value = ExportType.class, mode = EnumSource.Mode.EXCLUDE,
+            names = {"AI_CONSUMPTION_METRICS", "DYNAMIC_METRICS"})
     @DisplayName("getRows never writes an identifier in any cell")
     void getRows_everyExportType_neverContainsAnUuid(ExportType type) {
         // GIVEN: the identifiers are UUIDs and no name is known
@@ -769,19 +782,6 @@ class ReportDatasetFormatterTest {
         // THEN
         verify(nameResolver, times(1)).studentNames(anyCollection());
         verify(nameResolver, times(1)).courseName("C-1");
-    }
-
-    @Test
-    @DisplayName("getRows for a dynamic report names the course when the resolver knows it")
-    void getRows_dynamicMetricsWithKnownCourse_usesItsName() {
-        // GIVEN
-        when(nameResolver.courseName("C-1")).thenReturn(Optional.of("Programación IV 2026"));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.DYNAMIC_METRICS, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals("Programación IV 2026", rows.get(0).get(1));
     }
 
     @Test
@@ -875,16 +875,5 @@ class ReportDatasetFormatterTest {
 
         // THEN
         assertEquals("09/10/2026 02:30", rows.get(0).get(STUDENT_HEADERS.indexOf("Última actividad")));
-    }
-
-    @Test
-    @DisplayName("getRows for a dynamic report gives one value for each header")
-    void getRows_dynamicMetrics_hasOneValuePerHeader() {
-        // GIVEN / WHEN
-        List<String> headers = formatter.getHeaders(ExportType.DYNAMIC_METRICS);
-        List<List<String>> rows = formatter.getRows(ExportType.DYNAMIC_METRICS, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
-
-        // THEN
-        assertEquals(headers.size(), rows.get(0).size());
     }
 }

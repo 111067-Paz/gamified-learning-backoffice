@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.p4.administration.controllers;
 
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.services.OutboxPublisherService;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -12,7 +14,6 @@ import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -28,6 +29,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.TestConstructor.AutowireMode;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -58,8 +60,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -402,11 +407,6 @@ class ParameterDefinitionEventIntegrationTest {
     }
 
     @Test
-    @Disabled("bug: the loser of a concurrent creation of the same key answers 500 instead of the documented 409."
-            + " Both requests pass the existsById check before either commits; the second one fails on"
-            + " parameter_definition_pkey at commit with DataIntegrityViolationException, which only the"
-            + " catch-all handler maps (500 'An internal server error occurred'). Observed: [201, 500]."
-            + " The data stays consistent (see createDefinition_concurrentSameKey_keepsOneDefinitionAndOneEvent).")
     @DisplayName("The loser of a concurrent creation of the same key answers 409, as documented")
     void createDefinition_concurrentSameKey_loserReturns409() throws Exception {
         // GIVEN two ADMIN requests racing for the same new key
@@ -680,4 +680,35 @@ class ParameterDefinitionEventIntegrationTest {
         return asAdmin(builder)
                 .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
     }
+    @MockitoSpyBean
+    private ParameterValidationService raceValidation;
+
+    @Test
+    @DisplayName("A committed winner between precheck and merge must leave the loser as a conflict")
+    void createDefinition_winnerCommitsBeforeMerge_returns409() throws Exception {
+        // GIVEN
+        String key = uniqueKey("it.merge.");
+        AtomicBoolean first = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            if (key.equals(((ParameterDefinition)
+                    invocation.getArgument(0)).getParamKey()) && first.compareAndSet(true, false)) {
+                try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                    Future<Integer> winner = executor.submit(() -> mockMvc.perform(asAdmin(post(BASE_URL))
+                            .content(definitionRequest(key).put("name", "Winner").toString())).andReturn().getResponse().getStatus());
+                    assertThat(winner.get(30, TimeUnit.SECONDS)).isEqualTo(201);
+                }
+            }
+            return invocation.callRealMethod();
+        }).when(raceValidation).validateOrThrow(any(ParameterDefinition.class), any());
+        // WHEN
+        int loser = mockMvc.perform(asAdmin(post(BASE_URL)).content(definitionRequest(key).put("name", "Loser").toString()))
+                .andReturn().getResponse().getStatus();
+        // THEN
+        assertThat(loser).isEqualTo(409);
+        assertThat(jdbcTemplate.queryForObject("SELECT name FROM administration.parameter_definition WHERE param_key = ?",
+                String.class, key)).isEqualTo("Winner");
+        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
+        assertThat(outboxRows(key, DEFINITION_CREATED)).hasSize(1);
+    }
+
 }

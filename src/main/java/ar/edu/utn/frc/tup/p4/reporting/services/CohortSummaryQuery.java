@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Query port for cohort student rosters and academic risk summaries.
@@ -19,6 +20,14 @@ public interface CohortSummaryQuery {
      * @return list of student activity summaries, never null
      */
     List<StudentActivitySummaryDto> getCohortSummary(String courseId);
+
+    /**
+     * Summaries of every course of one organization, one per enrollment,
+     * by course and student. The caller applies the organization scope first.
+     * @param organizationId organization whose courses are read
+     * @return list of student activity summaries, never null
+     */
+    List<StudentActivitySummaryDto> getPlatformSummary(UUID organizationId);
 
     /**
      * Gets a single student activity summary in a specific course.

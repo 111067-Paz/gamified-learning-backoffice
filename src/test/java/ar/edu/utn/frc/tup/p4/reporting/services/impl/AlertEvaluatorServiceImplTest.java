@@ -901,6 +901,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.RESOLVED);
@@ -921,6 +922,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(null);
         alert.setStatus(AlertStatus.ACTIVE);
@@ -943,6 +945,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.ACTIVE);
@@ -964,6 +967,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.ACTIVE);
@@ -986,6 +990,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
@@ -1028,6 +1033,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
@@ -1063,6 +1069,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setIndicator(AlertIndicator.FAILURE_RATE);
@@ -1097,6 +1104,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.ACTIVE);
@@ -1120,6 +1128,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
@@ -1153,6 +1162,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId("UNAUTHORIZED-COURSE");
         alert.setStatus(AlertStatus.ACTIVE);
@@ -1176,6 +1186,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
@@ -1209,6 +1220,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.ACTIVE);
@@ -1238,6 +1250,7 @@ class AlertEvaluatorServiceImplTest {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
         alert.setStatus(AlertStatus.ACTIVE);

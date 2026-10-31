@@ -4,10 +4,11 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
- * Builds the platform CSAT view of the ADMIN from the per-course aggregates.
+ * Builds the platform CSAT, NPS and participation view of the ADMIN.
  * Pure: no Spring, no I/O.
  */
 public final class PlatformCsatAggregator {
@@ -16,13 +17,9 @@ public final class PlatformCsatAggregator {
     private PlatformCsatAggregator() {
     }
 
-    // Each course follows the course view rules. A course that is not shown
-    // stays out of the consolidated: subtracting the shown ones would reveal
-    // it. Sorted by id on purpose: ordering by a metric would rank courses.
-    // Throws NullPointerException when the list is null, and
-    // IllegalArgumentException if PAR-18 is not positive or a course repeats.
     /**
      * Consolidates the shown courses and builds the breakdown by course.
+     *
      * @param courses survey aggregate of every course, one per course
      * @param minResponses minimum answers to show values (PAR-18)
      * @return the consolidated KPIs and the breakdown, sorted by course id
@@ -36,14 +33,39 @@ public final class PlatformCsatAggregator {
         List<CourseCsatKpi> byCourse = courses.stream()
                 .sorted(Comparator.comparing(CourseSurveyCounts::courseId))
                 .map(course -> new CourseCsatKpi(course.courseId(),
-                        CsatKpiCalculator.calculate(course.counts(), minResponses)))
+                        CsatKpiCalculator.calculate(course.counts(), course.npsCounts(), minResponses)))
                 .toList();
-        SurveyCounts consolidated = courses.stream()
+
+        List<CourseSurveyCounts> visibleCourses = courses.stream()
+                .filter(c -> isVisible(c.counts(), minResponses))
+                .toList();
+
+        Optional<SurveyCounts> consolidatedCsat = visibleCourses.stream()
                 .map(CourseSurveyCounts::counts)
-                .filter(counts -> counts.responses() >= minResponses && counts.surveyClosed())
-                .reduce(new SurveyCounts(0, 0, 0, 0, 0, 0, true),
-                        (first, second) -> merge(first, second));
-        return new PlatformCsatResult(CsatKpiCalculator.calculate(consolidated, minResponses), byCourse);
+                .reduce(PlatformCsatAggregator::merge);
+
+        NpsCounts consolidatedNps = visibleCourses.stream()
+                .map(CourseSurveyCounts::npsCounts)
+                .filter(Objects::nonNull)
+                .reduce(PlatformCsatAggregator::mergeNps)
+                .orElse(null);
+
+        CsatKpiResult consolidated = consolidatedCsat.isPresent()
+                ? CsatKpiCalculator.calculate(consolidatedCsat.get(), consolidatedNps, minResponses)
+                : CsatKpiCalculator.calculate(new SurveyCounts(0, 0, 0, 0, 0, 0, true), minResponses);
+
+        return new PlatformCsatResult(consolidated, byCourse);
+    }
+
+    /**
+     * Tells whether a course satisfies the sample size and closed criteria (R2, R3).
+     *
+     * @param counts survey counts of the course
+     * @param minResponses minimum sample threshold
+     * @return true if visible
+     */
+    private static boolean isVisible(SurveyCounts counts, int minResponses) {
+        return counts != null && counts.sampleSize() >= minResponses && counts.surveyClosed();
     }
 
     /**
@@ -69,9 +91,41 @@ public final class PlatformCsatAggregator {
      * @return the aggregate with the counts added, closed only if both are closed
      */
     private static SurveyCounts merge(SurveyCounts first, SurveyCounts second) {
+        Integer eligible = null;
+        if (first.eligibleStudents() != null || second.eligibleStudents() != null) {
+            eligible = (first.eligibleStudents() != null ? first.eligibleStudents() : 0)
+                    + (second.eligibleStudents() != null ? second.eligibleStudents() : 0);
+        }
+        Integer submissions = null;
+        if (first.submissions() != null || second.submissions() != null) {
+            submissions = (first.submissions() != null ? first.submissions() : 0)
+                    + (second.submissions() != null ? second.submissions() : 0);
+        }
         return new SurveyCounts(first.oneStar() + second.oneStar(), first.twoStars() + second.twoStars(),
                 first.threeStars() + second.threeStars(), first.fourStars() + second.fourStars(),
                 first.fiveStars() + second.fiveStars(), first.abstentions() + second.abstentions(),
-                first.surveyClosed() && second.surveyClosed());
+                first.surveyClosed() && second.surveyClosed(), eligible, submissions);
+    }
+
+    /**
+     * Adds two NPS aggregates.
+     *
+     * @param first first NPS aggregate
+     * @param second second NPS aggregate
+     * @return sum of score counts
+     */
+    private static NpsCounts mergeNps(NpsCounts first, NpsCounts second) {
+        return new NpsCounts(
+                first.score1() + second.score1(),
+                first.score2() + second.score2(),
+                first.score3() + second.score3(),
+                first.score4() + second.score4(),
+                first.score5() + second.score5(),
+                first.score6() + second.score6(),
+                first.score7() + second.score7(),
+                first.score8() + second.score8(),
+                first.score9() + second.score9(),
+                first.score10() + second.score10()
+        );
     }
 }

@@ -215,7 +215,7 @@ class ReportExportAuditFiltersIntegrationTest {
     @DisplayName("Filters on another report type are refused with 400 and nothing is queued")
     void exportRequest_filtersOnAnotherType_isRefused() throws Exception {
         // GIVEN filters sent with a report they do not belong to
-        String body = "{\"export_type\":\"DYNAMIC_METRICS\",\"filters\":{\"resource\":\"PAR-13\"}}";
+        String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"C-1\",\"filters\":{\"resource\":\"PAR-13\"}}";
 
         // WHEN / THEN
         mockMvc.perform(as(exportRequest(body))).andExpect(status().isBadRequest());
