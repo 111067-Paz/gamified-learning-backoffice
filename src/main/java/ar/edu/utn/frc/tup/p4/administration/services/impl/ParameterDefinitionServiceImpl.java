@@ -29,7 +29,10 @@ import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,6 +85,12 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     private static final Set<String> SUPPORTED_OWNERS = Set.of(
             "T01_USERS", "T02_COURSES", "T03_CHALLENGES", "T05_PRACTICES", "T07_LLM",
             "T08_ACCOUNTING", "T09_MARKET", "T10_ROADMAP", "T12_BACKOFFICE");
+
+    /** Constraint serializing concurrent creation of a shared definition. */
+    private static final String DEFINITION_PRIMARY_KEY = "parameter_definition_pkey";
+
+    /** Persists assigned identifiers without merge or overwrite. */
+    private final EntityManager entityManager;
 
     /**
      * Repository for accessing parameter definitions metadata.
@@ -183,7 +192,18 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         // Validate that the factory default value conforms to its own declared rules
         parameterValidationService.validateOrThrow(transientDef, request.getDefaultValue());
 
-        ParameterDefinition saved = parameterDefinitionRepository.save(transientDef);
+        ParameterDefinition saved;
+        try {
+            saved = transientDef;
+            entityManager.persist(saved);
+            parameterDefinitionRepository.flush();
+        } catch (DataIntegrityViolationException exception) {
+            if (isDuplicateDefinitionKey(exception)) {
+                throw new BackofficeException(HttpStatus.CONFLICT, BackofficeErrorCode.CONFLICT,
+                        Map.of("param_key", key), "Parameter definition already exists: " + key, exception);
+            }
+            throw exception;
+        }
 
         // Keep global_parameter and its history in sync with the new definition
         GlobalParameter globalParam = GlobalParameter.builder()
@@ -348,6 +368,18 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                 .actorRole(ACTOR_ROLE_ADMIN)
                 .build(), organizationId);
         return enrich(saved, capability);
+    }
+
+    private static boolean isDuplicateDefinitionKey(Throwable failure) {
+        Throwable cause = failure;
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException violation
+                    && DEFINITION_PRIMARY_KEY.equals(violation.getConstraintName())) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     /**

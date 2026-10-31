@@ -139,7 +139,7 @@ parameters.catalog.topics=users.events,courses.events,challenges.events,llm.even
 | `ingestion.sources.t05.enabled` | `false` | Habilita eventos de T05 que llegan por `challenges.events` |
 | `ingestion.sources.t05.event-types` | vacío | Lista blanca de eventos de T05 a guardar |
 | `reporting.projection.t02-roster-enabled` | `false` | Usa padrón de T02 en vez de derivarlo de T03 |
-| `reporting.ingestion.t02-survey-enabled` | `false` | Habilita `SURVEY_SUBMITTED` de T02 |
+| `reporting.ingestion.t02-survey-enabled` | `false` | Habilita `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` de T02 |
 | `parameters.catalog.consumer.enabled` | `false` | Habilita el catálogo declarado |
 
 Apagado, el consumidor no se registra; los eventos de esa fuente no se ingieren ni se cuentan.

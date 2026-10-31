@@ -477,6 +477,51 @@ components:
         size: { type: integer }
         total_elements: { type: integer, format: int64 }
         freshness: { $ref: '#/components/schemas/DataFreshness' }
+    ParticipationKpi:
+      type: object
+      nullable: true
+      properties:
+        eligible:
+          type: integer
+          nullable: true
+        submissions:
+          type: integer
+          nullable: true
+        rate_pct:
+          type: number
+          nullable: true
+    NpsKpi:
+      type: object
+      nullable: true
+      properties:
+        score:
+          type: number
+          nullable: true
+        promoters_pct:
+          type: number
+          nullable: true
+        passives_pct:
+          type: number
+          nullable: true
+        detractors_pct:
+          type: number
+          nullable: true
+        responses:
+          type: integer
+          format: int64
+        distribution:
+          type: object
+          additionalProperties: { type: integer, format: int64 }
+    CsatTargets:
+      type: object
+      nullable: true
+      properties:
+        satisfied_pct:
+          type: number
+          nullable: true
+        detractor_pct:
+          type: number
+          nullable: true
     StudentActivitySummary:
       type: object
       properties:
@@ -511,6 +556,10 @@ components:
       type: object
       properties:
         course_id: { type: string }
+        status:
+          type: string
+          enum: [AVAILABLE, INSUFFICIENT_SAMPLE, AVAILABLE_AFTER_COURSE_CLOSE, NO_DATA]
+          description: Why the values are shown or hidden. NO_DATA means no survey summary reached the Backoffice yet.
         distribution:
           type: object
           additionalProperties: { type: integer, format: int64 }
@@ -527,3 +576,9 @@ components:
           type: boolean
           description: Enough answers, but the survey has not closed yet. The name is frozen; it is the survey closing that counts.
         freshness: { $ref: '#/components/schemas/DataFreshness' }
+        participation:
+          $ref: '#/components/schemas/ParticipationKpi'
+        nps:
+          $ref: '#/components/schemas/NpsKpi'
+        targets:
+          $ref: '#/components/schemas/CsatTargets'

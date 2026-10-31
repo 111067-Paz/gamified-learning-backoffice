@@ -11,4 +11,12 @@ public interface SurveyIngestionService {
      * @param answered normalized survey answer
      */
     void record(SurveyAnswered answered);
+
+    /**
+     * Ingests a closed survey aggregate by replacement.
+     * If the survey is already closed, logs a warning and does not modify it (R5).
+     *
+     * @param closed normalized closed survey summary
+     */
+    void recordClosed(SurveySummaryClosed closed);
 }

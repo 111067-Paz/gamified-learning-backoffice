@@ -145,3 +145,10 @@ override de cohorte en su propio mecanismo. Las capacidades declaradas por micro
 4. El read model se puede reconstruir desde `ingested_event` + `projection_checkpoint`.
 5. Los datos de encuestas se guardan **agregados**: nunca se reconstruye autor ↔ respuesta.
 6. Los jobs de exportación vencidos se eliminan por scheduler; la descarga vencida responde `410`.
+
+## Prerrequisito de actualización desde V56 (PR305)
+
+V150 agrega `organization_id NOT NULL` sin backfill a nueve tablas de reporting: una base poblada
+no puede migrarse sin mapping externo autorizado y procedimiento de backfill aprobado. No modificar
+la migración histórica ni inventar organizaciones. El smoke de upgrade cubre solo reporting vacío;
+ver [alcance y verificación](../../Revision/port-release-2.1.0-to-develop.md).

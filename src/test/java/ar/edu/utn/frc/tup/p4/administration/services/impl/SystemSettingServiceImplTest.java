@@ -428,7 +428,7 @@ class SystemSettingServiceImplTest {
                 () -> service.update("SYS-01", "fr", ADMIN_ID));
 
         // THEN
-        assertEquals("Value for SYS-01 must be es or en", ex.getMessage());
+        assertEquals("Value for SYS-01 must be es, en or pt", ex.getMessage());
         assertEquals("es", current.getValue());
         verify(repository, never()).saveAndFlush(any());
         verifyNoInteractions(auditPublisher);

@@ -197,14 +197,16 @@ class CsatKpiExportServiceImplTest {
         String pdf = textOf(ExportFormat.PDF, service.exportCourse(COURSE_ID, ExportFormat.PDF).getContent());
 
         // THEN
-        assertTrue(pdf.contains("Respuestas"));
-        assertTrue(pdf.contains("Abstenciones"));
-        assertTrue(pdf.contains("Disponible"));
+        // 19 columns narrow the cells, so a header may wrap: compare the text without line breaks
+        String flat = pdf.replaceAll("\\s+", "");
+        assertTrue(flat.contains("Respuestas"));
+        assertTrue(flat.contains("Abstenciones"));
+        assertTrue(flat.contains("Disponible"));
     }
 
     @Test
-    @DisplayName("The workbook has eleven columns and stores the answers and percentages as numbers")
-    void exportCourse_xlsx_hasElevenColumnsAndNumericValues() throws IOException {
+    @DisplayName("The workbook has nineteen columns and stores the answers and percentages as numbers")
+    void exportCourse_xlsx_hasNineteenColumnsAndNumericValues() throws IOException {
         // GIVEN
         when(csatKpiService.getCourseKpis(COURSE_ID)).thenReturn(available(COURSE_ID));
         when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.empty());
@@ -215,7 +217,7 @@ class CsatKpiExportServiceImplTest {
         // THEN
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
             XSSFSheet sheet = workbook.getSheetAt(0);
-            assertEquals(11, sheet.getRow(0).getLastCellNum());
+            assertEquals(19, sheet.getRow(0).getLastCellNum());
             assertEquals(CellType.STRING, sheet.getRow(1).getCell(0).getCellType());
             assertEquals(CellType.NUMERIC, sheet.getRow(1).getCell(2).getCellType());
             assertEquals(60.0, sheet.getRow(1).getCell(2).getNumericCellValue());

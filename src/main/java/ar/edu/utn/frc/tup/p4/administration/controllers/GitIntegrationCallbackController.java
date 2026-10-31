@@ -150,12 +150,10 @@ public class GitIntegrationCallbackController {
             }
             gitIntegrationService.completeInstallation(installationId, state);
             return RESULT_COMPLETED;
-        } catch (GitInstallationAlreadyLinkedException alreadyLinked) {
+        } catch (GitInstallationAlreadyLinkedException | GitInstallationVerificationException failure) {
             return RESULT_FAILED;
         } catch (BusinessConflictException invalidState) {
             return RESULT_INVALID_STATE;
-        } catch (GitInstallationVerificationException verificationFailure) {
-            return RESULT_FAILED;
         } catch (DataAccessException storageFailure) {
             LOG.error("Git installation callback could not be saved: {}", storageFailure.getClass().getSimpleName());
             return RESULT_FAILED;

@@ -126,7 +126,7 @@ class SystemSettingControllerTest {
     void update_invalidValue_returns400WithMessage() throws Exception {
         // GIVEN
         when(systemSettingService.update(eq("SYS-01"), any(), anyString()))
-                .thenThrow(new InvalidParameterValueException("Value for SYS-01 must be es or en"));
+                .thenThrow(new InvalidParameterValueException("Value for SYS-01 must be es, en or pt"));
 
         // WHEN / THEN
         mockMvc.perform(put(BASE_URL + "/SYS-01")
@@ -134,7 +134,7 @@ class SystemSettingControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"value\": \"fr\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Value for SYS-01 must be es or en"));
+                .andExpect(jsonPath("$.message").value("Value for SYS-01 must be es, en or pt"));
     }
 
     @Test
