@@ -4,7 +4,10 @@ import ar.edu.utn.frc.tup.p4.common.events.PlatformEventTypes;
 import ar.edu.utn.frc.tup.p4.reporting.configs.SurveyIngestionProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureDiagnostics;
+import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureReport;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
@@ -22,6 +25,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Consumer of {@code courses.events} (T02), US-08 T2a/T3/T4 and S7 7.1.
@@ -38,16 +42,26 @@ public class CourseEventConsumer {
     private static final String SURVEY_SUBMITTED_EVENT_TYPE = "SURVEY_SUBMITTED";
 
     /** Logical consumer name recorded in the idempotency registry. */
-    private static final String CONSUMER_NAME = "courses-lifecycle-consumer";
+    static final String CONSUMER_NAME = "courses-lifecycle-consumer";
 
     /** Source team code recorded in the ingestion counters (courses). */
-    private static final String SOURCE_TEAM = "T02";
+    static final String SOURCE_TEAM = "T02";
+
+    /** Producer identifiers published by current and legacy Courses contracts. */
+    private static final Set<String> COURSE_PRODUCERS = Set.of(
+            "tema-02-cursos", "tema-02-cursos-matricula");
 
     /** Envelope shape, payload left as {@link JsonNode} (schema unconfirmed). */
     private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
 
     /** JSON mapper used to parse the typed envelope. */
     private final ObjectMapper objectMapper;
+
+    /** Resolves the event organization from the envelope and Kafka metadata. */
+    private final KafkaOrganizationResolver organizationResolver;
+
+    /** Rejects course identifiers that were already attributed to another organization. */
+    private final CourseOrganizationGuard courseOrganizationGuard;
 
     /** Idempotency registry used to discard duplicate events (US-08 T3). */
     private final ProcessedEventRegistry processedEventRegistry;
@@ -82,11 +96,35 @@ public class CourseEventConsumer {
         try {
             envelope = objectMapper.readValue(record.value(), ENVELOPE_TYPE);
         } catch (JsonProcessingException e) {
+            String diagnostic = IngestionFailureDiagnostics.describe(e);
             log.error("Malformed envelope on {} partition={} offset={}: {}",
-                    record.topic(), record.partition(), record.offset(), e.getOriginalMessage());
+                    record.topic(), record.partition(), record.offset(), diagnostic);
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "malformed envelope: " + e.getOriginalMessage());
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), null, IngestionOutcome.DEAD_LETTERED);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, null, null,
+                    IngestionFailureReason.MALFORMED_ENVELOPE, diagnostic));
+            return;
+        }
+
+        // A catalog declaration shares this topic but is not a course event: it
+        // is a global event that travels without organization, so it is skipped
+        // before the organization is resolved, deduplication and the counters.
+        if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(envelope.eventType())) {
+            log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), envelope.eventId());
+            return;
+        }
+
+        try {
+            envelope = envelope.withOrganizationId(organizationResolver.resolve(envelope, record));
+        } catch (IllegalArgumentException exception) {
+            log.error("Invalid organization context on {} partition={} offset={}: {}",
+                    record.topic(), record.partition(), record.offset(), exception.getMessage());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "event organization does not match its trusted context: " + exception.getMessage());
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
+                    IngestionFailureReason.ORGANIZATION_MISMATCH, "event organization does not match its trusted context"));
             return;
         }
 
@@ -97,20 +135,26 @@ public class CourseEventConsumer {
                     record.topic(), record.partition(), record.offset());
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "envelope without eventId/eventType");
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
+                    IngestionFailureReason.MISSING_IDENTIFIERS, null));
             return;
         }
 
-        // A catalog declaration shares this topic but is not a course event: its
-        // key is the declaring microservice, not a course id. It is the catalog
-        // consumer's, so it is skipped before deduplication and the ingestion
-        // counters.
-        if (PlatformEventTypes.PARAMETER_CATALOG_DECLARED.equals(eventType)) {
-            log.debug("Ignored catalog declaration on {} eventId={}", record.topic(), eventId);
+        if (!COURSE_PRODUCERS.contains(envelope.producer()) || record.key() == null
+                || !courseOrganizationGuard.registerCourse(record.key(), envelope.organizationId())) {
+            log.error("Course event organization conflicts with its stored course ownership on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "course event organization does not match the stored course organization");
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null, IngestionFailureReason.ORGANIZATION_MISMATCH,
+                    "course event organization does not match the stored course organization"));
             return;
         }
 
-        if (!processedEventRegistry.shouldProcess(eventId, eventType, record.topic(), CONSUMER_NAME)) {
+        if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, eventType,
+                record.topic(), CONSUMER_NAME)) {
             log.debug("Discarded duplicate courses.events eventId={}", eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;
@@ -142,14 +186,27 @@ public class CourseEventConsumer {
             return;
         }
         Optional<SurveyAnswered> parsed = surveyParser.parse(envelope.payload());
-        if (parsed.isPresent()) {
-            surveyIngestion.record(parsed.get());
+        if (parsed.isPresent() && !parsed.get().courseId().equals(record.key())) {
+            // Only the record key was checked against the organization:
+            // a payload naming another course would write into a course
+            // this organization does not own.
+            log.error("SURVEY_SUBMITTED payload course differs from the record key on {} partition={} offset={}",
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "SURVEY_SUBMITTED course does not match the record key");
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
+                    IngestionFailureReason.ORGANIZATION_MISMATCH, "SURVEY_SUBMITTED course does not match the record key"));
+        } else if (parsed.isPresent()) {
+            surveyIngestion.record(parsed.get().withOrganizationId(envelope.organizationId()));
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
         } else {
             log.warn("Discarded unparseable SURVEY_SUBMITTED payload for eventId={}", eventId);
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "unparseable SURVEY_SUBMITTED payload");
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DEAD_LETTERED);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
+                    IngestionFailureReason.INVALID_PAYLOAD, "unparseable SURVEY_SUBMITTED payload"));
         }
     }
 }

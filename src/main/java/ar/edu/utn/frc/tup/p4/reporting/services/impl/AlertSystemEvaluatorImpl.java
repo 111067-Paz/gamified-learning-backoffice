@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.Alert;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertMetricCalculator;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
@@ -21,6 +22,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * System-level evaluator processing enabled alert thresholds.
@@ -33,6 +35,9 @@ public class AlertSystemEvaluatorImpl implements AlertSystemEvaluator {
 
     /** Repository managing configurable alert thresholds. */
     private final AlertThresholdRepository alertThresholdRepository;
+
+    /** Organization ownership of reported courses. */
+    private final CourseOrganizationRepository courseOrganizationRepository;
 
     /** Calculator computing metric values for indicators. */
     private final AlertMetricCalculator alertMetricCalculator;
@@ -57,10 +62,23 @@ public class AlertSystemEvaluatorImpl implements AlertSystemEvaluator {
      */
     @Override
     public List<AlertResponseDto> evaluateAll() {
+        return evaluate(Optional.empty());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public List<AlertResponseDto> evaluateOrganization(UUID organizationId) {
+        if (organizationId == null) {
+            throw new IllegalArgumentException("Organization ID must not be null");
+        }
+        return evaluate(Optional.of(organizationId));
+    }
+
+    private List<AlertResponseDto> evaluate(Optional<UUID> organizationId) {
         final TransactionTemplate readOnlyTx = new TransactionTemplate(transactionManager);
         readOnlyTx.setReadOnly(true);
 
-        final EvaluationTargets targets = loadEvaluationTargets(readOnlyTx);
+        final EvaluationTargets targets = loadEvaluationTargets(readOnlyTx, organizationId);
         if (targets == null || targets.thresholds() == null || targets.thresholds().isEmpty()) {
             return List.of();
         }
@@ -78,9 +96,14 @@ public class AlertSystemEvaluatorImpl implements AlertSystemEvaluator {
         return results;
     }
 
-    private EvaluationTargets loadEvaluationTargets(final TransactionTemplate readOnlyTx) {
+    private EvaluationTargets loadEvaluationTargets(final TransactionTemplate readOnlyTx,
+                                                   final Optional<UUID> organizationId) {
         return readOnlyTx.execute(status -> {
-            tenantContext.apply(ReportScope.all());
+            if (organizationId.isPresent()) {
+                tenantContext.apply(ReportScope.forOrganization(organizationId.get()));
+            } else {
+                tenantContext.applySystemScope();
+            }
             final List<AlertThreshold> thresholds =
                     alertThresholdRepository.findByEnabledTrueAndDeletedAtIsNull();
             final List<String> courses = alertMetricCalculator.getAvailableCourses();
@@ -104,9 +127,19 @@ public class AlertSystemEvaluatorImpl implements AlertSystemEvaluator {
     private List<String> resolveCoursesForThreshold(final AlertThreshold threshold,
                                                     final List<String> availableCourses) {
         if (threshold.getCourseId() != null) {
-            return List.of(threshold.getCourseId());
+            return courseOrganizationRepository.findById(threshold.getCourseId())
+                    .filter(course -> threshold.getOrganizationId().equals(course.getOrganizationId()))
+                    .map(course -> List.of(course.getCourseId()))
+                    .orElseGet(List::of);
         }
-        return availableCourses != null ? availableCourses : List.of();
+        if (availableCourses == null) {
+            return List.of();
+        }
+        return availableCourses.stream()
+                .filter(courseId -> courseOrganizationRepository.findById(courseId)
+                        .map(course -> threshold.getOrganizationId().equals(course.getOrganizationId()))
+                        .orElse(false))
+                .toList();
     }
 
     private Optional<AlertResponseDto> evaluateCourseThresholdPair(final AlertThreshold threshold,
@@ -116,7 +149,7 @@ public class AlertSystemEvaluatorImpl implements AlertSystemEvaluator {
                                                                    final TransactionTemplate writeTx) {
         try {
             final BigDecimal metricValue = readOnlyTx.execute(status -> {
-                tenantContext.apply(ReportScope.ofCourse(courseId));
+                tenantContext.apply(ReportScope.forCourse(courseId, threshold.getOrganizationId()));
                 return alertMetricCalculator.computeMetric(
                         threshold.getIndicator(), courseId, minimumSample);
             });
@@ -126,7 +159,7 @@ public class AlertSystemEvaluatorImpl implements AlertSystemEvaluator {
             }
 
             final Optional<Alert> alert = writeTx.execute(status -> {
-                tenantContext.apply(ReportScope.ofCourse(courseId));
+                tenantContext.apply(ReportScope.forCourse(courseId, threshold.getOrganizationId()));
                 return alertEvaluationEngine.evaluate(threshold, courseId, metricValue);
             });
 

@@ -1,8 +1,8 @@
 # 01 — Overview del BackOffice
 
-> Este documento describe **lo que está implementado y mergeado en `develop`** al 27/10/2026
-> (`303c837a`). No es la propuesta original: los pendientes se identifican en
-> [`14-avances-y-pendientes.md`](14-avances-y-pendientes.md).
+> Este documento describe **lo que está implementado y mergeado en `develop`** al 31/10/2026
+> (`3a11c314`). No es la propuesta original: el corte histórico del 27/10 (`303c837a`) y los
+> pendientes se identifican en [`14-avances-y-pendientes.md`](14-avances-y-pendientes.md).
 
 ## Qué es
 
@@ -12,7 +12,7 @@ con **dos esquemas lógicos** en la misma base PostgreSQL:
 
 | Esquema | Responsabilidad |
 |---|---|
-| `administration` | Parámetros globales (PAR-01..27), definiciones dinámicas, parámetros de sistema (SYS-01..08), gobernanza de LLM, integración Git global, outbox e idempotencia |
+| `administration` | Parámetros globales (PAR-01..27) y overrides por organización, definiciones dinámicas, parámetros de sistema (SYS-01..08), gobernanza de LLM, integración Git por organización, outbox e idempotencia |
 | `reporting` | Ingesta de eventos de otros temas, read model por cohorte, riesgo, reportes dinámicos, plantillas, exportaciones, alertas, CSAT y frescura |
 
 ## Alcance implementado
@@ -102,10 +102,10 @@ Los roles llegan desde el Gateway de T01 y el Backoffice **autoriza localmente**
 
 | Rol | Uso en el Backoffice |
 |---|---|
-| `ADMIN` | Parámetros, definiciones, sistema, LLM, Git global, auditoría, umbrales, reportes y exportaciones |
+| `ADMIN` | Parámetros, definiciones, sistema, LLM, Git de su organización, auditoría, umbrales, reportes y exportaciones |
 | `PROFESSOR` | Lectura de parámetros y reportes, panel docente, alertas propias del curso, exportaciones |
 | `GESTOR`, `STUDENT` | Lectura de settings de sistema (`isAuthenticated()`); sin acceso a gestión ni reportes |
-| `MS` | Token de servicio; accede a parámetros con scope y al repositorio Git global con scope |
+| `MS` | Token de servicio; accede a parámetros con scope y al repositorio Git de una organización con scope |
 
 ## Stack real
 
@@ -125,9 +125,10 @@ Los roles llegan desde el Gateway de T01 y el Backoffice **autoriza localmente**
 | Tests | JUnit 5, Mockito, Spring Boot Test, Testcontainers (PostgreSQL y Kafka), WireMock |
 | Calidad | Checkstyle, PMD 3.26.0, JaCoCo (umbral 90 %) |
 
-## Integración Git global
+## Integración Git por organización
 
-La instalación se verifica contra Prácticos con el scope
+Cada organización tiene su propia integración (V157; antes era una sola global). La instalación
+se verifica contra Prácticos con el scope
 `practical-challenge.github.installation.verify`. El callback compartido reconoce los estados
 propios y reenvía los ajenos a Cursos si se configura `GIT_COURSE_CALLBACK_URL`. La verificación
 M2M y la redirección del navegador son mecanismos distintos; ver `05-endpoints.md`.

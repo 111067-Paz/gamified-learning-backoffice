@@ -13,10 +13,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Service evaluating metric values against configurable alert thresholds
- * (HU14, Task #327).
- * Maintains internal alert lifecycle (ACTIVE / RESOLVED) without publishing
- * Kafka events (D-08).
+ * Evaluates metrics against alert thresholds and maintains alert lifecycle.
+ * Student notices go through the notification dispatcher.
  */
 public interface AlertEvaluatorService {
 
@@ -30,7 +28,7 @@ public interface AlertEvaluatorService {
     Optional<AlertResponseDto> evaluateThreshold(UUID thresholdId, BigDecimal metricValue);
 
     /**
-     * Evaluates metric against matching thresholds for indicator and course.
+     * Evaluates a metric against matching indicator and course thresholds.
      * @param indicator indicator type
      * @param courseId course identifier, or null for global
      * @param metricValue observed indicator value
@@ -74,7 +72,15 @@ public interface AlertEvaluatorService {
     List<AlertResponseDto> evaluateAll();
 
     /**
+     * Evaluates the request's organization-scoped alerts.
+     *
+     * @return generated or updated alerts for the current organization
+     */
+    List<AlertResponseDto> evaluateOrganization();
+
+    /**
      * Dispatches pedagogical notices to affected students (S3-28).
+     *
      * @param alertId alert identifier
      * @param request optional request with student IDs and reason
      * @return updated alert response

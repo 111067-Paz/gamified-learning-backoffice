@@ -54,10 +54,10 @@ acción administrativa.
 - `GET /api/backoffice/audit` con filtros por tipo de evento y entidad, y DTO enriquecido
   (`entity_type`, `summary_label`, `old_value`, `new_value`) para el diff visual.
 - SYS-08: favicon institucional nullable, sembrado en V53.
-- Integración global de GitHub (issue #199): `git_integration`, `git_installation_flow` y
-  `git_integration_idempotency`, con callback público y `state` de TTL corto.
-- Verificación de instalación global por Prácticos (V54) y dispatcher del callback compartido
-  hacia Cursos para estados ajenos (#281).
+- Integración GitHub por organización (issue #199): `git_integration`, `git_installation_flow` y
+  `git_integration_idempotency`, con callback público, `state` de TTL corto y archivo legacy intacto
+  (V157). Antes fue global (V39); la verificación por Prácticos (V54) y el dispatcher del callback
+  compartido hacia Cursos (#281) pertenecen a esa etapa.
 
 **Historias.** US-03 (borde de seguridad e identidades) · HU de auditoría (SL-04) · git
 integration (#199).
@@ -198,7 +198,11 @@ read model) y `13-calibracion-par14-veredicto.md` (caso de calibración).
 
 ## Evolución posterior al corte
 
-Multi-organización/permisos (#232), KPIs de encuestas de esa rama (#243), edición integral y
-baja lógica de parámetros (#288), y panel docente de plataforma (#290) siguen pendientes de
-merge. No forman parte del alcance implementado descrito arriba.
-Ver [avances y pendientes](14-avances-y-pendientes.md) para evidencia y dependencias.
+Después del corte del 27/10 se integraron en `develop`: edición integral y baja lógica de
+parámetros (#288), aislamiento por organización y permisos `backoffice.*` (#292), panel docente de
+la plataforma (#290), monitor de ingesta por período (#294, V155), tope del 100% en umbrales (#295),
+filtro por estado en parámetros de curso (#296), export de métricas dinámicas con los datos reales
+de la corrida (#297, V156), integración Git por organización (#299, V157) y el port de la
+estabilización 2.1.0 (#305). Las PR #232 y #243 se cerraron sin mergear; sus KPIs de encuestas no
+están en `develop`. Ver [avances y pendientes](14-avances-y-pendientes.md) para el corte histórico
+y las dependencias, y [04](04-modelo-datos.md) / [05](05-endpoints.md) para el estado vigente.

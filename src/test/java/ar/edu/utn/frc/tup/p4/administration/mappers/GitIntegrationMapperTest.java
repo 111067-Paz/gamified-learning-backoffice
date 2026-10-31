@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.GitIntegrationRe
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.ResolvedGitIntegrationDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.gitintegration.VerifiedGitInstallationDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegration;
-import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationScope;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationStatus;
 import ar.edu.utn.frc.tup.p4.administration.entities.GitProvider;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +30,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GitIntegrationMapperTest {
 
     private static final Instant UPDATED_AT = Instant.parse("2026-10-24T15:00:00Z");
+    /** Organization that owns the mapped integration. */
+    private static final UUID ORGANIZATION_ID =
+            UUID.fromString("11111111-1111-4111-8111-111111111111");
 
     private GitIntegrationMapper mapper;
 
@@ -41,7 +43,7 @@ class GitIntegrationMapperTest {
 
     private GitIntegration integration() {
         return GitIntegration.builder()
-                .scope(GitIntegrationScope.GLOBAL_REPOSITORY)
+                .organizationId(ORGANIZATION_ID)
                 .provider(GitProvider.GITHUB)
                 .organization("challenge-templates-dev")
                 .apiBaseUrl("https://api.github.com")
@@ -57,7 +59,7 @@ class GitIntegrationMapperTest {
     void applyVerifiedInstallation_verifiedDto_copiesCanonicalFields() {
         // GIVEN
         GitIntegration target = GitIntegration.builder()
-                .scope(GitIntegrationScope.GLOBAL_REPOSITORY)
+                .organizationId(ORGANIZATION_ID)
                 .provider(GitProvider.GITHUB)
                 .organization("old")
                 .apiBaseUrl("https://api.github.com")
@@ -135,6 +137,7 @@ class GitIntegrationMapperTest {
         GitIntegrationResponseDto response = mapper.toResponse(integration());
 
         // THEN
+        assertEquals(ORGANIZATION_ID, response.getOrganizationId());
         assertEquals("GITHUB", response.getProvider());
         assertEquals("challenge-templates-dev", response.getOrganization());
         assertEquals("https://api.github.com", response.getApiBaseUrl());
@@ -151,6 +154,7 @@ class GitIntegrationMapperTest {
         ResolvedGitIntegrationDto response = mapper.toResolved(integration());
 
         // THEN
+        assertEquals(ORGANIZATION_ID, response.getOrganizationId());
         assertEquals("GITHUB", response.getProvider());
         assertEquals("challenge-templates-dev", response.getOrganization());
         assertEquals("https://api.github.com", response.getApiBaseUrl());

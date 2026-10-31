@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -16,6 +18,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -49,6 +52,21 @@ public class ParameterController {
     /** OpenAPI description of an unexpected failure. */
     private static final String SERVER_ERROR_DESCRIPTION = "Internal Server Error";
 
+    /** OpenAPI response code when parameter is not found in registry. */
+    private static final String HTTP_NOT_FOUND = "404";
+
+    /** OpenAPI description when parameter is not found in registry. */
+    private static final String NOT_FOUND_DESCRIPTION = "Parameter does not exist in registry";
+
+    /** OpenAPI description of parameter key parameter. */
+    private static final String PARAM_KEY_DESCRIPTION = "Parameter identifier in registry (PAR-XX)";
+
+    /** Example of parameter key parameter. */
+    private static final String PARAM_KEY_EXAMPLE = "PAR-13";
+
+    /** Description of forbidden access. */
+    private static final String FORBIDDEN_DESCRIPTION = "Forbidden: insufficient permissions";
+
     /**
      * Use case port for the parameters registry.
      */
@@ -69,14 +87,14 @@ public class ParameterController {
             @ApiResponse(responseCode = HTTP_OK, description = "Current catalog"),
             @ApiResponse(
                     responseCode = HTTP_FORBIDDEN,
-                    description = "Forbidden: insufficient permissions",
+                    description = FORBIDDEN_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = HTTP_SERVER_ERROR,
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
+    @PreAuthorize("@parameterReadAuthorization.allowed()")
     @GetMapping
     public List<ParameterResponseDto> findAll() {
         return parameterService.findAll();
@@ -97,22 +115,22 @@ public class ParameterController {
             @ApiResponse(responseCode = HTTP_OK, description = "Current parameter value"),
             @ApiResponse(
                     responseCode = HTTP_FORBIDDEN,
-                    description = "Forbidden: insufficient permissions",
+                    description = FORBIDDEN_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
-                    responseCode = "404",
-                    description = "Parameter does not exist in registry",
+                    responseCode = HTTP_NOT_FOUND,
+                    description = NOT_FOUND_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = HTTP_SERVER_ERROR,
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize(SecurityExpressions.PARAMETER_READERS)
+    @PreAuthorize("@parameterReadAuthorization.allowed()")
     @GetMapping("/{key}")
     public ParameterResponseDto findByKey(
-            @Parameter(description = "Parameter identifier in registry (PAR-XX)", example = "PAR-13")
-            @PathVariable("key") String key) {
+            @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
+            @PathVariable String key) {
         return parameterService.findByKey(key);
     }
 
@@ -139,22 +157,23 @@ public class ParameterController {
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = HTTP_FORBIDDEN,
-                    description = "Forbidden: insufficient permissions",
+                    description = FORBIDDEN_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
-                    responseCode = "404",
-                    description = "Parameter does not exist in registry",
+                    responseCode = HTTP_NOT_FOUND,
+                    description = NOT_FOUND_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = HTTP_SERVER_ERROR,
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     @PutMapping("/{key}")
     public ParameterResponseDto update(
-            @Parameter(description = "Parameter identifier in registry (PAR-XX)", example = "PAR-13")
-            @PathVariable("key") String key,
+            @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
+            @PathVariable String key,
             @Parameter(description = "Idempotency key generated by client (UUID v4 recommended)")
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             // Optional on purpose: arguments resolve before @PreAuthorize, so a
@@ -167,7 +186,7 @@ public class ParameterController {
 
     /**
      * Gets the historical audit log of a parameter.
-     * @param key parameter identifier, e.g. "PAR-13"
+     * @param key parameter identifier, e.g. PARAM_KEY_EXAMPLE
      * @return list of versions and change reasons, from newest to oldest
      */
     @Operation(
@@ -180,19 +199,54 @@ public class ParameterController {
                     description = "Forbidden: requires ADMIN role",
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
-                    responseCode = "404",
-                    description = "Parameter does not exist in registry",
+                    responseCode = HTTP_NOT_FOUND,
+                    description = NOT_FOUND_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = HTTP_SERVER_ERROR,
                     description = SERVER_ERROR_DESCRIPTION,
                     content = @Content(schema = @Schema(implementation = ErrorApi.class)))
     })
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     @GetMapping("/{key}/history")
     public List<ParameterHistoryResponseDto> findHistoryByKey(
-            @Parameter(description = "Parameter identifier in registry (PAR-XX)", example = "PAR-13")
-            @PathVariable("key") String key) {
+            @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
+            @PathVariable String key) {
         return parameterService.findHistoryByKey(key);
+    }
+
+    /**
+     * Logically deletes (deprecates) a parameter.
+     * @param key parameter identifier, e.g. "PAR-01"
+     * @param actorId identifier of the acting user, injected by the gateway
+     * @return the deprecated parameter response DTO
+     */
+    @Operation(
+            summary = "Logically delete a parameter",
+            description = "Marks parameter as DEPRECATED. Role: ADMIN only.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = HTTP_OK, description = "Parameter marked as DEPRECATED"),
+            @ApiResponse(
+                    responseCode = HTTP_FORBIDDEN,
+                    description = FORBIDDEN_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_NOT_FOUND,
+                    description = NOT_FOUND_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
+    @DeleteMapping("/{key}")
+    public ParameterResponseDto deleteByKey(
+            @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
+            @PathVariable String key,
+            @Parameter(hidden = true) @RequestHeader(value = "X-User-Id", required = false) String actorId) {
+        return parameterService.deleteByKey(key, actorId);
     }
 }

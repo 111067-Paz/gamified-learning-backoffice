@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResp
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import lombok.NoArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -63,6 +64,28 @@ public class GlobalParameterMapper {
             return null;
         }
 
+        return ParameterHistoryResponseDto.builder()
+                .version(history.getVersion())
+                .value(history.getValue())
+                .previousValue(previousValue)
+                .reason(history.getReason())
+                .changedBy(history.getUpdatedBy())
+                .changedAt(history.getUpdatedAt())
+                .build();
+    }
+
+    /**
+     * Maps an organization-owned parameter history row and its previous value.
+     *
+     * @param history organization-specific history row
+     * @param previousValue value recorded by the preceding version, or null
+     * @return parameter history response DTO, or null when the entity is null
+     */
+    public ParameterHistoryResponseDto toHistoryDto(
+            OrganizationParameterHistory history, Object previousValue) {
+        if (history == null) {
+            return null;
+        }
         return ParameterHistoryResponseDto.builder()
                 .version(history.getVersion())
                 .value(history.getValue())

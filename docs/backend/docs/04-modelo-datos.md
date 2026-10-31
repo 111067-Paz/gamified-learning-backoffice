@@ -1,7 +1,9 @@
 # 04 — Modelo de datos
 
-> Estado real al 27/10/2026 (`303c837a`): **49 migraciones Flyway** (`V1`..`V56`, sin
-> `V9`..`V13`, `V16` ni `V49`) y **28 tablas** repartidas en dos esquemas.
+> Estado real de `develop` al 31/10/2026 (`3a11c314`): **56 migraciones Flyway** (`V1`..`V8`,
+> `V14`..`V15`, `V17`..`V48`, `V50`..`V56`, `V150`, `V151` y `V153`..`V157`) y **37 tablas** en dos
+> esquemas, contando las 3 `*_legacy` de V157. El corte histórico del 27/10 (`303c837a`, 49
+> migraciones y 28 tablas) se conserva en [14](14-avances-y-pendientes.md).
 
 ## Convenciones
 
@@ -16,7 +18,7 @@
 - Bajas lógicas con `deleted_at` donde aplica (por ejemplo `alert_threshold`); no hay hard delete
   de datos de producción.
 
-## Esquema `administration` (12 tablas)
+## Esquema `administration` (18 tablas)
 
 | Tabla | Para qué | Columnas clave |
 |---|---|---|
@@ -29,11 +31,19 @@
 | `system_setting` | Parámetros de sistema SYS-01..08 | `setting_key` (PK), `value` TEXT, `value_type` (`TEXT`/`JSON`), `version`, `updated_by` |
 | `outbox_message` | Transactional Outbox | `id`, `aggregate_type`, `aggregate_id`, `param_key` (partition key), `event_type`, `payload`, `status`, `created_at`, `published_at`, `next_attempt_at`, `attempts`, `request_id`, `traceparent` |
 | `idempotency_key` | Respuesta cacheada por `Idempotency-Key` | `id` (PK), `param_key`, `response_body`, `created_at` |
-| `git_integration` | Repositorio Git global (GitHub App) | `scope`, `provider`, `organization`, `api_base_url`, `installation_id`, `enabled`, `status`, `version` |
-| `git_installation_flow` | Flujo OAuth de instalación | `state_hash`, `requested_organization`, `expires_at`, `consumed_at`, `installation_id`, `verification_installation_id` (binding V54) |
-| `git_integration_idempotency` | Idempotencia del `PUT` de configuración | `id` (PK), `request_hash`, `created_at` |
+| `git_integration` | Repositorio Git por organización (GitHub App) | `organization_id` (UNIQUE), `installation_id` (UNIQUE), `provider`, `organization` (login GitHub), `api_base_url`, `enabled`, `status`, `version` |
+| `git_installation_flow` | Flujo OAuth de instalación activo | `organization_id` (NOT NULL), `state_hash`, `return_path`, `expires_at`, `consumed_at`, `installation_id` |
+| `git_integration_idempotency` | Idempotencia del `PUT` de configuración | `(organization_id, id)` (PK), `request_hash`, `created_at` |
+| `git_integration_legacy`, `git_installation_flow_legacy`, `git_integration_idempotency_legacy` | Archivo intacto previo a V157 | columnas originales, sin tenant inventado ni `consumed_at` fabricado |
+| `organization_parameter` | Override de un parámetro por organización (V151) | `id`, `organization_id`, `param_key` (FK a `global_parameter`), `value` JSONB, `version`; único `(organization_id, param_key)` |
+| `organization_parameter_history` | Historial inmutable de los overrides (V151) | `organization_id`, `param_key`, `value`, `version`, `reason`, `updated_by`; único `(organization_id, param_key, version)` |
+| `organization_system_setting` | Override de un SYS por organización (V151) | `organization_id`, `setting_key` (FK a `system_setting`), `value` TEXT, `version`; único `(organization_id, setting_key)` |
 
-## Esquema `reporting` (16 tablas)
+`global_parameter` y `system_setting` quedan como **catálogo y default de plataforma**: una
+organización cambia su valor en las tablas `organization_*` y nunca escribe sobre el catálogo
+compartido. `outbox_message` ganó `organization_id` (V150) para llevar el tenant al evento.
+
+## Esquema `reporting` (19 tablas)
 
 | Tabla | Para qué | Columnas clave |
 |---|---|---|
@@ -52,13 +62,27 @@
 | `alert` | Alerta disparada | `threshold_id`, `indicator`, `course_id`, `current_value`, `status`, `triggered_at`, `resolved_at`, `details`, `notified_at`, `notified_by`, `dispatched_notices_count`, `deleted_at` |
 | `manual_alert` | Alerta manual de un docente | `course_id`, `title`, `message`, `recipients`, `notices_count`, `created_by`, `idempotency_key`, `request_hash` |
 | `notice_dispatch` | Aviso individual enviado a un alumno | `id`, `idempotency_key`, `course_id`, `student_id`, `reason`, `requested_by`, `created_at` |
-| `export_job` | Exportación asíncrona | `id`, `requester_id`, `requester_role`, `course_id`, `export_type`, `format`, `status`, `filters` JSONB, `file_content` BYTEA, `file_name`, `download_url`, `expires_at`, `error_message` |
+| `export_job` | Exportación asíncrona | `id`, `requester_id`, `requester_role`, `course_id`, `export_type`, `format`, `status`, `filters` JSONB, `report_definition` JSONB, `file_content` BYTEA, `file_name`, `download_url`, `expires_at`, `error_message` |
+| `course_organization` | Qué organización es dueña de cada curso (V150) | `course_id` (PK), `organization_id`, `registered_at` |
+| `organization_status` | Estado de la organización según Identity (V150) | `organization_id` (PK), `status` (`ACTIVE`/`SUSPENDED`), `event_timestamp` |
+| `ingestion_failure` | Un registro por fallo de ingesta, sin payload (V155) | `source_team`, `topic`, `kafka_partition`, `kafka_offset`, `event_id`, `organization_id` (nullable), `stage` (`ENVELOPE`/`PAYLOAD`/`PROCESSING`), `reason_code`, `dead_lettered`, `attempts`, `status` (`FAILED`/`RECOVERED`), `failed_at`, `recovered_at` |
+
+V150 agrega `organization_id UUID NOT NULL`, sin default ni backfill, a `ingested_event`,
+`cohort_roster`, `student_activity_summary`, `student_challenge_outcome`, `survey_summary`,
+`alert_threshold`, `alert`, `report_template` y `export_job`; V154 hace lo mismo con `manual_alert`.
+`processed_event` lo admite nulo solo para `PARAMETER_CATALOG_DECLARED`, porque el catálogo es de
+plataforma. Las demás tablas de `reporting` no cambiaron en estas migraciones.
 
 ### RLS en `reporting`
 
-`V20`, `V30`, `V46` y `V51` habilitan `ENABLE` **y** `FORCE ROW LEVEL SECURITY` en las tablas de
-reportes. Cada transacción fija `app.current_course`; ADMIN usa `ALL`. Requiere que la aplicación
-se conecte con un rol sin `SUPERUSER` ni `BYPASSRLS` (por defecto `backoffice_rls`).
+`V20`, `V30`, `V46`, `V51`, `V150` y `V154` habilitan `ENABLE` **y** `FORCE ROW LEVEL SECURITY` en
+las tablas de reportes. Cada transacción fija `app.current_organization` (el UUID de la
+organización o `SYSTEM` para procesos de plataforma) y `app.current_course` (un curso o `ALL`). Las
+políticas por curso se reemplazaron por políticas por organización y curso; `report_template` y
+`export_job` filtran solo por organización. Requiere que la aplicación se conecte con un rol sin
+`SUPERUSER` ni `BYPASSRLS` (por defecto `backoffice_rls`). V153 le otorga a ese rol `SELECT` sobre
+`organization_parameter_history`; con un rol propio (`reporting.access.rls-role`) el grant se
+aplica a mano o falla el export `PARAMETERS_AUDIT`.
 
 ## Catálogo de parámetros (semilla)
 
@@ -123,18 +147,26 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | V24–V30 | Alineación con Skill Hub, export jobs, checkpoints, resultados por desafío y regla de tasas |
 | V31–V34 | `PAR-12` snake_case, curva de niveles, enteros, dominios institucionales |
 | V35–V38 | Definiciones dinámicas, SYS-01..05, alertas con duración y `notice_dispatch` |
-| V39–V42 | Integración Git global, flujo de instalación, SYS-06 |
+| V39–V42 | Integración Git, flujo de instalación, SYS-06 |
 | V43–V48 | PAR-27, SYS-07, formatos/tipos de exportación, alertas manuales, capacidades de catálogo y filtros de exportación |
 | V50 | Agrega T08 a consumidores de PAR-16 y PAR-17 |
 | V51 | `student_lives_balance`, restricciones y RLS para vidas actuales |
 | V52 | Autoriza también `market-service` como producer del catálogo de T09 |
 | V53 | Siembra SYS-08 (favicon institucional) |
-| V54 | Vincula y verifica la instalación Git global |
+| V54 | Vincula y verifica la instalación Git global (etapa previa a V157) |
 | V55 | Migra owner `T08_BANK` a `T08_ACCOUNTING` sin perder producers |
 | V56 | Baja lógica de alertas; unicidad activa solo sobre filas no eliminadas |
+| V150 | Alcance por organización en reporting: `organization_id`, `course_organization`, `organization_status`, RLS por organización y curso |
+| V151 | Overrides por organización: `organization_parameter`, su historial y `organization_system_setting` |
+| V153 | `SELECT` de `backoffice_rls` sobre `organization_parameter_history` (export `PARAMETERS_AUDIT`) |
+| V154 | `manual_alert.organization_id` y política por organización y curso |
+| V155 | `reporting.ingestion_failure` para el monitor de ingesta por período |
+| V156 | `export_job.report_definition`: definición (con el período resuelto) de un export `DYNAMIC_METRICS` |
+| V157 | Integración Git por organización; archivo legacy y clave compuesta de idempotencia |
 
-V49 no existe en el árbol actual; la migración de vidas se integró como V51. Esta lista describe
-archivos versionados: su aplicación efectiva se comprueba en el historial Flyway de cada entorno.
+`V49` y `V152` no existen en el árbol: la migración de vidas se integró como V51 y la `V152` que
+la PR #292 mencionaba como migración aditiva no figura en `develop`. Esta lista describe archivos versionados: su aplicación
+efectiva se comprueba en el historial Flyway de cada entorno.
 
 ## Reglas de datos que no se negocian
 
@@ -145,3 +177,10 @@ archivos versionados: su aplicación efectiva se comprueba en el historial Flywa
 4. El read model se puede reconstruir desde `ingested_event` + `projection_checkpoint`.
 5. Los datos de encuestas se guardan **agregados**: nunca se reconstruye autor ↔ respuesta.
 6. Los jobs de exportación vencidos se eliminan por scheduler; la descarga vencida responde `410`.
+
+## Prerrequisito de actualización desde V56 (PR305)
+
+V150 agrega `organization_id NOT NULL` sin backfill a nueve tablas de reporting: una base poblada
+no puede migrarse sin mapping externo autorizado y procedimiento de backfill aprobado. No modificar
+la migración histórica ni inventar organizaciones. El smoke de upgrade cubre solo reporting vacío;
+ver [alcance y verificación](../../Revision/port-release-2.1.0-to-develop.md).

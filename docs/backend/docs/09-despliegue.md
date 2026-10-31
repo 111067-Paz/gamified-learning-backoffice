@@ -1,6 +1,6 @@
 # 09 — Despliegue, empaquetado y entornos
 
-> Estado al 27/10/2026 (`develop`, `303c837a`). Un solo microservicio, un solo artefacto y tres formas de
+> Estado al 31/10/2026 (`develop`, `3a11c314`). Un solo microservicio, un solo artefacto y tres formas de
 > correrlo: IDE con perfil `dev`, `.compose` (infra local) y `.tpi/platform` (red de la
 > plataforma).
 
@@ -160,8 +160,12 @@ tienen default en el código.
 | `SERVICE_CLIENT_ID` / `APP_CLIENT_ID` | `backoffice-service` | Client credentials |
 | `SERVICE_CLIENT_SECRET` / `APP_CLIENT_SECRET` | vacío | Secreto de servicio (Vault) |
 | `T07_CLIENT_ENABLED` | `false` | Cliente real de T07 en vez de stubs |
-| `GIT_APP_SLUG`, `GIT_FRONTEND_RETURN_URL` | vacío | GitHub App de la integración global |
+| `GIT_APP_SLUG`, `GIT_FRONTEND_RETURN_URL` | vacío | GitHub App de la integración; `GIT_FRONTEND_RETURN_URL` es un origen desnudo (esquema, host y puerto opcional), nunca una ruta |
 | `GIT_COURSE_CALLBACK_URL` | vacío | Callback de Cursos al que se reenvía (`302`) un `state` que no es de Backoffice. Vacío conserva el comportamiento previo; sin scopes nuevos, es un redirect del navegador |
+| `AUTHZ_MODE` | `off` | Permisos de persona del `authz-starter`: `off` decide el rol legacy, `shadow` calcula permisos y loguea las diferencias (`authz.shadow.diff`), `on` decide por permisos. Se sube `off` → `shadow` → `on` |
+| `USERS_AUTHZ_BASE_URL` | vacío | Ruta del Gateway hacia Users para `users.authz.read`; la inyecta el compose y se deja vacía con el modo `off` |
+| `AUTHZ_CACHE_TTL` / `AUTHZ_CACHE_STALE_GRACE` | `PT60S` / `PT5M` | Vigencia y gracia de la caché de permisos |
+| `AUTHZ_KAFKA_ENABLED` | `false` | Invalidación de la caché por `users.events`; queda apagada hasta aprovisionar el group id único por réplica |
 
 > **Cuidado con las variables vacías.** Para Spring, una variable **presente pero vacía** no es
 > "ausente": tapa el fallback `${APP_CLIENT_SECRET:}`. Por eso `SERVICE_CLIENT_SECRET` se declara
@@ -170,8 +174,8 @@ tienen default en el código.
 ## Flyway
 
 - `spring.flyway.schemas=administration,reporting`, `default-schema=administration`.
-- `locations=classpath:db/migration`, 49 migraciones hasta `V56`, con huecos `V9..V13`, `V16` y `V49`
-  (la tabla de vidas se integró como V51; ver `04-modelo-datos.md`).
+- `locations=classpath:db/migration`, 56 migraciones hasta `V157` en `develop` (`3a11c314`): hay
+  huecos `V9..V13`, `V16`, `V49` y `V152`, y un salto de `V56` a `V150`. Ver `04-modelo-datos.md`.
 - La historia de migraciones debe ser **la misma en todos los entornos**. Por eso `prod` prohíbe
   `out-of-order`: una migración con versión menor a la última aplicada **falla el arranque** en
   vez de colarse.
@@ -317,5 +321,27 @@ Reglas de nombre de rama:
 - Para el callback compartido de la GitHub App, configurar `GIT_COURSE_CALLBACK_URL` con el
   callback público de Cursos. La instalación propia se verifica por Prácticos; confirmar el
   grant `practical-challenge.github.installation.verify` en plataforma.
-- `release/2.1.0` (#289) sigue abierta hacia `main`. Este relevamiento de `develop` no
+- `release/2.1.0` (#289) se integró en `main` el 29/10. Este relevamiento de `develop` no
   acredita publicación de imagen ni despliegue de la versión.
+
+## Despliegue de los cambios del 28–31/10 (organizaciones)
+
+- **Orden de migraciones.** `V150` agrega `organization_id NOT NULL` sin backfill a nueve tablas
+  de reporting: una base con datos de reporting no migra sin un mapping de organización aprobado y
+  un procedimiento de backfill. No se edita la migración histórica ni se inventan organizaciones.
+  `V154` hace lo mismo con `manual_alert`. El smoke de la #305 cubre solo reporting vacío; ver
+  [alcance y verificación](../../Revision/port-release-2.1.0-to-develop.md).
+- **`V157` archiva la integración Git previa** en tablas `*_legacy` sin atribuirle un tenant. Una
+  organización nace sin integración: un operador puede migrar una instalación aprobada
+  explícitamente con el runbook, porque Flyway nunca atribuye filas legacy a una organización. El
+  primer registro de un `installation_id` gana.
+- **Rol de base.** `V153` otorga a `backoffice_rls` `SELECT` sobre
+  `organization_parameter_history`. Con un rol propio (`reporting.access.rls-role`) hay que aplicar
+  el grant a mano o el export `PARAMETERS_AUDIT` queda `FAILED`.
+- **Permisos.** Subir `AUTHZ_MODE` de a un paso y revisar `authz.shadow.diff` antes de pasar a
+  `on`. El grant efectivo de los permisos `backoffice.*` en Identity se comprueba en el entorno; el
+  código no lo acredita.
+- **Pendientes de la cola de `develop` (PR abiertas al 31/10).** #301 (`notice_dispatch` por
+  organización), #302 (reintentos y DLT en los listeners) y #303 (duración sostenida de umbrales)
+  siguen abiertas y traen migraciones propias. Hasta integrarlas, la numeración de V158 en adelante
+  no está cerrada: recalcular versiones después de cada merge.

@@ -7,15 +7,20 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.UUID;
 
 /**
- * Administrative view of the global Git integration.
+ * Administrative view of the organization Git integration.
  */
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 public class GitIntegrationResponseDto {
+
+    /** AulaQuest organization UUID that owns the integration. */
+    @JsonProperty("organization_id")
+    private UUID organizationId;
 
     /** Git provider, e.g. GITHUB. */
     @JsonProperty("provider")

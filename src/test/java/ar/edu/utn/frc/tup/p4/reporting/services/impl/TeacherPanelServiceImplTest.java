@@ -73,8 +73,6 @@ class TeacherPanelServiceImplTest {
     @Test
     @DisplayName("getTeacherPanel calculates risk distribution and approval rate correctly")
     void getTeacherPanel_success() {
-        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
-        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
 
         StudentActivitySummaryDto student1 = StudentActivitySummaryDto.builder()
                 .studentId("std-1")
@@ -130,8 +128,6 @@ class TeacherPanelServiceImplTest {
     @Test
     @DisplayName("getTeacherPanel returns null approval rate when course has zero attempts")
     void getTeacherPanel_zeroAttempts_nullApprovalRate() {
-        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
-        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
 
         StudentActivitySummaryDto student1 = StudentActivitySummaryDto.builder()
                 .studentId("std-1")
@@ -157,8 +153,6 @@ class TeacherPanelServiceImplTest {
     @Test
     @DisplayName("getTeacherPanel handles empty cohort gracefully")
     void getTeacherPanel_emptyCohort() {
-        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
-        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of());
 
         TeacherPanelResponseDto response = teacherPanelService.getTeacherPanel(COURSE_ID);
@@ -172,12 +166,28 @@ class TeacherPanelServiceImplTest {
     }
 
     @Test
-    @DisplayName("getTeacherPanel throws 404 NOT_FOUND when cohort roster is empty")
-    void getTeacherPanel_courseNotFound_throwsNotFound() {
+    @DisplayName("getTeacherPanel returns an empty panel for a registered cohort without students")
+    void getTeacherPanel_registeredCohortWithoutStudents_returnsEmptyPanel() {
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of());
+
+        TeacherPanelResponseDto response = teacherPanelService.getTeacherPanel(COURSE_ID);
+
+        assertEquals(COURSE_ID, response.getCourseId());
+        assertEquals(0, response.getStudents().size());
+    }
+
+    @Test
+    @DisplayName("getTeacherPanel without resolver throws 404 NOT_FOUND when cohort roster is empty")
+    void getTeacherPanel_noResolver_emptyRoster_throwsNotFound() {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("admin-1", null,
+                        List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
         when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of());
+        TeacherPanelServiceImpl serviceWithoutResolver =
+                new TeacherPanelServiceImpl(cohortSummaryQuery, Optional.empty(), cohortLivesConfigPort);
 
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
-                () -> teacherPanelService.getTeacherPanel(COURSE_ID));
+                () -> serviceWithoutResolver.getTeacherPanel(COURSE_ID));
         assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
     }
 
@@ -217,8 +227,6 @@ class TeacherPanelServiceImplTest {
     @Test
     @DisplayName("getTeacherPanel handles null summary list defensively without NPE")
     void getTeacherPanel_nullCohortSummary_handlesDefensively() {
-        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
-        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(null);
 
         TeacherPanelResponseDto response = teacherPanelService.getTeacherPanel(COURSE_ID);
@@ -284,23 +292,23 @@ class TeacherPanelServiceImplTest {
     }
 
     @Test
-    @DisplayName("getTeacherPanel throws 404 when the cohort roster is null")
-    void getTeacherPanel_nullRoster_throwsNotFound() {
+    @DisplayName("getTeacherPanel does not read the roster when the resolver vouches for the cohort")
+    void getTeacherPanel_withResolver_doesNotRequireRoster() {
         // GIVEN
-        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(null);
+        when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(null);
 
-        // WHEN / THEN
-        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
-                () -> teacherPanelService.getTeacherPanel(COURSE_ID));
-        assertEquals(HttpStatus.NOT_FOUND, ex.getStatusCode());
+        // WHEN
+        TeacherPanelResponseDto response = teacherPanelService.getTeacherPanel(COURSE_ID);
+
+        // THEN
+        assertEquals(0, response.getStudents().size());
+        verify(cohortSummaryQuery, never()).getCohortRoster(COURSE_ID);
     }
 
     @Test
     @DisplayName("getTeacherPanel tolerates a student whose attempts, passed and risk level are null")
     void getTeacherPanel_studentWithNullFields_handledWithoutNpe() {
         // GIVEN
-        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
-        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID))
                 .thenReturn(List.of(new StudentActivitySummaryDto()));
 
@@ -319,8 +327,6 @@ class TeacherPanelServiceImplTest {
     @DisplayName("getTeacherPanel trims the course id before resolving and querying")
     void getTeacherPanel_courseIdWithWhitespace_isTrimmed() {
         // GIVEN
-        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
-        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of());
 
         // WHEN
@@ -329,15 +335,13 @@ class TeacherPanelServiceImplTest {
         // THEN
         assertEquals(COURSE_ID, response.getCourseId());
         verify(reportScopeResolver).resolve(COURSE_ID);
-        verify(cohortSummaryQuery).getCohortRoster(COURSE_ID);
+        verify(cohortSummaryQuery).getCohortSummary(COURSE_ID);
     }
 
     @Test
     @DisplayName("getTeacherPanel counts every student when they all share the same risk level")
     void getTeacherPanel_allStudentsSameRiskLevel_countsAll() {
         // GIVEN
-        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
-        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
         StudentActivitySummaryDto red1 = StudentActivitySummaryDto.builder()
                 .studentId("std-1").attempts(4).passed(1).riskLevel(RiskLevel.RED).build();
         StudentActivitySummaryDto red2 = StudentActivitySummaryDto.builder()
@@ -356,8 +360,6 @@ class TeacherPanelServiceImplTest {
     @DisplayName("getTeacherPanel adds the effective PAR-12 of the cohort once, for the whole cohort")
     void getTeacherPanel_livesConfigResolved_addsItAtCohortLevel() {
         // GIVEN
-        CohortRosterDto roster = CohortRosterDto.builder().courseId(COURSE_ID).studentId("std-1").build();
-        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of(roster));
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of());
         CohortLivesConfigDto lives = CohortLivesConfigDto.builder()
                 .initialLives(4).maxLives(5).source(LivesConfigSource.COHORT).build();
@@ -375,7 +377,8 @@ class TeacherPanelServiceImplTest {
     @DisplayName("getTeacherPanel never resolves the PAR-12 of a course that does not exist")
     void getTeacherPanel_courseNotFound_doesNotResolveLivesConfig() {
         // GIVEN
-        when(cohortSummaryQuery.getCohortRoster(COURSE_ID)).thenReturn(List.of());
+        when(reportScopeResolver.resolve(COURSE_ID))
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found"));
 
         // WHEN
         assertThrows(ResponseStatusException.class, () -> teacherPanelService.getTeacherPanel(COURSE_ID));

@@ -1,6 +1,9 @@
 # 14 — Avances y pendientes del Backend
 
-> **Corte:** 27/10/2026, `develop` en `303c837a`.
+> **Corte histórico:** 27/10/2026, `develop` en `303c837a`. Este capítulo conserva ese registro
+> y no es la guía vigente: las cifras y los pendientes de abajo describen el corte, no el
+> `develop` actual. El estado vigente (31/10/2026, `3a11c314`) está en los capítulos 01 a 12 y
+> la evolución posterior al corte, en [Evolución posterior al corte](#evolución-posterior-al-corte-2831-10).
 > **Actualización general anterior:** [PR #261](https://github.com/111067-Paz/gamified-learning-backoffice/pull/261),
 > integrada el 24/10; los capítulos describían el código del 23/10 (`b59b61eb`).
 > Este registro distingue código integrado, PR sin merge, contrato y verificación del entorno.
@@ -12,7 +15,7 @@ Entre el merge de #261 y el corte se integraron **22 PRs**, con **76 commits** y
 **189 archivos cambiados**. Incluyen funcionalidades, correcciones, tests y documentación;
 no son 22 funcionalidades nuevas ni un porcentaje de cumplimiento.
 
-El inventario actual tiene **49 migraciones hasta V56**, **28 tablas** (12 en
+El inventario de ese corte tenía **49 migraciones hasta V56**, **28 tablas** (12 en
 `administration`, 16 en `reporting`) y **28 controladores / 71 operaciones** contando
 `/ping` (27 / 70 sin ping). Los alias no se cuentan como operaciones separadas.
 V49 no existe: la migración de vidas quedó como V51.
@@ -43,7 +46,10 @@ registra el scoring de T07, y [#287](https://github.com/111067-Paz/gamified-lear
 registra E1 con Engine. Un contrato documentado no acredita que el productor esté implementado,
 que el flag esté activo ni que exista un E2E satisfactorio.
 
-## Implementaciones pendientes en este corte
+## Implementaciones pendientes en este corte (27/10, histórico)
+
+Las filas de #232, #288, #290 y #289 ya no son pendientes en `develop`; ver
+[Evolución posterior al corte](#evolución-posterior-al-corte-2831-10).
 
 | Pendiente | Estado y evidencia | Qué falta |
 |---|---|---|
@@ -59,10 +65,46 @@ que el flag esté activo ni que exista un E2E satisfactorio.
 Esta tabla reúne pendientes confirmados por el relevamiento; no reemplaza el backlog completo
 ni asigna tareas a otros integrantes.
 
+## Evolución posterior al corte (28–31/10)
+
+`develop` pasó de `303c837a` a `3a11c314`. Estado verificado el 31/10/2026 contra el árbol y la
+API de GitHub. Un merge acredita código integrado, no un despliegue.
+
+| Frente | Qué quedó en `develop` | PR | Migración |
+|---|---|---|---|
+| Parámetros | Edición integral y `DELETE` del override de la organización | [#288](https://github.com/111067-Paz/gamified-learning-backoffice/pull/288) (28/10) | — |
+| Organización y permisos | `X-Organization-Id`, `@RequirePermission` con 18 códigos `backoffice.*`, overrides por organización, RLS por organización y curso, auditoría por organización | [#292](https://github.com/111067-Paz/gamified-learning-backoffice/pull/292) (28/10) | V150, V151, V153, V154 |
+| Panel docente de plataforma | `GET /reports/platform/teacher` | [#290](https://github.com/111067-Paz/gamified-learning-backoffice/pull/290) (30/10) | — |
+| Monitor de ingesta | `/reports/ingestion/overview`, `/failures`, `/history`, `/history/{id}`; fallos por registro sin payload | [#294](https://github.com/111067-Paz/gamified-learning-backoffice/pull/294) (30/10) | V155 |
+| Umbrales | Tope del 100% en indicadores porcentuales | [#295](https://github.com/111067-Paz/gamified-learning-backoffice/pull/295) (30/10) | — |
+| Parámetros de curso | Filtro por estado en `course-defaults`; aserción de organización de un servicio en `validate` | [#296](https://github.com/111067-Paz/gamified-learning-backoffice/pull/296), [#298](https://github.com/111067-Paz/gamified-learning-backoffice/pull/298) (30/10) | — |
+| Reportes | Export de métricas dinámicas con los datos reales de la corrida | [#297](https://github.com/111067-Paz/gamified-learning-backoffice/pull/297) (30/10) | V156 |
+| Ingesta | Registra la causa del rechazo por organización y omite los eventos globales del catálogo | [#300](https://github.com/111067-Paz/gamified-learning-backoffice/pull/300) (30/10) | — |
+| Git | Integración por organización; callback con tenant del flujo persistido; tablas `*_legacy` | [#299](https://github.com/111067-Paz/gamified-learning-backoffice/pull/299) (30/10) | V157 |
+| Estabilización 2.1.0 | Port selectivo al `develop` organizacional; creación con `persist` (409 en la carrera), Notify comprueba la organización antes de la alerta | [#305](https://github.com/111067-Paz/gamified-learning-backoffice/pull/305) (31/10) | — |
+| Release | `release/2.1.0` integrada en `main` | [#289](https://github.com/111067-Paz/gamified-learning-backoffice/pull/289) (29/10) | — |
+
+**Cierres sin merge.** La #232 y la #243 están cerradas, no integradas. El alcance de la #232
+llegó por la #292; los estados nuevos de KPIs y la ingesta de cierre de la #243 **no** están en
+`develop` (`CsatKpiDto` conserva sus flags). La #232 no es evidencia de que falte el aislamiento.
+
+**Pendientes al 31/10.**
+
+| Pendiente | Estado |
+|---|---|
+| [#301](https://github.com/111067-Paz/gamified-learning-backoffice/pull/301), `notice_dispatch` por organización | PR abierta hacia `develop` |
+| [#302](https://github.com/111067-Paz/gamified-learning-backoffice/pull/302), reintentos y DLT en los listeners | PR abierta hacia `develop` |
+| [#303](https://github.com/111067-Paz/gamified-learning-backoffice/pull/303), duración sostenida de umbrales (H-10) | PR abierta; la issue [#282](https://github.com/111067-Paz/gamified-learning-backoffice/issues/282) sigue abierta |
+| [#254](https://github.com/111067-Paz/gamified-learning-backoffice/issues/254), nombres en exportaciones | Issue abierta; `NoOpExportNameResolver` sigue conectado |
+| Backfill de organización para una base con reporting poblado | Requiere un mapping aprobado; V150 y V154 no lo hacen |
+| `authz.mode` | `off` por defecto; el paso a `shadow` y `on` se decide por entorno |
+
+Las migraciones de #301, #302 y #303 no están cerradas: recalcular versiones después de cada merge.
+
 ## Issues abiertas que requieren reconciliar seguimiento y código
 
-- **#252 (SYS-05):** ya tiene solución integrada en #264. No se presenta como implementación
-  faltante por el solo hecho de que la issue siga abierta.
+- **#252 (SYS-05):** ya tiene solución integrada en #264 y la issue se cerró después del corte.
+  Al 27/10 seguía abierta y no se presentaba como implementación faltante.
 - **#253 (enteros):** `GlobalParameterServiceImpl.update` obtiene `value_type` de la definición y
   llama a `ParameterValueRules.normalize(key, valueType, value)`; el normalizador ya trata
   `INTEGER`. Sin embargo, `ParameterValidationIntegrationTest.update_wholeDecimalOnInteger_isStoredAsInteger`
@@ -105,9 +147,10 @@ Fuentes de código: [normalización](../../../src/main/java/ar/edu/utn/frc/tup/p
 
 ## Secuencia para mantener la documentación
 
-1. Revisar y mergear esta actualización del repo a `develop`.
-2. Cuando se integren las PR pendientes, actualizar los capítulos afectados y mover su fila de
-   pendiente a implementado, con evidencia del merge.
+1. Revisar y mergear esta actualización del repo a `develop`, la última de la cola documental.
+2. Cuando se integren las PR pendientes (#301, #302, #303), actualizar los capítulos afectados y
+   mover su fila de pendiente a implementado, con evidencia del merge y recalculando las
+   versiones de migración.
 3. Después de que esta PR documental esté en `develop`, actualizar Skill Hub por pedido del
    usuario, usando el SHA integrado como fuente. En esta etapa no se modifica ni se propone
    ninguna revisión en Skill Hub.

@@ -1,5 +1,9 @@
 package ar.edu.utn.frc.tup.p4.common.web;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -27,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Tag("integration")
 @SpringBootTest
 @DisplayName("Integration tests for RFC 9457 Common Error Contract")
-class ErrorContractIT {
+class ErrorContractIntegrationTest {
 
     @Autowired
     private WebApplicationContext context;
@@ -44,8 +48,10 @@ class ErrorContractIT {
     private MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder builder, String role) {
         return builder
                 .header("X-Principal-Type", "user")
-                .header("X-User-Id", "usr-" + role.toLowerCase())
-                .header("X-User-Roles", role);
+                .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + role.toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
+                .header("X-User-Roles", role)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     @Test

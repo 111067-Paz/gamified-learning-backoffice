@@ -1,6 +1,6 @@
 # 02 — Arquitectura del Backend
 
-> Describe la arquitectura **implementada** en `develop` (`303c837a`, 27/10/2026).
+> Describe la arquitectura **implementada** en `develop` (`3a11c314`, 31/10/2026).
 
 ## Estilo
 
@@ -40,7 +40,7 @@ backoffice-service (Spring Boot 4, Java 21)
         ├── T02 Courses (pertenencia docente, configuración de cohorte)
         ├── T07 LLM (fachada ADMIN de calibración y modelos)
         ├── T08 Accounting (siembra REST de vidas en segundo plano)
-        └── T05 Prácticos (verificación de la instalación Git global)
+        └── T05 Prácticos (verificación de la instalación Git de una organización)
 ```
 
 ## Capas y paquetes
@@ -80,7 +80,10 @@ common/
 └── integration/             → token de servicio, clientes HTTP, idempotencia
 
 configs/                     → Security, GatewayAuthenticationFilter, Kafka,
-                               OpenAPI, Clock, Eureka, Mappers
+                               OpenAPI, Clock, Eureka, Mappers,
+                               OrganizationContext (tenant del request),
+                               security/ (SecurityExpressions, BackofficePermissions,
+                               ParameterReadAuthorization)
 controllers/                 → PingController, GlobalExceptionHandler
 ```
 
@@ -94,7 +97,9 @@ acceden a repositorios ni contienen reglas de negocio.
 - Alias legacy que el servicio sigue exponiendo mientras el front migra:
   `/api/administration/parameters/**` y `/api/reports/**`.
 - El servicio **no valida JWT**: confía en los headers del Gateway y autoriza con
-  `@PreAuthorize` (ver [`07-seguridad.md`](07-seguridad.md)).
+  `@PreAuthorize` y `@RequirePermission` (ver [`07-seguridad.md`](07-seguridad.md)).
+- La organización activa llega en `X-Organization-Id`; los datos de reporting se aíslan por
+  organización y curso con RLS, y los overrides de parámetros viven en tablas `organization_*`.
 
 ## Sincronía vs. asincronía
 
@@ -114,7 +119,7 @@ poder operar sin T07 levantado (`app.integration.t07.enabled=false`).
 - `ddl-auto=validate`: Hibernate valida, no crea ni altera.
 - Dev: `baseline-on-migrate=true` y `out-of-order=true`.
 - Prod: ambos en `false`; una migración fuera de orden detiene el arranque.
-- 49 migraciones (`V1`..`V56`, sin `V9`..`V13` ni `V16` ni `V49`) y 28 tablas. Ver
+- 56 migraciones (`V1`..`V157`, con huecos) y 37 tablas. Ver
   [`04-modelo-datos.md`](04-modelo-datos.md).
 
 ## Consistencia e idempotencia

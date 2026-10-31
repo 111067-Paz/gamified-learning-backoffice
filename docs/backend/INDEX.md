@@ -5,9 +5,10 @@
 
 ## Corte de la documentación
 
-Estado contrastado con `develop` al **27/10/2026**, commit `303c837a`. El merge no acredita
-que una funcionalidad esté desplegada ni que sus flags estén activos. El registro de avances,
-brechas y PR pendientes está en [`docs/14-avances-y-pendientes.md`](docs/14-avances-y-pendientes.md).
+Los capítulos 01 a 12 están contrastados con `develop` al **31/10/2026**, commit `3a11c314`. El
+merge no acredita que una funcionalidad esté desplegada ni que sus flags estén activos. El
+registro de avances, brechas y PR pendientes, con el corte histórico del 27/10 (`303c837a`), está
+en [`docs/14-avances-y-pendientes.md`](docs/14-avances-y-pendientes.md).
 
 ## Contexto rápido
 
@@ -23,6 +24,9 @@ brechas y PR pendientes está en [`docs/14-avances-y-pendientes.md`](docs/14-ava
   eventos de T02/T03/T05/T07/T08/T10 · topics de **T11**.
 - **Prefijos:** `/api/backoffice` (canónico), `/api/backoffice/public` (anónimo), alias legacy
   `/api/administration/parameters/**` y `/api/reports/**`.
+- **Organizaciones:** la organización activa llega en `X-Organization-Id`; los datos se aíslan por
+  organización y curso, y los endpoints llevan `@RequirePermission` con `backoffice.*` (decide con
+  `authz.mode=on`; por defecto `off`).
 - **Regla clave:** el Gateway autentica; el Backoffice autoriza. No se llama a otros micros
   salteando el Gateway salvo las integraciones documentadas (T02/T07 vía cliente de servicio).
 

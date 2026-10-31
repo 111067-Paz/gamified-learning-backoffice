@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import java.nio.charset.StandardCharsets;
 import ar.edu.utn.frc.tup.p4.administration.controllers.ParameterController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.audit.AdministrativeAuditController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration.LlmActiveCalibrationController;
@@ -20,11 +21,13 @@ import ar.edu.utn.frc.tup.p4.reporting.controllers.dynamic.ReportTemplateControl
 import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.kpi.CsatKpiExportController;
 import ar.edu.utn.frc.tup.p4.reporting.controllers.overview.PlatformOverviewController;
+import ar.edu.utn.frc.tup.p4.reporting.controllers.panel.PlatformTeacherPanelController;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportDownloadDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiExportService;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsatKpiService;
 import ar.edu.utn.frc.tup.p4.reporting.services.PlatformOverviewService;
+import ar.edu.utn.frc.tup.p4.reporting.services.PlatformTeacherPanelService;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportMetricCatalogService;
@@ -88,7 +91,8 @@ class AuthorizationMatrixIntegrationTest {
             return switch (this) {
                 case ADMIN, GESTOR, PROFESSOR, STUDENT -> request
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-" + name().toLowerCase())
+                        .header("X-User-Id", UUID.nameUUIDFromBytes(("usr-" + name().toLowerCase())
+                        .getBytes(StandardCharsets.UTF_8)).toString())
                         .header("X-User-Roles", name());
                 case SERVICE_WITH_MS_AND_SCOPE -> service(request, "MS,READ_PARAMS");
                 case SERVICE_WITH_SCOPE_WITHOUT_MS -> service(request, "READ_PARAMS");
@@ -143,6 +147,10 @@ class AuthorizationMatrixIntegrationTest {
         // Platform overview (B3): the same door as the platform KPIs, ADMIN only.
         REPORTS_PLATFORM_OVERVIEW(HttpMethod.GET, PlatformOverviewController.class, "/platform/overview", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
+        // Teacher panel of every course (HU12): ADMIN only; a PROFESSOR keeps the
+        // panel of each course they teach, never the whole platform.
+        REPORTS_PLATFORM_TEACHER_PANEL(HttpMethod.GET, PlatformTeacherPanelController.class, "/platform/teacher",
+                null, 200, 403, 403, 403, 403, 403, 403, 401),
         // KPI downloads (HU22): the same doors as the JSON views above.
         REPORTS_COURSE_KPIS_EXPORT(HttpMethod.GET, CsatKpiExportController.class, "/courses/C-1/kpis/export",
                 null, 200, 403, 200, 403, 403, 403, 403, 401),
@@ -256,6 +264,9 @@ class AuthorizationMatrixIntegrationTest {
     private PlatformOverviewService platformOverviewService;
 
     @MockitoBean
+    private PlatformTeacherPanelService platformTeacherPanelService;
+
+    @MockitoBean
     private ReportMetricCatalogService reportMetricCatalogService;
 
     @MockitoBean
@@ -329,7 +340,7 @@ class AuthorizationMatrixIntegrationTest {
             result.andExpect(jsonPath("$.status").value(expected));
             verifyNoInteractions(parameterService, administrativeAuditQueryService, ingestionStatsQuery,
                     ingestedEventQuery, llmProviderService, llmCalibrationService, readContractService,
-                    csatKpiService, reportMetricCatalogService, reportTemplateService);
+                    csatKpiService, reportMetricCatalogService, reportTemplateService, platformTeacherPanelService);
         }
     }
 }

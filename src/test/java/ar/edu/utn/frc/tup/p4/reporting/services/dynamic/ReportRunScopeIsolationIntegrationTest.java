@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.dynamic;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.MetricAvailability;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportDimension;
@@ -31,6 +33,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.TestConstructor.AutowireMode;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -38,6 +41,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -80,8 +85,8 @@ class ReportRunScopeIsolationIntegrationTest {
     private static final String COURSE_A = "CURS-A";
     private static final String COURSE_B = "CURS-B";
     private static final String COURSE_C = "CURS-C";
-    private static final String PROFESSOR = "usr-professor-a";
-    private static final String ADMIN = "usr-admin-1";
+    private static final String PROFESSOR = "b64b8c0b-0ada-53ca-a8cf-066b388eb403";
+    private static final String ADMIN = "c0c5941e-b886-5f54-944d-cad965f6909f";
     private static final String DENIED = "Access denied: insufficient permissions";
     private static final String STUDENT_PREFIX = "student-secret-";
     private static final LocalDate FROM = LocalDate.of(2026, 9, 1);
@@ -151,6 +156,9 @@ class ReportRunScopeIsolationIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.report_template");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.survey_summary");
+        registerCourse(COURSE_A);
+        registerCourse(COURSE_B);
+        registerCourse(COURSE_C);
         insertStudent(COURSE_A, student("a1"), "GREEN");
         insertStudent(COURSE_A, student("a2"), "RED");
         insertStudent(COURSE_B, student("b1"), "GREEN");
@@ -165,7 +173,8 @@ class ReportRunScopeIsolationIntegrationTest {
             insertAttempt("iso-b-" + i, COURSE_B, student(i % 2 == 0 ? "b2" : "b1"), FIRST_WEEK);
         }
         insertAttempt("iso-c-1", COURSE_C, student("c1"), SECOND_WEEK);
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR,
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
         t02ContractStatus = jdbcTemplate.queryForObject(
                 "SELECT contract_status FROM reporting.source_contract WHERE source_team = 'T02'", String.class);
     }
@@ -173,12 +182,13 @@ class ReportRunScopeIsolationIntegrationTest {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        RequestContextHolder.resetRequestAttributes();
         jdbcTemplate.update("UPDATE reporting.source_contract SET contract_status = ? WHERE source_team = 'T02'",
                 t02ContractStatus);
     }
 
     @Test
-    @DisplayName("A professor asking for the platform (no course_id) gets 403 in ErrorApi, even being a member of A")
+    @DisplayName("A professor asking for the organization (no course_id) gets 403, even being a member of A")
     void run_professorWithoutCourse_returns403() throws Exception {
         // GIVEN
         MockHttpServletRequestBuilder request = runAs(PROFESSOR, "PROFESSOR", config(null, "COURSE"));
@@ -194,7 +204,7 @@ class ReportRunScopeIsolationIntegrationTest {
     }
 
     @Test
-    @DisplayName("ADMIN without course reads every course, ordered by course although B has the most activity")
+    @DisplayName("An organization ADMIN without course reads every owned course in course order")
     void run_adminWithoutCourse_returnsEveryCourseOrderedByCourseNeverByMetric() throws Exception {
         // GIVEN
         MockHttpServletRequestBuilder request = runAs(ADMIN, "ADMIN", config(null, "COURSE"));
@@ -241,7 +251,8 @@ class ReportRunScopeIsolationIntegrationTest {
     @DisplayName("The platform marker is never a course: course_id ALL in any case answers 403, also to ADMIN")
     void run_courseNamedLikeThePlatformMarker_returns403(String courseId, String role) throws Exception {
         // GIVEN
-        when(teacherMembershipPort.isMember(courseId, PROFESSOR)).thenReturn(true);
+        when(teacherMembershipPort.isMember(courseId, PROFESSOR,
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
         MockHttpServletRequestBuilder request = runAs("ADMIN".equals(role) ? ADMIN : PROFESSOR, role,
                 config(quoted(courseId), "COURSE"));
 
@@ -266,7 +277,8 @@ class ReportRunScopeIsolationIntegrationTest {
                         .groupBy(List.of(ReportDimension.COURSE)).from(FROM).to(TO).build())
                 .build()).getId();
         SecurityContextHolder.clearContext();
-        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR)).thenReturn(false);
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR,
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(false);
         MockHttpServletRequestBuilder request = runAs(PROFESSOR, "PROFESSOR", "{\"template_id\": " + templateId + "}");
 
         // WHEN
@@ -278,9 +290,9 @@ class ReportRunScopeIsolationIntegrationTest {
     }
 
     @Test
-    @DisplayName("A platform scope never outlives its run: the next RLS transaction on the same connection sees nothing")
-    void run_platformRunThenScopelessTransaction_seesNoRowsOnTheSameConnection() throws Exception {
-        // GIVEN: the ADMIN run applies the platform scope (ALL) to the only connection
+    @DisplayName("An organization scope never outlives its run: the next RLS transaction sees nothing")
+    void run_organizationRunThenScopelessTransaction_seesNoRowsOnTheSameConnection() throws Exception {
+        // GIVEN: the ADMIN run applies the organization scope to the only connection
         mockMvc.perform(runAs(ADMIN, "ADMIN", config(null, "COURSE"))).andExpect(status().isOk());
 
         // WHEN: a new transaction on that connection takes the RLS role and sets no course
@@ -294,9 +306,9 @@ class ReportRunScopeIsolationIntegrationTest {
                 String.class);
         String role = jdbcTemplate.queryForObject("SELECT current_user", String.class);
 
-        // THEN: a leaked ALL would let the five students through; without a course RLS is fail-closed
-        assertEquals(0, visibleRows, "The platform scope leaked to the next transaction");
-        assertTrue(course == null || course.isEmpty(), () -> "The platform scope leaked: " + course);
+        // THEN: a leaked organization scope would let the five students through; without it RLS is fail-closed
+        assertEquals(0, visibleRows, "The organization scope leaked to the next transaction");
+        assertTrue(course == null || course.isEmpty(), () -> "The organization scope leaked: " + course);
         assertEquals(POSTGRES.getUsername(), role);
     }
 
@@ -358,7 +370,7 @@ class ReportRunScopeIsolationIntegrationTest {
     }
 
     @Test
-    @DisplayName("No student id leaves the engine: the platform report by every dimension carries none")
+    @DisplayName("No student id leaves the engine: the organization report by every dimension carries none")
     void run_everyDimension_neverExposesStudentIds() throws Exception {
         // GIVEN
         MockHttpServletRequestBuilder request = runAs(ADMIN, "ADMIN",
@@ -379,8 +391,8 @@ class ReportRunScopeIsolationIntegrationTest {
     void run_surveyMetricWithAgreedContract_isUnavailableAndNeverComputed() throws Exception {
         // GIVEN: the catalog offers CSAT and a closed survey of A exists
         jdbcTemplate.update("UPDATE reporting.source_contract SET contract_status = 'AGREED' WHERE source_team = 'T02'");
-        jdbcTemplate.update("INSERT INTO reporting.survey_summary (course_id, dimension, five_stars, survey_closed) "
-                + "VALUES (?, 'COURSE', 1, true)", COURSE_A);
+        jdbcTemplate.update("INSERT INTO reporting.survey_summary (organization_id, course_id, dimension, five_stars, survey_closed) "
+                + "VALUES ('11111111-1111-4111-8111-111111111111', ?, 'COURSE', 1, true)", COURSE_A);
         assertEquals(MetricAvailability.AVAILABLE, availabilityOf(ReportMetric.CSAT_SATISFIED_PCT));
         MockHttpServletRequestBuilder request = runAs(ADMIN, "ADMIN",
                 "{\"config\": {\"course_id\": \"" + COURSE_A + "\", "
@@ -435,17 +447,32 @@ class ReportRunScopeIsolationIntegrationTest {
         return post(RUN_PATH).contentType(MediaType.APPLICATION_JSON).content(body)
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", userId)
-                .header("X-User-Roles", roles);
+                .header("X-User-Roles", roles)
+                .header(OrganizationContext.ORGANIZATION_HEADER,
+                        TestOrganizations.ORGANIZATION_ID.toString());
     }
 
     private static void authenticateAs(String userId, String role) {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
                 userId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", userId);
+        request.addHeader("X-User-Roles", role);
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER,
+                TestOrganizations.ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private void registerCourse(String courseId) {
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
+                        + "VALUES (?, ?) ON CONFLICT (course_id) DO NOTHING",
+                courseId, TestOrganizations.ORGANIZATION_ID);
     }
 
     private void insertStudent(String courseId, String studentId, String riskLevel) {
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
-                        + "(course_id, student_id, attempts, passed, failed, risk_level) VALUES (?, ?, 0, 0, 0, ?)",
+                        + "(organization_id, course_id, student_id, attempts, passed, failed, risk_level) VALUES ('11111111-1111-4111-8111-111111111111', ?, ?, 0, 0, 0, ?)",
                 courseId, studentId, riskLevel);
     }
 
@@ -455,9 +482,9 @@ class ReportRunScopeIsolationIntegrationTest {
         String payload = ("{\"id_course\": \"%s\", \"id_user\": \"%s\", \"challenge_id\": \"ch-1\", "
                 + "\"result\": {\"status\": \"APPROVED\"}}").formatted(courseId, studentId);
         jdbcTemplate.update("INSERT INTO reporting.ingested_event "
-                        + "(event_id, source_team, topic, event_type, producer, occurred_at, payload) "
-                        + "VALUES (?, 'T03', 'challenges.events', 'CHALLENGE_COMPLETED', 'challenges-service', "
-                        + "?::timestamptz, ?::jsonb) ON CONFLICT (topic, event_id) DO NOTHING",
-                eventId, occurredAt, payload);
+                        + "(organization_id, event_id, source_team, topic, event_type, producer, occurred_at, payload) "
+                        + "VALUES (?, ?, 'T03', 'challenges.events', 'CHALLENGE_COMPLETED', 'challenges-service', "
+                        + "?::timestamptz, ?::jsonb) ON CONFLICT (organization_id, topic, event_id) DO NOTHING",
+                TestOrganizations.ORGANIZATION_ID, eventId, occurredAt, payload);
     }
 }

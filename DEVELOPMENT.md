@@ -241,15 +241,15 @@ Todos los procesos programados comparten un pool de hilos: el publicador del out
 |---|---|---|---|
 | `spring.task.scheduling.pool.size` | `SCHEDULING_POOL_SIZE` | `5` | Hilos del scheduler: uno por proceso programado. Si se agrega un proceso, subir este valor **y** el pool de conexiones |
 | `spring.task.scheduling.shutdown.await-termination` / `-period` | — | `true` / `30s` | Al apagar, la corrida en curso (un lote del proyector, una publicación del outbox) termina en vez de cortarse |
-| `spring.datasource.hikari.maximum-pool-size` | `DB_POOL_MAX_SIZE` | `32` | Conexiones a PostgreSQL, también en el perfil `prod` |
+| `spring.datasource.hikari.maximum-pool-size` | `DB_POOL_MAX_SIZE` | `33` | Conexiones a PostgreSQL, también en el perfil `prod` |
 
 **Pool de conexiones.** Cada hilo en segundo plano puede tener una conexión tomada al mismo tiempo mientras corre su transacción:
 - uno por proceso programado (`@Scheduled`, hoy 5);
 - los workers de exportación de HU09 (`AsyncConfig`, hasta 8);
 - los 2 hilos de la siembra de vidas de T08 (`LivesSeedExecutorConfig`, `lives-seed-*`);
-- uno por consumidor de Kafka (`@KafkaListener`, cada uno con un solo hilo: hoy `ChallengeEventConsumer`, `CourseEventConsumer`, `ReferenceConfigConsumer`, `ParameterCatalogConsumer`, `EconomyTransactionConsumer`, `LlmEventConsumer` y `RoadmapEventConsumer`, 7 contando los que están detrás de un flag).
+- uno por consumidor de Kafka (`@KafkaListener`, cada uno con un solo hilo: hoy `ChallengeEventConsumer`, `CourseEventConsumer`, `ReferenceConfigConsumer`, `ParameterCatalogConsumer`, `EconomyTransactionConsumer`, `LlmEventConsumer`, `RoadmapEventConsumer` y `OrganizationLifecycleConsumer`, 8 contando los que están detrás de un flag).
 
-Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + hilos de la siembra de vidas + consumidores de Kafka + 10 para HTTP** (hoy 5 + 8 + 2 + 7 + 10 = 32). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
+Con el pool anterior de 10, una ráfaga de pedidos HTTP mientras corren los procesos podía quedarse sin conexión y fallar por `connection-timeout`. **Regla: `DB_POOL_MAX_SIZE` ≥ procesos programados + workers de exportación + hilos de la siembra de vidas + consumidores de Kafka + 10 para HTTP** (hoy 5 + 8 + 2 + 8 + 10 = 33). Al agregar un `@Scheduled` o un `@KafkaListener`, o al subir la `concurrency` de un consumidor, hay que revisar el pool. `SchedulingConfigTest` cuenta los procesos y los consumidores del código y falla si la regla no se cumple.
 
 **Apagado.** Docker espera 10 segundos por defecto antes de matar el contenedor. Los dos compose del repo le dan 40 (`stop_grace_period: 40s`) para que entren los 30 de espera del scheduler: el local (`.compose/docker-compose.yml`) y el del despliegue en la plataforma (`.tpi/platform/docker-compose.yml`, servicio `app`). Este último sale de la plantilla de la plataforma: **al sincronizarla con una versión nueva hay que conservar esa línea.** Si se despliega con otra herramienta, darle al menos esos 40 segundos.
 
@@ -315,14 +315,14 @@ El panel docente (`GET .../reports/courses/{courseId}/teacher`) devuelve `lives_
 - **Validación:** el valor de T02 y el global se leen con un parser propio de `reporting` (`LivesConfigValues`) que copia la regla de `LivesRules` sin importarla: `initial_lives` y `max_lives` enteros (un `3.0` cuenta como `3`), entre `0` y el máximo de un `int`, con `initial_lives <= max_lives`. Cualquier otro campo dentro de `value` se ignora.
 - **Sin global usable** (falta, es inválido, la base falla o no se puede abrir la transacción, por ejemplo sin conexión libre en el pool): valor de fábrica `3 / 3` (referencia de Skill Hub) con `source = FACTORY_DEFAULT`.
 - **Fuera de la transacción del reporte:** los adaptadores corren con `Propagation.NOT_SUPPORTED`. El rol `backoffice_rls` solo puede leer de `administration` la tabla `global_parameter_history` (V45) y, además, un `PAR-12` faltante dentro de esa transacción la marcaría como rollback-only (500). Mientras dura la consulta a T02 la conexión del reporte queda tomada, acotada por los timeouts.
-- **Ruta y scope asumidos** hasta que T02 los publique (`tpi-course#159`): `GET /api/course/course-cohorts/{courseCohortId}/configuration` y `course.cohort-configuration.read`. Se cambian por variable.
-- **Hoy no se puede encender desde los composes.** `REPORTING_T02_COURSE_CONFIG_ENABLED` no está en el bloque `environment` de `.compose/docker-compose.yml` ni de `.tpi/platform/docker-compose.yml` (archivos compartidos), así que no llega al contenedor; se suma cuando T02 confirme el endpoint. El scope `course.cohort-configuration.read` tampoco está en los `needs` de `tpi-integration.yml`: queda pendiente hasta la respuesta de T02 en `tpi-course#159`, y sin él Identidad no emite el token. Además hace falta el secreto del cliente de servicio: con el flag en `true` y sin secreto, el arranque falla.
+- **Ruta y scope:** `GET /api/course/course-cohorts/{courseCohortId}/configuration` con `course.parameters.read`, el scope que exige Cursos (`CourseCohortParameterConfigurationController`). Se cambian por variable.
+- **Hoy no se puede encender desde los composes.** `REPORTING_T02_COURSE_CONFIG_ENABLED` no está en el bloque `environment` de `.compose/docker-compose.yml` ni de `.tpi/platform/docker-compose.yml` (archivos compartidos), así que no llega al contenedor; se suma cuando T02 confirme el endpoint. El scope `course.parameters.read` está en los `needs` de `tpi-integration.yml`; sin él Identidad no emite el token. Además hace falta el secreto del cliente de servicio: con el flag en `true` y sin secreto, el arranque falla.
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | Enciende la lectura del `PAR-12` de la cohorte en T02 |
 | `T02_COURSE_CONFIG_PATH` | `/course-cohorts/{courseCohortId}/configuration` | Ruta relativa a `T02_BASE_PATH` (asumida) |
-| `T02_COURSE_CONFIG_SCOPE` | `course.cohort-configuration.read` | Scope del token (asumido) |
+| `T02_COURSE_CONFIG_SCOPE` | `course.parameters.read` | Scope del token |
 
 Usa además `T02_BASE_PATH`, `T02_AUDIENCE`, los timeouts y los reintentos de la tabla anterior.
 

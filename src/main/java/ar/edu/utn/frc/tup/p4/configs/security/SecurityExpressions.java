@@ -10,6 +10,12 @@ public final class SecurityExpressions {
     /** Only platform administrators. */
     public static final String ADMIN = "hasRole('ADMIN')";
 
+    /**
+     * Any person (the Gateway gives people one of these roles): service
+     * credentials are left out.
+     */
+    public static final String PERSONS_ONLY = "hasAnyRole('ADMIN','GESTOR','PROFESSOR','STUDENT')";
+
     /** Administrators and teachers (read-only use cases). */
     public static final String ADMIN_OR_PROFESSOR = "hasAnyRole('ADMIN','PROFESSOR')";
 
@@ -22,11 +28,12 @@ public final class SecurityExpressions {
             + " or (hasRole('MS') and hasAnyAuthority('backoffice.parameters.read','SCOPE_READ_PARAMS'))";
 
     /**
-     * Practicos resolving the global Git integration: a service (role MS) holding
-     * the platform bare scope. The audience is validated by the Gateway.
+     * Practicos resolving an organization Git integration: a service (role MS)
+     * holding the bare organization scope. The audience is validated by the
+     * Gateway; the tenant is the mandatory organization_id query parameter.
      */
-    public static final String GIT_GLOBAL_REPOSITORY_READER =
-            "hasRole('MS') and hasAuthority('backoffice.git.global-repository.read')";
+    public static final String GIT_ORGANIZATION_REPOSITORY_READER =
+            "hasRole('MS') and hasAuthority('backoffice.git.organization-repository.read')";
 
     /** Constants holder: it must not be instantiated. */
     private SecurityExpressions() {

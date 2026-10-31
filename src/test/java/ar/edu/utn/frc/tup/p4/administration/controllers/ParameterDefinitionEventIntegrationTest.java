@@ -1,6 +1,10 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.services.OutboxPublisherService;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -10,7 +14,6 @@ import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -26,6 +29,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.TestConstructor.AutowireMode;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -56,8 +60,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -110,7 +117,7 @@ class ParameterDefinitionEventIntegrationTest {
     private static final String CONFIGURATION_CHANGED = "GLOBAL_CONFIGURATION_CHANGED";
     private static final String PRODUCER = "tema-12-backoffice-service";
     private static final String FIXTURE = "fixtures/parameter-definition-created-domain-event.json";
-    private static final String ADMIN_ID = "usr-admin-s304";
+    private static final String ADMIN_ID = "6f1d2a9e-3b4c-5d6e-8f70-a1b2c3d4e5f6";
     private static final String REQUEST_ID = "req-s304-it";
     private static final String TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
     private static final String ISO_UTC_SECONDS = "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z";
@@ -338,7 +345,8 @@ class ParameterDefinitionEventIntegrationTest {
         String key = uniqueKey("it.forbidden.");
         MockHttpServletRequestBuilder request = "service".equals(principalType)
                 ? asService(post(BASE_URL), grants)
-                : asUser(post(BASE_URL), grants, "usr-" + grants.toLowerCase());
+                : asUser(post(BASE_URL), grants,
+                        UUID.nameUUIDFromBytes(("usr-" + grants.toLowerCase()).getBytes(StandardCharsets.UTF_8)).toString());
 
         // WHEN
         ResultActions result = mockMvc.perform(request.content(definitionRequest(key).toString()));
@@ -399,11 +407,6 @@ class ParameterDefinitionEventIntegrationTest {
     }
 
     @Test
-    @Disabled("bug: the loser of a concurrent creation of the same key answers 500 instead of the documented 409."
-            + " Both requests pass the existsById check before either commits; the second one fails on"
-            + " parameter_definition_pkey at commit with DataIntegrityViolationException, which only the"
-            + " catch-all handler maps (500 'An internal server error occurred'). Observed: [201, 500]."
-            + " The data stays consistent (see createDefinition_concurrentSameKey_keepsOneDefinitionAndOneEvent).")
     @DisplayName("The loser of a concurrent creation of the same key answers 409, as documented")
     void createDefinition_concurrentSameKey_loserReturns409() throws Exception {
         // GIVEN two ADMIN requests racing for the same new key
@@ -425,7 +428,7 @@ class ParameterDefinitionEventIntegrationTest {
                 .andExpect(status().isCreated());
 
         // WHEN an ADMIN changes its global value
-        ResultActions result = mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+        ResultActions result = mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
                 .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                 .content("{\"value\": 300, \"reason\": \"Cross-testing S3-04\"}"));
 
@@ -465,7 +468,7 @@ class ParameterDefinitionEventIntegrationTest {
         int previousEvents = outboxRows(key, CONFIGURATION_CHANGED).size();
 
         // WHEN an ADMIN changes its value
-        mockMvc.perform(asAdmin(put(BASE_URL + "/" + key))
+        mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
                         .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                         .content("{\"value\": " + (previousEvents + 7) + ", \"reason\": \"Cross-testing S3-04\"}"))
                 .andExpect(status().isOk());
@@ -488,7 +491,7 @@ class ParameterDefinitionEventIntegrationTest {
         // WHEN Courses reads the default and validates an override
         ResultActions defaults = mockMvc.perform(asService(get(BASE_URL + "/course-defaults/" + key),
                 "MS,backoffice.parameters.read"));
-        ResultActions validation = mockMvc.perform(asService(post(BASE_URL + "/" + key + "/validate"),
+        ResultActions validation = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/" + key + "/validate"),
                 "MS,backoffice.parameters.read").content("{\"value\": 600}"));
 
         // THEN both see the new definition with its rules and version 1
@@ -517,7 +520,7 @@ class ParameterDefinitionEventIntegrationTest {
         // WHEN Courses asks for it
         ResultActions single = mockMvc.perform(asService(get(BASE_URL + "/course-defaults/" + key),
                 "MS,backoffice.parameters.read"));
-        ResultActions validation = mockMvc.perform(asService(post(BASE_URL + "/" + key + "/validate"),
+        ResultActions validation = mockMvc.perform(asServiceOfOrganization(post(BASE_URL + "/" + key + "/validate"),
                 "MS,backoffice.parameters.read").content("{\"value\": 10}"));
         MvcResult all = mockMvc.perform(asService(get(BASE_URL + "/course-defaults"),
                 "MS,backoffice.parameters.read")).andExpect(status().isOk()).andReturn();
@@ -664,4 +667,48 @@ class ParameterDefinitionEventIntegrationTest {
                 .header("X-Service-Id", "courses-service")
                 .header("X-Service-Scopes", scopes);
     }
+
+    /** Validation of an override is an organization operation: the Gateway forwards the organization of the caller. */
+    private static MockHttpServletRequestBuilder asServiceOfOrganization(MockHttpServletRequestBuilder builder,
+                                                                         String scopes) {
+        return asService(builder, scopes)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
+    }
+
+    /** Changing a value is an organization operation: the Gateway forwards the organization of the caller. */
+    private static MockHttpServletRequestBuilder asAdminOfOrganization(MockHttpServletRequestBuilder builder) {
+        return asAdmin(builder)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
+    }
+    @MockitoSpyBean
+    private ParameterValidationService raceValidation;
+
+    @Test
+    @DisplayName("A committed winner between precheck and merge must leave the loser as a conflict")
+    void createDefinition_winnerCommitsBeforeMerge_returns409() throws Exception {
+        // GIVEN
+        String key = uniqueKey("it.merge.");
+        AtomicBoolean first = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            if (key.equals(((ParameterDefinition)
+                    invocation.getArgument(0)).getParamKey()) && first.compareAndSet(true, false)) {
+                try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+                    Future<Integer> winner = executor.submit(() -> mockMvc.perform(asAdmin(post(BASE_URL))
+                            .content(definitionRequest(key).put("name", "Winner").toString())).andReturn().getResponse().getStatus());
+                    assertThat(winner.get(30, TimeUnit.SECONDS)).isEqualTo(201);
+                }
+            }
+            return invocation.callRealMethod();
+        }).when(raceValidation).validateOrThrow(any(ParameterDefinition.class), any());
+        // WHEN
+        int loser = mockMvc.perform(asAdmin(post(BASE_URL)).content(definitionRequest(key).put("name", "Loser").toString()))
+                .andReturn().getResponse().getStatus();
+        // THEN
+        assertThat(loser).isEqualTo(409);
+        assertThat(jdbcTemplate.queryForObject("SELECT name FROM administration.parameter_definition WHERE param_key = ?",
+                String.class, key)).isEqualTo("Winner");
+        assertThat(count(COUNT_HISTORY_SQL, key)).isEqualTo(1);
+        assertThat(outboxRows(key, DEFINITION_CREATED)).hasSize(1);
+    }
+
 }

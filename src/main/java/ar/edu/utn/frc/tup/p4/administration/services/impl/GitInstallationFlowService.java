@@ -1,25 +1,29 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.GitInstallationFlow;
-import ar.edu.utn.frc.tup.p4.administration.entities.GitIntegrationScope;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GitInstallationFlowRepository;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.configs.GitIntegrationProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
- * Transactional lifecycle of the single-use installation state. It keeps the
- * state hash, the pending check, the installation id binding and the atomic
- * consume in one place, so the orchestration service never needs to trust a
- * browser supplied id or a manually requested organization.
+ * Transactional lifecycle of the single-use installation state, scoped by
+ * organization. It keeps the state hash, the pending check, the installation id
+ * binding, the validated return path and the atomic consume in one place, so the
+ * orchestration service never needs to trust a browser supplied id or tenant.
  */
 @Service
 @RequiredArgsConstructor
@@ -29,12 +33,20 @@ public class GitInstallationFlowService {
     public static final String INVALID_STATE_MESSAGE =
             "The installation state is invalid, expired or already used";
 
-    /** Message for a second simultaneous flow of the global scope. */
+    /** Message for a second simultaneous flow of the same organization. */
     public static final String PENDING_FLOW_MESSAGE =
-            "There is already a pending installation for the global repository";
+            "There is already a pending installation for this organization";
 
-    /** The only scope of this integration. */
-    private static final GitIntegrationScope GLOBAL_SCOPE = GitIntegrationScope.GLOBAL_REPOSITORY;
+    /** Message for a return path outside the settings frontend route. */
+    public static final String INVALID_RETURN_PATH_MESSAGE =
+            "return_path must be a relative /o/<slug>/admin/settings path";
+
+    /**
+     * Strict allowlist of the frontend return path: a relative organization
+     * route, without a host, query, fragment, traversal or encoded segment.
+     */
+    private static final Pattern RETURN_PATH_PATTERN =
+            Pattern.compile("^/o/[a-z0-9][a-z0-9-]{0,62}/admin/settings$");
 
     /** Installation flows. */
     private final GitInstallationFlowRepository flowRepository;
@@ -49,30 +61,68 @@ public class GitInstallationFlowService {
     private final Clock clock;
 
     /**
-     * Creates a pending flow with a fresh single-use state.
+     * Creates a pending flow of one organization with a fresh single-use state.
+     * @param organizationId organization that owns the flow
      * @param requestedBy administrator that started the flow
+     * @param returnPath validated relative frontend path, or null
      * @return the plain state and its expiration
      */
     @Transactional
-    public StartResult start(String requestedBy) {
+    public StartResult start(UUID organizationId, String requestedBy, String returnPath) {
+        validateReturnPath(returnPath);
         Instant now = now();
-        flowRepository.expirePendingFlows(GLOBAL_SCOPE, now);
-        if (flowRepository.existsByIntegrationScopeAndConsumedAtIsNullAndExpiresAtAfter(GLOBAL_SCOPE, now)) {
+        flowRepository.expirePendingFlows(organizationId, now);
+        if (flowRepository.existsByOrganizationIdAndConsumedAtIsNullAndExpiresAtAfter(organizationId, now)) {
             throw new BusinessConflictException(PENDING_FLOW_MESSAGE);
         }
         String state = stateCodec.generate();
         Instant expiresAt = now.plus(properties.getStateTtl());
         try {
             flowRepository.saveAndFlush(GitInstallationFlow.builder()
-                    .integrationScope(GLOBAL_SCOPE)
+                    .organizationId(organizationId)
                     .stateHash(stateCodec.hash(state))
                     .requestedBy(requestedBy)
+                    .returnPath(normalize(returnPath))
                     .expiresAt(expiresAt)
                     .build());
         } catch (DataIntegrityViolationException concurrentFlow) {
             throw new BusinessConflictException(PENDING_FLOW_MESSAGE, concurrentFlow);
         }
         return new StartResult(state, expiresAt);
+    }
+
+    /**
+     * Validates the optional return path against the strict frontend allowlist.
+     * @param returnPath relative path sent by the browser, may be absent
+     */
+    public void validateReturnPath(String returnPath) {
+        if (StringUtils.hasText(returnPath) && !isValidReturnPath(returnPath)) {
+            throw new BackofficeException(HttpStatus.BAD_REQUEST, INVALID_RETURN_PATH_MESSAGE);
+        }
+    }
+
+    /**
+     * Tells whether a persisted value is a valid return path.
+     * @param returnPath value to validate
+     * @return true when it is a strict relative organization route
+     */
+    public boolean isValidReturnPath(String returnPath) {
+        return StringUtils.hasText(returnPath) && RETURN_PATH_PATTERN.matcher(returnPath).matches();
+    }
+
+    /**
+     * Reads the return path persisted with a known state, without consuming it.
+     * @param state plain state from the callback
+     * @return the persisted path, or null for a malformed or unknown state
+     */
+    @Transactional(readOnly = true)
+    public String returnPathFor(String state) {
+        if (state == null || !stateCodec.isWellFormed(state)) {
+            return null;
+        }
+        return flowRepository.findByStateHash(stateCodec.hash(state))
+                .map(GitInstallationFlow::getReturnPath)
+                .orElse(null);
     }
 
     /**
@@ -90,14 +140,16 @@ public class GitInstallationFlowService {
      * it neither consumes nor validates expiry, so a foreign state can be
      * dispatched elsewhere without being rejected as invalid.
      * @param state plain state from the callback
-     * @return true when a flow of this service stores the state hash
+     * @return true when an active flow of this service stores the state hash
      */
     @Transactional(readOnly = true)
     public boolean belongsToThisService(String state) {
         if (state == null || !stateCodec.isWellFormed(state)) {
             return false;
         }
-        return flowRepository.findByStateHash(stateCodec.hash(state)).isPresent();
+        String stateHash = stateCodec.hash(state);
+        return flowRepository.findByStateHash(stateHash).isPresent()
+                || flowRepository.existsLegacyStateHash(stateHash);
     }
 
     /**
@@ -117,10 +169,11 @@ public class GitInstallationFlowService {
     }
 
     /**
-     * Consumes the state atomically and returns the administrator that started it.
+     * Consumes the state atomically and returns the organization and administrator
+     * that started it. The tenant of the callback is always this persisted one.
      * @param state plain state from the callback
      * @param installationId verified installation id
-     * @return the actor recorded in the flow
+     * @return the tenant and actor recorded in the flow
      */
     @Transactional
     public Completion complete(String state, long installationId) {
@@ -133,7 +186,7 @@ public class GitInstallationFlowService {
         if (flowRepository.consume(stateHash, installationId, now) == 0) {
             throw invalidState();
         }
-        return new Completion(flow.getRequestedBy());
+        return new Completion(flow.getOrganizationId(), flow.getRequestedBy());
     }
 
     /**
@@ -146,6 +199,10 @@ public class GitInstallationFlowService {
         if (flowRepository.cancel(stateHash, now()) == 0) {
             throw invalidState();
         }
+    }
+
+    private String normalize(String returnPath) {
+        return StringUtils.hasText(returnPath) ? returnPath : null;
     }
 
     private String stateHash(String state) {
@@ -195,9 +252,10 @@ public class GitInstallationFlowService {
     }
 
     /**
-     * Administrator recorded in the consumed flow.
+     * Organization and administrator recorded in the consumed flow.
+     * @param organizationId organization that owns the flow
      * @param requestedBy administrator that started the flow
      */
-    public record Completion(String requestedBy) {
+    public record Completion(UUID organizationId, String requestedBy) {
     }
 }

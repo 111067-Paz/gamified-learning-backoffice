@@ -1,6 +1,7 @@
 # 08 — Eventos con Kafka
 
-> Topics, grupos y eventos **reales** al 27/10/2026 (`303c837a`). Kafka (y su catálogo de topics) lo provee
+> Topics, grupos y eventos **reales** al 27/10/2026 (`303c837a`); la sección de organización se
+> contrastó con `develop` al 31/10/2026 (`3a11c314`). Kafka (y su catálogo de topics) lo provee
 > **T11**; el Backoffice no crea topics.
 
 ## Sobre canónico
@@ -25,6 +26,27 @@ acordado con T11:
 - `traceparent` y `X-Request-Id` viajan como **headers** del registro, no en el cuerpo.
 - Los payloads de auditoría llevan `action`, `target`, `target_key`, `old_value`, `new_value`,
   `actor_id` y `actor_role`.
+
+## Organización en los eventos (tras V150)
+
+Al 31/10/2026 (`3a11c314`) el sobre admite un campo `organization_id` y el registro puede llevar el
+header `organization_id`. Los consumers de reporting lo exigen:
+
+- `KafkaOrganizationResolver` toma la organización del sobre o del header. Si ambos existen y no
+  coinciden, si falta, o si la organización es desconocida o está suspendida, el registro se
+  rechaza (`ORGANIZATION_MISMATCH` y afines en `reporting.ingestion_failure`, V155). Los eventos
+  del catálogo de parámetros son de plataforma y no llevan organización (`processed_event` admite
+  `organization_id` nulo solo para `PARAMETER_CATALOG_DECLARED`).
+- `OrganizationLifecycleConsumer` escucha `users.events` (grupo
+  `backoffice-organization-status-v1`, `auto.offset.reset=earliest`) y guarda en
+  `reporting.organization_status` el estado `ACTIVE` o `SUSPENDED` de
+  `ORGANIZATION_CREATED`, `ORGANIZATION_SUSPENDED` y `ORGANIZATION_REACTIVATED`. Ignora el evento
+  si el productor no es `tema-01-users-service`, si la versión no es `1`, o si la organización del
+  sobre, del payload, de la key y del header no coinciden.
+- `CourseOrganizationGuard` aprende de los eventos de Cursos qué organización es dueña de cada
+  curso (`reporting.course_organization`) y rechaza un evento cuyo curso pertenece a otra
+  organización.
+- `administration.outbox_message` tiene la columna nullable `organization_id` (V150).
 
 ## Topics que publica el Backoffice
 

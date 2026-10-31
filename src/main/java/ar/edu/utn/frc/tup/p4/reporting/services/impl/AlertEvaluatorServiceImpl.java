@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertNotificationRequestDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertPageDto;
@@ -12,7 +13,9 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertSystemEvaluator;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,8 +39,8 @@ import java.util.stream.Collectors;
 
 /**
  * Service evaluating metric values against configurable alert thresholds
- * (HU14, Task #327).
- * Maintains internal alert lifecycle without publishing Kafka events (D-08).
+ * (HU14, Task #327) and maintaining the internal alert lifecycle.
+ * Student notices are delegated to the notification dispatcher.
  */
 @Service
 @RequiredArgsConstructor
@@ -52,6 +55,9 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
 
     /** Scope resolver applying RLS policies to authenticated transactions. */
     private final ReportScopeResolver reportScopeResolver;
+
+    /** Applies a trusted organization scope before alert records are loaded. */
+    private final TenantContext tenantContext;
 
     /** ModelMapper for entity-DTO transformations. */
     private final ModelMapper modelMapper;
@@ -182,6 +188,12 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
         return alertSystemEvaluator.evaluateAll();
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public List<AlertResponseDto> evaluateOrganization() {
+        return alertSystemEvaluator.evaluateOrganization(OrganizationContext.requireOrganizationId());
+    }
+
     /**
      * Periodic scheduled evaluation of active alert thresholds against read models.
      */
@@ -226,11 +238,14 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     @Override
     @Transactional
     public AlertResponseDto notifyAlert(final UUID alertId, final AlertNotificationRequestDto request) {
+        final UUID organizationId = OrganizationContext.requireOrganizationId();
+        tenantContext.apply(ReportScope.forOrganization(organizationId));
         if (alertId == null) {
             throw new IllegalArgumentException("Alert ID must not be null");
         }
 
         final Alert alert = alertRepository.findById(alertId)
+                .filter(candidate -> organizationId.equals(candidate.getOrganizationId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));
 
         applyScope(alert.getCourseId());

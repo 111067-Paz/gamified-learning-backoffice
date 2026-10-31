@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
@@ -23,6 +25,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -61,9 +66,57 @@ class IngestionReportServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        RequestContextHolder.resetRequestAttributes();
         service = new IngestionReportServiceImpl(
                 ingestionCounterRepository, ingestedEventRepository, globalParameterService, new ModelMapper(),
                 new EventCourseResolver(new ObjectMapper()));
+    }
+
+    @Test
+    @DisplayName("Organization users read the shared source team counters")
+    void findAllSourceStats_organizationContext_returnsTheSharedCounters() {
+        // GIVEN
+        setOrganizationContext();
+        when(globalParameterService.findByKey(IngestionReportServiceImpl.FRESHNESS_PARAMETER_KEY))
+                .thenThrow(new ParameterNotFoundException(IngestionReportServiceImpl.FRESHNESS_PARAMETER_KEY));
+        when(ingestionCounterRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(counter("T03", OffsetDateTime.now(ZoneOffset.UTC))));
+        when(ingestedEventRepository.countBySourceTeamReceivedSince(any())).thenReturn(List.of());
+
+        // WHEN
+        List<SourceIngestionStatsDto> stats = service.findAllSourceStats();
+
+        // THEN
+        assertEquals(List.of("T03"), stats.stream().map(SourceIngestionStatsDto::getSourceTeam).toList());
+    }
+
+    @Test
+    @DisplayName("Organization users only read the events of their organization")
+    void findLatestEvents_organizationContext_readsOnlyItsOrganization() {
+        // GIVEN
+        setOrganizationContext();
+        when(ingestedEventRepository.findByOrganizationIdOrderByReceivedAtDesc(
+                TestOrganizations.ORGANIZATION_ID, PageRequest.of(0, 50))).thenReturn(List.of());
+        when(ingestedEventRepository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+                TestOrganizations.ORGANIZATION_ID, "T03", PageRequest.of(0, 50))).thenReturn(List.of());
+
+        // WHEN
+        service.findLatestEvents(null, 50);
+        service.findLatestEvents(" T03 ", 50);
+
+        // THEN
+        verify(ingestedEventRepository).findByOrganizationIdOrderByReceivedAtDesc(
+                TestOrganizations.ORGANIZATION_ID, PageRequest.of(0, 50));
+        verify(ingestedEventRepository).findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+                TestOrganizations.ORGANIZATION_ID, "T03", PageRequest.of(0, 50));
+        verify(ingestedEventRepository, never()).findAllByOrderByReceivedAtDesc(any());
+        verify(ingestedEventRepository, never()).findBySourceTeamOrderByReceivedAtDesc(anyString(), any());
+    }
+
+    private static void setOrganizationContext() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     }
 
     private static IngestionCounter counter(String team, OffsetDateTime lastEventAt) {

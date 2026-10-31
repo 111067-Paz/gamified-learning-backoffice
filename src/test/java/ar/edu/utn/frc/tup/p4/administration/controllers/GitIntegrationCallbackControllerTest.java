@@ -25,6 +25,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Clock;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -38,8 +39,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * HTTP mapping of the public GitHub callback: the browser always gets a redirect
- * with a safe result code, and no sensitive value comes back in the URL.
+ * HTTP mapping of the public GitHub callback: the browser gets a redirect only to
+ * the persisted organization route under the configured frontend origin, and no
+ * sensitive value comes back in the URL.
  */
 @Tag("unit")
 @ExtendWith(MockitoExtension.class)
@@ -49,8 +51,17 @@ class GitIntegrationCallbackControllerTest {
     /** Callback path. */
     private static final String CALLBACK = "/api/backoffice/public/git-integrations/github/callback";
 
-    /** Frontend result page. */
-    private static final String RETURN_URL = "https://backoffice.example/admin/git-integration";
+    /** Configured frontend origin. */
+    private static final String FRONTEND_ORIGIN = "https://backoffice.example";
+
+    /** Return path persisted with the flow. */
+    private static final String RETURN_PATH = "/o/tup/admin/settings";
+
+    /** A second route that a session of another organization must never select. */
+    private static final String OTHER_RETURN_PATH = "/o/other/admin/settings";
+
+    /** Origins without a path, query or fragment. */
+    private static final String FRONTEND_ORIGIN_WITH_PATH = "https://backoffice.example/admin";
 
     /** Course callback that receives the states owned by the other service. */
     private static final String COURSE_CALLBACK_URL = "https://course.example/api/course/public"
@@ -64,6 +75,9 @@ class GitIntegrationCallbackControllerTest {
 
     /** Setup action reported by GitHub. */
     private static final String SETUP_ACTION = "install";
+
+    /** Organization of the browser session that must not replace the persisted route. */
+    private static final String ORGANIZATION_B = UUID.fromString("22222222-2222-4222-8222-222222222222").toString();
 
     /** Mocked use case port. */
     @Mock
@@ -82,7 +96,7 @@ class GitIntegrationCallbackControllerTest {
     @BeforeEach
     void setUp() {
         properties = new GitIntegrationProperties();
-        properties.setFrontendReturnUrl(RETURN_URL);
+        properties.setFrontendReturnUrl(FRONTEND_ORIGIN);
         mockMvc = MockMvcBuilders
                 .standaloneSetup(new GitIntegrationCallbackController(service, flowService, properties))
                 .setControllerAdvice(new GlobalExceptionHandler(), new GitInstallationVerificationExceptionHandler(Clock.systemUTC()))
@@ -90,10 +104,15 @@ class GitIntegrationCallbackControllerTest {
                 .build();
     }
 
-    private void assertRedirectsWith(MvcResult result, String code) {
-        String location = result.getResponse().getHeader("Location");
-        assertEquals(HttpStatus.FOUND.value(), result.getResponse().getStatus());
-        assertEquals(RETURN_URL + "?result=" + code, location);
+    private void ownState(String returnPath) {
+        when(flowService.belongsToThisService(STATE)).thenReturn(true);
+        when(flowService.returnPathFor(STATE)).thenReturn(returnPath);
+        when(flowService.isValidReturnPath(returnPath)).thenReturn(RETURN_PATH.equals(returnPath));
+    }
+
+    private void assertRedirectsTo(String result, String path, String code) {
+        String location = result;
+        assertEquals(FRONTEND_ORIGIN + path + "?result=" + code, location);
         assertFalse(location.contains(STATE), "The state must not travel back");
         assertFalse(location.contains(INSTALLATION_ID), "The installation id must not travel back");
     }
@@ -102,14 +121,14 @@ class GitIntegrationCallbackControllerTest {
         String location = result.getResponse().getHeader("Location");
         assertEquals(HttpStatus.FOUND.value(), result.getResponse().getStatus());
         assertEquals(COURSE_CALLBACK_URL + query, location);
-        assertFalse(location.startsWith(RETURN_URL), "The course state must not fall back to the frontend");
+        assertFalse(location.startsWith(FRONTEND_ORIGIN), "The course state must not fall back to the frontend");
     }
 
     @Test
-    @DisplayName("A valid callback redirects with installation_completed")
-    void callback_valid_redirectsCompleted() throws Exception {
+    @DisplayName("A valid callback redirects to the persisted organization route under the configured origin")
+    void callback_valid_redirectsToPersistedRoute() throws Exception {
         // GIVEN
-        // A callback with installation_id, setup_action and state
+        ownState(RETURN_PATH);
 
         // WHEN
         MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
@@ -118,32 +137,72 @@ class GitIntegrationCallbackControllerTest {
                 .andReturn();
 
         // THEN
-        assertRedirectsWith(result, "installation_completed");
+        assertRedirectsTo(result.getResponse().getHeader("Location"), RETURN_PATH, "installation_completed");
         verify(service).completeInstallation(INSTALLATION_ID, STATE);
     }
 
     @Test
-    @DisplayName("A state owned by this service keeps the frontend redirect even with a course callback configured")
-    void callback_ownStateWithCourseUrl_keepsFrontendRedirect() throws Exception {
+    @DisplayName("A session of another organization cannot replace the org route persisted with the state")
+    void callback_otherSessionOrganization_usesPersistedRoute() throws Exception {
         // GIVEN
-        when(flowService.belongsToThisService(STATE)).thenReturn(true);
-        properties.setCourseCallbackUrl(COURSE_CALLBACK_URL);
+        ownState(RETURN_PATH);
 
         // WHEN
         MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
-                        .param("setup_action", SETUP_ACTION).param("state", STATE))
+                        .param("state", STATE)
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "other-admin")
+                        .header("X-User-Roles", "ADMIN")
+                        .header("X-Organization-Id", ORGANIZATION_B))
                 .andExpect(status().isFound())
                 .andReturn();
 
         // THEN
-        assertRedirectsWith(result, "installation_completed");
-        verify(flowService).belongsToThisService(STATE);
+        assertRedirectsTo(result.getResponse().getHeader("Location"), RETURN_PATH, "installation_completed");
+        assertFalse(result.getResponse().getHeader("Location").contains(OTHER_RETURN_PATH));
+    }
+
+    @Test
+    @DisplayName("A flow without a persisted route answers without redirect instead of inventing a frontend path")
+    void callback_withoutReturnPath_doesNotRedirect() throws Exception {
+        // GIVEN
+        ownState(null);
+
+        // WHEN / THEN
+        mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"));
         verify(service).completeInstallation(INSTALLATION_ID, STATE);
     }
 
     @Test
-    @DisplayName("A foreign state with every callback parameter is forwarded to the course callback")
-    void callback_foreignStateWithAllParams_redirectsToCourse() throws Exception {
+    @DisplayName("A persisted path outside the allowlist is never used for the redirect")
+    void callback_persistedInvalidPath_doesNotRedirect() throws Exception {
+        // GIVEN
+        ownState("https://evil.example/o/tup/admin/settings");
+
+        // WHEN / THEN
+        mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"));
+    }
+
+    @Test
+    @DisplayName("A configured return URL with a path is not a bare origin and is never used")
+    void callback_originWithPath_doesNotRedirect() throws Exception {
+        // GIVEN
+        properties.setFrontendReturnUrl(FRONTEND_ORIGIN_WITH_PATH);
+        ownState(RETURN_PATH);
+
+        // WHEN / THEN
+        mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Location"));
+    }
+
+    @Test
+    @DisplayName("A foreign state with a course callback is forwarded and the return path is untouched")
+    void callback_foreignState_redirectsToCourse() throws Exception {
         // GIVEN
         when(flowService.belongsToThisService(STATE)).thenReturn(false);
         properties.setCourseCallbackUrl(COURSE_CALLBACK_URL);
@@ -181,64 +240,39 @@ class GitIntegrationCallbackControllerTest {
     }
 
     @Test
-    @DisplayName("A foreign state is forwarded to the course callback before the frontend redirect")
-    void callback_foreignState_evaluatesCourseBeforeFrontend() throws Exception {
-        // GIVEN
-        when(flowService.belongsToThisService(STATE)).thenReturn(false);
-        properties.setCourseCallbackUrl(COURSE_CALLBACK_URL);
-
-        // WHEN
-        MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
-                        .param("state", STATE))
-                .andExpect(status().isFound())
-                .andReturn();
-
-        // THEN
-        assertRedirectsToCourse(result, "?state=" + STATE + "&installation_id=" + INSTALLATION_ID);
-        verifyNoInteractions(service);
-    }
-
-    @Test
-    @DisplayName("A foreign state without a course callback URL keeps the legacy frontend behavior")
-    void callback_foreignStateWithoutCourseUrl_keepsLegacyRedirect() throws Exception {
+    @DisplayName("A foreign state without a course callback keeps the legacy non-redirect behavior")
+    void callback_foreignStateWithoutCourseUrl_keepsLegacyBehavior() throws Exception {
         // GIVEN
         when(flowService.belongsToThisService(STATE)).thenReturn(false);
         properties.setCourseCallbackUrl("");
         doThrow(new BusinessConflictException("invalid state"))
                 .when(service).completeInstallation(INSTALLATION_ID, STATE);
 
-        // WHEN
-        MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
-                        .param("state", STATE))
-                .andExpect(status().isFound())
-                .andReturn();
-
-        // THEN
-        assertRedirectsWith(result, "invalid_or_expired_state");
+        // WHEN / THEN
+        mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
+                .andExpect(status().isConflict());
         verify(service).completeInstallation(INSTALLATION_ID, STATE);
     }
 
     @Test
-    @DisplayName("An invalid, expired or used state redirects with invalid_or_expired_state, not a JSON 409")
-    void callback_invalidState_redirectsInvalidOrExpired() throws Exception {
+    @DisplayName("An invalid state without a persisted route answers 409 without redirect")
+    void callback_invalidState_returns409() throws Exception {
         // GIVEN
+        ownState(null);
         doThrow(new BusinessConflictException("invalid state"))
                 .when(service).completeInstallation(INSTALLATION_ID, STATE);
 
-        // WHEN
-        MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
-                        .param("state", STATE))
-                .andExpect(status().isFound())
-                .andReturn();
-
-        // THEN
-        assertRedirectsWith(result, "invalid_or_expired_state");
+        // WHEN / THEN
+        mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
+                .andExpect(status().isConflict())
+                .andExpect(header().doesNotExist("Location"));
     }
 
     @Test
-    @DisplayName("A storage failure redirects with installation_failed and never exposes the state in the location or logs")
-    void callback_storageFailure_redirectsFailedWithoutState() throws Exception {
+    @DisplayName("A storage failure without a route answers 500 and never exposes the state in logs")
+    void callback_storageFailure_noRedirectWithoutState() throws Exception {
         // GIVEN
+        ownState(null);
         doThrow(new DataIntegrityViolationException("could not execute statement; state=" + STATE))
                 .when(service).completeInstallation(INSTALLATION_ID, STATE);
         Logger controllerLogger = (Logger) LoggerFactory.getLogger(GitIntegrationCallbackController.class);
@@ -249,14 +283,10 @@ class GitIntegrationCallbackControllerTest {
         controllerLogger.addAppender(logs);
 
         try {
-            // WHEN
-            MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
-                            .param("state", STATE))
-                    .andExpect(status().isFound())
-                    .andReturn();
-
-            // THEN
-            assertRedirectsWith(result, "installation_failed");
+            // WHEN / THEN
+            mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
+                    .andExpect(status().isInternalServerError())
+                    .andExpect(header().doesNotExist("Location"));
             for (ILoggingEvent event : logs.list) {
                 assertFalse(event.getFormattedMessage().contains(STATE), "The state must never be logged");
             }
@@ -267,10 +297,10 @@ class GitIntegrationCallbackControllerTest {
     }
 
     @Test
-    @DisplayName("GitHub coming back without an installation calls cancel and redirects with installation_cancelled")
-    void callback_withoutInstallationId_callsCancelAndRedirectsCancelled() throws Exception {
+    @DisplayName("GitHub coming back without an installation redirects to the persisted route as cancelled")
+    void callback_withoutInstallationId_redirectsCancelled() throws Exception {
         // GIVEN
-        // A callback that carries only the state
+        ownState(RETURN_PATH);
 
         // WHEN
         MvcResult result = mockMvc.perform(get(CALLBACK).param("state", STATE))
@@ -278,55 +308,30 @@ class GitIntegrationCallbackControllerTest {
                 .andReturn();
 
         // THEN
-        assertRedirectsWith(result, "installation_cancelled");
+        assertRedirectsTo(result.getResponse().getHeader("Location"), RETURN_PATH, "installation_cancelled");
         verify(service).cancelInstallation(STATE);
     }
 
     @Test
-    @DisplayName("GitHub coming back without an installation with invalid state redirects with invalid_or_expired_state")
-    void callback_withoutInstallationIdInvalidState_redirectsInvalidOrExpired() throws Exception {
+    @DisplayName("A cancellation with invalid state answers 409")
+    void callback_withoutInstallationIdInvalidState_returns409() throws Exception {
         // GIVEN
-        doThrow(new BusinessConflictException("invalid state"))
-                .when(service).cancelInstallation(STATE);
+        ownState(null);
+        doThrow(new BusinessConflictException("invalid state")).when(service).cancelInstallation(STATE);
 
-        // WHEN
-        MvcResult result = mockMvc.perform(get(CALLBACK).param("state", STATE))
-                .andExpect(status().isFound())
-                .andReturn();
-
-        // THEN
-        assertRedirectsWith(result, "invalid_or_expired_state");
-        verify(service).cancelInstallation(STATE);
-    }
-
-    @Test
-    @DisplayName("A cancellation storage failure redirects with installation_failed and no detail")
-    void callback_cancellationStorageFailure_redirectsFailed() throws Exception {
-        // GIVEN
-        doThrow(new DataIntegrityViolationException("could not execute statement; state=" + STATE))
-                .when(service).cancelInstallation(STATE);
-
-        // WHEN
-        MvcResult result = mockMvc.perform(get(CALLBACK).param("state", STATE))
-                .andExpect(status().isFound())
-                .andReturn();
-
-        // THEN
-        assertRedirectsWith(result, "installation_failed");
+        // WHEN / THEN
+        mockMvc.perform(get(CALLBACK).param("state", STATE))
+                .andExpect(status().isConflict())
+                .andExpect(header().doesNotExist("Location"));
         verify(service).cancelInstallation(STATE);
     }
 
     @Test
     @DisplayName("A callback without state is malformed and answers 400")
     void callback_withoutState_returns400() throws Exception {
-        // GIVEN
-        // A callback that carries only the installation id
-
-        // WHEN
+        // WHEN / THEN
         mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID))
                 .andExpect(status().isBadRequest());
-
-        // THEN
         verifyNoInteractions(service);
     }
 
@@ -334,7 +339,7 @@ class GitIntegrationCallbackControllerTest {
     @DisplayName("A non-numeric installation_id answers 400 with the stable code")
     void callback_nonNumericInstallationId_returns400() throws Exception {
         // GIVEN
-        properties.setFrontendReturnUrl("");
+        ownState(null);
         doThrow(new GitInstallationVerificationException(HttpStatus.BAD_REQUEST, "installation_id_invalid",
                 "installation_id must be a positive number", false))
                 .when(service).completeInstallation("abc", STATE);
@@ -346,11 +351,26 @@ class GitIntegrationCallbackControllerTest {
     }
 
     @Test
-    @DisplayName("A verification failure redirects with installation_failed and no detail")
-    void callback_verificationFailure_redirectsFailed() throws Exception {
+    @DisplayName("A verification failure answers 422 without redirect")
+    void callback_verificationFailure_returns422() throws Exception {
         // GIVEN
+        ownState(null);
         doThrow(new GitInstallationVerificationException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "installation_not_found_for_app", "No installation was found.", false))
+                .when(service).completeInstallation(INSTALLATION_ID, STATE);
+
+        // WHEN / THEN
+        mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(header().doesNotExist("Location"));
+    }
+
+    @Test
+    @DisplayName("An invalid state with a persisted route redirects with invalid_or_expired_state")
+    void callback_invalidStateWithRoute_redirectsInvalidState() throws Exception {
+        // GIVEN
+        ownState(RETURN_PATH);
+        doThrow(new BusinessConflictException("invalid state"))
                 .when(service).completeInstallation(INSTALLATION_ID, STATE);
 
         // WHEN
@@ -360,14 +380,33 @@ class GitIntegrationCallbackControllerTest {
                 .andReturn();
 
         // THEN
-        assertRedirectsWith(result, "installation_failed");
+        assertRedirectsTo(result.getResponse().getHeader("Location"), RETURN_PATH, "invalid_or_expired_state");
     }
 
     @Test
-    @DisplayName("Without a return URL a valid callback answers 200")
-    void callback_validWithoutReturnUrl_returns200() throws Exception {
+    @DisplayName("A storage failure with a persisted route redirects with installation_failed")
+    void callback_storageFailureWithRoute_redirectsFailed() throws Exception {
+        // GIVEN
+        ownState(RETURN_PATH);
+        doThrow(new DataIntegrityViolationException("boom"))
+                .when(service).completeInstallation(INSTALLATION_ID, STATE);
+
+        // WHEN
+        MvcResult result = mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID)
+                        .param("state", STATE))
+                .andExpect(status().isFound())
+                .andReturn();
+
+        // THEN
+        assertRedirectsTo(result.getResponse().getHeader("Location"), RETURN_PATH, "installation_failed");
+    }
+
+    @Test
+    @DisplayName("Without a configured origin a valid callback answers 200")
+    void callback_validWithoutOrigin_returns200() throws Exception {
         // GIVEN
         properties.setFrontendReturnUrl("");
+        ownState(RETURN_PATH);
 
         // WHEN / THEN
         mockMvc.perform(get(CALLBACK).param("installation_id", INSTALLATION_ID).param("state", STATE))
@@ -376,10 +415,11 @@ class GitIntegrationCallbackControllerTest {
     }
 
     @Test
-    @DisplayName("Without a return URL there is no safe redirect: invalid state answers 409")
-    void callback_invalidStateWithoutReturnUrl_returns409() throws Exception {
+    @DisplayName("Without a configured origin there is no redirect even for an invalid state")
+    void callback_invalidStateWithoutOrigin_returns409() throws Exception {
         // GIVEN
         properties.setFrontendReturnUrl(" ");
+        ownState(RETURN_PATH);
         doThrow(new BusinessConflictException("invalid state"))
                 .when(service).completeInstallation(INSTALLATION_ID, STATE);
 
@@ -389,10 +429,11 @@ class GitIntegrationCallbackControllerTest {
     }
 
     @Test
-    @DisplayName("Without a return URL a callback without installation_id cancels and answers 204")
-    void callback_withoutInstallationIdAndReturnUrl_cancelsAndReturns204() throws Exception {
+    @DisplayName("Without a configured origin a callback without installation_id cancels and answers 204")
+    void callback_withoutInstallationIdAndOrigin_cancelsAndReturns204() throws Exception {
         // GIVEN
         properties.setFrontendReturnUrl("");
+        ownState(RETURN_PATH);
 
         // WHEN
         mockMvc.perform(get(CALLBACK).param("state", STATE))

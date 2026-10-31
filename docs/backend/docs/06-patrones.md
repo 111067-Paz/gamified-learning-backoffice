@@ -85,10 +85,10 @@ Flujo:
 ## Idempotencia
 
 - **De entrada HTTP**: `Idempotency-Key` + `administration.idempotency_key` (respuesta cacheada).
-  Se usa en `PUT /parameters/{key}`, `PUT /git-integrations/global-repository` y
+  Se usa en `PUT /parameters/{key}`, `PUT /git-integrations/organization-repository` y
   `POST /reports/alerts/manual`; en `POST /llm/golden-set/runs` es opcional y la genera el servicio
   si falta.
-- **De flujo**: `administration.git_integration_idempotency` evita repetir el `PUT` de Git;
+- **De flujo**: `administration.git_integration_idempotency` evita repetir el `PUT` de Git por organización;
   `manual_alert` tiene `(created_by, idempotency_key)` único y `request_hash` para detectar cuerpos
   distintos con la misma clave.
 - **De consumo**: `ProcessedEventRegistry` (`JpaProcessedEventRegistry` en producción,

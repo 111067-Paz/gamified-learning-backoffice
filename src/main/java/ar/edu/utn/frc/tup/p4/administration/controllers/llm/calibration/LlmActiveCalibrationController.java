@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration;
 
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import org.springframework.security.access.prepost.PreAuthorize;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.calibration.ActiveModelCalibrationDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmActiveCalibrationService;
+import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -30,7 +32,8 @@ public class LlmActiveCalibrationController {
      *         a valid state, not an error.
      */
     @GetMapping("/models/active/calibration")
-    @PreAuthorize(SecurityExpressions.ADMIN)
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.LLM_WRITE, legacyRoles = {"ADMIN"})
     public ResponseEntity<ActiveModelCalibrationDto> getActiveModelCalibration() {
         return activeCalibrationService.getActiveModelCalibration()
                 .map(ResponseEntity::ok)

@@ -2,11 +2,14 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -16,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.UUID;
 import java.util.Map;
 import java.util.Set;
 
@@ -36,21 +40,13 @@ public class ReportDatasetFormatter {
             "Intentos aprobados", "Intentos desaprobados", "Desafíos aprobados", "Desafíos desaprobados",
             "Vidas agotadas", "Última actividad");
 
-    /** Readable columns of the dynamic metrics export. */
-    private static final List<String> METRIC_HEADERS = List.of("Métrica", "Curso", "Valor", "Generado el");
-
-    /** Name of the dynamic metrics summary row. */
-    private static final String METRIC_SUMMARY = "Resumen de métricas dinámicas";
-
     /** Why the AI consumption export cannot be built yet. */
     static final String AI_NOT_AVAILABLE =
             "AI_CONSUMPTION_METRICS export is not available yet: AI consumption data from T07 is not integrated";
 
-    /** Scope shown when the export covers every course or platform. */
-    private static final String ALL_COURSES = "Todos los cursos";
-
-    /** Result shown for a metric that was computed. */
-    private static final String METRIC_OK = "Correcto";
+    /** Why DYNAMIC_METRICS has no rows by type. */
+    static final String DYNAMIC_NEEDS_DEFINITION =
+            "DYNAMIC_METRICS export is built from its report definition: use getDynamicTable";
 
     /** Label of a student whose name is unknown; the row number follows it. */
     private static final String STUDENT_FALLBACK = "Alumno ";
@@ -70,23 +66,38 @@ public class ReportDatasetFormatter {
     /** Builds the rows of the parameters audit export. */
     private final ParameterAuditRows parameterAuditRows;
 
+    /** Builds the table of the dynamic metrics export from the dynamic report engine. */
+    private final DynamicReportRows dynamicReportRows;
+
     /**
-     * Resolves headers for the requested export type.
+     * Resolves headers for the requested export type. The dynamic metrics
+     * export has none by type: its columns depend on its definition.
      *
      * @param type export type
      * @return list of column headers
      */
     public List<String> getHeaders(final ExportType type) {
         if (type == null) {
-            return METRIC_HEADERS;
+            return List.of();
         }
         return switch (type) {
             case COHORT_SUMMARY, TEACHER_PANEL -> STUDENT_HEADERS;
             case STUDENTS_AT_RISK -> RISK_HEADERS;
             case PARAMETERS_AUDIT -> ParameterAuditRows.HEADERS;
-            case AI_CONSUMPTION_METRICS -> List.of();
-            case DYNAMIC_METRICS -> METRIC_HEADERS;
+            case AI_CONSUMPTION_METRICS, DYNAMIC_METRICS -> List.of();
         };
+    }
+
+    /**
+     * Builds the table of a dynamic metrics export by running its report. It
+     * needs the read-only transaction the scope was applied to.
+     *
+     * @param definition definition stored by the export, with its period resolved
+     * @param scope data the job may read, already applied to the transaction
+     * @return the headers, the rows and the columns that hold numbers
+     */
+    public ExportTable getDynamicTable(final ReportConfigDto definition, final ReportScope scope) {
+        return dynamicReportRows.build(definition, scope);
     }
 
     /**
@@ -105,41 +116,26 @@ public class ReportDatasetFormatter {
                 .orElse("");
     }
 
+    // The filters only apply to PARAMETERS_AUDIT.
     /**
-     * Builds data rows for the export type and scope.
-     * @param type export type
-     * @param courseId optional course identifier
-     * @param generatedAt generation instant
-     * @return tabular data rows
-     * @throws UnsupportedOperationException for AI_CONSUMPTION_METRICS (no T07 data)
-     */
-    public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt) {
-        return getRows(type, courseId, generatedAt, AuditHistoryFilter.NONE);
-    }
-
-    // The filters only apply to PARAMETERS_AUDIT; AI_CONSUMPTION_METRICS throws.
-    /**
-     * Builds data rows for the export type and scope.
      * @param type export type
      * @param courseId optional course identifier
      * @param generatedAt generation instant
      * @param auditFilter filters of a PARAMETERS_AUDIT export
-     * @return tabular data rows
+     * @param organizationId organization of the job
+     * @return the data rows of the export type, scope and organization
      */
     public List<List<String>> getRows(final ExportType type, final String courseId, final OffsetDateTime generatedAt,
-                                      final AuditHistoryFilter auditFilter) {
+                                      final AuditHistoryFilter auditFilter, final UUID organizationId) {
         if (type == null) {
             return List.of();
         }
         return switch (type) {
             case COHORT_SUMMARY, TEACHER_PANEL -> buildCohortRows(courseId, false);
             case STUDENTS_AT_RISK -> buildCohortRows(courseId, true);
-            case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter);
+            case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter, organizationId);
             case AI_CONSUMPTION_METRICS -> throw new UnsupportedOperationException(AI_NOT_AVAILABLE);
-            case DYNAMIC_METRICS -> {
-                final String targetCourse = courseId != null ? courseLabel(courseId) : ALL_COURSES;
-                yield List.of(List.of(METRIC_SUMMARY, targetCourse, METRIC_OK, formatDateTime(generatedAt)));
-            }
+            case DYNAMIC_METRICS -> throw new UnsupportedOperationException(DYNAMIC_NEEDS_DEFINITION);
         };
     }
 
@@ -195,9 +191,5 @@ public class ReportDatasetFormatter {
         return nameResolver.courseName(courseId)
                 .filter(ExportCells::isUsableName)
                 .orElse(COURSE_FALLBACK);
-    }
-
-    private String formatDateTime(final OffsetDateTime value) {
-        return ExportCells.formatDateTime(value, engineProperties.getZoneId());
     }
 }

@@ -95,7 +95,7 @@ class GatewaySecurityIntegrationTest {
     void adminOnly_withAdminRole_returns200() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-admin-1")
+                        .header("X-User-Id", "c0c5941e-b886-5f54-944d-cad965f6909f")
                         .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isOk());
     }
@@ -105,7 +105,7 @@ class GatewaySecurityIntegrationTest {
     void adminOnly_withProfessorRole_returns403WithErrorApi() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-professor-1")
+                        .header("X-User-Id", "ea1f484e-7d18-5547-a4f6-91f4c53d0bb2")
                         .header("X-User-Roles", "PROFESSOR"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
@@ -117,7 +117,7 @@ class GatewaySecurityIntegrationTest {
     void adminOrProfessor_withProfessorRole_returns200() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_OR_PROFESSOR_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-professor-1")
+                        .header("X-User-Id", "ea1f484e-7d18-5547-a4f6-91f4c53d0bb2")
                         .header("X-User-Roles", "PROFESSOR"))
                 .andExpect(status().isOk());
     }
@@ -127,7 +127,7 @@ class GatewaySecurityIntegrationTest {
     void adminOrProfessor_withStudentRole_returns403() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_OR_PROFESSOR_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-student-1")
+                        .header("X-User-Id", "acbd9131-0977-5d4b-8ad6-6dff310c7c03")
                         .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isForbidden());
     }
@@ -137,7 +137,7 @@ class GatewaySecurityIntegrationTest {
     void adminOrProfessor_withLegacyProfesorRole_returns401() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_OR_PROFESSOR_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-professor-1")
+                        .header("X-User-Id", "ea1f484e-7d18-5547-a4f6-91f4c53d0bb2")
                         .header("X-User-Roles", "PROFESOR"))
                 .andExpect(status().isUnauthorized());
     }
@@ -147,7 +147,7 @@ class GatewaySecurityIntegrationTest {
     void adminOnly_withGestorRole_returns403() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-gestor-1")
+                        .header("X-User-Id", "930e6787-fbcf-5b49-a333-3ae9e2a4a9a9")
                         .header("X-User-Roles", "GESTOR"))
                 .andExpect(status().isForbidden());
     }
@@ -163,7 +163,7 @@ class GatewaySecurityIntegrationTest {
     void adminOnly_withInvalidRequestId_stillReturns200() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-admin-1")
+                        .header("X-User-Id", "c0c5941e-b886-5f54-944d-cad965f6909f")
                         .header("X-User-Roles", "ADMIN")
                         .header("X-Request-Id", "bad id <script>"))
                 .andExpect(status().isOk());
@@ -174,7 +174,7 @@ class GatewaySecurityIntegrationTest {
     void parameterReaders_withProfessorRole_returns200() throws Exception {
         mockMvc.perform(get(SecuredTestController.PARAMETER_READERS_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-professor-1")
+                        .header("X-User-Id", "ea1f484e-7d18-5547-a4f6-91f4c53d0bb2")
                         .header("X-User-Roles", "PROFESSOR"))
                 .andExpect(status().isOk());
     }
@@ -184,7 +184,7 @@ class GatewaySecurityIntegrationTest {
     void parameterReaders_withStudentRole_returns403() throws Exception {
         mockMvc.perform(get(SecuredTestController.PARAMETER_READERS_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-student-1")
+                        .header("X-User-Id", "acbd9131-0977-5d4b-8ad6-6dff310c7c03")
                         .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isForbidden());
     }
@@ -234,7 +234,7 @@ class GatewaySecurityIntegrationTest {
     void adminOnly_withUnrecognizedRole_returns401() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-1")
+                        .header("X-User-Id", "839ebd60-e192-525e-bbe0-246d3034e8c2")
                         .header("X-User-Roles", "SUPERUSER"))
                 .andExpect(status().isUnauthorized());
     }
@@ -244,7 +244,7 @@ class GatewaySecurityIntegrationTest {
     void adminOnly_withMixedRoles_keepsTheAllowedRole() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-admin-2")
+                        .header("X-User-Id", "e626cd30-8115-535f-9c30-9dfda9be3d29")
                         .header("X-User-Roles", "SUPERUSER,ADMIN"))
                 .andExpect(status().isOk());
     }
@@ -276,7 +276,7 @@ class GatewaySecurityIntegrationTest {
 
         mockMvc.perform(get(parametersPath())
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-professor-1")
+                        .header("X-User-Id", "ea1f484e-7d18-5547-a4f6-91f4c53d0bb2")
                         .header("X-User-Roles", "PROFESSOR"))
                 .andExpect(status().isOk());
     }
@@ -286,7 +286,7 @@ class GatewaySecurityIntegrationTest {
     void parametersCatalog_withStudentRole_returns403() throws Exception {
         mockMvc.perform(get(parametersPath())
                         .header("X-Principal-Type", "user")
-                        .header("X-User-Id", "usr-student-1")
+                        .header("X-User-Id", "acbd9131-0977-5d4b-8ad6-6dff310c7c03")
                         .header("X-User-Roles", "STUDENT"))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(parameterService);
@@ -320,7 +320,7 @@ class GatewaySecurityIntegrationTest {
     void adminOnly_withUnknownPrincipalType_returns401() throws Exception {
         mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
                         .header("X-Principal-Type", "robot")
-                        .header("X-User-Id", "usr-1")
+                        .header("X-User-Id", "839ebd60-e192-525e-bbe0-246d3034e8c2")
                         .header("X-User-Roles", "ADMIN"))
                 .andExpect(status().isUnauthorized());
     }

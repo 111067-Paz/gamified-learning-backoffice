@@ -45,6 +45,30 @@ POST /api/backoffice/reports/exports
 - `course_id` es obligatorio salvo en los tipos de plataforma.
 - El job nace `PENDING` con `requester_id` y `requester_role` del contexto.
 
+**`DYNAMIC_METRICS`** exporta un reporte dinámico: el pedido lleva su definición, con los mismos nombres
+y reglas que `POST /reports/run`, y **exactamente una** de estas dos fuentes (`DynamicExportDefinitionCodec`):
+
+```json
+{
+  "export_type": "DYNAMIC_METRICS",
+  "format": "XLSX",
+  "config": {
+    "course_id": "COH-2026-2W2",
+    "metrics": ["APPROVAL_RATE", "ACTIVE_STUDENTS"],
+    "group_by": ["WEEK", "RISK_LEVEL"],
+    "from": "2026-10-01",
+    "to": "2026-10-28"
+  }
+}
+```
+
+- Con `template_id` en lugar de `config` se exporta una plantilla del propio usuario (404 si es ajena o no
+  existe). `config` y `template_id` en otro tipo de export son un 400.
+- El curso sale de la definición (sin curso: plataforma, solo ADMIN) y pasa por `ReportScopeResolver`.
+- La definición se valida **al pedir el export** (mismas reglas y mismo límite de período, SYS-05, que
+  `/reports/run`): si algo falla responde 400, 403, 404 o 422 y no se crea el job. El período queda
+  resuelto en `export_job.report_definition`.
+
 ### 2. Procesamiento
 
 - `AsyncReportExportProcessor` toma el job: `PENDING → PROCESSING → COMPLETED | FAILED`.
@@ -53,7 +77,11 @@ POST /api/backoffice/reports/exports
 - Al terminar, publica `EXPORT_READY` por el **outbox** hacia `notifications.events`, con
   `partition_key = course_id` (o `export_id` si no hay curso).
 - Un fallo guarda `error_message` y deja el job `FAILED`; no reintentes a mano sin cambiar el
-  estado.
+  estado. El mensaje es genérico (`Export failed`), salvo el de un error de negocio del motor (por
+  ejemplo un reporte con demasiados intentos), que dice qué acotar y no lleva datos.
+- `DYNAMIC_METRICS` lee `report_definition` y ejecuta el motor (`DynamicReportRows`) dentro de la misma
+  transacción de solo lectura y con el mismo alcance (RLS) que los demás tipos. Sus columnas dependen de
+  la definición (dimensiones, métricas calculables hoy y período), por eso no tiene encabezados por tipo.
 
 ### 3. Consultar y descargar
 
@@ -71,8 +99,14 @@ respuesta. Es para KPIs acotados, no para el dataset completo.
 
 1. Agregá el valor al enum `ExportType`.
 2. Implementá el generador en el processor (o en un writer dedicado).
-3. Definí qué consulta/read model usa y **pasala por el scope** (RLS).
-4. Definí el nombre del archivo (sin IDs crudos) y las columnas.
+3. Definí qué consulta/read model usa y **pasala por el scope** (RLS). El job lee con el rol
+   `backoffice_rls`, que solo tiene `SELECT` sobre `reporting`: no leas `administration` ni los
+   settings (SYS-05) desde dentro del job, porque PostgreSQL aborta la transacción con
+   `permission denied`. Resolvelo al pedir el export y guardalo en el job (como el período de
+   `DYNAMIC_METRICS`).
+4. Definí el nombre del archivo (sin IDs crudos) y las columnas. Si las columnas dependen de lo que pide el
+   usuario (como en `DYNAMIC_METRICS`), devolvé una `ExportTable` completa desde el formatter en lugar de
+   encabezados fijos por tipo.
 5. Actualizá `docs/backend/docs/05-endpoints.md` y la tabla de `04-modelo-datos.md` si cambia el
    esquema.
 6. Tests: job completo (CSV y PDF), job fallido, descarga vencida y descarga de otro usuario/curso.
@@ -86,7 +120,7 @@ respuesta. Es para KPIs acotados, no para el dataset completo.
 - [ ] CSAT suprimido si `N < 5`.
 - [ ] `EXPORT_READY` no lleva datos de alumnos, solo metadatos del archivo.
 
-## Comportamiento vigente y pendientes (27/10/2026)
+## Comportamiento vigente y pendientes (31/10/2026)
 
 - El período se toma de SYS-05 en cada request; no fijar 7/30/180 como límites invariables.
   Son el respaldo de settings; `reporting.dynamic.*` se usa si el servicio no existe o falla.
@@ -97,4 +131,14 @@ respuesta. Es para KPIs acotados, no para el dataset completo.
 - El panel por curso agrega `current_lives` desde V51; no asumir que ese enriquecimiento se
   ejecuta para cualquier exportación.
 - El resumen global agregado `/reports/platform/overview` está integrado (#260), solo ADMIN.
-  El panel docente global de #290 y los estados nuevos de KPIs de #243 aún no están en `develop`.
+  El panel docente de toda la organización (`/reports/platform/teacher`, #290) también está
+  integrado y exige `backoffice.org-reports.read`. La #243 se cerró sin mergear: sus estados
+  nuevos de KPIs no están en `develop`.
+- Toda lectura y exportación de reporting queda acotada a la organización activa y al curso por
+  RLS (`app.current_organization`, `app.current_course`); `export_job.organization_id` es
+  obligatorio (V150).
+- Un export `DYNAMIC_METRICS` guarda su definición, con el período ya resuelto, en
+  `export_job.report_definition` (V156, #297) y usa los datos reales de la corrida.
+- El export `PARAMETERS_AUDIT` lee `organization_parameter_history`; el rol de base necesita el
+  `SELECT` de V153 o el job termina `FAILED`.
+- El monitor de ingesta por período (`/reports/ingestion/*`, #294, V155) no usa exportaciones.

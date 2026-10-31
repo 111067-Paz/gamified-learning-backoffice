@@ -39,17 +39,31 @@ public class T02TeacherMembershipAdapter implements TeacherMembershipPort {
     private final T02ClientProperties properties;
 
     /**
-     * {@inheritDoc}
+     * Checks teaching membership within the organization that owns the request.
+     *
+     * @param courseId course identifier
+     * @param teacherId professor identifier
+     * @param organizationId trusted organization identifier
+     * @return true only when T02 confirms the membership within that organization
      */
     @Override
-    public boolean isMember(String courseId, String teacherId) {
+    public boolean isMember(String courseId, String teacherId, String organizationId) {
+        if (!isCanonicalUuid(organizationId)) {
+            log.warn("Teacher membership denied without calling T02: organization context is missing or invalid");
+            return false;
+        }
+        return isMemberInScope(courseId, teacherId, organizationId);
+    }
+
+    private boolean isMemberInScope(String courseId, String teacherId, String organizationId) {
         if (!isCanonicalUuid(courseId) || !isCanonicalUuid(teacherId)) {
             log.warn("Teacher membership denied without calling T02: the course or the teacher is not a UUID");
             return false;
         }
         try {
             T02TeachingMembershipDto membership = t02RestClient.get()
-                    .uri(MEMBERSHIP_PATH, courseId, teacherId)
+                    .uri(builder -> builder.path(MEMBERSHIP_PATH).queryParam("organization_id", organizationId)
+                            .build(courseId, teacherId))
                     .retrieve()
                     .body(T02TeachingMembershipDto.class);
             boolean teaching = isTeachingStaff(membership);

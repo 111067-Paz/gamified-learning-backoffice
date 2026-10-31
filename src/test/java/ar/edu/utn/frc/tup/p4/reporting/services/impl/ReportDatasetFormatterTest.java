@@ -1,13 +1,18 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
-import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.StudentActivitySummaryDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.CohortSummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,11 +42,11 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -56,9 +61,6 @@ class ReportDatasetFormatterTest {
     private static final List<String> STUDENT_HEADERS = List.of("Alumno", "Curso", "Intentos", "Intentos aprobados",
             "Intentos desaprobados", "Desafíos aprobados", "Desafíos desaprobados", "Vidas agotadas",
             "Nivel de riesgo", "Última actividad");
-
-    /** Readable columns of the dynamic metrics export. */
-    private static final List<String> METRIC_HEADERS = List.of("Métrica", "Curso", "Valor", "Generado el");
 
     /** Instant the exports of these tests are generated at: 09:00 in Cordoba. */
     private static final OffsetDateTime GENERATED_AT = OffsetDateTime.of(2026, 10, 8, 12, 0, 0, 0, ZoneOffset.UTC);
@@ -92,7 +94,10 @@ class ReportDatasetFormatterTest {
     private ExportNameResolver nameResolver;
 
     @Mock
-    private GlobalParameterHistoryRepository parameterHistoryRepository;
+    private OrganizationParameterHistoryRepository organizationHistoryRepository;
+
+    @Mock
+    private DynamicReportRows dynamicReportRows;
 
     private ReportEngineProperties engineProperties;
 
@@ -102,7 +107,8 @@ class ReportDatasetFormatterTest {
     void setUp() {
         engineProperties = new ReportEngineProperties();
         formatter = new ReportDatasetFormatter(cohortSummaryQuery, engineProperties, nameResolver,
-                new ParameterAuditRows(parameterHistoryRepository, nameResolver, engineProperties, new ObjectMapper()));
+                new ParameterAuditRows(organizationHistoryRepository, nameResolver, engineProperties, new ObjectMapper()),
+                dynamicReportRows);
     }
 
     @Test
@@ -126,13 +132,13 @@ class ReportDatasetFormatterTest {
     }
 
     @Test
-    @DisplayName("getHeaders for DYNAMIC_METRICS returns the metric columns")
-    void getHeaders_dynamicMetrics_returnsMetricColumns() {
+    @DisplayName("getHeaders for DYNAMIC_METRICS has no columns by type: they depend on the definition")
+    void getHeaders_dynamicMetrics_returnsNoColumns() {
         // GIVEN / WHEN
         List<String> headers = formatter.getHeaders(ExportType.DYNAMIC_METRICS);
 
         // THEN
-        assertEquals(METRIC_HEADERS, headers);
+        assertEquals(List.of(), headers);
     }
 
     @Test
@@ -179,10 +185,11 @@ class ReportDatasetFormatterTest {
                 .updatedBy("admin@utn.edu.ar")
                 .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
                 .build();
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(h1));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(h1)));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(1, rows.size());
@@ -197,19 +204,18 @@ class ReportDatasetFormatterTest {
     void getRows_parametersAuditWithFilters_readsThroughTheFilters() {
         // GIVEN
         AuditHistoryFilter filter = AuditHistoryFilter.of("PAR-12", null, List.of("PARAMETER_CHANGED"), null, null);
-        when(parameterHistoryRepository.findAll(anySpecification(), any(Sort.class)))
-                .thenReturn(List.of(auditRow("SYSTEM_ALIGN")));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(auditRow("SYSTEM_ALIGN"))));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, filter);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, filter, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(1, rows.size());
         ArgumentCaptor<Sort> order = ArgumentCaptor.forClass(Sort.class);
-        verify(parameterHistoryRepository).findAll(anySpecification(), order.capture());
+        verify(organizationHistoryRepository).findAll(anySpecification(), order.capture());
         assertEquals(Sort.by(Sort.Order.desc("updatedAt"), Sort.Order.asc("paramKey"), Sort.Order.desc("version")),
                 order.getValue());
-        verify(parameterHistoryRepository, never()).findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc();
     }
 
     @Test
@@ -219,30 +225,29 @@ class ReportDatasetFormatterTest {
         AuditHistoryFilter filter = AuditHistoryFilter.of(null, null, List.of("ADMIN_ASSIGNED"), null, null);
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, filter);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, filter, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(List.of(), rows);
-        verifyNoInteractions(parameterHistoryRepository);
+        verifyNoInteractions(organizationHistoryRepository);
     }
 
     @Test
     @DisplayName("getRows for PARAMETERS_AUDIT with no filter, or a null one, reads the whole history as before")
     void getRows_parametersAuditWithNoFilter_readsTheWholeHistory() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc())
-                .thenReturn(List.of(auditRow("SYSTEM_ALIGN")));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(auditRow("SYSTEM_ALIGN"))));
 
         // WHEN
         List<List<String>> none = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT,
-                AuditHistoryFilter.NONE);
-        List<List<String>> nullFilter = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, null);
+                AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
+        List<List<String>> nullFilter = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, null, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(1, none.size());
         assertEquals(1, nullFilter.size());
-        verify(parameterHistoryRepository, times(2)).findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc();
-        verify(parameterHistoryRepository, never()).findAll(anySpecification(), any(Sort.class));
+        verify(organizationHistoryRepository, times(2)).findAll(anySpecification(), any(Sort.class));
     }
 
     @Test
@@ -257,10 +262,11 @@ class ReportDatasetFormatterTest {
                 .updatedBy("admin@utn.edu.ar")
                 .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
                 .build();
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(h1));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(h1)));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(1, rows.size());
@@ -280,10 +286,11 @@ class ReportDatasetFormatterTest {
                 .updatedBy("admin@utn.edu.ar")
                 .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
                 .build();
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(h1));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(h1)));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(1, rows.size());
@@ -302,11 +309,11 @@ class ReportDatasetFormatterTest {
                 .updatedBy("SYSTEM_ALIGN")
                 .updatedAt(LocalDateTime.of(2026, 10, 8, 12, 0))
                 .build();
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc())
-                .thenReturn(List.of(h1));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(h1)));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("Changed for [id] by hand", rows.get(0).get(AUDIT_REASON_COLUMN));
@@ -316,7 +323,7 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for AI_CONSUMPTION_METRICS fails, so a stale job ends FAILED instead of a fake file")
     void getRows_aiConsumptionMetrics_throwsUnsupportedOperation() {
         // GIVEN / WHEN
-        Executable action = () -> formatter.getRows(ExportType.AI_CONSUMPTION_METRICS, null, GENERATED_AT);
+        Executable action = () -> formatter.getRows(ExportType.AI_CONSUMPTION_METRICS, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         UnsupportedOperationException ex = assertThrows(UnsupportedOperationException.class, action);
@@ -328,11 +335,12 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT shows the author name the resolver knows")
     void getRows_parametersAuditWithKnownAuthor_showsTheName() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(auditRow(ADMIN_UUID)));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(auditRow(ADMIN_UUID))));
         when(nameResolver.studentNames(Set.of(ADMIN_UUID))).thenReturn(Map.of(ADMIN_UUID, "Laura Gómez"));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("Laura Gómez", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
@@ -342,10 +350,11 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT with an unknown author uses a neutral label, not a role")
     void getRows_parametersAuditWithUnknownAuthor_usesNeutralLabel() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(auditRow(ADMIN_UUID)));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(auditRow(ADMIN_UUID))));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("Usuario sin nombre", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
@@ -355,11 +364,11 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT hides an author that is neither an id nor a system marker")
     void getRows_parametersAuditWithFreeTextAuthor_usesNeutralLabel() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc())
-                .thenReturn(List.of(auditRow("admin@utn.edu.ar"), auditRow("system_align")));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(auditRow("admin@utn.edu.ar"), auditRow("system_align"))));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("Usuario sin nombre", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
@@ -370,10 +379,11 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT keeps a system author that is not an identifier")
     void getRows_parametersAuditWithSystemAuthor_keepsIt() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(auditRow("SYSTEM_ALIGN")));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(auditRow("SYSTEM_ALIGN"))));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("SYSTEM_ALIGN", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
@@ -384,10 +394,11 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT without author uses the neutral label")
     void getRows_parametersAuditWithoutAuthor_usesNeutralLabel() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(auditRow(null)));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(auditRow(null))));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("Usuario sin nombre", rows.get(0).get(AUDIT_AUTHOR_COLUMN));
@@ -398,11 +409,11 @@ class ReportDatasetFormatterTest {
     void getRows_parametersAuditManyRows_looksAuthorsUpInOneCall() {
         // GIVEN
         String otherAdmin = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc())
-                .thenReturn(List.of(auditRow(ADMIN_UUID), auditRow(otherAdmin), auditRow(ADMIN_UUID)));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(auditRow(ADMIN_UUID), auditRow(otherAdmin), auditRow(ADMIN_UUID))));
 
         // WHEN
-        formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         verify(nameResolver, times(1)).studentNames(Set.of(ADMIN_UUID, otherAdmin));
@@ -416,10 +427,11 @@ class ReportDatasetFormatterTest {
                 .paramKey("PAR-12").version(2).value("{}").reason("Change")
                 .updatedBy("SYSTEM_ALIGN").updatedAt(LocalDateTime.of(2026, 10, 9, 2, 30))
                 .build();
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of(row));
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(row)));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("08/10/2026 23:30", rows.get(0).get(AUDIT_DATE_COLUMN));
@@ -429,10 +441,11 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for PARAMETERS_AUDIT without history returns no rows")
     void getRows_parametersAuditWithoutHistory_returnsEmpty() {
         // GIVEN
-        when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc()).thenReturn(List.of());
+        when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of()));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(List.of(), rows);
@@ -440,8 +453,20 @@ class ReportDatasetFormatterTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static Specification<GlobalParameterHistory> anySpecification() {
+    private static <T> Specification<T> anySpecification() {
         return any(Specification.class);
+    }
+
+    private static List<OrganizationParameterHistory> organizational(final List<GlobalParameterHistory> rows) {
+        return rows.stream().map(row -> OrganizationParameterHistory.builder()
+                .organizationId(TestOrganizations.ORGANIZATION_ID)
+                .paramKey(row.getParamKey())
+                .value(row.getValue())
+                .version(row.getVersion())
+                .reason(row.getReason())
+                .updatedBy(row.getUpdatedBy())
+                .updatedAt(row.getUpdatedAt())
+                .build()).toList();
     }
 
     private static GlobalParameterHistory auditRowWithUuids() {
@@ -470,7 +495,7 @@ class ReportDatasetFormatterTest {
     @DisplayName("getRows for a cohort report without course returns no rows")
     void getRows_cohortSummaryWithoutCourse_returnsEmpty() {
         // GIVEN / WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(List.of(), rows);
@@ -483,7 +508,7 @@ class ReportDatasetFormatterTest {
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(null);
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(List.of(), rows);
@@ -510,7 +535,7 @@ class ReportDatasetFormatterTest {
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(full, empty));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.TEACHER_PANEL, "C-1", GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.TEACHER_PANEL, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(2, rows.size());
@@ -520,42 +545,48 @@ class ReportDatasetFormatterTest {
     }
 
     @Test
-    @DisplayName("getRows for a dynamic report without course targets the ALL course")
-    void getRows_dynamicMetricsWithoutCourse_targetsAll() {
+    @DisplayName("getRows for a dynamic report is refused: its table is built from the definition")
+    void getRows_dynamicMetrics_throwsUnsupported() {
         // GIVEN / WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.DYNAMIC_METRICS, null, GENERATED_AT);
+        Executable action = () -> formatter.getRows(ExportType.DYNAMIC_METRICS, "C-1", GENERATED_AT,
+                AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
-        assertEquals(List.of(List.of("Resumen de métricas dinámicas", "Todos los cursos", "Correcto",
-                "08/10/2026 09:00")), rows);
+        UnsupportedOperationException ex = assertThrows(UnsupportedOperationException.class, action);
+        assertEquals(ReportDatasetFormatter.DYNAMIC_NEEDS_DEFINITION, ex.getMessage());
     }
 
     @Test
-    @DisplayName("getRows for a dynamic report with course targets that course")
-    void getRows_dynamicMetricsWithCourse_targetsThatCourse() {
-        // GIVEN / WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.DYNAMIC_METRICS, "C-1", GENERATED_AT);
+    @DisplayName("getDynamicTable hands the definition and the scope to the dynamic rows")
+    void getDynamicTable_definition_delegatesToTheDynamicRows() {
+        // GIVEN
+        ReportConfigDto definition = ReportConfigDto.builder().courseId("C-1").build();
+        ReportScope scope = ReportScope.forCourse("C-1", TestOrganizations.ORGANIZATION_ID);
+        ExportTable table = ExportTable.of(List.of("Alumnos activos", "Período"), List.of(List.of("3", "x")));
+        when(dynamicReportRows.build(definition, scope)).thenReturn(table);
+
+        // WHEN
+        ExportTable result = formatter.getDynamicTable(definition, scope);
 
         // THEN
-        assertEquals(List.of(List.of("Resumen de métricas dinámicas", "Curso sin nombre", "Correcto",
-                "08/10/2026 09:00")), rows);
+        assertSame(table, result);
     }
 
     @Test
-    @DisplayName("getHeaders with a null export type falls back to the metric columns")
-    void getHeaders_nullType_returnsMetricColumns() {
+    @DisplayName("getHeaders with a null export type has no columns")
+    void getHeaders_nullType_returnsNoColumns() {
         // GIVEN / WHEN
         List<String> headers = formatter.getHeaders(null);
 
         // THEN
-        assertEquals(METRIC_HEADERS, headers);
+        assertEquals(List.of(), headers);
     }
 
     @Test
     @DisplayName("getRows for a teacher panel without course returns no rows")
     void getRows_teacherPanelWithoutCourse_returnsEmpty() {
         // GIVEN / WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.TEACHER_PANEL, null, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.TEACHER_PANEL, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(List.of(), rows);
@@ -568,7 +599,7 @@ class ReportDatasetFormatterTest {
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of());
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(List.of(), rows);
@@ -599,7 +630,7 @@ class ReportDatasetFormatterTest {
 
         // WHEN
         List<String> headers = formatter.getHeaders(ExportType.COHORT_SUMMARY);
-        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(headers.size(), rows.get(0).size());
@@ -616,7 +647,7 @@ class ReportDatasetFormatterTest {
         when(nameResolver.courseName(COURSE_UUID)).thenReturn(Optional.of("Programación IV 2026"));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, COURSE_UUID, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, COURSE_UUID, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("Ana Pérez", rows.get(0).get(0));
@@ -632,7 +663,7 @@ class ReportDatasetFormatterTest {
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(first, second));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("Alumno 1", rows.get(0).get(0));
@@ -649,7 +680,7 @@ class ReportDatasetFormatterTest {
         when(nameResolver.studentNames(anyCollection())).thenReturn(Map.of(STUDENT_UUID, name));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("Alumno 1", rows.get(0).get(0));
@@ -665,14 +696,16 @@ class ReportDatasetFormatterTest {
         when(nameResolver.courseName(COURSE_UUID)).thenReturn(Optional.of(COURSE_UUID));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, COURSE_UUID, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, COURSE_UUID, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("Curso sin nombre", rows.get(0).get(1));
     }
 
     @ParameterizedTest(name = "{0}")
-    @EnumSource(value = ExportType.class, mode = EnumSource.Mode.EXCLUDE, names = "AI_CONSUMPTION_METRICS")
+    // DYNAMIC_METRICS has no rows by type: DynamicReportRowsTest covers its cells.
+    @EnumSource(value = ExportType.class, mode = EnumSource.Mode.EXCLUDE,
+            names = {"AI_CONSUMPTION_METRICS", "DYNAMIC_METRICS"})
     @DisplayName("getRows never writes an identifier in any cell")
     void getRows_everyExportType_neverContainsAnUuid(ExportType type) {
         // GIVEN: the identifiers are UUIDs and no name is known
@@ -682,11 +715,11 @@ class ReportDatasetFormatterTest {
                 .riskLevel(RiskLevel.RED)
                 .build();
         lenient().when(cohortSummaryQuery.getCohortSummary(COURSE_UUID)).thenReturn(List.of(summary));
-        lenient().when(parameterHistoryRepository.findAllByOrderByUpdatedAtDescParamKeyAscVersionDesc())
-                .thenReturn(List.of(auditRowWithUuids()));
+        lenient().when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
+                .thenReturn(organizational(List.of(auditRowWithUuids())));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(type, COURSE_UUID, GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(type, COURSE_UUID, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertFalse(rows.isEmpty());
@@ -708,7 +741,7 @@ class ReportDatasetFormatterTest {
 
         // WHEN
         List<String> headers = formatter.getHeaders(ExportType.STUDENTS_AT_RISK);
-        List<List<String>> rows = formatter.getRows(ExportType.STUDENTS_AT_RISK, "C-1", GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.STUDENTS_AT_RISK, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(2, rows.size());
@@ -728,7 +761,7 @@ class ReportDatasetFormatterTest {
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(green));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.STUDENTS_AT_RISK, "C-1", GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.STUDENTS_AT_RISK, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(0, rows.size());
@@ -744,24 +777,11 @@ class ReportDatasetFormatterTest {
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(first, second, third));
 
         // WHEN
-        formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+        formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         verify(nameResolver, times(1)).studentNames(anyCollection());
         verify(nameResolver, times(1)).courseName("C-1");
-    }
-
-    @Test
-    @DisplayName("getRows for a dynamic report names the course when the resolver knows it")
-    void getRows_dynamicMetricsWithKnownCourse_usesItsName() {
-        // GIVEN
-        when(nameResolver.courseName("C-1")).thenReturn(Optional.of("Programación IV 2026"));
-
-        // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.DYNAMIC_METRICS, "C-1", GENERATED_AT);
-
-        // THEN
-        assertEquals("Programación IV 2026", rows.get(0).get(1));
     }
 
     @Test
@@ -820,7 +840,7 @@ class ReportDatasetFormatterTest {
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(summary));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals(expected, rows.get(0).get(STUDENT_HEADERS.indexOf("Nivel de riesgo")));
@@ -835,7 +855,7 @@ class ReportDatasetFormatterTest {
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(summary));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("08/10/2026 23:30", rows.get(0).get(STUDENT_HEADERS.indexOf("Última actividad")));
@@ -851,20 +871,9 @@ class ReportDatasetFormatterTest {
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(summary));
 
         // WHEN
-        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT);
+        List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertEquals("09/10/2026 02:30", rows.get(0).get(STUDENT_HEADERS.indexOf("Última actividad")));
-    }
-
-    @Test
-    @DisplayName("getRows for a dynamic report gives one value for each header")
-    void getRows_dynamicMetrics_hasOneValuePerHeader() {
-        // GIVEN / WHEN
-        List<String> headers = formatter.getHeaders(ExportType.DYNAMIC_METRICS);
-        List<List<String>> rows = formatter.getRows(ExportType.DYNAMIC_METRICS, "C-1", GENERATED_AT);
-
-        // THEN
-        assertEquals(headers.size(), rows.get(0).size());
     }
 }

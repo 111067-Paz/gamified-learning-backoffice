@@ -2,7 +2,8 @@
 
 > Tarea: **#307** (documentación) · Historia: **HU11 #25** · Fuente: `docs/sprint02/tareas-sprint2.md` §6.1 ·
 > Código: #303/#304 (Team Member 05) · #305 (Team Member 02) · #306 (Team Member 06) · #308 (Team Member 01).
-> **Estado:** implementado y en `develop` (27/10/2026, `303c837a`). Las migraciones `V19` y `V20` están
+> **Estado:** implementado y en `develop` (27/10/2026, `303c837a`; el RLS de estas tablas pasó a
+> organización y curso en V150, ver [04](04-modelo-datos.md)). Las migraciones `V19` y `V20` están
 > aplicadas; este documento describe el comportamiento real del read model y de la regla.
 
 ## Objetivo
@@ -182,4 +183,4 @@ que existe en `develop` es `V51__reporting_student_lives_balance.sql`.
 cuenta dos veces para riesgo. La actividad cuenta alumnos distintos. Con menos alumnos que
 PAR-18, riesgo/actividad/aprobación se suprimen con `INSUFFICIENT_SAMPLE`; sin base de cálculo,
 `NO_DATA`. Son agregados para ADMIN, sin identidades. No equivalen al panel docente global
-de #290, aún pendiente de merge.
+de #290 (`/reports/platform/teacher`), ya integrado en `develop` el 30/10.

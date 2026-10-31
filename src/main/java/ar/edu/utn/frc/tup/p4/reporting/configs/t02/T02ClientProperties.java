@@ -51,7 +51,7 @@ public class T02ClientProperties {
 
     /** Scope that course-service checks on the cohort configuration read. */
     @NotBlank
-    private String courseConfigScope = "course.cohort-configuration.read";
+    private String courseConfigScope = "course.parameters.read";
 
     /**
      * Effective configuration of a cohort, relative to the base path; the

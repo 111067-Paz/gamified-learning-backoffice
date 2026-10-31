@@ -1,9 +1,19 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.administration.dtos.events.OutboxEventRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
+import ar.edu.utn.frc.tup.p4.authz.AuthzIdentity;
+import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
+import ar.edu.utn.frc.tup.p4.authz.UsersUnavailableException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportFormat;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
@@ -33,10 +43,13 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -47,8 +60,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -79,6 +96,12 @@ class AsyncReportExportProcessorImplTest {
 
     @Mock
     private TenantContext tenantContext;
+
+    @Mock
+    private PermissionEvaluator permissionEvaluator;
+
+    @Mock
+    private DynamicExportDefinitionCodec definitionCodec;
 
     private AsyncReportExportProcessorImpl asyncProcessor;
 
@@ -114,7 +137,9 @@ class AsyncReportExportProcessorImplTest {
                 transactionManager,
                 tenantContext,
                 notificationProperties(),
-                new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule()))
+                new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule())),
+                permissionEvaluator,
+                definitionCodec
         );
     }
 
@@ -130,6 +155,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setRequesterId("user-1");
         job.setRequesterRole("PROFESSOR");
@@ -145,7 +171,7 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h1", "h2"));
         when(datasetFormatter.getRows(eq(ExportType.COHORT_SUMMARY), eq(COURSE_ID), any(OffsetDateTime.class),
-                any(AuditHistoryFilter.class)))
+                any(AuditHistoryFilter.class), any()))
                 .thenReturn(List.of(List.of("v1", "v2")));
 
         byte[] fakeCsv = "h1,h2\r\nv1,v2\r\n".getBytes(StandardCharsets.UTF_8);
@@ -178,15 +204,16 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setStatus(ExportStatus.PENDING);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
 
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         // A real JPA save returns the entity; null would read as "job not found"
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(any())).thenReturn(List.of("metric"));
-        when(datasetFormatter.getRows(any(), any(), any(), any())).thenReturn(List.of(List.of("row")));
+        when(datasetFormatter.getRows(any(), any(), any(), any(), any())).thenReturn(List.of(List.of("row")));
         when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenThrow(new RuntimeException("CSV error"));
 
         // WHEN
@@ -204,9 +231,10 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setStatus(ExportStatus.PENDING);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.CSV);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -227,8 +255,9 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.CSV);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -247,6 +276,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.PDF);
@@ -269,8 +299,9 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.XLSX);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -306,9 +337,10 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setStatus(ExportStatus.PENDING);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
 
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class)))
@@ -331,6 +363,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setCourseId(COURSE_ID);
         job.setExportType(ExportType.COHORT_SUMMARY);
@@ -340,14 +373,14 @@ class AsyncReportExportProcessorImplTest {
         doAnswer(invocation -> {
             assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
             return null;
-        }).when(tenantContext).apply(ReportScope.ofCourse(COURSE_ID));
+        }).when(tenantContext).apply(ReportScope.forCourse(COURSE_ID, TestOrganizations.ORGANIZATION_ID));
         when(csvStreamGenerator.generateCsvBytes(any(), any())).thenReturn(new byte[0]);
 
         // WHEN
         asyncProcessor.processExportAsync(jobId);
 
         // THEN
-        verify(tenantContext).apply(ReportScope.ofCourse(COURSE_ID));
+        verify(tenantContext).apply(ReportScope.forCourse(COURSE_ID, TestOrganizations.ORGANIZATION_ID));
         assertEquals(ExportStatus.COMPLETED, job.getStatus());
     }
 
@@ -357,8 +390,9 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.CSV);
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -367,8 +401,8 @@ class AsyncReportExportProcessorImplTest {
         // WHEN
         asyncProcessor.processExportAsync(jobId);
 
-        // THEN
-        verify(tenantContext).apply(ReportScope.all());
+        // THEN: once to read the rows and once to write the result back
+        verify(tenantContext, times(2)).apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
         assertEquals(ExportStatus.COMPLETED, job.getStatus());
     }
 
@@ -378,6 +412,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setCourseId(COURSE_ID);
         job.setExportType(ExportType.COHORT_SUMMARY);
@@ -403,6 +438,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setCourseId(COURSE_ID);
         job.setExportType(ExportType.COHORT_SUMMARY);
@@ -425,9 +461,10 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setRequesterId("user-1");
-        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
         job.setFormat(ExportFormat.CSV);
         job.setExpiresAt(OffsetDateTime.now(ZoneOffset.UTC).plusHours(24));
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
@@ -450,6 +487,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setRequesterId("admin-1");
         job.setExportType(ExportType.PARAMETERS_AUDIT);
@@ -462,7 +500,7 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.PARAMETERS_AUDIT)).thenReturn(List.of("Col1"));
         when(datasetFormatter.getRows(eq(ExportType.PARAMETERS_AUDIT), eq(null), any(OffsetDateTime.class),
-                eq(AuditHistoryFilter.NONE)))
+                eq(AuditHistoryFilter.NONE), any()))
                 .thenReturn(List.of(List.of("Val1")));
         when(pdfStreamGenerator.generatePdfBytes(anyList(), anyList())).thenReturn(fakePdf);
 
@@ -483,6 +521,7 @@ class AsyncReportExportProcessorImplTest {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         job.setId(jobId);
         job.setRequesterId("admin-1");
         job.setExportType(ExportType.STUDENTS_AT_RISK);
@@ -496,7 +535,7 @@ class AsyncReportExportProcessorImplTest {
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.STUDENTS_AT_RISK)).thenReturn(List.of("Col1"));
         when(datasetFormatter.getRows(eq(ExportType.STUDENTS_AT_RISK), eq(COURSE_ID), any(OffsetDateTime.class),
-                any(AuditHistoryFilter.class)))
+                any(AuditHistoryFilter.class), any()))
                 .thenReturn(List.of(List.of("Val1")));
         when(excelStreamGenerator.generateExcelBytes(anyList(), anyList())).thenReturn(fakeXlsx);
 
@@ -509,5 +548,214 @@ class AsyncReportExportProcessorImplTest {
         assertTrue(job.getFileName().endsWith(".xlsx"));
         verify(excelStreamGenerator).generateExcelBytes(anyList(), anyList());
         verify(csvStreamGenerator, never()).generateCsvBytes(anyList(), anyList());
+    }
+
+    private ExportJob pendingJobOfRequester(UUID jobId) {
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setRequesterId("7c1f3a52-2b8e-4c0f-9a51-6d0c0b2f1a10");
+        job.setRequesterRole("PROFESSOR");
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+        job.setCourseId(COURSE_ID);
+        job.setExportType(ExportType.COHORT_SUMMARY);
+        job.setFormat(ExportFormat.CSV);
+        job.setStatus(ExportStatus.PENDING);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        return job;
+    }
+
+    @Test
+    @DisplayName("processExportAsync revalidates the persisted requester, in sensitive mode, before reading rows")
+    void processExportAsync_revokedRequester_failsWithoutFileNorEvent() {
+        // GIVEN: the permission was revoked between the enqueue and the execution
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = pendingJobOfRequester(jobId);
+        doThrow(new PermissionDeniedException()).when(permissionEvaluator)
+                .require(any(AuthzIdentity.class), eq("backoffice.reports.write"), any(String[].class), eq(true));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        ArgumentCaptor<AuthzIdentity> identity = ArgumentCaptor.forClass(AuthzIdentity.class);
+        verify(permissionEvaluator).require(identity.capture(), eq("backoffice.reports.write"),
+                any(String[].class), eq(true));
+        assertEquals(UUID.fromString(job.getRequesterId()), identity.getValue().userId());
+        assertEquals(TestOrganizations.ORGANIZATION_ID, identity.getValue().organizationId());
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals(null, job.getFileContent());
+        verifyNoInteractions(datasetFormatter, domainEventOutbox);
+    }
+
+    @Test
+    @DisplayName("processExportAsync fails closed when Users cannot confirm the permission of the requester")
+    void processExportAsync_usersUnavailable_failsWithoutFileNorEvent() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = pendingJobOfRequester(jobId);
+        doThrow(new UsersUnavailableException()).when(permissionEvaluator)
+                .require(any(AuthzIdentity.class), any(String.class), any(String[].class), eq(true));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        verifyNoInteractions(datasetFormatter, domainEventOutbox);
+    }
+
+    @Test
+    @DisplayName("processExportAsync stores the result under the scope of the job's organization")
+    void processExportAsync_validJob_storesTheResultUnderTheOrganizationScope() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        pendingJobOfRequester(jobId);
+        when(datasetFormatter.getHeaders(ExportType.COHORT_SUMMARY)).thenReturn(List.of("h"));
+        when(datasetFormatter.getRows(any(), any(), any(), any(), any())).thenReturn(List.of(List.of("v")));
+        when(csvStreamGenerator.generateCsvBytes(anyList(), anyList())).thenReturn(new byte[] {1});
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN: system scope only locates the job; the write-back is bound to its organization
+        verify(tenantContext).applySystemScope();
+        verify(tenantContext, atLeastOnce())
+                .apply(ReportScope.forOrganization(TestOrganizations.ORGANIZATION_ID));
+    }
+
+    private static ReportConfigDto dynamicDefinition() {
+        return ReportConfigDto.builder().courseId(COURSE_ID).metrics(List.of(ReportMetric.APPROVAL_RATE))
+                .from(LocalDate.of(2026, 10, 1)).to(LocalDate.of(2026, 10, 28)).build();
+    }
+
+    private static ReportScope dynamicScope() {
+        return ReportScope.forCourse(COURSE_ID, TestOrganizations.ORGANIZATION_ID);
+    }
+
+    private ExportJob dynamicJob(final UUID jobId, final ExportFormat format) {
+        ExportJob job = new ExportJob();
+        job.setId(jobId);
+        job.setRequesterId("7c1f3a52-2b8e-4c0f-9a51-6d0c0b2f1a10");
+        job.setRequesterRole("PROFESSOR");
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+        job.setCourseId(COURSE_ID);
+        job.setExportType(ExportType.DYNAMIC_METRICS);
+        job.setFormat(format);
+        job.setStatus(ExportStatus.PENDING);
+        job.setExpiresAt(OffsetDateTime.now(ZoneOffset.UTC).plusHours(24));
+        job.setReportDefinition(Map.of("course_id", COURSE_ID));
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        return job;
+    }
+
+    @Test
+    @DisplayName("processExportAsync for a dynamic export writes the table of its definition under the course scope")
+    void processExportAsync_dynamicJob_writesTheTableOfItsDefinition() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = dynamicJob(jobId, ExportFormat.CSV);
+        ReportConfigDto definition = dynamicDefinition();
+        when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
+        when(datasetFormatter.getDynamicTable(definition, dynamicScope()))
+                .thenReturn(ExportTable.of(List.of("Tasa de aprobación (%)", "Período"),
+                        List.of(List.of("42.50", "01/10/2026 - 28/10/2026"))));
+        when(datasetFormatter.getCourseFileLabel(COURSE_ID)).thenReturn("programacion-iv");
+        when(csvStreamGenerator.generateCsvBytes(List.of("Tasa de aprobación (%)", "Período"),
+                List.of(List.of("42.50", "01/10/2026 - 28/10/2026")))).thenReturn(new byte[] {1});
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
+        verify(tenantContext).apply(dynamicScope());
+        verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any());
+        assertTrue(job.getFileName().startsWith("export_dynamic_metrics_programacion-iv_"), job.getFileName());
+    }
+
+    @Test
+    @DisplayName("processExportAsync for a dynamic Excel export keeps the numeric columns of its table")
+    void processExportAsync_dynamicJobXlsx_passesTheNumericColumns() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = dynamicJob(jobId, ExportFormat.XLSX);
+        ReportConfigDto definition = dynamicDefinition();
+        ExportTable table = new ExportTable(List.of("Alumnos activos", "Período"),
+                List.of(List.of("3", "01/10/2026 - 28/10/2026")), Set.of(0));
+        byte[] fakeXlsx = "PK...fake-excel".getBytes(StandardCharsets.UTF_8);
+        when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
+        when(datasetFormatter.getDynamicTable(definition, dynamicScope())).thenReturn(table);
+        when(excelStreamGenerator.generateExcelBytes(table.headers(), table.rows(), Set.of(0))).thenReturn(fakeXlsx);
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
+        assertArrayEquals(fakeXlsx, job.getFileContent());
+        assertTrue(job.getFileName().endsWith(".xlsx"));
+    }
+
+    @Test
+    @DisplayName("processExportAsync ends FAILED, without building a table, when a dynamic export has no definition")
+    void processExportAsync_dynamicJobWithoutDefinition_marksFailed() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = dynamicJob(jobId, ExportFormat.CSV);
+        job.setReportDefinition(null);
+        when(definitionCodec.toDefinition(null))
+                .thenThrow(new IllegalStateException("The export job has no report definition"));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals("Export failed", job.getErrorMessage());
+        verify(datasetFormatter, never()).getDynamicTable(any(), any());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("processExportAsync tells the user what to change when the report is too large")
+    void processExportAsync_reportTooLarge_storesTheBusinessMessage() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = dynamicJob(jobId, ExportFormat.CSV);
+        ReportConfigDto definition = dynamicDefinition();
+        String message = "The report covers more than 20000 attempts; narrow its period or its course";
+        when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
+        when(datasetFormatter.getDynamicTable(definition, dynamicScope()))
+                .thenThrow(new BusinessRuleViolationException(BackofficeErrorCode.BACKOFFICE_REPORT_TOO_LARGE,
+                        Map.of("limit", 20000, "matched", 20001), message));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals(message, job.getErrorMessage());
+        verify(domainEventOutbox, never()).append(any());
+    }
+
+    @Test
+    @DisplayName("processExportAsync cuts a long business message to the size of the error column")
+    void processExportAsync_longBusinessMessage_isCutTo500() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = dynamicJob(jobId, ExportFormat.CSV);
+        ReportConfigDto definition = dynamicDefinition();
+        when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
+        when(datasetFormatter.getDynamicTable(definition, dynamicScope()))
+                .thenThrow(new BusinessRuleViolationException("x".repeat(2000)));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals(500, job.getErrorMessage().length());
     }
 }

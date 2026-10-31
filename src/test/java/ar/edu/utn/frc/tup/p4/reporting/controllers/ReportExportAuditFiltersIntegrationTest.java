@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
+import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -58,7 +60,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReportExportAuditFiltersIntegrationTest {
 
     private static final String EXPORTS_PATH = "/api/backoffice/reports/exports";
-    private static final String ADMIN = "usr-admin-11866";
+    private static final String ADMIN = "e5daed7a-1154-54e0-a26e-43b5a5bd94c6";
     private static final Duration GENERATION_TIMEOUT = Duration.ofSeconds(15);
     private static final String AUDIT_HEADER = "Clave,Versión,Valor,Motivo,Modificado por,Fecha";
 
@@ -112,7 +114,7 @@ class ReportExportAuditFiltersIntegrationTest {
 
     private void clean() {
         jdbcTemplate.update("DELETE FROM reporting.export_job");
-        jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE reason LIKE ?",
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason LIKE ?",
                 HISTORY_MARKER + "%");
     }
 
@@ -213,7 +215,7 @@ class ReportExportAuditFiltersIntegrationTest {
     @DisplayName("Filters on another report type are refused with 400 and nothing is queued")
     void exportRequest_filtersOnAnotherType_isRefused() throws Exception {
         // GIVEN filters sent with a report they do not belong to
-        String body = "{\"export_type\":\"DYNAMIC_METRICS\",\"filters\":{\"resource\":\"PAR-13\"}}";
+        String body = "{\"export_type\":\"COHORT_SUMMARY\",\"course_id\":\"C-1\",\"filters\":{\"resource\":\"PAR-13\"}}";
 
         // WHEN / THEN
         mockMvc.perform(as(exportRequest(body))).andExpect(status().isBadRequest());
@@ -257,6 +259,7 @@ class ReportExportAuditFiltersIntegrationTest {
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request) {
         return request.header("X-Principal-Type", "user")
                 .header("X-User-Id", ADMIN)
+                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", "ADMIN");
     }
 
@@ -275,9 +278,9 @@ class ReportExportAuditFiltersIntegrationTest {
     }
 
     private void insertHistory(String key, int version, String reason, String updatedBy, Instant updatedAt) {
-        jdbcTemplate.update("INSERT INTO administration.global_parameter_history "
-                        + "(param_key, value, version, reason, updated_by, updated_at) "
-                        + "VALUES (?, CAST(? AS jsonb), ?, ?, ?, ?)",
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
+                        + "(organization_id, param_key, value, version, reason, updated_by, updated_at) "
+                        + "VALUES ('11111111-1111-4111-8111-111111111111', ?, CAST(? AS jsonb), ?, ?, ?, ?)",
                 key, "7", version, reason, updatedBy,
                 Timestamp.valueOf(LocalDateTime.ofInstant(updatedAt, ZoneOffset.UTC)));
     }

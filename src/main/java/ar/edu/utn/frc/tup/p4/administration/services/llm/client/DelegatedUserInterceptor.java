@@ -15,10 +15,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Sends the ADMIN who started the call as X-Delegated-User, which llm-service
- * requires on the Back Office API and records as the actor (contract C1). A
- * header already in the request is dropped first; a job, a service or another
- * role is never delegated, and llm-service answers 403.
+ * Marks the ADMIN who started the call for actor delegation. When the
+ * on_behalf_of token option is enabled, the service-token interceptor consumes
+ * this marker into the signed token claim; otherwise it stays on the legacy
+ * request path. A job, a service or another role is never delegated.
  */
 @Slf4j
 @NoArgsConstructor
@@ -57,7 +57,7 @@ public final class DelegatedUserInterceptor implements ClientHttpRequestIntercep
         String name = authentication.getName() == null ? "" : authentication.getName().trim();
         Optional<String> userId = canonicalUuid(name);
         if (userId.isEmpty()) {
-            log.warn("The ADMIN principal is not a canonical UUID; X-Delegated-User is left out");
+            log.warn("The ADMIN principal is not a canonical UUID; actor delegation is omitted");
         }
         return userId;
     }

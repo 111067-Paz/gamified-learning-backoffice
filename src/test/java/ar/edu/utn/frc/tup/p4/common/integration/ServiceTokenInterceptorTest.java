@@ -17,6 +17,7 @@ import java.net.URI;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -74,6 +75,29 @@ class ServiceTokenInterceptorTest {
 
         // THEN
         assertEquals("Bearer tok-inst", request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+    }
+
+    @Test
+    @DisplayName("Signed actor delegation consumes the temporary header and requests an actor-specific token")
+    void intercept_onBehalfOfEnabled_usesActorClaimAndRemovesHeader() throws IOException {
+        // GIVEN
+        String actorId = "3f2c1a9e-7b4d-4e8a-9c21-5d6f0a1b2c3d";
+        ServiceTokenProvider tokens = mock(ServiceTokenProvider.class);
+        when(tokens.tokenFor(AUDIENCE, "llm.institutional-calibration.manage", actorId)).thenReturn("tok-actor");
+        ServiceTokenInterceptor interceptor = new ServiceTokenInterceptor(tokens, AUDIENCE,
+                request -> "llm.institutional-calibration.manage", true);
+        ClientHttpRequestExecution execution = mock(ClientHttpRequestExecution.class);
+        when(execution.execute(any(), any())).thenReturn(new MockClientHttpResponse(new byte[0], HttpStatus.OK));
+        MockClientHttpRequest request = new MockClientHttpRequest(HttpMethod.GET, PROFILE_URI);
+        request.getHeaders().set("X-Delegated-User", actorId);
+
+        // WHEN
+        interceptor.intercept(request, new byte[0], execution);
+
+        // THEN
+        assertEquals("Bearer tok-actor", request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+        assertFalse(request.getHeaders().containsHeader("X-Delegated-User"));
+        verify(tokens).tokenFor(AUDIENCE, "llm.institutional-calibration.manage", actorId);
     }
 
     @Test

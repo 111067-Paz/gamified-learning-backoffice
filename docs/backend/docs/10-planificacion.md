@@ -1,6 +1,6 @@
 # 10 — Planificación, sprints y estado del backlog
 
-> Estado al 27/10/2026 (`303c837a`). La planificación **viva** no está en este archivo: está en `docs/Task/`
+> Estado al 27/10/2026 (`303c837a`), con la deuda actualizada al 31/10. La planificación **viva** no está en este archivo: está en `docs/Task/`
 > (Sprint 1), `docs/sprint02/` (Sprint 2) y `docs/sprint03/` (Sprint 3), más las tarjetas de
 > Taiga. Acá queda el mapa: qué se planificó, qué se entregó y dónde está el detalle.
 
@@ -94,8 +94,8 @@ Taiga). Cada slice tiene tareas `SL-xx.Tn` con criterios de aceptación y DoD pr
 | SL-08 | Team Member 04 | Panel docente (vidas y riesgo), CSAT y avisos manuales; XP desde su tema dueño | `V38`, `V46`, `V51` |
 
 La tabla cita versiones reales del repositorio, que difieren de las reservas del plan original.
-Hay 49 archivos de migración hasta V56 en `develop` (sin V49). La aplicación de cada migración
-se verifica por entorno, no se deduce de su merge.
+Hay 56 archivos de migración hasta V157 en `develop` (`3a11c314`, con huecos). La aplicación de
+cada migración se verifica por entorno, no se deduce de su merge.
 
 Desde la actualización general #261 (24/10) se integraron **22 PRs**: 76 commits y 189 archivos
 cambiados hasta `303c837a`. Son medidas del cambio, no un porcentaje de cumplimiento del backlog.
@@ -138,10 +138,14 @@ En la práctica, todo lo marcado Must del S1/S2 está entregado; las historias C
   (T05, T07, T08, T10 y el padrón de T02). Ver `08-eventos-kafka.md`.
 - La verificación automática (`verify.yml`) no corre en PRs a `develop`; ver `09-despliegue.md`.
 - Los riesgos técnicos abiertos y el análisis del read model están en `12-riesgo-read-model.md`.
-- Duración sostenida de alertas: el campo existe, falta la ventana persistente de infracción (#282).
+- Duración sostenida de alertas: el campo existe, falta la ventana persistente de infracción
+  (#282); la PR #303 (H-10) la aborda y sigue abierta.
 - Resolver de nombres en exportaciones: sigue `NoOpExportNameResolver` y un IT deshabilitado (#254).
-- Multi-organización/permisos (#232), KPIs de encuestas dependientes de esa rama (#243), edición
-  integral y baja lógica de parámetros (#288), panel docente de plataforma (#290): PR abiertas.
+- Integrado después del corte del 27/10: edición integral y baja lógica de parámetros (#288),
+  panel docente de plataforma (#290) y permisos y organizaciones (#292). La #232 y la #243 se
+  cerraron sin mergear; los KPIs de encuestas de la #243 no están en `develop`.
+- Cola abierta al 31/10: #301, #302 y #303, con migraciones propias. Recalcular versiones después
+  de cada merge.
 - No usar una issue abierta como prueba única de falta de implementación: #252 ya tiene fix
   integrado; #253 ya tiene normalización por tipo en producción, aunque su IT sigue deshabilitado.
   Ver el registro de evidencias en el capítulo 14.

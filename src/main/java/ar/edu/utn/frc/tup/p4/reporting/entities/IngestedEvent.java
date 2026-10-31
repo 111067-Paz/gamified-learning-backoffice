@@ -19,6 +19,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+
 /**
  * Event accepted from another team's topic (S7, HU08). Append-only: rows are
  * only inserted, the table rejects UPDATE and DELETE (V15 trigger), and
@@ -30,8 +31,8 @@ import java.util.UUID;
         name = "ingested_event",
         schema = "reporting",
         uniqueConstraints = @UniqueConstraint(
-                name = "uk_ingested_event_topic_event",
-                columnNames = {"topic", "event_id"}))
+                name = "uk_ingested_event_org_topic_event",
+                columnNames = {"organization_id", "topic", "event_id"}))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -55,6 +56,10 @@ public class IngestedEvent {
     /** eventId carried by the envelope. */
     @Column(name = "event_id", nullable = false, length = ENVELOPE_FIELD_LENGTH)
     private String eventId;
+
+    /** Organization that owns the event. */
+    @Column(name = "organization_id", nullable = false)
+    private UUID organizationId;
 
     /** Team that published the event, e.g. T02 or T03. */
     @Column(name = "source_team", nullable = false, length = SOURCE_TEAM_LENGTH)

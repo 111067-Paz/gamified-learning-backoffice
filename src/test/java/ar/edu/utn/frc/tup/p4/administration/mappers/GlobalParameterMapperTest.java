@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResp
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -171,6 +172,35 @@ class GlobalParameterMapperTest {
         assertEquals("Adjusted value based on feedback", dto.getReason());
         assertEquals("admin-456", dto.getChangedBy());
         assertEquals(now, dto.getChangedAt());
+    }
+
+    @Test
+    @DisplayName("toHistoryDto_organizationHistory_mapsEveryField")
+    void toHistoryDto_organizationHistory_mapsEveryField() {
+        // GIVEN
+        LocalDateTime changedAt = LocalDateTime.now();
+        OrganizationParameterHistory history = OrganizationParameterHistory.builder()
+                .id(UUID.randomUUID())
+                .organizationId(UUID.randomUUID())
+                .paramKey("PAR-12")
+                .value(Map.of("initial_lives", 4, "max_lives", 5))
+                .version(3)
+                .reason("Organization-specific adjustment")
+                .updatedBy("admin-456")
+                .updatedAt(changedAt)
+                .build();
+
+        // WHEN
+        ParameterHistoryResponseDto dto = mapper.toHistoryDto(history, Map.of("initial_lives", 3));
+
+        // THEN
+        assertNotNull(dto);
+        assertEquals(3, dto.getVersion());
+        assertEquals(Map.of("initial_lives", 4, "max_lives", 5), dto.getValue());
+        assertEquals(Map.of("initial_lives", 3), dto.getPreviousValue());
+        assertEquals("Organization-specific adjustment", dto.getReason());
+        assertEquals("admin-456", dto.getChangedBy());
+        assertEquals(changedAt, dto.getChangedAt());
     }
 
     @Test

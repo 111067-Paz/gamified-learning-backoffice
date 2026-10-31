@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.events.ParameterDefinitionCreat
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterDefinitionResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
@@ -19,7 +20,10 @@ import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +51,12 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
 
     /** Version of the parameter value on creation. */
     private static final int INITIAL_VERSION = 1;
+
+    /** Constraint serializing concurrent creation of a shared definition. */
+    private static final String DEFINITION_PRIMARY_KEY = "parameter_definition_pkey";
+
+    /** Persists assigned identifiers without merge or overwrite. */
+    private final EntityManager entityManager;
 
     /**
      * Repository for accessing parameter definitions metadata.
@@ -82,6 +92,11 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
     @Override
     @Transactional
     public ParameterDefinitionResponseDto createDefinition(ParameterDefinitionRequestDto request, String actorId) {
+        // The definition, its default and its history are shared by every organization.
+        if (OrganizationContext.currentOrganizationId().isPresent()) {
+            throw new BackofficeException(HttpStatus.FORBIDDEN,
+                    "Parameter definitions are shared by every organization: only the platform creates them");
+        }
         String key = request.getParamKey().trim();
 
         ParameterCapability offeredCapability = parameterCapabilityRepository
@@ -117,7 +132,18 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         // Validate that the factory default value conforms to its own declared rules
         parameterValidationService.validateOrThrow(transientDef, request.getDefaultValue());
 
-        ParameterDefinition saved = parameterDefinitionRepository.save(transientDef);
+        ParameterDefinition saved;
+        try {
+            saved = transientDef;
+            entityManager.persist(saved);
+            parameterDefinitionRepository.flush();
+        } catch (DataIntegrityViolationException exception) {
+            if (isDuplicateDefinitionKey(exception)) {
+                throw new BackofficeException(HttpStatus.CONFLICT, BackofficeErrorCode.CONFLICT,
+                        Map.of("param_key", key), "Parameter definition already exists: " + key, exception);
+            }
+            throw exception;
+        }
 
         // Keep global_parameter and its history in sync with the new definition
         GlobalParameter globalParam = GlobalParameter.builder()
@@ -148,6 +174,18 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         appendDefinitionCreatedEvent(saved);
 
         return enrich(saved);
+    }
+
+    private static boolean isDuplicateDefinitionKey(Throwable failure) {
+        Throwable cause = failure;
+        while (cause != null) {
+            if (cause instanceof ConstraintViolationException violation
+                    && DEFINITION_PRIMARY_KEY.equals(violation.getConstraintName())) {
+                return true;
+            }
+            cause = cause.getCause();
+        }
+        return false;
     }
 
     /**
