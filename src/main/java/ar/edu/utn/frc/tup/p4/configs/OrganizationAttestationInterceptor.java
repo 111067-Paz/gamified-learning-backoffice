@@ -11,8 +11,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 /**
- * Hands the organization the Gateway attested for an authenticated request to the attestation service.
- * It reads the raw headers on purpose: {@link OrganizationContext} rejects a malformed UUID with a 404 and
+ * Hands the organization the Gateway attested for an authenticated request
+ * to the attestation service. It reads the raw headers on purpose:
+ * {@link OrganizationContext} rejects a malformed UUID with a 404 and
  * attesting must never change the outcome of the request.
  */
 @Component

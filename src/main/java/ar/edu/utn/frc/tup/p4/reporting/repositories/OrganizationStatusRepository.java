@@ -14,9 +14,9 @@ import java.util.UUID;
 public class OrganizationStatusRepository {
 
     /**
-     * Timestamp stored for an organization attested by the Gateway. It is the epoch on purpose: {@link #apply}
-     * is last-writer-wins ({@code <=}), so any real lifecycle fact from Users, even a delayed SUSPENDED one,
-     * replaces an attested row instead of being discarded.
+     * Timestamp of an attested organization: the epoch on purpose, because
+     * {@link #apply} is last-writer-wins ({@code <=}) and any lifecycle fact
+     * from Users, even a delayed SUSPENDED one, must replace the attested row.
      */
     private static final Instant ATTESTED_AT = Instant.EPOCH;
 
@@ -52,8 +52,8 @@ public class OrganizationStatusRepository {
     }
 
     /**
-     * Registers an organization as active only when it is not stored yet. The Gateway already proved the
-     * organization active, so the row is born with the epoch timestamp and never rewrites an existing one.
+     * Registers an organization as active only when it is not stored yet.
+     * The row gets the epoch timestamp and an existing row is never rewritten.
      * @param organizationId organization attested by the Gateway
      */
     public void registerIfAbsent(UUID organizationId) {

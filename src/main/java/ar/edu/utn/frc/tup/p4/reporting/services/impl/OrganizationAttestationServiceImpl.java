@@ -13,18 +13,19 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Registers the organizations the Gateway attests for people, remembering the ones already stored so
- * a request does not hit the database again. The cache only holds organizations whose insert succeeded.
+ * Registers the organizations the Gateway attests for people, remembering
+ * the stored ones so a request does not hit the database again. The cache
+ * only holds organizations whose insert succeeded.
  */
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class OrganizationAttestationServiceImpl implements OrganizationAttestationService {
 
-    /** Principal type the Gateway sends for a person (the filter keeps its own private copy). */
+    /** Principal type the Gateway sends for a person. */
     private static final String PRINCIPAL_TYPE_USER = "user";
 
-    /** Durable organization status snapshot written when an organization is attested. */
+    /** Durable organization status snapshot. */
     private final OrganizationStatusRepository organizationStatusRepository;
 
     /** Organizations already stored by this instance. */
