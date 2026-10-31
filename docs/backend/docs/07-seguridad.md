@@ -37,6 +37,52 @@ Cliente → API Gateway (T01)
 `X-Request-Id` solo se acepta si cumple `[A-Za-z0-9._-]{1,64}`; si no, se descarta (no se refleja
 en logs).
 
+### Registro de organización atestiguado por el Gateway
+
+El Gateway solo deja pasar a una persona cuando Users tiene su organización `ACTIVE` en Redis. Por eso, cuando
+una petición de persona autenticada con `X-Organization-Id` (UUID válido) termina **autorizada**, un interceptor
+MVC (`afterCompletion`) inserta la organización en `reporting.organization_status` como `ACTIVE` con
+`event_timestamp` = epoch, únicamente si falta (`ON CONFLICT DO NOTHING`).
+
+- **Solo peticiones autorizadas:** un 401/403 del filtro de seguridad corta la petición antes del `DispatcherServlet`,
+  así que el interceptor ni siquiera corre. Lo que el chequeo de estado del interceptor cubre es el 403 de
+  `@PreAuthorize` (resuelto por `GlobalExceptionHandler`): esa petición no registra nada, ni tampoco una que terminó
+  con una excepción sin manejar. Un 404 sí registra: la persona fue autorizada y la fila faltante es justamente el
+  síntoma que esto corrige.
+- Un evento de Users siempre gana: `apply()` reemplaza la fila aunque su timestamp sea anterior al momento de la
+  atestación. Una fila existente nunca se sobrescribe, así que la atestación **nunca reactiva** una organización
+  `SUSPENDED`: si se pierde el `ORGANIZATION_REACTIVATED` de Users, Reporting la sigue viendo suspendida.
+- Los servicios (`X-Principal-Type: service`) no atestiguan, ni tampoco un UUID inválido o ausente.
+- Caché por JVM, acotada a 10 000 organizaciones: una organización guardada se omite durante 1 h y una que falló,
+  durante 1 min (sin reintento en cada petición). Al vencer, o al llenarse la caché, solo se repite un `INSERT`
+  idempotente; con varias instancias cada una hace el suyo. Cualquier fallo se registra en WARN (solo id y clase)
+  y no afecta la petición.
+- **Modelo de confianza:** la atestación vale lo que valga el aislamiento de red. Con
+  `app.security.gateway.shared-secret` vacío (el caso de T01 hoy), quien alcance el puerto de Backoffice sin pasar por
+  el Gateway puede forjar las cabeceras de persona y registrar cualquier UUID como `ACTIVE`, con lo que
+  `KafkaOrganizationResolver` deja de rechazar sus eventos. Es el mismo supuesto que sostiene al resto de las
+  cabeceras de identidad: el puerto no debe ser alcanzable fuera de la red del Gateway.
+  Al arrancar con la atestación encendida y el secreto vacío, `OrganizationAttestationWebConfig` deja un `WARN` en el
+  log de cada ambiente.
+- Es una desviación del camino "solo eventos de ciclo de vida" de `tpi-adopt-organizations`, pendiente de
+  confirmar con Identidad y Usuarios. Si Backoffice obtiene lectura del espejo de Redis, la atestación se reemplaza
+  por esa lectura.
+- **Interruptor:** `reporting.organization-attestation.enabled` (variable `REPORTING_ORGANIZATION_ATTESTATION_ENABLED`,
+  `true` por defecto). Con `false` el interceptor no se registra; requiere reiniciar el servicio, no un despliegue
+  nuevo. Las filas ya atestiguadas quedan.
+
+#### Reproceso tras el despliegue
+
+La atestación no repara por sí sola `course_organization`: los eventos ya rechazados quedaron en la DLT. Nunca se
+registraron en `processed_event`, así que reprocesarlos los aplica; los ya procesados se deduplican.
+
+1. Un administrador abre Backoffice, lo que registra la organización. Verificarlo en `reporting.organization_status`.
+2. Con `backoffice-service` detenido, resetear al offset más antiguo el grupo de `ingestion.consumer.group-id`
+   (`tema-12-backoffice-group` por defecto) en `courses.events`. Iniciar el servicio y esperar LAG 0.
+3. Recién entonces repetir en `challenges.events`. El orden importa: `ChallengeEventConsumer` vuelve a mandar a la
+   DLT un evento cuyo curso todavía no está en `course_organization`.
+4. Las filas viejas de `ingestion_failure` y los mensajes de la DLT quedan; no se borran solos.
+
 ## Roles y autoridades
 
 Roles de persona reconocidos: **`ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`**.
