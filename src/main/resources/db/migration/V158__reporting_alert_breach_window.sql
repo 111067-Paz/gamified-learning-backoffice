@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS reporting.alert_breach (
     threshold_id UUID NOT NULL,
     course_id VARCHAR(64),
     breach_since TIMESTAMPTZ NOT NULL,
-    threshold_updated_at TIMESTAMPTZ,
+    threshold_updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT fk_alert_breach_threshold FOREIGN KEY (threshold_id)
         REFERENCES reporting.alert_threshold(id) ON DELETE CASCADE,
     CONSTRAINT uk_alert_breach_threshold_course UNIQUE NULLS NOT DISTINCT (threshold_id, course_id),

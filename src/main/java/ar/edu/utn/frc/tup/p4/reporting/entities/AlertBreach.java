@@ -36,6 +36,6 @@ public class AlertBreach {
     @Column(name = "breach_since", nullable = false)
     private OffsetDateTime breachSince;
     /** Configuration version under which the window started. */
-    @Column(name = "threshold_updated_at")
+    @Column(name = "threshold_updated_at", nullable = false)
     private OffsetDateTime thresholdUpdatedAt;
 }

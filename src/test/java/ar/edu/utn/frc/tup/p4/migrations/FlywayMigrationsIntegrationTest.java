@@ -59,19 +59,25 @@ class FlywayMigrationsIntegrationTest {
                     + "(id, organization_id, indicator, min_value, enabled, created_at, updated_at) VALUES ('"
                     + thresholdId + "', '" + organizationId + "', 'FAILURE_RATE', 10, true, now(), now())");
             final String insert = "INSERT INTO reporting.alert_breach "
-                    + "(id, organization_id, threshold_id, course_id, breach_since) VALUES (gen_random_uuid(), '"
+                    + "(id, organization_id, threshold_id, course_id, breach_since, threshold_updated_at) "
+                    + "VALUES (gen_random_uuid(), '"
                     + organizationId + "', '" + thresholdId + "', ";
-            statement.executeUpdate(insert + "NULL, now())");
-            statement.executeUpdate(insert + "'WINDOW-A', now())");
-            statement.executeUpdate(insert + "'WINDOW-B', now())");
+            statement.executeUpdate(insert + "NULL, now(), now())");
+            statement.executeUpdate(insert + "'WINDOW-A', now(), now())");
+            statement.executeUpdate(insert + "'WINDOW-B', now(), now())");
 
             // WHEN
             final SQLException duplicate = assertThrows(SQLException.class,
-                    () -> statement.executeUpdate(insert + "NULL, now())"));
+                    () -> statement.executeUpdate(insert + "NULL, now(), now())"));
             final SQLException withoutOrganization = assertThrows(SQLException.class,
                     () -> statement.executeUpdate("INSERT INTO reporting.alert_breach "
-                            + "(id, threshold_id, course_id, breach_since) VALUES (gen_random_uuid(), '"
-                            + thresholdId + "', 'WINDOW-C', now())"));
+                            + "(id, threshold_id, course_id, breach_since, threshold_updated_at) "
+                            + "VALUES (gen_random_uuid(), '" + thresholdId + "', 'WINDOW-C', now(), now())"));
+            final SQLException withoutConfigurationVersion = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("INSERT INTO reporting.alert_breach "
+                            + "(id, organization_id, threshold_id, course_id, breach_since) "
+                            + "VALUES (gen_random_uuid(), '" + organizationId + "', '" + thresholdId
+                            + "', 'WINDOW-C', now())"));
             statement.execute("SET ROLE backoffice_rls");
             statement.execute("SET app.current_organization = '" + organizationId + "'");
             statement.execute("SET app.current_course = 'WINDOW-A'");
@@ -84,7 +90,7 @@ class FlywayMigrationsIntegrationTest {
             }
             // The read role only gets SELECT: even rows it can see are not writable.
             final SQLException deniedInsert = assertThrows(SQLException.class,
-                    () -> statement.executeUpdate(insert + "'WINDOW-D', now())"));
+                    () -> statement.executeUpdate(insert + "'WINDOW-D', now(), now())"));
             final SQLException deniedUpdate = assertThrows(SQLException.class,
                     () -> statement.executeUpdate("UPDATE reporting.alert_breach SET breach_since = now()"));
             final SQLException deniedDelete = assertThrows(SQLException.class,
@@ -101,6 +107,7 @@ class FlywayMigrationsIntegrationTest {
             // THEN
             assertEquals("23505", duplicate.getSQLState());
             assertEquals("23502", withoutOrganization.getSQLState());
+            assertEquals("23502", withoutConfigurationVersion.getSQLState());
             assertEquals(List.of("PLATFORM", "WINDOW-A"), visible);
             for (final SQLException denied : List.of(deniedInsert, deniedUpdate, deniedDelete)) {
                 assertEquals("42501", denied.getSQLState());

@@ -10,7 +10,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -45,7 +44,8 @@ public class AlertBreachTracker {
         repository.start(organizationId, threshold.getId(), courseId, now, threshold.getUpdatedAt());
         final AlertBreach breach = repository.findByThresholdIdAndCourseId(threshold.getId(), courseId)
                 .orElseThrow(() -> new IllegalStateException("Alert breach window was not persisted"));
-        if (!Objects.equals(toInstant(breach.getThresholdUpdatedAt()), toInstant(threshold.getUpdatedAt()))) {
+        // Compares instants, independently of the offset each side was stored with.
+        if (!breach.getThresholdUpdatedAt().isEqual(threshold.getUpdatedAt())) {
             breach.setBreachSince(now);
             breach.setThresholdUpdatedAt(threshold.getUpdatedAt());
             repository.saveAndFlush(breach);
@@ -54,15 +54,6 @@ public class AlertBreachTracker {
                 .plusMinutes(threshold.getDurationMinutes())
                 .minus(OBSERVATION_TOLERANCE);
         return !now.isBefore(due);
-    }
-
-    /**
-     * Compares timestamp instants independently of their stored offset.
-     * @param timestamp nullable configuration timestamp
-     * @return timestamp instant, or null for legacy rows
-     */
-    private Instant toInstant(final OffsetDateTime timestamp) {
-        return timestamp == null ? null : timestamp.toInstant();
     }
 
     /**
