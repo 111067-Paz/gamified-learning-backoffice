@@ -15,10 +15,10 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepo
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.DomainEventOutbox;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import jakarta.persistence.EntityManager;
 import org.hibernate.exception.ConstraintViolationException;
-import org.springframework.dao.DataIntegrityViolationException;
-import java.sql.SQLException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -27,8 +27,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.BeanUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -67,11 +71,15 @@ class ParameterDefinitionServiceImplTest {
     @Mock
     private DomainEventOutbox domainEventOutbox;
 
+    @Mock
+    private EntityManager entityManager;
+
     private ParameterDefinitionServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new ParameterDefinitionServiceImpl(
+                entityManager,
                 parameterDefinitionRepository,
                 parameterCapabilityRepository,
                 globalParameterRepository,
@@ -135,7 +143,7 @@ class ParameterDefinitionServiceImplTest {
                 .createdBy("admin-user")
                 .build();
 
-        when(parameterDefinitionRepository.save(any(ParameterDefinition.class))).thenReturn(savedEntity);
+        persistFixture(savedEntity);
 
         // WHEN
         ParameterDefinitionResponseDto response = service.createDefinition(request, "admin-user");
@@ -147,7 +155,7 @@ class ParameterDefinitionServiceImplTest {
         assertEquals(50, response.getDefaultValue());
 
         verify(parameterValidationService).validateOrThrow(any(ParameterDefinition.class), eq(50));
-        verify(parameterDefinitionRepository).save(any(ParameterDefinition.class));
+        verify(entityManager).persist(any(ParameterDefinition.class));
         verify(globalParameterRepository).save(any(GlobalParameter.class));
         verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
         verify(domainEventOutbox).append(any(OutboxEventRequestDto.class));
@@ -180,7 +188,7 @@ class ParameterDefinitionServiceImplTest {
                 .createdBy("admin-user")
                 .build();
         when(parameterDefinitionRepository.existsById("t10.unit.limit")).thenReturn(false);
-        when(parameterDefinitionRepository.save(any(ParameterDefinition.class))).thenReturn(savedEntity);
+        persistFixture(savedEntity);
         ArgumentCaptor<OutboxEventRequestDto> captor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
 
         // WHEN
@@ -232,7 +240,7 @@ class ParameterDefinitionServiceImplTest {
                 .createdBy("admin-user")
                 .build();
         when(parameterDefinitionRepository.existsById("t10.unit.limit")).thenReturn(false);
-        when(parameterDefinitionRepository.save(any(ParameterDefinition.class))).thenReturn(savedEntity);
+        persistFixture(savedEntity);
         doThrow(new IllegalStateException("outbox down")).when(domainEventOutbox).append(any());
 
         // WHEN
@@ -268,7 +276,7 @@ class ParameterDefinitionServiceImplTest {
 
         // THEN
         assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
-        verify(parameterDefinitionRepository, never()).save(any());
+        verify(entityManager, never()).persist(any());
         verify(globalParameterRepository, never()).save(any());
         verify(domainEventOutbox, never()).append(any());
     }
@@ -297,7 +305,7 @@ class ParameterDefinitionServiceImplTest {
 
         // THEN
         assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
-        verify(parameterDefinitionRepository, never()).save(any());
+        verify(entityManager, never()).persist(any());
         verify(globalParameterRepository, never()).save(any());
         verify(globalParameterHistoryRepository, never()).save(any());
         verify(domainEventOutbox, never()).append(any());
@@ -328,7 +336,7 @@ class ParameterDefinitionServiceImplTest {
 
         // THEN
         assertEquals("Value must be positive", ex.getMessage());
-        verify(parameterDefinitionRepository, never()).save(any());
+        verify(entityManager, never()).persist(any());
         verify(domainEventOutbox, never()).append(any());
     }
 
@@ -383,6 +391,7 @@ class ParameterDefinitionServiceImplTest {
         // THEN
         assertEquals("Parameter not found with key: PAR-99", ex.getMessage());
     }
+
     @Test
     @DisplayName("A concurrent duplicate definition is a conflict before dependent writes")
     void createDefinition_duplicatePrimaryKey_returnsConflict() {
@@ -390,8 +399,6 @@ class ParameterDefinitionServiceImplTest {
         ParameterDefinitionRequestDto request = ParameterDefinitionRequestDto.builder()
                 .paramKey("dynamic.limit").name("Limit").ownerMicroservice("T10_ROADMAP")
                 .valueType("INTEGER").defaultValue(5).build();
-        when(parameterDefinitionRepository.save(any(ParameterDefinition.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
         DataIntegrityViolationException failure = new DataIntegrityViolationException("duplicate",
                 new ConstraintViolationException("duplicate", new SQLException("duplicate", "23505"),
                         "parameter_definition_pkey"));
@@ -403,6 +410,9 @@ class ParameterDefinitionServiceImplTest {
 
         // THEN
         assertEquals(HttpStatus.CONFLICT.value(), exception.getStatusCode().value());
+        assertEquals(BackofficeErrorCode.CONFLICT, exception.getErrorCode());
+        assertEquals(Map.of("param_key", "dynamic.limit"), exception.getParams());
+        assertEquals("Parameter definition already exists: dynamic.limit", exception.getMessage());
         verify(globalParameterRepository, never()).save(any());
         verify(globalParameterHistoryRepository, never()).save(any());
         verify(domainEventOutbox, never()).append(any());
@@ -417,7 +427,7 @@ class ParameterDefinitionServiceImplTest {
                 .valueType("INTEGER").defaultValue(5).build();
         DataIntegrityViolationException failure = new DataIntegrityViolationException("other constraint",
                 new ConstraintViolationException("other", new SQLException("other", "23514"), "other_check"));
-        when(parameterDefinitionRepository.save(any(ParameterDefinition.class))).thenThrow(failure);
+        doThrow(failure).when(entityManager).persist(any(ParameterDefinition.class));
 
         // WHEN
         DataIntegrityViolationException exception = assertThrows(DataIntegrityViolationException.class,
@@ -427,6 +437,13 @@ class ParameterDefinitionServiceImplTest {
         assertEquals(failure, exception);
         verify(globalParameterRepository, never()).save(any());
         verify(domainEventOutbox, never()).append(any());
+    }
+
+    private void persistFixture(ParameterDefinition saved) {
+        doAnswer(invocation -> {
+            BeanUtils.copyProperties(saved, invocation.getArgument(0));
+            return null;
+        }).when(entityManager).persist(any(ParameterDefinition.class));
     }
 
 }

@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -53,6 +54,9 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
 
     /** Constraint serializing concurrent creation of a shared definition. */
     private static final String DEFINITION_PRIMARY_KEY = "parameter_definition_pkey";
+
+    /** Persists assigned identifiers without merge or overwrite. */
+    private final EntityManager entityManager;
 
     /**
      * Repository for accessing parameter definitions metadata.
@@ -130,7 +134,8 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
 
         ParameterDefinition saved;
         try {
-            saved = parameterDefinitionRepository.save(transientDef);
+            saved = transientDef;
+            entityManager.persist(saved);
             parameterDefinitionRepository.flush();
         } catch (DataIntegrityViolationException exception) {
             if (isDuplicateDefinitionKey(exception)) {
