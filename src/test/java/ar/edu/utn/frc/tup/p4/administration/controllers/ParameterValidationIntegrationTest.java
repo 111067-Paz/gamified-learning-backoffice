@@ -133,6 +133,8 @@ class ParameterValidationIntegrationTest {
         jdbcTemplate.update("DELETE FROM administration.organization_parameter WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter WHERE param_key LIKE ?", pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_definition"
+                + " WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.parameter_definition WHERE param_key LIKE ?", pattern);
     }
 
@@ -490,8 +492,28 @@ class ParameterValidationIntegrationTest {
         request.set("validation_rules", validationRules);
         mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString()))
                 .andExpect(status().isCreated());
+        ownInOrganization(key);
         return key;
     }
+
+    /**
+     * Makes a definition created by the platform endpoint organization-owned, so this
+     * organization can override it, the way V158/V159 classify the catalog.
+     *
+     * @param key definition key created through the endpoint
+     */
+    private void ownInOrganization(String key) {
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_definition"
+                + " (organization_id, param_key, name, description, owner_microservice, parameter_type,"
+                + " value_type, validation_rules, default_value, status, origin, created_at, created_by)"
+                + " SELECT ?, d.param_key, d.name, d.description, d.owner_microservice, d.parameter_type,"
+                + " d.value_type, d.validation_rules, d.default_value, 'ACTIVE', 'MANUAL', now(), 'test'"
+                + " FROM administration.parameter_definition d WHERE d.param_key = ?",
+                TestOrganizations.ORGANIZATION_ID, key);
+        jdbcTemplate.update("UPDATE administration.parameter_definition SET scope = 'ORGANIZATION'"
+                + " WHERE param_key = ?", key);
+    }
+
 
     private MockHttpServletRequestBuilder updateOf(String key, String valueJson) {
         return inOrganization(asAdmin(put(BASE_URL + "/" + key)))

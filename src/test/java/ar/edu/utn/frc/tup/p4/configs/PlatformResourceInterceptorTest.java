@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -8,7 +9,6 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.method.HandlerMethod;
-import org.springframework.web.server.ResponseStatusException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -24,7 +24,7 @@ class PlatformResourceInterceptorTest {
     }
 
     @Test
-    void preHandle_organizationOnPlatformResource_returnsNotFound() throws NoSuchMethodException {
+    void preHandle_organizationOnPlatformResource_returnsForbidden() {
         // GIVEN
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, "00000000-0000-4000-8000-0000000000b2");
@@ -32,10 +32,10 @@ class PlatformResourceInterceptorTest {
         HandlerMethod method = new HandlerMethod(new PlatformController(),
                 PlatformController.class.getMethod("handle"));
 
-        // WHEN / THEN
-        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+        // WHEN / THEN: an organization-scoped caller never reaches a platform resource
+        BackofficeException error = assertThrows(BackofficeException.class,
                 () -> interceptor.preHandle(request, new MockHttpServletResponse(), method));
-        assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, error.getStatusCode());
     }
 
     @Test

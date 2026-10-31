@@ -426,8 +426,9 @@ class ParameterDefinitionEventIntegrationTest {
         String key = uniqueKey("it.change.");
         mockMvc.perform(asAdmin(post(BASE_URL)).content(definitionRequest(key).toString()))
                 .andExpect(status().isCreated());
+        ownInOrganization(key);
 
-        // WHEN an ADMIN changes its global value
+        // WHEN an ADMIN changes the value of its organization
         ResultActions result = mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
                 .header("Idempotency-Key", "idem-" + UUID.randomUUID())
                 .content("{\"value\": 300, \"reason\": \"Cross-testing S3-04\"}"));
@@ -711,4 +712,21 @@ class ParameterDefinitionEventIntegrationTest {
         assertThat(outboxRows(key, DEFINITION_CREATED)).hasSize(1);
     }
 
+    /**
+     * Makes a definition created by the platform endpoint organization-owned, so this
+     * organization can override it, the way V158/V159 classify the catalog.
+     *
+     * @param key definition key created through the endpoint
+     */
+    private void ownInOrganization(String key) {
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_definition"
+                + " (organization_id, param_key, name, description, owner_microservice, parameter_type,"
+                + " value_type, validation_rules, default_value, status, origin, created_at, created_by)"
+                + " SELECT ?, d.param_key, d.name, d.description, d.owner_microservice, d.parameter_type,"
+                + " d.value_type, d.validation_rules, d.default_value, 'ACTIVE', 'MANUAL', now(), 'test'"
+                + " FROM administration.parameter_definition d WHERE d.param_key = ?",
+                TestOrganizations.ORGANIZATION_ID, key);
+        jdbcTemplate.update("UPDATE administration.parameter_definition SET scope = 'ORGANIZATION'"
+                + " WHERE param_key = ?", key);
+    }
 }

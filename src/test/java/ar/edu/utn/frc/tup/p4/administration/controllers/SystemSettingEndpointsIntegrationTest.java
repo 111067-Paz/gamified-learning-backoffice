@@ -76,6 +76,9 @@ class SystemSettingEndpointsIntegrationTest {
 
     private static final String BASE_URL = "/api/backoffice/system-settings";
     private static final String INSTITUTIONAL_DOMAINS_KEY = "PAR-26";
+
+    /** Version an organization definition reports while it has no override. */
+    private static final int INITIAL_DEFINITION_VERSION = 1;
     private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
     private static final String UNAUTHORIZED_MESSAGE = "Missing or invalid credentials";
     private static final String DEFAULT_LIMITS_JSON = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
@@ -710,7 +713,8 @@ class SystemSettingEndpointsIntegrationTest {
 
     private int currentInstitutionalDomainsVersion() {
         return organizationParameterRepository.findByOrganizationIdAndParamKey(
-                TEST_ORGANIZATION_ID, INSTITUTIONAL_DOMAINS_KEY).map(OrganizationParameter::getVersion).orElse(0);
+                TEST_ORGANIZATION_ID, INSTITUTIONAL_DOMAINS_KEY).map(OrganizationParameter::getVersion)
+                .orElse(INITIAL_DEFINITION_VERSION);
     }
 
     private void clearOrganizationOverrides() {
@@ -754,6 +758,7 @@ class SystemSettingEndpointsIntegrationTest {
                 .valueType("ARRAY")
                 .validationRules(Map.of("type", "array", "min_items", 0, "rule", "email_domains"))
                 .defaultValue(List.of())
+                .scope("ORGANIZATION")
                 .status("ACTIVE")
                 .createdBy("SYSTEM_SEED")
                 .createdAt(LocalDateTime.now(ZoneOffset.UTC))
