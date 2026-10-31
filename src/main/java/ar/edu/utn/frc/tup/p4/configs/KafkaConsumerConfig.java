@@ -45,7 +45,7 @@ public class KafkaConsumerConfig {
      * Error handler of every @KafkaListener.
      *
      * @param deadLetterPublisher publisher of the source topic's DLT
-     * @param failureRecoverer records the dead-lettered reporting records and counts their deliveries
+     * @param failureRecoverer records the dead-lettered records, counts deliveries
      * @param environment source of the ingestion.listener.retry.* settings
      * @return the error handler
      */

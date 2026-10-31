@@ -76,7 +76,7 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     /**
      * Checks that one row in its worst case fits in the lease of the publisher.
      *
-     * @throws IllegalStateException when 2 x send-timeout-ms plus the margin exceed the lease
+     * @throws IllegalStateException when two sends plus the margin exceed the lease
      */
     @PostConstruct
     void checkLeaseFitsOneRow() {
