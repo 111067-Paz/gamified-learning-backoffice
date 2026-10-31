@@ -292,11 +292,25 @@ Reglas de nombre de rama:
 
 - Con réplicas, cada tarea programada (publisher del outbox, proyección del modelo de lectura,
   evaluador de alertas y limpieza de exportaciones) corre en una sola réplica a la vez: toma una fila
-  de `administration.shedlock` (V161, ShedLock). El orden del outbox sigue garantizado porque solo una
-  réplica publica por vez. `app.scheduling.lock.enabled=false` apaga el lock (solo para pruebas).
+  de `administration.shedlock` (V165, ShedLock). `app.scheduling.lock.enabled=false` apaga el lock
+  (solo para pruebas).
+- El lock no se renueva: vence a los `lockAtMostFor` aunque la réplica siga trabajando. Por eso el
+  publisher del outbox (lease de 5 min) solo empieza una fila si, en su peor caso (envío al topic y a
+  la DLT, `2 × outbox.publisher.send-timeout-ms`), termina antes de que venza, con 30 s de margen; el
+  resto del lote queda `PENDING` para el ciclo siguiente, en orden. Si el timeout no deja lugar ni para
+  una fila, el servicio no arranca. Un lease más largo admite lotes más grandes, pero demora que otra
+  réplica tome el publisher cuando la primera se cae.
+- La proyección del modelo de lectura y el refresco periódico de riesgo comparten el lock
+  `readModelProjection`: nunca corren a la vez, ni en réplicas distintas. Antes de refrescar, el
+  refresco se pone al día contra los checkpoints de la base (no contra la memoria de su réplica) y se
+  saltea si quedan eventos por proyectar.
 - Si un listener de Kafka lanza una excepción (por ejemplo, la base cae un momento), el mensaje se
-  reintenta con espera creciente (`ingestion.listener.retry.*`: 4 reintentos, de 1 s a 30 s) y después va a
-  `<topic>.DLT` con el motivo en el header `x-dlt-reason`. Reintentar es seguro: los consumidores
+  reentrega 3 veces con 2 s de pausa (4 entregas en total, `contratos-kafka` §8;
+  `ingestion.listener.retry.max-retries` e `interval-ms`). Después va a `<topic>.DLT` y queda una
+  fila `PROCESSING_ERROR` con `dead_lettered = true` en `reporting.ingestion_failure`. El header
+  `x-dlt-reason` y los logs solo llevan la clase de la causa, la ruta de campos JSON y el SQLState,
+  nunca el mensaje crudo (puede citar la fila o un valor del evento). Si la DLT falla, el mensaje se
+  vuelve a entregar y no se registra como recuperado. Reintentar es seguro: los consumidores
   deduplican por `event_id`. Reprocesar lo que quedó en la DLT es manual.
 - El compose local corre el perfil `prod` con Flyway permisivo; no es un compose de producción.
 - Los secretos de `.compose/.env` son de desarrollo.
