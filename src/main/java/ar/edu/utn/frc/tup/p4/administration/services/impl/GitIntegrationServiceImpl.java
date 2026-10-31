@@ -51,6 +51,7 @@ import java.util.regex.Pattern;
  */
 @Service
 @RequiredArgsConstructor
+@SuppressWarnings("PMD.GodClass")
 public class GitIntegrationServiceImpl implements GitIntegrationService {
 
     /** Time to live of an Idempotency-Key. */
