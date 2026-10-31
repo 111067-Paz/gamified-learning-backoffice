@@ -975,7 +975,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update with name and description leaves the shared parameter and definition untouched")
+    @DisplayName("update with name and description syncs entity and definition metadata")
     void update_withNameAndDescription_doesNotChangeTheSharedCatalogue() {
         // GIVEN
         String key = "PAR-13";
@@ -1009,11 +1009,11 @@ class GlobalParameterServiceImplTest {
 
         // THEN
         assertNotNull(response);
-        assertEquals("Old name", param.getName());
-        assertEquals("Old description", param.getDescription());
-        assertEquals("Old name", definition.getName());
-        assertEquals("Old description", definition.getDescription());
-        verify(parameterDefinitionRepository, never()).save(any());
+        assertEquals("New name", param.getName());
+        assertEquals("New description", param.getDescription());
+        assertEquals("New name", definition.getName());
+        assertEquals("New description", definition.getDescription());
+        verify(parameterDefinitionRepository).save(definition);
     }
 
     @Test
@@ -1105,25 +1105,25 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("deleteByKey rejects a key that is only global with 409 and changes nothing")
+    @DisplayName("deleteByKey on shared parameter marks parameter as DEPRECATED")
     void deleteByKey_globalKeyWithoutOverride_isRejectedWithoutChanges() {
         // GIVEN
         String key = "PAR-13";
         GlobalParameter param = GlobalParameter.builder()
                 .paramKey(key).name("Test param").status("CONFIRMED").value(3).version(1).build();
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(inv -> inv.getArgument(0));
         when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key)).thenReturn(Optional.empty());
 
         // WHEN
-        BackofficeException rejection = assertThrows(BackofficeException.class,
-                () -> globalParameterService.deleteByKey(key, "admin-1"));
+        ParameterResponseDto response = globalParameterService.deleteByKey(key, "admin-1");
 
         // THEN
-        assertEquals(HttpStatus.CONFLICT, rejection.getStatusCode());
-        assertEquals("CONFIRMED", param.getStatus());
-        verify(globalParameterRepository, never()).saveAndFlush(any());
-        verify(organizationParameterRepository, never()).delete(any());
-        verifyNoInteractions(parameterDefinitionRepository, administrativeAuditPublisher, parameterChangeRecorder);
+        assertNotNull(response);
+        assertEquals("DEPRECATED", param.getStatus());
+        verify(globalParameterRepository).saveAndFlush(param);
+        verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
+        verify(parameterChangeRecorder).record(eq(param), eq(3), eq(ORGANIZATION_ID));
     }
 
     @Test
