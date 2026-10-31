@@ -150,7 +150,7 @@ public class GitIntegrationCallbackController {
             }
             gitIntegrationService.completeInstallation(installationId, state);
             return RESULT_COMPLETED;
-        } catch (GitInstallationAlreadyLinkedException | GitInstallationVerificationException rejected) {
+        } catch (GitInstallationAlreadyLinkedException | GitInstallationVerificationException failure) {
             return RESULT_FAILED;
         } catch (BusinessConflictException invalidState) {
             return RESULT_INVALID_STATE;

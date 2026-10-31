@@ -51,6 +51,7 @@ import java.util.regex.Pattern;
  */
 @Service
 @RequiredArgsConstructor
+// The steps of the flow share the tenant check and the error codes.
 @SuppressWarnings("PMD.GodClass")
 public class GitIntegrationServiceImpl implements GitIntegrationService {
 

@@ -29,14 +29,14 @@ class SurveySummaryRepositoryTest {
 
     private static SurveySummary summary(String courseId, SurveyDimension dimension, int fourStars,
                                          int fiveStars, boolean surveyClosed) {
-        return new SurveySummary(courseId, dimension, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, fourStars, fiveStars, 0, surveyClosed);
+        return new SurveySummary(courseId, dimension, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, fourStars, fiveStars, 0, surveyClosed, null, null);
     }
 
     @Test
     @DisplayName("A summary keeps every count, the abstentions and the closed flag")
     void saveAndFlush_summary_roundTripsCountsAbstentionsAndClosedFlag() {
         // GIVEN
-        repository.saveAndFlush(new SurveySummary("C-1", SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 1, 2, 3, 4, 5, 6, true));
+        repository.saveAndFlush(new SurveySummary("C-1", SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 1, 2, 3, 4, 5, 6, true, null, null));
 
         // WHEN
         SurveySummary reloaded = repository.findByCourseIdAndDimension("C-1", SurveyDimension.COURSE)

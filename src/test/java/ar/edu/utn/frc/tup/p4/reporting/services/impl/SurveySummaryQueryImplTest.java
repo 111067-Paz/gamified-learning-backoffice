@@ -2,10 +2,13 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
+import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyNpsSummary;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveyNpsSummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CourseSurveyCounts;
+import ar.edu.utn.frc.tup.p4.reporting.services.kpi.NpsCounts;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.SurveyCounts;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -47,15 +50,18 @@ class SurveySummaryQueryImplTest {
     @Mock
     private SurveySummaryRepository surveySummaryRepository;
 
+    @Mock
+    private SurveyNpsSummaryRepository surveyNpsSummaryRepository;
+
     private SurveySummaryQueryImpl query;
 
     @BeforeEach
     void setUp() {
-        query = new SurveySummaryQueryImpl(reportScopeResolver, surveySummaryRepository);
+        query = new SurveySummaryQueryImpl(reportScopeResolver, surveySummaryRepository, surveyNpsSummaryRepository);
     }
 
     private static SurveySummary summary(String courseId, int fourStars, int fiveStars, boolean surveyClosed) {
-        return new SurveySummary(courseId, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, fourStars, fiveStars, 1, surveyClosed);
+        return new SurveySummary(courseId, SurveyDimension.COURSE, TestOrganizations.ORGANIZATION_ID, 0, 0, 0, fourStars, fiveStars, 1, surveyClosed, null, null);
     }
 
     @Test
@@ -78,15 +84,35 @@ class SurveySummaryQueryImplTest {
         // GIVEN
         when(surveySummaryRepository.findByCourseIdAndDimension("C-1", SurveyDimension.COURSE))
                 .thenReturn(Optional.of(summary("C-1", 3, 4, true)));
+        when(surveyNpsSummaryRepository.findByCourseId("C-1")).thenReturn(Optional.empty());
 
         // WHEN
-        Optional<SurveyCounts> counts = query.findCourseCounts("C-1");
+        Optional<CourseSurveyCounts> counts = query.findCourseCounts("C-1");
 
         // THEN
-        assertEquals(Optional.of(new SurveyCounts(0, 0, 0, 3, 4, 1, true)), counts);
-        InOrder order = inOrder(reportScopeResolver, surveySummaryRepository);
+        assertEquals(Optional.of(new CourseSurveyCounts("C-1", new SurveyCounts(0, 0, 0, 3, 4, 1, true), null)), counts);
+        InOrder order = inOrder(reportScopeResolver, surveySummaryRepository, surveyNpsSummaryRepository);
         order.verify(reportScopeResolver).resolve("C-1");
         order.verify(surveySummaryRepository).findByCourseIdAndDimension("C-1", SurveyDimension.COURSE);
+        order.verify(surveyNpsSummaryRepository).findByCourseId("C-1");
+    }
+
+    @Test
+    @DisplayName("findCourseCounts includes NPS counts when present")
+    void findCourseCounts_withNpsSummary_includesNpsCounts() {
+        // GIVEN
+        when(surveySummaryRepository.findByCourseIdAndDimension("C-1", SurveyDimension.COURSE))
+                .thenReturn(Optional.of(summary("C-1", 3, 4, true)));
+        SurveyNpsSummary npsEntity = new SurveyNpsSummary(TestOrganizations.ORGANIZATION_ID, "C-1",
+                0, 0, 0, 0, 0, 0, 0, 0, 2, 3);
+        when(surveyNpsSummaryRepository.findByCourseId("C-1")).thenReturn(Optional.of(npsEntity));
+
+        // WHEN
+        Optional<CourseSurveyCounts> counts = query.findCourseCounts("C-1");
+
+        // THEN
+        assertTrue(counts.isPresent());
+        assertEquals(new NpsCounts(0, 0, 0, 0, 0, 0, 0, 0, 2, 3), counts.get().npsCounts());
     }
 
     @Test
@@ -113,7 +139,7 @@ class SurveySummaryQueryImplTest {
                 .thenReturn(Optional.empty());
 
         // WHEN
-        Optional<SurveyCounts> counts = query.findCourseCounts("C-9");
+        Optional<CourseSurveyCounts> counts = query.findCourseCounts("C-9");
 
         // THEN
         assertTrue(counts.isEmpty());
@@ -130,7 +156,7 @@ class SurveySummaryQueryImplTest {
 
         // THEN
         assertThrows(AccessDeniedException.class, reading);
-        verifyNoInteractions(surveySummaryRepository);
+        verifyNoInteractions(surveySummaryRepository, surveyNpsSummaryRepository);
     }
 
     @Test
@@ -139,14 +165,15 @@ class SurveySummaryQueryImplTest {
         // GIVEN
         when(surveySummaryRepository.findByDimensionOrderByCourseIdAsc(SurveyDimension.COURSE))
                 .thenReturn(List.of(summary("C-1", 3, 4, true), summary("C-2", 0, 5, false)));
+        when(surveyNpsSummaryRepository.findAll()).thenReturn(List.of());
 
         // WHEN
         List<CourseSurveyCounts> counts = query.findPlatformCounts();
 
         // THEN
         assertEquals(List.of(
-                new CourseSurveyCounts("C-1", new SurveyCounts(0, 0, 0, 3, 4, 1, true)),
-                new CourseSurveyCounts("C-2", new SurveyCounts(0, 0, 0, 0, 5, 1, false))), counts);
+                new CourseSurveyCounts("C-1", new SurveyCounts(0, 0, 0, 3, 4, 1, true), null),
+                new CourseSurveyCounts("C-2", new SurveyCounts(0, 0, 0, 0, 5, 1, false), null)), counts);
         InOrder order = inOrder(reportScopeResolver, surveySummaryRepository);
         order.verify(reportScopeResolver).resolve(null);
         order.verify(surveySummaryRepository).findByDimensionOrderByCourseIdAsc(SurveyDimension.COURSE);
@@ -163,6 +190,6 @@ class SurveySummaryQueryImplTest {
 
         // THEN
         assertThrows(AccessDeniedException.class, reading);
-        verifyNoInteractions(surveySummaryRepository);
+        verifyNoInteractions(surveySummaryRepository, surveyNpsSummaryRepository);
     }
 }

@@ -77,6 +77,16 @@ public class SurveySummary {
     @Column(name = "survey_closed", nullable = false)
     private boolean surveyClosed;
 
+    /** Total students eligible to answer the survey. */
+    @Column(name = "eligible_students")
+    private Integer eligibleStudents;
+
+    /** Total students who submitted answers. */
+    @Column(name = "submissions")
+    private Integer submissions;
+
+
+
     /**
      * Turns the stored counts into the input of the KPI calculation.
      *
@@ -84,6 +94,6 @@ public class SurveySummary {
      */
     public SurveyCounts toCounts() {
         return new SurveyCounts(oneStar, twoStars, threeStars, fourStars, fiveStars, abstentions,
-                surveyClosed);
+                surveyClosed, eligibleStudents, submissions);
     }
 }

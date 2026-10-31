@@ -12,8 +12,8 @@ import java.math.BigDecimal;
 import java.util.Map;
 
 /**
- * CSAT KPIs of a course (HU13). Built from aggregated survey counts only:
- * it never carries who answered or when.
+ * CSAT, NPS and participation KPIs of a course or platform (HU13, contract §7.3).
+ * Built from aggregated survey counts only: it never carries who answered or when.
  */
 @Getter
 @Setter
@@ -25,6 +25,13 @@ public class CsatKpiDto {
     /** Course the KPIs belong to. */
     @JsonProperty("course_id")
     private String courseId;
+
+    /**
+     * Why the values are shown or hidden: AVAILABLE, INSUFFICIENT_SAMPLE,
+     * AVAILABLE_AFTER_COURSE_CLOSE or NO_DATA. It adds NO_DATA, which the two
+     * flags below cannot tell apart from a shown sample.
+     */
+    private String status;
 
     /** Answers per star, from 1 to 5. */
     @Builder.Default
@@ -51,6 +58,15 @@ public class CsatKpiDto {
     /** True when scores are only visible once the survey closes. */
     @JsonProperty("available_after_course_close")
     private boolean availableAfterCourseClose;
+
+    /** Participation metrics, or null if hidden/not present. */
+    private ParticipationKpiDto participation;
+
+    /** Net Promoter Score metrics, or null if hidden/not present. */
+    private NpsKpiDto nps;
+
+    /** Reference targets for the KPIs. */
+    private CsatTargetsDto targets;
 
     /** Freshness of the data behind this report (HU10), computed at read time. */
     private DataFreshnessDto freshness;
