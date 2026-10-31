@@ -312,7 +312,7 @@ entre evaluaciones. Volver al rango, editar, deshabilitar o eliminar el umbral r
 la ventana. En el PUT, `duration_minutes: null` explícito elimina la duración anterior
 y un cuerpo sin el campo la conserva (un cliente que no lo envía no la borra). La ventana
 persiste ante reinicios, se mantiene separada para cada curso de un umbral global y
-pertenece a la organización del umbral (V158).
+pertenece a la organización del umbral (V163).
 
 Límites de la medición:
 - **Margen de 1 minuto.** La duración se da por cumplida cuando falta menos de un minuto

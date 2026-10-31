@@ -1,25 +1,25 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyDimension;
+import ar.edu.utn.frc.tup.p4.reporting.entities.SurveyNpsSummary;
 import ar.edu.utn.frc.tup.p4.reporting.entities.SurveySummary;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveyNpsSummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SurveySummaryRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.SurveySummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CourseSurveyCounts;
-import ar.edu.utn.frc.tup.p4.reporting.services.kpi.SurveyCounts;
+import ar.edu.utn.frc.tup.p4.reporting.services.kpi.NpsCounts;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
-// The scope is applied to the current transaction (SET LOCAL, see V20), so the
-// resolver must run inside this read-only transaction and before any read.
-// Only this class is transactional: PAR-18 and the freshness are read apart,
-// because a missing parameter inside an open transaction would end in a 500.
 /**
- * Implementation of {@link SurveySummaryQuery} over the survey summary table.
+ * Implementation of {@link SurveySummaryQuery} over the survey summary tables.
  */
 @Service
 @RequiredArgsConstructor
@@ -32,15 +32,25 @@ public class SurveySummaryQueryImpl implements SurveySummaryQuery {
     /** Stored survey counts. */
     private final SurveySummaryRepository surveySummaryRepository;
 
+    /** Stored NPS counts. */
+    private final SurveyNpsSummaryRepository surveyNpsSummaryRepository;
+
     /**
      * {@inheritDoc}
      */
     @Override
-    public Optional<SurveyCounts> findCourseCounts(String courseId) {
+    public Optional<CourseSurveyCounts> findCourseCounts(String courseId) {
         String cleanCourseId = courseId.trim();
         reportScopeResolver.resolve(cleanCourseId);
-        return surveySummaryRepository.findByCourseIdAndDimension(cleanCourseId, SurveyDimension.COURSE)
-                .map(SurveySummary::toCounts);
+        Optional<SurveySummary> summaryOpt = surveySummaryRepository.findByCourseIdAndDimension(
+                cleanCourseId, SurveyDimension.COURSE);
+        if (summaryOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        NpsCounts npsCounts = surveyNpsSummaryRepository.findByCourseId(cleanCourseId)
+                .map(SurveyNpsSummary::toCounts)
+                .orElse(null);
+        return Optional.of(new CourseSurveyCounts(cleanCourseId, summaryOpt.get().toCounts(), npsCounts));
     }
 
     /**
@@ -49,8 +59,15 @@ public class SurveySummaryQueryImpl implements SurveySummaryQuery {
     @Override
     public List<CourseSurveyCounts> findPlatformCounts() {
         reportScopeResolver.resolve(null);
-        return surveySummaryRepository.findByDimensionOrderByCourseIdAsc(SurveyDimension.COURSE).stream()
-                .map(summary -> new CourseSurveyCounts(summary.getCourseId(), summary.toCounts()))
+        List<SurveySummary> summaries = surveySummaryRepository.findByDimensionOrderByCourseIdAsc(
+                SurveyDimension.COURSE);
+        Map<String, NpsCounts> npsByCourse = surveyNpsSummaryRepository.findAll().stream()
+                .collect(Collectors.toMap(SurveyNpsSummary::getCourseId, SurveyNpsSummary::toCounts));
+        return summaries.stream()
+                .map(summary -> new CourseSurveyCounts(
+                        summary.getCourseId(),
+                        summary.toCounts(),
+                        npsByCourse.get(summary.getCourseId())))
                 .toList();
     }
 }

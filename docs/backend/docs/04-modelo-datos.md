@@ -121,9 +121,9 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | V43–V48 | PAR-27, SYS-07, formatos/tipos de exportación, alertas manuales, capacidades de catálogo y filtros de exportación |
 | V156 | `export_job.report_definition`: definición (con el período resuelto) de un export `DYNAMIC_METRICS` |
 | V157 | Integración Git por organización; archivo legacy y clave compuesta de idempotencia |
-| V158 | Ventanas persistentes de infracción para la duración sostenida de alertas, por organización (H-10) |
+| V163 | Ventanas persistentes de infracción para la duración sostenida de alertas, por organización (H-10) |
 
-`reporting.alert_breach` (V158, H-10 / Taiga #13202) conserva la primera observación
+`reporting.alert_breach` (V163, H-10 / Taiga #13202) conserva la primera observación
 fuera del rango por `threshold_id` y `course_id`. `breach_since` y
 `threshold_updated_at` son instantes UTC. La restricción única incluye el curso nulo
 (plataforma) y la FK elimina ventanas de umbrales eliminados físicamente; el borrado

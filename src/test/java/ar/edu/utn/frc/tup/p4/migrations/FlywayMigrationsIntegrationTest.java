@@ -47,8 +47,8 @@ class FlywayMigrationsIntegrationTest {
     private static MigrateResult migrateResult;
 
     @Test
-    @DisplayName("V158 isolates sustained observations by organization and course")
-    void migrate_v158_enforcesWindowUniquenessAndOrganizationRls() throws SQLException {
+    @DisplayName("V163 isolates sustained observations by organization and course")
+    void migrate_v163_enforcesWindowUniquenessAndOrganizationRls() throws SQLException {
         // GIVEN
         final UUID thresholdId = UUID.randomUUID();
         final UUID organizationId = UUID.randomUUID();
@@ -132,15 +132,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V158")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV158() {
+    @DisplayName("Every migration applies on an empty database, up to V163")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV163() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("158", migrateResult.targetSchemaVersion);
+        assertEquals("163", migrateResult.targetSchemaVersion);
     }
 
     @Test
