@@ -16,13 +16,13 @@ import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextImpl;
 
+import java.io.IOException;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-/** Covers when the interceptor delegates to the attestation service and that it never blocks a request. */
+/** Covers when the interceptor delegates to the attestation service once the request was authorized. */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Unit tests for OrganizationAttestationInterceptor")
 class OrganizationAttestationInterceptorTest {
@@ -43,6 +43,12 @@ class OrganizationAttestationInterceptorTest {
                 AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
     }
 
+    private static MockHttpServletResponse responseWithStatus(int status) {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        response.setStatus(status);
+        return response;
+    }
+
     private static MockHttpServletRequest requestWith(String principalType, String organizationId) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.addHeader(GatewayAuthenticationFilter.HEADER_PRINCIPAL_TYPE, principalType);
@@ -51,93 +57,141 @@ class OrganizationAttestationInterceptorTest {
     }
 
     @Test
-    @DisplayName("An authenticated person delegates the raw headers and the request continues")
-    void preHandle_authenticatedPerson_attestsAndReturnsTrue() {
+    @DisplayName("An authenticated person whose request succeeded delegates the raw headers")
+    void afterCompletion_authorizedPerson_attests() {
         // GIVEN
         String organizationId = UUID.randomUUID().toString();
         SecurityContextHolder.setContext(new SecurityContextImpl(authenticatedAs("person")));
 
         // WHEN
-        boolean proceed = interceptor.preHandle(requestWith("user", organizationId),
-                new MockHttpServletResponse(), new Object());
+        interceptor.afterCompletion(requestWith("user", organizationId), responseWithStatus(200), new Object(), null);
 
         // THEN
-        assertTrue(proceed);
         verify(attestationService).attest("user", organizationId);
     }
 
     @Test
-    @DisplayName("Without an authentication in the context nothing is attested and the request continues")
-    void preHandle_noAuthentication_skipsAndReturnsTrue() {
-        // GIVEN / WHEN
-        boolean proceed = interceptor.preHandle(requestWith("user", UUID.randomUUID().toString()),
-                new MockHttpServletResponse(), new Object());
+    @DisplayName("A 404 still attests: the person was authorized and the missing row is the symptom being fixed")
+    void afterCompletion_authorizedPersonNotFound_attests() {
+        // GIVEN
+        String organizationId = UUID.randomUUID().toString();
+        SecurityContextHolder.setContext(new SecurityContextImpl(authenticatedAs("person")));
+
+        // WHEN
+        interceptor.afterCompletion(requestWith("user", organizationId), responseWithStatus(404), new Object(), null);
 
         // THEN
-        assertTrue(proceed);
+        verify(attestationService).attest("user", organizationId);
+    }
+
+    @Test
+    @DisplayName("A request denied with 403 by the authorization rules is not attested")
+    void afterCompletion_forbidden_skips() {
+        // GIVEN
+        SecurityContextHolder.setContext(new SecurityContextImpl(authenticatedAs("person")));
+
+        // WHEN
+        interceptor.afterCompletion(requestWith("user", UUID.randomUUID().toString()), responseWithStatus(403),
+                new Object(), null);
+
+        // THEN
         verifyNoInteractions(attestationService);
     }
 
     @Test
-    @DisplayName("An anonymous authentication is not attested and the request continues")
-    void preHandle_anonymousAuthentication_skipsAndReturnsTrue() {
+    @DisplayName("A request answered with 401 is not attested")
+    void afterCompletion_unauthorized_skips() {
+        // GIVEN
+        SecurityContextHolder.setContext(new SecurityContextImpl(authenticatedAs("person")));
+
+        // WHEN
+        interceptor.afterCompletion(requestWith("user", UUID.randomUUID().toString()), responseWithStatus(401),
+                new Object(), null);
+
+        // THEN
+        verifyNoInteractions(attestationService);
+    }
+
+    @Test
+    @DisplayName("A request that ended with an unhandled exception is not attested")
+    void afterCompletion_unhandledException_skips() {
+        // GIVEN
+        SecurityContextHolder.setContext(new SecurityContextImpl(authenticatedAs("person")));
+
+        // WHEN
+        interceptor.afterCompletion(requestWith("user", UUID.randomUUID().toString()), responseWithStatus(200),
+                new Object(), new IOException("broken pipe"));
+
+        // THEN
+        verifyNoInteractions(attestationService);
+    }
+
+    @Test
+    @DisplayName("Without an authentication in the context nothing is attested")
+    void afterCompletion_noAuthentication_skips() {
+        // GIVEN / WHEN
+        interceptor.afterCompletion(requestWith("user", UUID.randomUUID().toString()), responseWithStatus(200),
+                new Object(), null);
+
+        // THEN
+        verifyNoInteractions(attestationService);
+    }
+
+    @Test
+    @DisplayName("An anonymous authentication is not attested")
+    void afterCompletion_anonymousAuthentication_skips() {
         // GIVEN
         SecurityContextHolder.setContext(new SecurityContextImpl(new AnonymousAuthenticationToken("key",
                 "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"))));
 
         // WHEN
-        boolean proceed = interceptor.preHandle(requestWith("user", UUID.randomUUID().toString()),
-                new MockHttpServletResponse(), new Object());
+        interceptor.afterCompletion(requestWith("user", UUID.randomUUID().toString()), responseWithStatus(200),
+                new Object(), null);
 
         // THEN
-        assertTrue(proceed);
         verifyNoInteractions(attestationService);
     }
 
     @Test
     @DisplayName("An authentication that is not marked authenticated is not attested")
-    void preHandle_unauthenticatedToken_skipsAndReturnsTrue() {
+    void afterCompletion_unauthenticatedToken_skips() {
         // GIVEN
         SecurityContextHolder.setContext(new SecurityContextImpl(
                 UsernamePasswordAuthenticationToken.unauthenticated("person", null)));
 
         // WHEN
-        boolean proceed = interceptor.preHandle(requestWith("user", UUID.randomUUID().toString()),
-                new MockHttpServletResponse(), new Object());
+        interceptor.afterCompletion(requestWith("user", UUID.randomUUID().toString()), responseWithStatus(200),
+                new Object(), null);
 
         // THEN
-        assertTrue(proceed);
         verifyNoInteractions(attestationService);
     }
 
     @Test
     @DisplayName("Missing headers are delegated as null so the service decides to ignore them")
-    void preHandle_personWithoutHeaders_delegatesAndReturnsTrue() {
+    void afterCompletion_personWithoutHeaders_delegates() {
         // GIVEN
         SecurityContextHolder.setContext(new SecurityContextImpl(authenticatedAs("person")));
 
         // WHEN
-        boolean proceed = interceptor.preHandle(new MockHttpServletRequest(), new MockHttpServletResponse(),
-                new Object());
+        interceptor.afterCompletion(new MockHttpServletRequest(), responseWithStatus(200), new Object(), null);
 
         // THEN
-        assertTrue(proceed);
         verify(attestationService).attest(null, null);
     }
 
     @Test
     @DisplayName("A service principal is delegated with its type and the service decides to ignore it")
-    void preHandle_servicePrincipal_delegatesAndReturnsTrue() {
+    void afterCompletion_servicePrincipal_delegates() {
         // GIVEN
         String organizationId = UUID.randomUUID().toString();
         SecurityContextHolder.setContext(new SecurityContextImpl(authenticatedAs("challenge-service")));
 
         // WHEN
-        boolean proceed = interceptor.preHandle(requestWith("service", organizationId),
-                new MockHttpServletResponse(), new Object());
+        interceptor.afterCompletion(requestWith("service", organizationId), responseWithStatus(200), new Object(),
+                null);
 
         // THEN
-        assertTrue(proceed);
         verify(attestationService).attest("service", organizationId);
     }
 }

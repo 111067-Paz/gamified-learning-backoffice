@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
+import ar.edu.utn.frc.tup.p4.reporting.consumers.KafkaOrganizationResolver;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,14 +29,16 @@ import java.time.Instant;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Sends requests through the real security chain and the MVC interceptor to PostgreSQL to check that only
- * a person carrying the organization header leaves an attested organization behind. Every test uses its
- * own random organization because the service cache lives in the Spring context shared by the tests.
+ * an authorized person carrying the organization header leaves an attested organization behind, and that the
+ * Kafka resolver then accepts its events. Every test uses its own random organization because the service
+ * cache lives in the Spring context shared by the tests.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
@@ -55,12 +60,24 @@ class OrganizationAttestationIntegrationTest {
 
     private final WebApplicationContext webApplicationContext;
     private final JdbcTemplate jdbcTemplate;
+    private final KafkaOrganizationResolver kafkaOrganizationResolver;
     private final UUID organizationId = UUID.randomUUID();
     private MockMvc mockMvc;
 
-    OrganizationAttestationIntegrationTest(WebApplicationContext webApplicationContext, JdbcTemplate jdbcTemplate) {
+    OrganizationAttestationIntegrationTest(WebApplicationContext webApplicationContext, JdbcTemplate jdbcTemplate,
+                                           KafkaOrganizationResolver kafkaOrganizationResolver) {
         this.webApplicationContext = webApplicationContext;
         this.jdbcTemplate = jdbcTemplate;
+        this.kafkaOrganizationResolver = kafkaOrganizationResolver;
+    }
+
+    private static EventEnvelope<Void> eventOf(UUID eventOrganization) {
+        return new EventEnvelope<>(UUID.randomUUID(), "COURSE_CREATED", 1, Instant.now(), "courses-service",
+                eventOrganization, null);
+    }
+
+    private static ConsumerRecord<String, String> recordOnCourses() {
+        return new ConsumerRecord<>("courses.events", 0, 0L, "key", "value");
     }
 
     @DynamicPropertySource
@@ -145,5 +162,67 @@ class OrganizationAttestationIntegrationTest {
 
         // THEN
         assertEquals(0, jdbcTemplate.queryForObject(COUNT_BY_ID_SQL, Integer.class, organizationId));
+    }
+
+    @Test
+    @DisplayName("A person denied with 403 by @PreAuthorize creates no organization row")
+    void get_personForbiddenByPreAuthorize_returns403AndDoesNotCreateRow() throws Exception {
+        // GIVEN / WHEN
+        mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "c0c5941e-b886-5f54-944d-cad965f6909f")
+                        .header("X-User-Roles", "STUDENT")
+                        .header("X-Organization-Id", organizationId.toString()))
+                .andExpect(status().isForbidden());
+
+        // THEN
+        assertEquals(0, jdbcTemplate.queryForObject(COUNT_BY_ID_SQL, Integer.class, organizationId));
+    }
+
+    @Test
+    @DisplayName("A malformed organization header keeps the request outcome and creates no row")
+    void get_personWithMalformedOrganization_keepsOutcomeAndDoesNotCreateRow() throws Exception {
+        // GIVEN
+        Integer before = jdbcTemplate.queryForObject(COUNT_ALL_SQL, Integer.class);
+
+        // WHEN
+        mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "c0c5941e-b886-5f54-944d-cad965f6909f")
+                        .header("X-User-Roles", "ADMIN")
+                        .header("X-Organization-Id", "not-a-uuid"))
+                .andExpect(status().isOk());
+
+        // THEN
+        assertEquals(before, jdbcTemplate.queryForObject(COUNT_ALL_SQL, Integer.class));
+    }
+
+    @Test
+    @DisplayName("Before any person request the Kafka resolver rejects the events of the organization")
+    void resolve_beforeAttestation_rejectsEvent() {
+        // GIVEN
+        EventEnvelope<Void> event = eventOf(organizationId);
+
+        // WHEN / THEN
+        assertThrows(IllegalArgumentException.class,
+                () -> kafkaOrganizationResolver.resolve(event, recordOnCourses()));
+    }
+
+    @Test
+    @DisplayName("After a person request attests the organization, the Kafka resolver accepts its events")
+    void resolve_afterAttestation_acceptsEvent() throws Exception {
+        // GIVEN
+        mockMvc.perform(get(SecuredTestController.ADMIN_ONLY_PATH)
+                        .header("X-Principal-Type", "user")
+                        .header("X-User-Id", "c0c5941e-b886-5f54-944d-cad965f6909f")
+                        .header("X-User-Roles", "ADMIN")
+                        .header("X-Organization-Id", organizationId.toString()))
+                .andExpect(status().isOk());
+
+        // WHEN
+        UUID resolved = kafkaOrganizationResolver.resolve(eventOf(organizationId), recordOnCourses());
+
+        // THEN
+        assertEquals(organizationId, resolved);
     }
 }
