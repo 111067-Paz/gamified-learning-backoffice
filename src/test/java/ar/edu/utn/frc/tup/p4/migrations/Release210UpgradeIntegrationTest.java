@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.migrations;
 
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.MigrationVersion;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -15,14 +17,16 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Verifies the strict upgrade from release V56 to audited develop V157 while retaining application data. */
+/** Smoke test only: reconstructs V56 with empty reporting, not a populated historical database. */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
-@DisplayName("Upgrade from release 2.1.0 (V56) to audited develop V157 on PostgreSQL")
+@DisplayName("Migration smoke from V56 to latest with empty reporting on PostgreSQL")
 class Release210UpgradeIntegrationTest {
 
     /** PostgreSQL version used by the local deployment. */
@@ -33,16 +37,13 @@ class Release210UpgradeIntegrationTest {
     /** Last migration present in v2.1.0. */
     private static final String PREVIOUS_VERSION = "56";
 
-    /** Last migration present in the audited develop base. */
-    private static final String RELEASE_VERSION = "157";
-
     /** A value that distinguishes existing application data from migration seed data. */
     private static final String EXISTING_DESCRIPTION = "Retained release upgrade data";
 
     @Test
-    @DisplayName("Strict Flyway upgrades an existing v2.1.0 database and retains its data")
-    void migrate_existingV210Database_preservesDataAndAppliesV157() throws SQLException {
-        // GIVEN the migration history of release 2.1.0 and a changed application row
+    @DisplayName("Empty reporting upgrades to latest; one administration description survives")
+    void migrate_emptyReporting_reachesLatestWithoutPendingMigrations() throws SQLException {
+        // GIVEN reconstructed V56 with empty reporting and one changed administration description
         Flyway previous = flyway(PREVIOUS_VERSION);
         MigrateResult previousResult = previous.migrate();
         assertTrue(previousResult.success);
@@ -56,12 +57,15 @@ class Release210UpgradeIntegrationTest {
         }
 
         // WHEN the same database is migrated with production's strict Flyway settings
-        Flyway release = flyway(RELEASE_VERSION);
+        Flyway release = flyway("latest");
+        String latest = Arrays.stream(release.info().all()).map(MigrationInfo::getVersion)
+                .filter(Objects::nonNull).max(MigrationVersion::compareTo).orElseThrow().getVersion();
         MigrateResult releaseResult = release.migrate();
 
         // THEN all new migrations are applied without changing the existing row
         assertTrue(releaseResult.success);
-        assertEquals(RELEASE_VERSION, releaseResult.targetSchemaVersion);
+        assertEquals(latest, releaseResult.targetSchemaVersion);
+        assertEquals(0, release.info().pending().length);
         release.validate();
         try (Connection connection = openConnection();
              PreparedStatement description = connection.prepareStatement(
