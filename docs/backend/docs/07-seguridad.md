@@ -37,6 +37,20 @@ Cliente → API Gateway (T01)
 `X-Request-Id` solo se acepta si cumple `[A-Za-z0-9._-]{1,64}`; si no, se descarta (no se refleja
 en logs).
 
+### Registro de organización atestiguado por el Gateway
+
+El Gateway solo deja pasar a una persona cuando Users tiene su organización `ACTIVE`. Por eso, cuando una
+persona autenticada llega con `X-Organization-Id` (UUID válido), un interceptor MVC inserta la organización
+en `reporting.organization_status` como `ACTIVE` con `event_timestamp` = epoch, únicamente si falta
+(`ON CONFLICT DO NOTHING`).
+
+- Un evento de Users siempre gana: `apply()` reemplaza la fila aunque su timestamp sea anterior al momento
+  de la atestación; una fila existente nunca se sobrescribe.
+- Los servicios (`X-Principal-Type: service`) no atestiguan, ni tampoco un UUID inválido o ausente.
+- Se recuerda por JVM; un fallo de datos se registra en WARN (solo id y clase) y no afecta la petición.
+- No repara por sí sola `course_organization`: tras el despliegue hay que resetear los offsets de
+  `courses.events` y `challenges.events` para reprocesar lo rechazado.
+
 ## Roles y autoridades
 
 Roles de persona reconocidos: **`ADMIN`, `GESTOR`, `PROFESSOR`, `STUDENT`**.
