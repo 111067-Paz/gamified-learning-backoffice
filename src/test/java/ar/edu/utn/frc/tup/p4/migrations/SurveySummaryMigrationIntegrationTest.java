@@ -82,7 +82,8 @@ class SurveySummaryMigrationIntegrationTest {
 
         // THEN
         assertEquals(List.of("course_id", "dimension", "one_star", "two_stars", "three_stars", "four_stars",
-                "five_stars", "abstentions", "survey_closed", "organization_id"), names);
+                "five_stars", "abstentions", "survey_closed", "organization_id", "eligible_students", "submissions"),
+                names);
         assertTrue(types.stream().noneMatch(type -> type.contains("timestamp") || type.contains("date")
                 || type.contains("time")), "Temporal column found: " + types);
     }

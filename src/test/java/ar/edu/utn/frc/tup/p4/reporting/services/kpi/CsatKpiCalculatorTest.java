@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.kpi;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -13,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+@Tag("unit")
 /**
  * Specification of the CSAT KPIs of HU13. The same rules apply to every role
  * (RF-ENC-13, CA2): a course shows its values only with the PAR-18 minimum
@@ -333,5 +335,135 @@ class CsatKpiCalculatorTest {
         // THEN
         assertThrows(IllegalArgumentException.class, zeroMinimum);
         assertThrows(IllegalArgumentException.class, negativeMinimum);
+    }
+
+    @Test
+    @DisplayName("R3 / A2: With 3 submissions (people) and 9 answers, PAR-18 = 5 hides values due to insufficient sample")
+    void calculate_threeSubmissionsNineResponses_isInsufficientSample() {
+        // GIVEN: 3 people answered 3 questions each = 9 responses, but submissions = 3 (< PAR-18 = 5)
+        SurveyCounts survey = new SurveyCounts(1, 1, 2, 2, 3, 0, true, 40, 3);
+
+        // WHEN
+        CsatKpiResult result = CsatKpiCalculator.calculate(survey, MIN_RESPONSES);
+
+        // THEN
+        assertEquals(KpiStatus.INSUFFICIENT_SAMPLE, result.status());
+        assertEquals(9, result.responses());
+        assertValuesHidden(result);
+        assertNotNull(result.participation());
+        assertEquals(3, result.participation().submissions());
+        assertNull(result.participation().eligible());
+        assertNull(result.participation().ratePercent());
+        assertNull(result.nps());
+    }
+
+    @Test
+    @DisplayName("R3 / A4: With 20 submissions and closed survey, status is AVAILABLE and participation/NPS are calculated")
+    void calculate_twentySubmissionsClosed_isAvailableWithParticipationAndNps() {
+        // GIVEN: 40 eligible, 20 submissions, closed survey
+        SurveyCounts survey = new SurveyCounts(1, 2, 5, 12, 8, 3, true, 40, 20);
+        NpsCounts nps = new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7);
+
+        // WHEN
+        CsatKpiResult result = CsatKpiCalculator.calculate(survey, nps, MIN_RESPONSES);
+
+        // THEN
+        assertEquals(KpiStatus.AVAILABLE, result.status());
+        assertEquals(28, result.responses());
+        assertEquals(3, result.abstentions());
+        assertPercent("71.4", result.satisfactionPercent());
+        assertPercent("10.7", result.detractorsPercent());
+
+        // Participation
+        assertNotNull(result.participation());
+        assertEquals(40, result.participation().eligible());
+        assertEquals(20, result.participation().submissions());
+        assertPercent("50.0", result.participation().ratePercent());
+
+        // NPS
+        assertNotNull(result.nps());
+        assertEquals(31, result.nps().responses());
+        assertPercent("48.4", result.nps().promotersPercent());
+        assertPercent("32.3", result.nps().passivesPercent());
+        assertPercent("19.4", result.nps().detractorsPercent());
+        assertPercent("29.0", result.nps().score());
+
+        // Targets
+        assertNotNull(result.targets());
+        assertPercent("80", result.targets().satisfiedPercent());
+        assertPercent("10", result.targets().detractorPercent());
+    }
+
+    @Test
+    @DisplayName("A closed survey with NPS and no CSAT answers is AVAILABLE: no CSAT shares, and no division by zero")
+    void calculate_closedSurveyWithoutStarAnswers_isAvailableWithoutCsatShares() {
+        // GIVEN: 31 people submitted, but the template had no UTN scale, so every star count is zero
+        SurveyCounts survey = new SurveyCounts(0, 0, 0, 0, 0, 0, true, 40, 31);
+        NpsCounts nps = new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7);
+
+        // WHEN
+        CsatKpiResult result = CsatKpiCalculator.calculate(survey, nps, MIN_RESPONSES);
+
+        // THEN: the CSAT is empty, the participation and the NPS are shown
+        assertEquals(KpiStatus.AVAILABLE, result.status());
+        assertEquals(0, result.responses());
+        assertNull(result.satisfactionPercent());
+        assertNull(result.detractorsPercent());
+        assertTrue(result.distribution().isEmpty());
+        assertNotNull(result.participation());
+        assertPercent("77.5", result.participation().ratePercent());
+        assertNotNull(result.nps());
+        assertEquals(31, result.nps().responses());
+        assertPercent("29.0", result.nps().score());
+    }
+
+    @Test
+    @DisplayName("A closed survey where everyone abstained keeps the abstentions and shows no CSAT shares")
+    void calculate_closedSurveyOnlyAbstentions_keepsTheAbstentionsWithoutShares() {
+        // GIVEN: 6 people submitted and all of them abstained
+        SurveyCounts survey = new SurveyCounts(0, 0, 0, 0, 0, 6, true, 10, 6);
+
+        // WHEN
+        CsatKpiResult result = CsatKpiCalculator.calculate(survey, null, MIN_RESPONSES);
+
+        // THEN
+        assertEquals(KpiStatus.AVAILABLE, result.status());
+        assertEquals(6, result.abstentions());
+        assertNull(result.satisfactionPercent());
+        assertNull(result.detractorsPercent());
+        assertTrue(result.distribution().isEmpty());
+    }
+
+    @Test
+    @DisplayName("NPS answers below PAR-18 are hidden even when enough people submitted the survey")
+    void calculate_npsAnswersBelowMinimum_npsIsHidden() {
+        // GIVEN: 20 people submitted, but only 4 of them answered the NPS question
+        SurveyCounts survey = new SurveyCounts(1, 2, 5, 12, 8, 3, true, 40, 20);
+        NpsCounts fewAnswers = new NpsCounts(0, 0, 0, 0, 0, 0, 0, 0, 3, 1);
+        NpsCounts enoughAnswers = new NpsCounts(0, 0, 0, 0, 0, 0, 0, 1, 3, 1);
+
+        // WHEN
+        CsatKpiResult hidden = CsatKpiCalculator.calculate(survey, fewAnswers, MIN_RESPONSES);
+        CsatKpiResult shown = CsatKpiCalculator.calculate(survey, enoughAnswers, MIN_RESPONSES);
+
+        // THEN
+        assertEquals(KpiStatus.AVAILABLE, hidden.status());
+        assertNull(hidden.nps());
+        assertNotNull(shown.nps());
+        assertEquals(5, shown.nps().responses());
+    }
+
+    @Test
+    @DisplayName("Without NPS block, nps is null even when status is AVAILABLE")
+    void calculate_withoutNpsBlock_npsIsNullWhenAvailable() {
+        // GIVEN
+        SurveyCounts survey = new SurveyCounts(1, 2, 5, 12, 8, 3, true, 40, 20);
+
+        // WHEN
+        CsatKpiResult result = CsatKpiCalculator.calculate(survey, null, MIN_RESPONSES);
+
+        // THEN
+        assertEquals(KpiStatus.AVAILABLE, result.status());
+        assertNull(result.nps());
     }
 }

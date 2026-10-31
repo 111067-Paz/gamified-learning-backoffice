@@ -16,7 +16,6 @@ import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CsatKpiCalculator;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CsatKpiResult;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.PlatformCsatAggregator;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.PlatformCsatResult;
-import ar.edu.utn.frc.tup.p4.reporting.services.kpi.SurveyCounts;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -69,8 +68,10 @@ public class CsatKpiServiceImpl implements CsatKpiService {
             throw new IllegalArgumentException("Course ID must not be null or blank");
         }
         String cleanCourseId = courseId.trim();
-        Optional<SurveyCounts> counts = surveySummaryQuery.findCourseCounts(cleanCourseId);
-        CsatKpiResult result = CsatKpiCalculator.calculate(counts.orElse(null), minimumSample());
+        Optional<CourseSurveyCounts> counts = surveySummaryQuery.findCourseCounts(cleanCourseId);
+        CsatKpiResult result = counts
+                .map(c -> CsatKpiCalculator.calculate(c.counts(), c.npsCounts(), minimumSample()))
+                .orElseGet(() -> CsatKpiCalculator.calculate(null, null, minimumSample()));
         return csatKpiMapper.toDto(cleanCourseId, result, dataFreshnessProvider.freshnessOf(SOURCE_TEAMS));
     }
 

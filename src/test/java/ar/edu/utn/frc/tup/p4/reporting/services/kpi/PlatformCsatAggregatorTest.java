@@ -1,12 +1,14 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.kpi;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -18,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * courses the breakdown shows, so subtracting them reveals nothing, and the
  * breakdown is never ordered by a metric (no ranking).
  */
+@Tag("unit")
 class PlatformCsatAggregatorTest {
 
     /** PAR-18 value used by the BDD scenarios of HU13. */
@@ -254,5 +257,64 @@ class PlatformCsatAggregatorTest {
         // THEN
         assertEquals(KpiStatus.AVAILABLE, result.consolidated().status());
         assertEquals(1, result.consolidated().responses());
+    }
+
+    @Test
+    @DisplayName("A closed course with NPS and no CSAT answers does not break the platform view")
+    void aggregate_courseWithNpsOnly_isAvailableAndConsolidates() {
+        // GIVEN: C-1 had no CSAT scale (every star is zero) but 31 people submitted
+        SurveyCounts counts = new SurveyCounts(0, 0, 0, 0, 0, 0, true, 40, 31);
+        NpsCounts nps = new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7);
+        List<CourseSurveyCounts> courses = List.of(new CourseSurveyCounts("C-1", counts, nps));
+
+        // WHEN
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
+
+        // THEN: the course and the consolidated show their NPS and no CSAT shares
+        CsatKpiResult course = breakdownOf(result, "C-1").kpi();
+        assertEquals(KpiStatus.AVAILABLE, course.status());
+        assertNull(course.satisfactionPercent());
+        assertEquals(31, course.nps().responses());
+        assertEquals(KpiStatus.AVAILABLE, result.consolidated().status());
+        assertNull(result.consolidated().satisfactionPercent());
+        assertEquals(31, result.consolidated().nps().responses());
+    }
+
+    @Test
+    @DisplayName("R4 / A5: Consolidated sums NPS and participation only from visible courses")
+    void aggregate_visibleAndHiddenCourses_consolidatesOnlyVisible() {
+        // GIVEN: C-1 is visible (closed, 20 submissions >= 5); C-2 is hidden (closed, but only 3 submissions < 5)
+        SurveyCounts counts1 = new SurveyCounts(0, 0, 0, 10, 10, 2, true, 40, 20);
+        NpsCounts nps1 = new NpsCounts(0, 0, 0, 0, 0, 2, 2, 6, 5, 5);
+
+        SurveyCounts counts2 = new SurveyCounts(0, 0, 0, 3, 0, 1, true, 30, 3);
+        NpsCounts nps2 = new NpsCounts(1, 1, 1, 0, 0, 0, 0, 0, 0, 0);
+
+        List<CourseSurveyCounts> courses = List.of(
+                new CourseSurveyCounts("C-1", counts1, nps1),
+                new CourseSurveyCounts("C-2", counts2, nps2));
+
+        // WHEN
+        PlatformCsatResult result = PlatformCsatAggregator.aggregate(courses, MIN_RESPONSES);
+
+        // THEN: C-1 is AVAILABLE, C-2 is INSUFFICIENT_SAMPLE
+        assertEquals(KpiStatus.AVAILABLE, breakdownOf(result, "C-1").kpi().status());
+        assertEquals(KpiStatus.INSUFFICIENT_SAMPLE, breakdownOf(result, "C-2").kpi().status());
+
+        // Consolidated sums ONLY C-1 (subtracting does not reveal C-2)
+        CsatKpiResult consolidated = result.consolidated();
+        assertEquals(KpiStatus.AVAILABLE, consolidated.status());
+        assertEquals(20, consolidated.responses());
+        assertEquals(2, consolidated.abstentions());
+
+        // Participation in consolidated matches C-1 only
+        assertNotNull(consolidated.participation());
+        assertEquals(40, consolidated.participation().eligible());
+        assertEquals(20, consolidated.participation().submissions());
+
+        // NPS in consolidated matches C-1 only
+        assertNotNull(consolidated.nps());
+        assertEquals(20, consolidated.nps().responses());
+        assertEquals("40.0", consolidated.nps().score().toPlainString());
     }
 }
