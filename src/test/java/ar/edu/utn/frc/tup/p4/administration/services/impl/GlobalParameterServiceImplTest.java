@@ -594,6 +594,32 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("update rejects an organization override of a platform-owned definition")
+    void update_platformScopedDefinition_isForbiddenAndStoresNothing() {
+        // GIVEN
+        String key = "PAR-24";
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(30)
+                .reason("Not allowed")
+                .build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key).name("Session timeout").parameterType("SYSTEM")
+                .valueType("INTEGER").defaultValue(15).status("ACTIVE").scope("PLATFORM")
+                .build();
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+
+        // WHEN
+        BackofficeException ex = assertThrows(BackofficeException.class,
+                () -> globalParameterService.update(key, request, null, "admin"));
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN, ex.getErrorCode().getHttpStatus());
+        verify(organizationParameterRepository, never()).saveAndFlush(any(OrganizationParameter.class));
+        verify(organizationParameterHistoryRepository, never()).save(any(OrganizationParameterHistory.class));
+    }
+
+    @Test
     @DisplayName("update should validate the normalized value through the validation service")
     void update_wholeDecimals_validatesTheNormalizedValue() {
         // GIVEN: PAR-01 sent with whole decimals (100.0), which are written as integers first
@@ -1021,6 +1047,7 @@ class GlobalParameterServiceImplTest {
                 .name("Old name")
                 .description("Old description")
                 .valueType("INTEGER")
+                .scope("ORGANIZATION")
                 .build();
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
                 .name("New name")

@@ -263,6 +263,7 @@ class GlobalParameterUpdateValidationTest {
                 .paramKey(key)
                 .valueType(valueType)
                 .validationRules(rules)
+                .scope("ORGANIZATION")
                 .build();
     }
 

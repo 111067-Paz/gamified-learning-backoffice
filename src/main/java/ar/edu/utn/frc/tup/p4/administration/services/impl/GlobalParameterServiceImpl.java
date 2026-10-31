@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistor
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
@@ -282,6 +283,12 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
         // Whole decimals (1000.0) are written as integers before the checks.
         Optional<ParameterDefinition> definitionOpt = parameterDefinitionRepository.findById(key);
+        // A platform-owned definition (security, cost, shared vocabulary) is never overridden by an organization.
+        if (organizationDefinition == null && definitionOpt.map(ParameterDefinition::getScope)
+                .filter("PLATFORM"::equals).isPresent()) {
+            throw new BackofficeException(HttpStatus.FORBIDDEN, BackofficeErrorCode.FORBIDDEN,
+                    Map.of("key", key), "Platform parameter " + key + " cannot be overridden by an organization");
+        }
         String valueType = organizationDefinition == null
                 ? definitionOpt.map(ParameterDefinition::getValueType).orElse(null)
                 : organizationDefinition.getValueType();
