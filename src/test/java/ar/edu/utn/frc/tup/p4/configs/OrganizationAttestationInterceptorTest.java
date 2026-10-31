@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.configs;
 import ar.edu.utn.frc.tup.p4.reporting.services.OrganizationAttestationService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -23,6 +24,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /** Covers when the interceptor delegates to the attestation service once the request was authorized. */
+@Tag("unit")
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Unit tests for OrganizationAttestationInterceptor")
 class OrganizationAttestationInterceptorTest {
