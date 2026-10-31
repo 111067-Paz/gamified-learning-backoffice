@@ -1,4 +1,4 @@
--- V160: scope manual notices by organization. V38 made the idempotency key unique for the whole
+-- V164: scope manual notices by organization. V38 made the idempotency key unique for the whole
 -- system, so a key reused in another organization replayed the first organization's notice and
 -- every notice left for Kafka without organization. As in V150 and V154 the column has no default
 -- and no backfill: a write without organization fails instead of landing in another tenant, and

@@ -85,7 +85,7 @@ class NoticeDispatchMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V160 enforces unique constraint on organization and idempotency_key")
+    @DisplayName("V164 enforces unique constraint on organization and idempotency_key")
     void insert_duplicateIdempotencyKey_violatesUniqueConstraint() throws SQLException {
         // GIVEN
         String key = "unique-key-" + UUID.randomUUID();
@@ -115,7 +115,7 @@ class NoticeDispatchMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V160 lets two organizations use the same idempotency key")
+    @DisplayName("V164 lets two organizations use the same idempotency key")
     void insert_sameKeyInAnotherOrganization_isAccepted() throws SQLException {
         // GIVEN
         String key = "tenant-key-" + UUID.randomUUID();
@@ -142,7 +142,7 @@ class NoticeDispatchMigrationIntegrationTest {
     }
 
     @Test
-    @DisplayName("V160 refuses a notice without organization, there is no default")
+    @DisplayName("V164 refuses a notice without organization, there is no default")
     void insert_withoutOrganization_violatesNotNull() {
         // GIVEN
         String sql = "INSERT INTO reporting.notice_dispatch "
