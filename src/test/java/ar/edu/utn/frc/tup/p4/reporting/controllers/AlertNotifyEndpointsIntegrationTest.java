@@ -9,17 +9,21 @@ import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -36,6 +40,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.server.ResponseStatusException;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -580,8 +585,6 @@ class AlertNotifyEndpointsIntegrationTest {
     }
 
     @Test
-    @Disabled("Bug found in cross testing: notifyAlert reads the alert before applying the RLS scope, "
-            + "so it returns 404 under a non-superuser role (issue #211)")
     @DisplayName("S3-28 under RLS: notify works when the transaction runs as a non-superuser role")
     void notifyAlert_underRowLevelSecurityAsApplicationRole_marksTheAlert() {
         // GIVEN an unprivileged role, so FORCE ROW LEVEL SECURITY applies as in a non-superuser deployment
@@ -591,15 +594,68 @@ class AlertNotifyEndpointsIntegrationTest {
                 ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
 
         // WHEN
-        final AlertResponseDto response = writeTransaction.execute(status -> {
-            jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
-            return alertEvaluatorService.notifyAlert(alertId, null);
-        });
+        final AlertResponseDto response = notifyUnderRls(alertId, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertNotNull(response);
         assertEquals(1, response.getDispatchedNoticesCount());
         assertNotNull(notifiedAt(alertId));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,false,ADMIN", "true,true,ADMIN", "false,false,ADMIN", "false,true,ADMIN",
+            "true,false,PROFESSOR", "true,true,PROFESSOR", "false,false,PROFESSOR", "false,true,PROFESSOR"})
+    @DisplayName("Cross-organization notification is hidden with or without database RLS")
+    void notifyAlert_otherOrganization_leavesAllNotificationStateUnchanged(
+            boolean restrictedRole, boolean nullCourse, String role) {
+        // GIVEN
+        createApplicationRole();
+        final UUID alertId = insertActiveAlert(COURSE, "FAILURE_RATE");
+        if (nullCourse) {
+            jdbcTemplate.update("UPDATE reporting.alert SET course_id = NULL WHERE id = ?", alertId);
+        }
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+        final Integer before = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM administration.outbox_message", Integer.class);
+
+        // WHEN
+        ResponseStatusException failure = assertThrows(ResponseStatusException.class,
+                () -> notifyUnderScope(alertId, TestOrganizations.OTHER_ORGANIZATION_ID, restrictedRole, role));
+
+        // THEN
+        assertEquals(HttpStatus.NOT_FOUND, failure.getStatusCode());
+        assertNull(notifiedAt(alertId));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.notice_dispatch", Integer.class));
+        assertEquals(before, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM administration.outbox_message", Integer.class));
+    }
+
+    private AlertResponseDto notifyUnderRls(final UUID alertId, final UUID organizationId) {
+        return notifyUnderScope(alertId, organizationId, true, "ADMIN");
+    }
+
+    private AlertResponseDto notifyUnderScope(final UUID alertId, final UUID organizationId,
+                                             final boolean restrictedRole, final String role) {
+        final MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", ADMIN_ID);
+        request.addHeader("X-User-Roles", role);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            return writeTransaction.execute(status -> {
+                if (restrictedRole) {
+                    jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
+                } else {
+                    assertEquals(true, jdbcTemplate.queryForObject(
+                            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user", Boolean.class));
+                }
+                return alertEvaluatorService.notifyAlert(alertId, null);
+            });
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
     }
 
     private static MockHttpServletRequestBuilder asUser(final MockHttpServletRequestBuilder builder,

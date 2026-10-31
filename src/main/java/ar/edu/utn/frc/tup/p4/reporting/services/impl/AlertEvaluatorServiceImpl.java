@@ -238,12 +238,14 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     @Override
     @Transactional
     public AlertResponseDto notifyAlert(final UUID alertId, final AlertNotificationRequestDto request) {
-        tenantContext.apply(ReportScope.forOrganization(OrganizationContext.requireOrganizationId()));
+        final UUID organizationId = OrganizationContext.requireOrganizationId();
+        tenantContext.apply(ReportScope.forOrganization(organizationId));
         if (alertId == null) {
             throw new IllegalArgumentException("Alert ID must not be null");
         }
 
         final Alert alert = alertRepository.findById(alertId)
+                .filter(candidate -> organizationId.equals(candidate.getOrganizationId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));
 
         applyScope(alert.getCourseId());

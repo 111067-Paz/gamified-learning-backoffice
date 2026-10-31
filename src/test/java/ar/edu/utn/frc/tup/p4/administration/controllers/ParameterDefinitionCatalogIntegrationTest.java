@@ -14,7 +14,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -276,8 +275,6 @@ class ParameterDefinitionCatalogIntegrationTest {
         assertThat(rejected).as("current values rejected by their definition").isEmpty();
     }
 
-    @Disabled("bug: V35 seeds T05_PRACTICES and T09_MARKET but the creation drawer offers T05_PRACTICALS and"
-            + " T09_MARKETPLACE, so one module ends up under two owner names. Enable it when S3-01 and S3-07 agree.")
     @Test
     @DisplayName("Seeded owners use the same names that the creation drawer offers")
     void migrate_v35_usesOwnerNamesOfTheCreationDrawer() {
