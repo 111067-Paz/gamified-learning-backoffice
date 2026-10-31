@@ -102,12 +102,13 @@ class AlertThresholdServiceAuthorizationTest {
         authzProperties.getHeaders().setUserId("X-User-Id");
         authzProperties.getHeaders().setOrganizationId(OrganizationContext.ORGANIZATION_HEADER);
         authzProperties.getHeaders().setRoles("X-User-Roles");
-        service = new AlertThresholdServiceImpl(breachTracker, alertThresholdRepository, alertRepository,
+        service = new AlertThresholdServiceImpl(alertThresholdRepository, alertRepository,
                 courseOrganizationRepository,
                 new ReportScopeResolverImpl(teacherMembershipPort, tenantContext, courseOrganizationRepository,
                         permissionEvaluator, authzProperties),
                 new ModelMapper(),
-                new AlertThresholdValidator());
+                new AlertThresholdValidator(),
+                breachTracker);
         // The evaluator decides like the starter does while it is off: the legacy roles of the code.
         lenient().doAnswer(invocation -> {
             AuthzIdentity identity = invocation.getArgument(0);

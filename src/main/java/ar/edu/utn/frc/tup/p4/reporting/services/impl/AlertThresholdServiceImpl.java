@@ -39,9 +39,6 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     /** Parameter name for threshold identifier. */
     private static final String THRESHOLD_ID_PARAM = "thresholdId";
 
-    /** Invalidates pending observations on threshold changes. */
-    private final AlertBreachTracker breachTracker;
-
     /** Repository managing alert thresholds. */
     private final AlertThresholdRepository alertThresholdRepository;
 
@@ -59,6 +56,9 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
 
     /** Validator for threshold requests. */
     private final AlertThresholdValidator alertThresholdValidator;
+
+    /** Invalidates pending observations on threshold changes. */
+    private final AlertBreachTracker breachTracker;
 
     /**
      * {@inheritDoc}

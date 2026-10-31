@@ -121,6 +121,7 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | V43–V48 | PAR-27, SYS-07, formatos/tipos de exportación, alertas manuales, capacidades de catálogo y filtros de exportación |
 | V156 | `export_job.report_definition`: definición (con el período resuelto) de un export `DYNAMIC_METRICS` |
 | V157 | Integración Git por organización; archivo legacy y clave compuesta de idempotencia |
+| V162 | Encuestas: participación (`eligible_students`, `submissions`) en `survey_summary` y `survey_nps_summary` por curso y organización, solo conteos (HU13) |
 | V163 | Ventanas persistentes de infracción para la duración sostenida de alertas, por organización (H-10) |
 
 `reporting.alert_breach` (V163, H-10 / Taiga #13202) conserva la primera observación

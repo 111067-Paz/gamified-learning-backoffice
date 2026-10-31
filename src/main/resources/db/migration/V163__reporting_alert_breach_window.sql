@@ -3,7 +3,7 @@
 -- recovers and restarted when the threshold changes. As in V150 and V154 the organization has no
 -- default and no backfill: the evaluator copies it from the threshold, so a write without
 -- organization fails instead of landing in another tenant.
-CREATE TABLE IF NOT EXISTS reporting.alert_breach (
+CREATE TABLE reporting.alert_breach (
     id UUID CONSTRAINT pk_alert_breach PRIMARY KEY,
     organization_id UUID NOT NULL,
     threshold_id UUID NOT NULL,
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS reporting.alert_breach (
     CONSTRAINT ck_alert_breach_course_not_blank CHECK (course_id IS NULL OR btrim(course_id) <> '')
 );
 
-CREATE INDEX IF NOT EXISTS idx_alert_breach_organization
+CREATE INDEX idx_alert_breach_organization
     ON reporting.alert_breach (organization_id);
 
 COMMENT ON TABLE reporting.alert_breach IS

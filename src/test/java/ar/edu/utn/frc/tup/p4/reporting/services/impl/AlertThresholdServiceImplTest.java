@@ -92,13 +92,13 @@ class AlertThresholdServiceImplTest {
                 Optional.of(courseOrganization(invocation.getArgument(0))));
         modelMapper = new ModelMapper();
         alertThresholdService = new AlertThresholdServiceImpl(
-                breachTracker,
                 alertThresholdRepository,
                 alertRepository,
                 courseOrganizationRepository,
                 reportScopeResolver,
                 modelMapper,
-                new AlertThresholdValidator()
+                new AlertThresholdValidator(),
+                breachTracker
         );
     }
 

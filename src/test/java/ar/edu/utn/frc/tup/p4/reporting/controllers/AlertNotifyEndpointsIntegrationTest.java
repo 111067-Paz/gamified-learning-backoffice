@@ -3,8 +3,11 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.AlertBreachTracker;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
@@ -110,17 +113,23 @@ class AlertNotifyEndpointsIntegrationTest {
     private final JdbcTemplate jdbcTemplate;
     private final AlertEvaluatorService alertEvaluatorService;
     private final TransactionTemplate writeTransaction;
+    private final AlertBreachTracker alertBreachTracker;
+    private final AlertThresholdRepository alertThresholdRepository;
 
     private MockMvc mockMvc;
 
     AlertNotifyEndpointsIntegrationTest(final WebApplicationContext webApplicationContext,
                                         final JdbcTemplate jdbcTemplate,
                                         final AlertEvaluatorService alertEvaluatorService,
-                                        final PlatformTransactionManager transactionManager) {
+                                        final PlatformTransactionManager transactionManager,
+                                        final AlertBreachTracker alertBreachTracker,
+                                        final AlertThresholdRepository alertThresholdRepository) {
         this.webApplicationContext = webApplicationContext;
         this.jdbcTemplate = jdbcTemplate;
         this.alertEvaluatorService = alertEvaluatorService;
         this.writeTransaction = new TransactionTemplate(transactionManager);
+        this.alertBreachTracker = alertBreachTracker;
+        this.alertThresholdRepository = alertThresholdRepository;
     }
 
     @DynamicPropertySource
@@ -257,6 +266,33 @@ class AlertNotifyEndpointsIntegrationTest {
         // THEN
         assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
         assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert", Integer.class));
+    }
+
+    @Test
+    @DisplayName("H-10: a platform window (null course) is resumed, measured and cleared")
+    void breachTracker_platformWindow_resumesMeasuresAndClears() {
+        // GIVEN a 30-minute threshold without course
+        final AlertThreshold threshold = alertThresholdRepository.findById(insertThreshold(null, "FAILURE_RATE"))
+                .orElseThrow();
+
+        // WHEN the first breach opens the window, a second one resumes it and a third one finds it elapsed
+        final Boolean first = writeTransaction.execute(status -> alertBreachTracker.ready(threshold, null));
+        final Boolean resumed = writeTransaction.execute(status -> alertBreachTracker.ready(threshold, null));
+        jdbcTemplate.update("UPDATE reporting.alert_breach SET breach_since = now() - interval '30 minutes' "
+                + "WHERE threshold_id = ? AND course_id IS NULL", threshold.getId());
+        final Boolean elapsed = writeTransaction.execute(status -> alertBreachTracker.ready(threshold, null));
+        final Integer windowsBeforeClear = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.alert_breach WHERE threshold_id = ? AND course_id IS NULL",
+                Integer.class, threshold.getId());
+        writeTransaction.executeWithoutResult(status -> alertBreachTracker.clear(threshold.getId(), null));
+
+        // THEN
+        assertEquals(Boolean.FALSE, first);
+        assertEquals(Boolean.FALSE, resumed);
+        assertEquals(Boolean.TRUE, elapsed);
+        assertEquals(1, windowsBeforeClear);
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.alert_breach WHERE threshold_id = ?", Integer.class, threshold.getId()));
     }
 
     @ParameterizedTest(name = "{0}: the stored 45 minutes become {2}")
