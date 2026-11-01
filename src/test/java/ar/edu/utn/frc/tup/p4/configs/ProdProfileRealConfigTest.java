@@ -140,4 +140,27 @@ class ProdProfileRealConfigTest {
                 .run(context -> assertThat(context.getEnvironment().getProperty("ingestion.sources.t10.enabled"))
                         .isEqualTo("false"));
     }
+
+    @Test
+    @DisplayName("The real prod files ingest the agreed T05 types unless INGESTION_T05_ENABLED is false; dev keeps it off")
+    void realProd_practiceIngestion_onWithAgreedTypesAndOffWithFalse() {
+        realProd.withPropertyValues(deploymentVariables()).run(context -> {
+            Environment env = context.getEnvironment();
+            assertThat(env.getProperty("ingestion.sources.t05.enabled")).isEqualTo("true");
+            assertThat(env.getProperty("ingestion.sources.t05.event-types"))
+                    .isEqualTo("ATTEMPT_FINALIZED,CHALLENGE_CORRECTED,PRACTICAL_CONTENT_PERSISTED");
+        });
+        realProd.withPropertyValues(deploymentVariables()).withPropertyValues("INGESTION_T05_ENABLED=false")
+                .run(context -> assertThat(context.getEnvironment().getProperty("ingestion.sources.t05.enabled"))
+                        .isEqualTo("false"));
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withPropertyValues("spring.config.location=optional:file:src/main/resources/",
+                        "spring.profiles.active=dev")
+                .run(context -> {
+                    Environment env = context.getEnvironment();
+                    assertThat(env.getProperty("ingestion.sources.t05.enabled")).isEqualTo("false");
+                    assertThat(env.getProperty("ingestion.sources.t05.event-types")).isEmpty();
+                });
+    }
 }
