@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistor
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +70,9 @@ class AdministrativeAuditQueryServiceImplTest {
 
     @Mock
     private GlobalParameterRepository parameterRepository;
+
+    @Mock
+    private OrganizationParameterDefinitionRepository organizationDefinitionRepository;
 
     @Spy
     private AuditEntryMapper auditEntryMapper = new AuditEntryMapper();

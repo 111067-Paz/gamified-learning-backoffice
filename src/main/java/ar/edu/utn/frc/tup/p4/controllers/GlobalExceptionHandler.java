@@ -304,8 +304,14 @@ public class GlobalExceptionHandler {
         } else {
             LOG.warn("Backoffice exception ({}): {}", resolvedStatus.value(), message);
         }
-        return buildProblemResponse(resolvedStatus, ex.getErrorCode(),
+        ResponseEntity<ProblemDetail> response = buildProblemResponse(resolvedStatus, ex.getErrorCode(),
                 ex.getParams(), ex.getErrors(), message, null);
+        if (response.getBody() != null && ex.getErrorCode() == BackofficeErrorCode.ORGANIZATION_REQUIRED) {
+            response.getBody().setType(URI.create("https://tpi.utn.frc/errors/organization-required"));
+        } else if (response.getBody() != null && ex.getErrorCode() == BackofficeErrorCode.ORGANIZATION_MISMATCH) {
+            response.getBody().setType(URI.create("https://tpi.utn.frc/errors/organization-mismatch"));
+        }
+        return response;
     }
 
     /**

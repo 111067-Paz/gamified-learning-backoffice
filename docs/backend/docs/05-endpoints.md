@@ -60,22 +60,49 @@ Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 |---|---|---|---|---|---|
 | GET | `/parameters` | `PARAMETER_READERS` | — | `List<ParameterResponseDto>` | 200 |
 | GET | `/parameters/{key}` | `PARAMETER_READERS` | `key` (ej. `PAR-13`) | `ParameterResponseDto` | 200 / 404 |
+| GET | `/parameters/{key}/effective` | `PARAMETER_READERS` | `X-Organization-Id` obligatorio | `ParameterResponseDto` efectivo | 200 / 403 / 404 |
 | PUT | `/parameters/{key}` | `ADMIN` | `UpdateParameterRequestDto` + `Idempotency-Key` | `ParameterResponseDto` | 200 / 400 / 404 / 409 / 422 |
+| DELETE | `/parameters/{key}` | `ADMIN` | — | `ParameterResponseDto` (override eliminado o definición tenant dada de baja) | 200 / 403 / 404 / 409 |
 | GET | `/parameters/{key}/history` | `ADMIN` | — | `List<ParameterHistoryResponseDto>` | 200 |
-| POST | `/parameters` | `ADMIN` | `ParameterDefinitionRequestDto` | `ParameterDefinitionResponseDto` | 201 / 400 / 409 |
+| POST | `/parameters` | `ADMIN` | `ParameterDefinitionRequestDto` | `ParameterDefinitionResponseDto` | 201 / 400 / 403 / 409 |
 | GET | `/parameters/definitions` | `PARAMETER_READERS` | — | `List<ParameterDefinitionResponseDto>` | 200 |
 | GET | `/parameters/definitions/{key}` | `PARAMETER_READERS` | — | `ParameterDefinitionResponseDto` | 200 / 404 |
 | GET | `/parameters/capabilities?owner=T0X` | `PARAMETER_READERS` | `owner` obligatorio | `ParameterCatalogResponseDto` | 200 / 400 |
 | GET | `/parameters/course-defaults` | `PARAMETER_READERS` | — | `List<CourseParameterDefaultDto>` | 200 |
+| GET | `/parameters/course-defaults/effective` | `PARAMETER_READERS` | `X-Organization-Id` obligatorio | `List<CourseParameterDefaultDto>` efectivo | 200 / 403 |
 | GET | `/parameters/course-defaults/{key}` | `PARAMETER_READERS` | — | `CourseParameterDefaultDto` | 200 / 404 |
 | POST | `/parameters/{key}/validate` | `PARAMETER_READERS` | `ValidateParameterRequestDto` (body opcional) | `ValidationResult` | 200 |
+
+Los GET `/parameters/definitions`, `/parameters/capabilities`, `/parameters/course-defaults` y
+`/parameters/course-defaults/{key}` son lecturas globales de catálogo/default de plataforma y
+funcionan sin organización. `GET /parameters` y `GET /parameters/{key}` devuelven defaults de
+plataforma sin header y valores efectivos cuando llega `X-Organization-Id`; el endpoint explícito
+`/effective` siempre exige ese header. Las operaciones de escritura, validación, historial y
+exportes tenant requieren organización. El header confiable es la fuente de contexto; el query
+`organization_id`, si aparece, solo se compara: un mismatch responde `403` `organization-mismatch`,
+y una operación tenant de servicio sin header responde `403` `organization-required` como
+`application/problem+json`.
+
+`POST /parameters` crea una definición de plataforma sin header, o una definición tenant con header.
+En modo tenant, una clave libre debe cumplir `org.<name>`, ser `COURSE`, omitir
+`owner_microservice` (Backoffice fija `T12_BACKOFFICE`) y usar un tipo de valor admitido. Una clave
+declarada por un micro requiere una capacidad `OFFERED` con `scope=ORGANIZATION`; el alcance omitido
+en el evento de catálogo se interpreta como `ORGANIZATION`, mientras `PLATFORM` no admite alta
+tenant. `GET /parameters/definitions/{key}`, listar, actualizar, borrar y consultar historial solo
+resuelven definiciones y filas de la organización del header; una clave `org.*` de otra organización
+responde 404.
+
+Courses puede validar un override de cohorte `org.*` con `POST /parameters/{key}/validate`; la clave
+debe ser `COURSE`. Backoffice devuelve las reglas y la versión tenant, mientras Courses conserva la
+persistencia del valor por cohorte en su mecanismo actual.
 
 **`UpdateParameterRequestDto`**: `value` (obligatorio, JSON libre) y `reason` (opcional, ≤ 500).
 **`ParameterResponseDto`**: `key`, `name`, `description`, `value`, `version`, `status`, `value_type`,
 `consumers`, `parameter_type`, `updated_at`, `owner_microservice`, `origin`, `readiness`,
-`dynamic`, `drift`.
+`organization_id`, `scope`, `dynamic`, `drift`.
 **`ParameterDefinitionRequestDto`**: `param_key`, `name`, `description`, `owner_microservice`
-(`T01_USERS`…`T12_BACKOFFICE`), `parameter_type` (`COURSE`/`SYSTEM`), `value_type`
+(`T01_USERS`…`T12_BACKOFFICE` para plataforma/capacidad; opcional para `org.*`),
+`parameter_type` (`COURSE`/`SYSTEM`), `value_type`
 (`INTEGER`/`DECIMAL`/`BOOLEAN`/`STRING`/`OBJECT`/`ARRAY`), `validation_rules`, `default_value`.
 **`ValidationResult`**: `valid`, `errors[]` (`field`, `code`, `params`, `message`), `global_version`.
 

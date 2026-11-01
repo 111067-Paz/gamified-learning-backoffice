@@ -90,7 +90,7 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | PAR-22 | Límite diario de desafíos IA | `3` | T07 |
 | PAR-23 | Frescura máxima de lectura | `15` (minutos) | T12 |
 | PAR-24 | Timeout de sesión | `30` (minutos) | T01 |
-| PAR-26 | Dominios de mail institucional | `["frc.utn.edu.ar"]` | T01 |
+| PAR-26 | Dominios de mail institucional | Default global `[]` (sin restricción, desde V166); cada organización recibe sus dominios por `ORGANIZATION_CREATED` o SYS-06 | T01 |
 | PAR-27 | Máximo de dispositivos de confianza | `5` (0 desactiva) | T01 |
 
 > `PAR-12` usa claves `snake_case` desde `V31`; `PAR-14` usa `average` (no `promedio`) desde `V24`.
@@ -104,8 +104,21 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | SYS-03 | Formato de fecha y hora | TEXT | `dd/MM/yyyy HH:mm` |
 | SYS-04 | Locale numérico | TEXT | `es-AR` |
 | SYS-05 | Límites del período de reportes | JSON | `{"min_days":7,"default_days":30,"max_days":180}` |
-| SYS-06 | Dominios institucionales | JSON (array) | `["frc.utn.edu.ar"]` |
+| SYS-06 | Dominios institucionales por organización | JSON (array) | Sin default; sin override equivale a `[]` |
 | SYS-07 | Logotipo institucional | JSON | `null` o data URL (SVG/PNG/WebP ≤ 512 KiB) |
+
+`V166` conserva la definición de plataforma de PAR-26 para su validación, admite `[]` y deja su
+fila de `global_parameter` en `[]` con una versión nueva y su historial (sin borrado físico). `ORGANIZATION_CREATED` crea el override en
+`administration.organization_parameter` con su historial en `organization_parameter_history`;
+la ausencia de fila también se resuelve como `[]`. Las definiciones nuevas de cada organización
+se guardan aparte en `administration.organization_parameter_definition`, con clave única por
+`(organization_id, param_key)`. Su valor actual y auditoría usan las tablas existentes de
+`organization_parameter` y `organization_parameter_history`, filtradas por organización.
+
+Una definición `org.*` solo puede ser `COURSE`; Backoffice le asigna owner `T12_BACKOFFICE`.
+Courses puede validar la clave con `POST /api/backoffice/parameters/{key}/validate` y guardar su
+override de cohorte en su propio mecanismo. Las capacidades declaradas por micros aceptan alcance
+`ORGANIZATION` cuando `scope` se omite; `PLATFORM` no admite una definición tenant.
 
 ## Migraciones relevantes
 
@@ -121,6 +134,8 @@ suspendido** y **PAR-25 está reservado** (no sembrados).
 | V43–V48 | PAR-27, SYS-07, formatos/tipos de exportación, alertas manuales, capacidades de catálogo y filtros de exportación |
 | V156 | `export_job.report_definition`: definición (con el período resuelto) de un export `DYNAMIC_METRICS` |
 | V157 | Integración Git por organización; archivo legacy y clave compuesta de idempotencia |
+| V166 | Definiciones de parámetros por organización; el default global de PAR-26 pasa a `[]` (versión nueva) |
+| V167 | Clasifica el alcance: PAR-10/11/23/24/27 quedan `PLATFORM`, el resto de los PAR `ORGANIZATION` |
 
 ## Reglas de datos que no se negocian
 

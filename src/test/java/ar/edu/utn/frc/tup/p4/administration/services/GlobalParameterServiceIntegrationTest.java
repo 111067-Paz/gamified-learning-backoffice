@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueExce
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -79,6 +80,9 @@ class GlobalParameterServiceIntegrationTest {
      */
     private final OrganizationParameterRepository organizationParameterRepository;
 
+    /** Repository used to verify immutable organization parameter history. */
+    private final OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
+
     /**
      * Constructor injection follows the strict injection standard of the
      * project; JUnit needs the {@code @Autowired} for the SpringExtension.
@@ -89,10 +93,12 @@ class GlobalParameterServiceIntegrationTest {
     @Autowired
     GlobalParameterServiceIntegrationTest(GlobalParameterService parameterService,
                                          GlobalParameterRepository globalParameterRepository,
-                                         OrganizationParameterRepository organizationParameterRepository) {
+                                         OrganizationParameterRepository organizationParameterRepository,
+                                         OrganizationParameterHistoryRepository organizationParameterHistoryRepository) {
         this.parameterService = parameterService;
         this.globalParameterRepository = globalParameterRepository;
         this.organizationParameterRepository = organizationParameterRepository;
+        this.organizationParameterHistoryRepository = organizationParameterHistoryRepository;
     }
 
     /**
@@ -150,17 +156,59 @@ class GlobalParameterServiceIntegrationTest {
      * there and SYS-06 saves it through the same service.
      */
     @Test
-    @DisplayName("PAR-26 stays readable by key although the catalog leaves it out")
-    void findByKey_institutionalDomains_returnsSeededValue() {
-        // GIVEN the migrated seed
+    @DisplayName("PAR-26 without an organization override resolves as unrestricted")
+    void findByKey_institutionalDomainsWithoutOverride_returnsEmptyList() {
+        // GIVEN a new organization with no PAR-26 override
+        UUID organizationId = UUID.randomUUID();
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
 
         // WHEN
         ParameterResponseDto result = parameterService.findByKey("PAR-26");
 
         // THEN
         assertThat(result.getKey()).isEqualTo("PAR-26");
-        assertThat(result.getValue()).isNotNull();
-        assertThat(result.getVersion()).isPositive();
+        assertThat(result.getValue()).isEqualTo(List.of());
+        assertThat(result.getVersion()).isEqualTo(2);
+        assertThat(result.getOrganizationId()).isEqualTo(organizationId);
+    }
+
+    @Test
+    @DisplayName("PAR-26 read without organization (users-service) answers the empty platform list, not 404")
+    void findByKey_institutionalDomainsWithoutOrganization_returnsEmptyPlatformList() {
+        // GIVEN a service request without X-Organization-Id
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+
+        // WHEN
+        ParameterResponseDto result = parameterService.findByKey("PAR-26");
+
+        // THEN
+        assertThat(result.getKey()).isEqualTo("PAR-26");
+        assertThat(result.getValue()).isEqualTo(List.of());
+        assertThat(result.getVersion()).isEqualTo(2);
+        assertThat(result.getOrganizationId()).isNull();
+    }
+
+    @Test
+    @DisplayName("Duplicate organization creation events leave one PAR-26 history row")
+    void initializeOrganizationDomains_duplicateEvent_isIdempotent() {
+        // GIVEN
+        UUID organizationId = UUID.randomUUID();
+
+        // WHEN
+        parameterService.initializeOrganizationDomains(organizationId, List.of());
+        parameterService.initializeOrganizationDomains(organizationId, List.of("frc.utn.edu.ar"));
+
+        // THEN
+        assertThat(organizationParameterRepository.findByOrganizationIdAndParamKey(organizationId, "PAR-26"))
+                .get().extracting(OrganizationParameter::getValue).isEqualTo(List.of());
+        // AND the override starts above the platform PAR-26 version (2 since V166)
+        assertThat(organizationParameterRepository.findByOrganizationIdAndParamKey(organizationId, "PAR-26"))
+                .get().extracting(OrganizationParameter::getVersion).isEqualTo(3);
+        assertThat(organizationParameterHistoryRepository
+                .findAllByOrganizationIdAndParamKeyOrderByVersionAsc(organizationId, "PAR-26"))
+                .hasSize(1);
     }
 
     /**

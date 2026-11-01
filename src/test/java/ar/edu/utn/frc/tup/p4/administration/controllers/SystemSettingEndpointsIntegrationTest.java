@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.p4.administration.controllers;
 
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OutboxMessage;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
@@ -77,6 +76,7 @@ class SystemSettingEndpointsIntegrationTest {
 
     private static final String BASE_URL = "/api/backoffice/system-settings";
     private static final String INSTITUTIONAL_DOMAINS_KEY = "PAR-26";
+
     private static final String FORBIDDEN_MESSAGE = "Access denied: insufficient permissions";
     private static final String UNAUTHORIZED_MESSAGE = "Missing or invalid credentials";
     private static final String DEFAULT_LIMITS_JSON = "{\"min_days\": 7, \"default_days\": 30, \"max_days\": 180}";
@@ -96,7 +96,7 @@ class SystemSettingEndpointsIntegrationTest {
 
     private MockMvc mockMvc;
 
-    /** PAR-26 value the test seeds; the row is created and deleted by each test. */
+    /** Effective PAR-26 value before any organization override exists. */
     private Object originalInstitutionalDomains;
 
     SystemSettingEndpointsIntegrationTest(WebApplicationContext webApplicationContext,
@@ -128,12 +128,11 @@ class SystemSettingEndpointsIntegrationTest {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
                 .apply(springSecurity())
                 .build();
-        // H2 runs without Flyway, so PAR-26 does not exist: this test owns the row from start to end
+        // H2 runs without Flyway; create only the PAR-26 definition, not a global value row.
         clearOrganizationOverrides();
         removeInstitutionalDomains();
         seedInstitutionalDomains();
-        // read back from the database: jsonPath compares the class too, and List.of is not what Jackson parses
-        originalInstitutionalDomains = institutionalDomainsParameter().getValue();
+        originalInstitutionalDomains = currentInstitutionalDomainsValue();
         resetSystemSettings();
         clearSettingsOutbox();
     }
@@ -177,8 +176,8 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[5].key").value("SYS-06"))
                 .andExpect(jsonPath("$[5].value").isArray())
                 // SYS-06 is PAR-26, not the stale row that holds institucion.edu
-                .andExpect(jsonPath("$[5].value").value(originalInstitutionalDomains))
-                .andExpect(jsonPath("$[5].version").value(institutionalDomainsParameter().getVersion()))
+                .andExpect(jsonPath("$[5].value.length()").value(((List<?>) originalInstitutionalDomains).size()))
+                .andExpect(jsonPath("$[5].version").value(currentInstitutionalDomainsVersion()))
                 .andExpect(jsonPath("$[6].key").value("SYS-07"))
                 .andExpect(jsonPath("$[6].value").value(nullValue()))
                 .andExpect(jsonPath("$[7].key").value("SYS-08"))
@@ -302,8 +301,8 @@ class SystemSettingEndpointsIntegrationTest {
     @Test
     @DisplayName("PUT /system-settings/SYS-06 as ADMIN saves the domains in PAR-26, which registration reads")
     void update_validDomainsSys06_asAdmin_savesDomainsInPar26() throws Exception {
-        // GIVEN PAR-26 as users-service reads it, and the stale SYS-06 row
-        int initialVersion = institutionalDomainsParameter().getVersion();
+        // GIVEN no global PAR-26 value and the legacy SYS-06 row
+        int initialVersion = currentInstitutionalDomainsVersion();
         int staleRowVersion = systemSettingRepository.findById("SYS-06").orElseThrow().getVersion();
         String body = """
                 {"value": ["frc.utn.edu.ar", "Gmail.com", "nueva.edu.ar"]}
@@ -320,12 +319,12 @@ class SystemSettingEndpointsIntegrationTest {
                 .andExpect(jsonPath("$.value[0]").value("frc.utn.edu.ar"))
                 .andExpect(jsonPath("$.value[1]").value("gmail.com"))
                 .andExpect(jsonPath("$.value[2]").value("nueva.edu.ar"));
-        // AND this organization's PAR-26 override holds them; the global default stays untouched.
+        // AND this organization's PAR-26 override holds them without creating a global default.
         OrganizationParameter par26 = organizationParameterRepository
                 .findByOrganizationIdAndParamKey(TEST_ORGANIZATION_ID, INSTITUTIONAL_DOMAINS_KEY).orElseThrow();
         assertEquals(List.of("frc.utn.edu.ar", "gmail.com", "nueva.edu.ar"), par26.getValue());
         assertEquals(initialVersion + 1, par26.getVersion());
-        assertEquals(initialVersion, institutionalDomainsParameter().getVersion());
+        assertThat(globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY)).isEmpty();
         assertEquals(staleRowVersion, systemSettingRepository.findById("SYS-06").orElseThrow().getVersion());
         mockMvc.perform(asUser(get(BASE_URL), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246"))
                 .andExpect(jsonPath("$[5].value[2]").value("nueva.edu.ar"));
@@ -335,7 +334,7 @@ class SystemSettingEndpointsIntegrationTest {
     @DisplayName("PUT /system-settings/SYS-06 with an invalid domain answers 400 and leaves PAR-26 alone")
     void update_invalidDomainSys06_asAdmin_returns400AndKeepsPar26() throws Exception {
         // GIVEN
-        int initialVersion = institutionalDomainsParameter().getVersion();
+        int initialVersion = currentInstitutionalDomainsVersion();
 
         // WHEN
         ResultActions result = mockMvc.perform(asUser(put(BASE_URL + "/SYS-06"), "ADMIN", "306f8820-5530-546e-8682-d16f97b7d246")
@@ -343,7 +342,7 @@ class SystemSettingEndpointsIntegrationTest {
 
         // THEN
         result.andExpect(status().isBadRequest());
-        assertEquals(initialVersion, institutionalDomainsParameter().getVersion());
+        assertEquals(initialVersion, currentInstitutionalDomainsVersion());
     }
 
     @Test
@@ -705,8 +704,14 @@ class SystemSettingEndpointsIntegrationTest {
                 .header("X-Service-Scopes", "MS");
     }
 
-    private GlobalParameter institutionalDomainsParameter() {
-        return globalParameterRepository.findByParamKey(INSTITUTIONAL_DOMAINS_KEY).orElseThrow();
+    private Object currentInstitutionalDomainsValue() {
+        return organizationParameterRepository.findByOrganizationIdAndParamKey(
+                TEST_ORGANIZATION_ID, INSTITUTIONAL_DOMAINS_KEY).map(OrganizationParameter::getValue).orElse(List.of());
+    }
+
+    private int currentInstitutionalDomainsVersion() {
+        return organizationParameterRepository.findByOrganizationIdAndParamKey(
+                TEST_ORGANIZATION_ID, INSTITUTIONAL_DOMAINS_KEY).map(OrganizationParameter::getVersion).orElse(0);
     }
 
     private void clearOrganizationOverrides() {
@@ -740,7 +745,7 @@ class SystemSettingEndpointsIntegrationTest {
      * Creates PAR-26 and its definition as V34 and V35 seed them; this H2 context runs without
      * Flyway. The PUT validates against the definition, so without it the answer would be a 404.
      */
-    private GlobalParameter seedInstitutionalDomains() {
+    private void seedInstitutionalDomains() {
         parameterDefinitionRepository.saveAndFlush(ParameterDefinition.builder()
                 .paramKey(INSTITUTIONAL_DOMAINS_KEY)
                 .name("Dominios de mail institucional")
@@ -748,22 +753,12 @@ class SystemSettingEndpointsIntegrationTest {
                 .ownerMicroservice("T01_USERS")
                 .parameterType("SYSTEM")
                 .valueType("ARRAY")
-                .validationRules(Map.of("type", "array", "min_items", 1, "rule", "email_domains"))
-                .defaultValue(List.of("frc.utn.edu.ar"))
+                .validationRules(Map.of("type", "array", "min_items", 0, "rule", "email_domains"))
+                .defaultValue(List.of())
+                .scope("ORGANIZATION")
                 .status("ACTIVE")
                 .createdBy("SYSTEM_SEED")
                 .createdAt(LocalDateTime.now(ZoneOffset.UTC))
-                .build());
-        return globalParameterRepository.saveAndFlush(GlobalParameter.builder()
-                .paramKey(INSTITUTIONAL_DOMAINS_KEY)
-                .name("Dominios de mail institucional")
-                .description("Dominios de mail aceptados en el auto-registro de usuarios")
-                .value(List.of("frc.utn.edu.ar"))
-                .status("CONFIRMED")
-                .valueType("ARRAY")
-                .consumers("T01")
-                .updatedBy("SYSTEM_SEED")
-                .updatedAt(LocalDateTime.now(ZoneOffset.UTC))
                 .build());
     }
 

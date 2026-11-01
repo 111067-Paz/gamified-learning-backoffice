@@ -5,8 +5,8 @@
 
 ## Sobre canónico
 
-Todos los eventos viajan como JSON en el **value** del registro, con el sobre de seis campos
-acordado con T11:
+Todos los eventos viajan como JSON en el **value** del registro, con el sobre común acordado con
+T11. Los eventos de configuración incluyen además `organization_id`:
 
 ```json
 {
@@ -15,11 +15,14 @@ acordado con T11:
   "event_version": 1,
   "timestamp": "2026-10-23T16:20:00Z",
   "producer": "tema-12-backoffice-service",
+  "organization_id": null,
   "payload": {}
 }
 ```
 
 - `event_version` es siempre `1` (versión del esquema, no del dato).
+- `organization_id` es nullable en `GLOBAL_CONFIGURATION_CHANGED`: UUID para cambios tenant,
+  `null` para cambios de plataforma.
 - Las claves de todos los niveles van en `snake_case`.
 - La **key** del registro es la clave de partición; define el orden.
 - `traceparent` y `X-Request-Id` viajan como **headers** del registro, no en el cuerpo.
@@ -37,6 +40,10 @@ acordado con T11:
 | `notifications.events` | `EXPORT_READY` | `course_id` (o `export_id` si no hay curso) | Exportación terminada |
 | `notifications.events` | `STUDENT_AT_HIGH_RISK` | `course_id` | Transición de un alumno a RED |
 | `notifications.events` | `MANUAL_STUDENT_NOTICE_REQUESTED` | `student_id` | Aviso manual a un alumno |
+
+`GLOBAL_CONFIGURATION_CHANGED` lleva `organization_id: null` para cambios de plataforma y el UUID
+de la organización en el envelope para cambios tenant, incluyendo claves `org.*`. Se conserva
+`param_key` como partition key.
 
 > `PARAMETER_DEFINITION_CREATED` se publica en `administration.events` (no en el topic de
 > auditoría), pero también se puede consultar por `GET /audit`.
@@ -90,6 +97,7 @@ acordado con T11:
 | `EconomyTransactionConsumer` | `accounting.events` | `tema-12-backoffice-group` | Transacciones de T08 |
 | `RoadmapEventConsumer` | `roadmap.events` | `tema-12-backoffice-group` | Progreso, promoción y abandono |
 | `LlmEventConsumer` | `llm.events` | `tema-12-backoffice-group` | Solo `SCORE_CALCULATED` y `SCORE_DEFERRED` |
+| `OrganizationLifecycleConsumer` | `users.events` | `backoffice-organization-status-v1` | Actualiza estado y crea idempotentemente el override PAR-26 al recibir `ORGANIZATION_CREATED` |
 | `ReferenceConfigConsumer` | `administration.events` | `tema-12-backoffice-group` | Refresca la configuración de referencia local al cambiar un parámetro |
 | `ParameterCatalogConsumer` | `users.events`, `courses.events`, `challenges.events`, `llm.events`, `accounting.events`, `market.events`, `roadmap.events` | `tema-12-backoffice-catalog-group` | Procesa `PARAMETER_CATALOG_DECLARED` (contratos-kafka v11) |
 
@@ -97,6 +105,20 @@ acordado con T11:
 > `roadmap.events`: V27 corrigió el registro de `reporting.source_contract` que V14 había
 > sembrado con `sandbox.events` por error. Ver `RoadmapEventConsumer` y
 > `V27__reporting_source_contract_roadmap_topic.sql`.
+
+`OrganizationLifecycleConsumer` acepta el envelope de Users (`producer=tema-01-users-service`,
+`event_version=1`, `organization_id`), compara organización de envelope, payload, key y header, y
+envía registros malformados al DLT de `users.events`. El estado de la organización se aplica
+siempre, antes de mirar los dominios: una organización nueva queda `ACTIVE` aunque sus dominios
+falten o estén mal, así su ingesta no se rechaza. Para `ORGANIZATION_CREATED`, el payload puede
+incluir `allowedEmailDomains` (también se acepta `allowed_email_domains`) como array de strings;
+`[]` es válido. Sin el campo no se crea override (PAR-26 queda sin restricción); si no es un array
+de dominios válidos, el registro va al DLT y el estado igual queda aplicado. El consumidor inserta
+un único override PAR-26 por organización, con versión mayor a la de plataforma, y su historial;
+una reentrega no reemplaza valores posteriores administrados por esa organización.
+
+Los eventos `PARAMETER_CATALOG_DECLARED` pueden incluir `scope` en cada parámetro: si se omite,
+Backoffice persiste `ORGANIZATION`; `PLATFORM` impide crear una definición tenant asociada.
 
 Los topics y grupos se configuran por propiedades:
 

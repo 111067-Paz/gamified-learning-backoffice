@@ -64,6 +64,8 @@ public class ParameterCatalogEventDto {
         /** COURSE or SYSTEM. */
         @JsonProperty("parameter_type")
         private String parameterType;
+        /** PLATFORM or ORGANIZATION; an absent value is treated as ORGANIZATION. */
+        private String scope;
         /** INTEGER, DECIMAL, BOOLEAN, STRING, OBJECT or ARRAY. */
         @JsonProperty("value_type")
         private String valueType;

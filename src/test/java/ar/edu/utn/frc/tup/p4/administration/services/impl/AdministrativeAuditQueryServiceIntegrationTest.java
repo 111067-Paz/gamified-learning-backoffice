@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,18 +46,22 @@ class AdministrativeAuditQueryServiceIntegrationTest {
 
     private final OrganizationParameterHistoryRepository organizationRepository;
 
+    private final OrganizationParameterDefinitionRepository organizationDefinitionRepository;
+
     private AdministrativeAuditQueryServiceImpl service;
 
     AdministrativeAuditQueryServiceIntegrationTest(GlobalParameterRepository parameterRepository,
-                                                   OrganizationParameterHistoryRepository organizationRepository) {
+                                                   OrganizationParameterHistoryRepository organizationRepository,
+                                                   OrganizationParameterDefinitionRepository organizationDefinitionRepository) {
         this.organizationRepository = organizationRepository;
+        this.organizationDefinitionRepository = organizationDefinitionRepository;
         this.parameterRepository = parameterRepository;
     }
 
     @BeforeEach
     void setUp() {
         service = new AdministrativeAuditQueryServiceImpl(
-                organizationRepository, parameterRepository, new AuditEntryMapper());
+                organizationRepository, parameterRepository, organizationDefinitionRepository, new AuditEntryMapper());
         actAsOrganization(TestOrganizations.ORGANIZATION_ID);
         // Only PAR-13 has a current parameter: PAR-01 must fall back to its key.
         parameterRepository.saveAndFlush(GlobalParameter.builder()

@@ -316,7 +316,7 @@ class ParameterValidationParityTest {
         definitions.put("PAR-12", definition("PAR-12", "OBJECT", mapOf("type", "object", "rule", "lives")));
         definitions.put("PAR-14", definition("PAR-14", "OBJECT", mapOf("type", "object", "rule", "tolerance")));
         definitions.put("PAR-26", definition("PAR-26", "ARRAY",
-                mapOf("type", "array", "min_items", 1, "rule", "email_domains")));
+                mapOf("type", "array", "min_items", 0, "rule", "email_domains")));
         return definitions;
     }
 
