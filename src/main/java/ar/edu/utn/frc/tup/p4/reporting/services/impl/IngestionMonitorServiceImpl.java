@@ -185,7 +185,7 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
             }
             return builder.and(predicates.toArray(new Predicate[0]));
         };
-        Sort sort = Sort.by(Sort.Order.desc("failedAt"), Sort.Order.desc("id"));
+        Sort sort = sortOf(query.getSort(), query.getOrder(), "failedAt");
         Page<IngestionFailure> page = ingestionFailureRepository.findAll(spec,
                 PageRequest.of(pageOf(query.getPage()), sizeOf(query.getSize(), IngestionFailureQueryDto.DEFAULT_SIZE),
                         sort));
@@ -225,8 +225,7 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
             }
             return builder.and(predicates.toArray(new Predicate[0]));
         };
-        Sort.Direction direction = query.getOrder() == null ? Sort.Direction.DESC : query.getOrder();
-        Sort sort = Sort.by(new Sort.Order(direction, "receivedAt"), new Sort.Order(direction, "id"));
+        Sort sort = sortOf(query.getSort(), query.getOrder(), "receivedAt");
         Page<IngestedEvent> page = ingestedEventRepository.findAll(spec,
                 PageRequest.of(pageOf(query.getPage()), sizeOf(query.getSize(), IngestionHistoryQueryDto.DEFAULT_SIZE),
                         sort));
@@ -445,6 +444,17 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
                 .replace("%", "\\%")
                 .replace("_", "\\_");
         return "%" + escaped + "%";
+    }
+
+    // The DTO only lets through the columns of its list. Rows that tie on the
+    // column keep the newest first, and the id makes the order stable, so a
+    // row never shows on two pages.
+    private static Sort sortOf(String column, Sort.Direction order, String instant) {
+        Sort.Direction direction = order == null ? Sort.Direction.DESC : order;
+        if (!hasText(column) || instant.equals(column)) {
+            return Sort.by(new Sort.Order(direction, instant), new Sort.Order(direction, "id"));
+        }
+        return Sort.by(new Sort.Order(direction, column), Sort.Order.desc(instant), Sort.Order.desc("id"));
     }
 
     private static int pageOf(Integer page) {

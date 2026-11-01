@@ -4,11 +4,13 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.OffsetDateTime;
@@ -31,6 +33,9 @@ public class IngestionFailureQueryDto {
 
     /** Page size when omitted. */
     public static final int DEFAULT_SIZE = 20;
+
+    /** Columns the list can be sorted by. */
+    public static final String SORT_COLUMNS = "failedAt|sourceTeam|eventType|reasonCode|status";
 
     /** Team to filter by; every team when omitted. */
     @JsonProperty("source_team")
@@ -87,6 +92,16 @@ public class IngestionFailureQueryDto {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Schema(description = "Fin del periodo, exclusivo (ISO-8601)")
     private OffsetDateTime to;
+
+    /** Column the list is sorted by; the failure instant when omitted. */
+    @Pattern(regexp = SORT_COLUMNS)
+    @Schema(description = "failedAt, sourceTeam, eventType, reasonCode o status", defaultValue = "failedAt")
+    private String sort;
+
+    /** Direction of the sort; newest or last first when omitted. */
+    @Builder.Default
+    @Schema(description = "ASC o DESC", defaultValue = "DESC")
+    private Sort.Direction order = Sort.Direction.DESC;
 
     /** Zero-based page index. */
     @Min(0)

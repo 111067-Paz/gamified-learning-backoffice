@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.data.domain.Sort;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -325,6 +326,46 @@ class IngestionFailureRepositoryTest {
 
         // THEN
         assertEquals(List.of("by-name", "by-team", "by-type"), page.getContent().stream()
+                .map(IngestedEventDto::getEventId).toList());
+    }
+
+    @Test
+    @DisplayName("The failures sort by the chosen column across the pages, the newest first on a tie")
+    void failures_sortedBySource_ordersEveryPage() {
+        // GIVEN
+        failure("T05", "t05", IngestionFailureReason.PROCESSING_ERROR, false, NOW_UTC.minusMinutes(5), null);
+        failure("T02", "t02-old", IngestionFailureReason.PROCESSING_ERROR, false, NOW_UTC.minusMinutes(4), null);
+        failure("T02", "t02-new", IngestionFailureReason.PROCESSING_ERROR, false, NOW_UTC.minusMinutes(3), null);
+
+        // WHEN: two rows per page
+        IngestionPageDto<IngestionFailureDto> first = service.failures(IngestionFailureQueryDto.builder()
+                .sort("sourceTeam").order(Sort.Direction.ASC).size(2).build());
+        IngestionPageDto<IngestionFailureDto> second = service.failures(IngestionFailureQueryDto.builder()
+                .sort("sourceTeam").order(Sort.Direction.ASC).size(2).page(1).build());
+
+        // THEN
+        assertEquals(List.of("t02-new", "t02-old"), first.getContent().stream()
+                .map(IngestionFailureDto::getEventId).toList());
+        assertEquals(List.of("t05"), second.getContent().stream().map(IngestionFailureDto::getEventId).toList());
+    }
+
+    @Test
+    @DisplayName("The history sorts by event type when asked, and by reception otherwise")
+    void history_sortedByType_ordersByTheType() {
+        // GIVEN
+        event("T03", "b", "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusMinutes(2));
+        event("T02", "a", "COURSE_CREATED", "tema-02", NOW_UTC.minusMinutes(3));
+        event("T03", "c", "CHALLENGE_ABORTED", "tema-03", NOW_UTC.minusMinutes(1));
+
+        // WHEN
+        IngestionPageDto<IngestedEventDto> byType = service.history(IngestionHistoryQueryDto.builder()
+                .sort("eventType").order(Sort.Direction.DESC).build());
+        IngestionPageDto<IngestedEventDto> oldestFirst = service.history(IngestionHistoryQueryDto.builder()
+                .order(Sort.Direction.ASC).build());
+
+        // THEN
+        assertEquals(List.of("a", "b", "c"), byType.getContent().stream().map(IngestedEventDto::getEventId).toList());
+        assertEquals(List.of("a", "b", "c"), oldestFirst.getContent().stream()
                 .map(IngestedEventDto::getEventId).toList());
     }
 

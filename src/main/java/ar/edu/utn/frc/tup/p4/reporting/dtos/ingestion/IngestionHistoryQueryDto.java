@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -32,6 +33,9 @@ public class IngestionHistoryQueryDto {
 
     /** Page size when omitted. */
     public static final int DEFAULT_SIZE = 20;
+
+    /** Columns the list can be sorted by. */
+    public static final String SORT_COLUMNS = "receivedAt|sourceTeam|eventType";
 
     /** Team to filter by; every team when omitted. */
     @JsonProperty("source_team")
@@ -75,9 +79,14 @@ public class IngestionHistoryQueryDto {
     @Schema(description = "Fin del periodo, exclusivo (ISO-8601)")
     private OffsetDateTime to;
 
-    /** Order by reception instant; newest first when omitted. */
+    /** Column the list is sorted by; the reception instant when omitted. */
+    @Pattern(regexp = SORT_COLUMNS)
+    @Schema(description = "receivedAt, sourceTeam o eventType", defaultValue = "receivedAt")
+    private String sort;
+
+    /** Direction of the sort; newest or last first when omitted. */
     @Builder.Default
-    @Schema(description = "ASC o DESC por fecha de recepcion", defaultValue = "DESC")
+    @Schema(description = "ASC o DESC", defaultValue = "DESC")
     private Sort.Direction order = Sort.Direction.DESC;
 
     /** Zero-based page index. */
