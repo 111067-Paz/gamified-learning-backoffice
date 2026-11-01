@@ -27,7 +27,8 @@ public final class EmailDomainRules {
     }
 
     /**
-     * Requires a list of distinct, lowercase email domains; an empty list means unrestricted.
+     * Requires a list of distinct, lowercase email domains; an empty list means
+     * unrestricted.
      *
      * @param key parameter key
      * @param value new value

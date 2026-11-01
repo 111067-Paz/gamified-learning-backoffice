@@ -64,7 +64,8 @@ public final class OrganizationContext {
     }
 
     /**
-     * Requires the trusted Gateway organization header and compares an optional query assertion.
+     * Requires the trusted Gateway organization header and compares an optional
+     * query assertion.
      * The query never supplies or replaces the header context.
      *
      * @return organization identifier from the Gateway header

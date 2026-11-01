@@ -54,6 +54,7 @@ import java.util.stream.Collectors;
  */
 @Service
 @RequiredArgsConstructor
+@SuppressWarnings("PMD.GodClass")
 public class ParameterDefinitionServiceImpl implements ParameterDefinitionService {
 
     /** Event type announced when a definition is created (S3-04). */
@@ -64,6 +65,9 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
 
     /** Version of the parameter value on creation. */
     private static final int INITIAL_VERSION = 1;
+
+    /** Wire field that names the parameter key in error parameters. */
+    private static final String PARAM_KEY_FIELD = "param_key";
 
     /** Prefix reserved for manually-created organization parameters. */
     private static final String ORGANIZATION_KEY_PREFIX = "org.";
@@ -155,7 +159,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         String owner = requireSupportedOwner(request.getOwnerMicroservice());
         if (key.startsWith(ORGANIZATION_KEY_PREFIX)) {
             throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
-                    Map.of("param_key", key), "The org. prefix is reserved for organization parameters");
+                    Map.of(PARAM_KEY_FIELD, key), "The org. prefix is reserved for organization parameters");
         }
 
         ParameterCapability offeredCapability = parameterCapabilityRepository
@@ -164,7 +168,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         if (offeredCapability != null && (!offeredCapability.getValueType().equals(request.getValueType())
                 || !Objects.equals(offeredCapability.getValidationRules(), request.getValidationRules()))) {
             throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
-                    Map.of("param_key", key), "Parameter definition does not match the offered capability");
+                    Map.of(PARAM_KEY_FIELD, key), "Parameter definition does not match the offered capability");
         }
 
         if (parameterDefinitionRepository.existsById(key) || globalParameterRepository.existsByParamKey(key)) {
@@ -200,7 +204,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         } catch (DataIntegrityViolationException exception) {
             if (isDuplicateDefinitionKey(exception)) {
                 throw new BackofficeException(HttpStatus.CONFLICT, BackofficeErrorCode.CONFLICT,
-                        Map.of("param_key", key), "Parameter definition already exists: " + key, exception);
+                        Map.of(PARAM_KEY_FIELD, key), "Parameter definition already exists: " + key, exception);
             }
             throw exception;
         }
@@ -236,6 +240,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         return enrich(saved);
     }
 
+    @SuppressWarnings("PMD.CognitiveComplexity")
     private ParameterDefinitionResponseDto createOrganizationDefinition(ParameterDefinitionRequestDto request,
                                                                          String actorId, UUID organizationId) {
         String key = request.getParamKey().trim();
@@ -248,16 +253,16 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         if (key.startsWith(ORGANIZATION_KEY_PREFIX)) {
             if (!key.matches("^org\\.[a-zA-Z0-9][a-zA-Z0-9_.-]*$")) {
                 throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
-                        Map.of("param_key", key), "Organization parameter keys must start with org. and a name");
+                        Map.of(PARAM_KEY_FIELD, key), "Organization parameter keys must start with org. and a name");
             }
             if (request.getOwnerMicroservice() != null
                     && !ORGANIZATION_PARAMETER_OWNER.equals(request.getOwnerMicroservice().trim())) {
                 throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
-                        Map.of("param_key", key), "Organization-owned parameters must use the server-owned owner");
+                        Map.of(PARAM_KEY_FIELD, key), "Organization-owned parameters must use the server-owned owner");
             }
             if (!ORGANIZATION_PARAMETER_TYPE.equals(request.getParameterType())) {
                 throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
-                        Map.of("param_key", key), "Organization-owned parameters must be classified as COURSE");
+                        Map.of(PARAM_KEY_FIELD, key), "Organization-owned parameters must be classified as COURSE");
             }
             owner = ORGANIZATION_PARAMETER_OWNER;
             origin = "MANUAL";
@@ -266,7 +271,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
             validationRules = request.getValidationRules();
             if (!SUPPORTED_VALUE_TYPES.contains(valueType)) {
                 throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
-                        Map.of("param_key", key), "Organization parameter value_type is not supported");
+                        Map.of(PARAM_KEY_FIELD, key), "Organization parameter value_type is not supported");
             }
         } else {
             owner = requireSupportedOwner(request.getOwnerMicroservice());
@@ -274,13 +279,13 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
                     .filter(entry -> "OFFERED".equals(entry.getStatus())).orElse(null);
             if (capability == null || "PLATFORM".equals(capability.getScope())) {
                 throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
-                        Map.of("param_key", key), "An organization definition requires an offered organization capability");
+                        Map.of(PARAM_KEY_FIELD, key), "An organization definition requires an offered organization capability");
             }
             if (!Objects.equals(capability.getValueType(), request.getValueType())
                     || !Objects.equals(capability.getValidationRules(), request.getValidationRules())
                     || !Objects.equals(capability.getParameterType(), request.getParameterType())) {
                 throw new BackofficeException(HttpStatus.BAD_REQUEST, BackofficeErrorCode.CAPABILITY_MISMATCH,
-                        Map.of("param_key", key), "Parameter definition does not match the offered capability");
+                        Map.of(PARAM_KEY_FIELD, key), "Parameter definition does not match the offered capability");
             }
             parameterType = capability.getParameterType();
             valueType = capability.getValueType();
@@ -392,7 +397,7 @@ public class ParameterDefinitionServiceImpl implements ParameterDefinitionServic
         Map<String, ParameterCapability> capabilities = parameterCapabilityRepository.findAll().stream()
                 .collect(Collectors.toMap(capability -> capabilityKey(capability.getOwnerMicroservice(),
                         capability.getParamKey()), capability -> capability, (first, second) -> first));
-        TreeMap<String, ParameterDefinitionResponseDto> definitions = new TreeMap<>();
+        Map<String, ParameterDefinitionResponseDto> definitions = new TreeMap<>();
         parameterDefinitionRepository.findAll().stream()
                 .map(definition -> enrich(definition, capabilities.get(capabilityKey(
                         definition.getOwnerMicroservice(), definition.getParamKey()))))

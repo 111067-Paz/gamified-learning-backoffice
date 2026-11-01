@@ -33,6 +33,12 @@ public class OrganizationLifecycleConsumer {
     private static final TypeReference<EventEnvelope<JsonNode>> ENVELOPE_TYPE = new TypeReference<>() { };
     /** Users producer identity in the shared event contract. */
     private static final String USERS_PRODUCER = "tema-01-users-service";
+    /** Lifecycle event that carries the organization email domains. */
+    private static final String ORGANIZATION_CREATED = "ORGANIZATION_CREATED";
+    /** Camel case key of the allowed email domains in the creation payload. */
+    private static final String ALLOWED_EMAIL_DOMAINS = "allowedEmailDomains";
+    /** Snake case key of the allowed email domains in the creation payload. */
+    private static final String ALLOWED_EMAIL_DOMAINS_SNAKE = "allowed_email_domains";
     /** Status associated with each organization lifecycle event. */
     private static final Map<String, String> STATUS_BY_EVENT = Map.of(
             "ORGANIZATION_CREATED", "ACTIVE",
@@ -84,32 +90,46 @@ public class OrganizationLifecycleConsumer {
             return;
         }
         UUID organizationId = envelope.organizationId();
-        if ("ORGANIZATION_CREATED".equals(envelope.eventType())) {
-            JsonNode domainsNode = payload.has("allowedEmailDomains")
-                    ? payload.get("allowedEmailDomains") : payload.get("allowed_email_domains");
-            if (domainsNode == null || !domainsNode.isArray()) {
-                deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                        "allowed email domains are required as an array");
-                return;
-            }
-            for (JsonNode domainNode : domainsNode) {
-                if (!domainNode.isTextual()) {
-                    deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                            "allowed email domains must contain strings");
-                    return;
-                }
-            }
-            List<String> domains = objectMapper.convertValue(domainsNode,
-                    new TypeReference<List<String>>() { });
-            try {
-                EmailDomainRules.validate("PAR-26", domains);
-            } catch (InvalidParameterValueException exception) {
-                deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                        "allowed email domains violate PAR-26 rules");
-                return;
-            }
-            globalParameterService.initializeOrganizationDomains(organizationId, domains);
+        if (ORGANIZATION_CREATED.equals(envelope.eventType())
+                && !seedOrganizationDomains(record, payload, organizationId)) {
+            return;
         }
         organizationStatusRepository.apply(organizationId, status, envelope.timestamp());
+    }
+
+    /**
+     * Seeds PAR-26 from the domains of a creation event.
+     *
+     * @param record original Users record, forwarded to the DLT when invalid
+     * @param payload lifecycle payload
+     * @param organizationId organization that was created
+     * @return true when the domains were seeded
+     */
+    private boolean seedOrganizationDomains(ConsumerRecord<String, String> record, JsonNode payload,
+                                            UUID organizationId) {
+        JsonNode domainsNode = payload.has(ALLOWED_EMAIL_DOMAINS)
+                ? payload.get(ALLOWED_EMAIL_DOMAINS) : payload.get(ALLOWED_EMAIL_DOMAINS_SNAKE);
+        if (domainsNode == null || !domainsNode.isArray()) {
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "allowed email domains are required as an array");
+            return false;
+        }
+        for (JsonNode domainNode : domainsNode) {
+            if (!domainNode.isTextual()) {
+                deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                        "allowed email domains must contain strings");
+                return false;
+            }
+        }
+        List<String> domains = objectMapper.convertValue(domainsNode, new TypeReference<>() { });
+        try {
+            EmailDomainRules.validate("PAR-26", domains);
+        } catch (InvalidParameterValueException exception) {
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "allowed email domains violate PAR-26 rules");
+            return false;
+        }
+        globalParameterService.initializeOrganizationDomains(organizationId, domains);
+        return true;
     }
 }

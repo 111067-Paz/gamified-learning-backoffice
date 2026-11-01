@@ -75,6 +75,15 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     /** Reason recorded in the organization history when its override is removed. */
     private static final String REASON_OVERRIDE_REMOVED = "OVERRIDE_REMOVED";
 
+    /** Status of a parameter or definition that is in force. */
+    private static final String STATUS_ACTIVE = "ACTIVE";
+
+    /** Status of a value that is confirmed and readable. */
+    private static final String STATUS_CONFIRMED = "CONFIRMED";
+
+    /** Status of a definition or value that was logically removed. */
+    private static final String STATUS_DEPRECATED = "DEPRECATED";
+
     /**
      * Global parameter repository.
      */
@@ -169,7 +178,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 }).forEach(response -> resolved.put(response.getKey(), response));
         organizationId.ifPresent(id -> organizationParameterDefinitionRepository
                 .findAllByOrganizationIdOrderByParamKeyAsc(id).stream()
-                .filter(definition -> "ACTIVE".equals(definition.getStatus()))
+                .filter(definition -> STATUS_ACTIVE.equals(definition.getStatus()))
                 .map(definition -> organizationResponse(id, definition, overrides.get(definition.getParamKey()),
                         latestRevisions.get(definition.getParamKey())))
                 .forEach(response -> resolved.put(response.getKey(), response)));
@@ -191,7 +200,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
             UUID id = organizationId.get();
             Optional<OrganizationParameterDefinition> organizationDefinition =
                     organizationParameterDefinitionRepository.findByOrganizationIdAndParamKey(id, key)
-                            .filter(definition -> "ACTIVE".equals(definition.getStatus()));
+                            .filter(definition -> STATUS_ACTIVE.equals(definition.getStatus()));
             if (organizationDefinition.isPresent()) {
                 OrganizationParameter override = organizationParameterRepository
                         .findByOrganizationIdAndParamKey(id, key).orElse(null);
@@ -254,7 +263,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .orElseThrow(() -> new ParameterNotFoundException(INSTITUTIONAL_DOMAINS_PARAMETER));
         GlobalParameter event = GlobalParameter.builder().paramKey(INSTITUTIONAL_DOMAINS_PARAMETER)
                 .name(definition.getName()).value(saved.getValue()).version(saved.getVersion())
-                .status("CONFIRMED").valueType(definition.getValueType())
+                .status(STATUS_CONFIRMED).valueType(definition.getValueType())
                 .parameterType(definition.getParameterType()).updatedBy(saved.getUpdatedBy())
                 .updatedAt(saved.getUpdatedAt()).build();
         parameterChangeRecorder.record(event, List.of(), organizationId);
@@ -277,7 +286,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
         OrganizationParameterDefinition organizationDefinition = organizationParameterDefinitionRepository
                 .findByOrganizationIdAndParamKey(organizationId, key)
-                .filter(definition -> "ACTIVE".equals(definition.getStatus())).orElse(null);
+                .filter(definition -> STATUS_ACTIVE.equals(definition.getStatus())).orElse(null);
         GlobalParameter parameter = globalParameterRepository.findDefinitionForUpdate(key)
                 .orElseGet(() -> organizationDefinition == null
                         ? effectiveOrganizationFallback(key, Optional.of(organizationId))
@@ -285,12 +294,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
         // Whole decimals (1000.0) are written as integers before the checks.
         Optional<ParameterDefinition> definitionOpt = parameterDefinitionRepository.findById(key);
-        // A platform-owned definition (security, cost, shared vocabulary) is never overridden by an organization.
-        if (organizationDefinition == null && definitionOpt.map(ParameterDefinition::getScope)
-                .filter("PLATFORM"::equals).isPresent()) {
-            throw new BackofficeException(HttpStatus.FORBIDDEN, BackofficeErrorCode.FORBIDDEN,
-                    Map.of("key", key), "Platform parameter " + key + " cannot be overridden by an organization");
-        }
+        // A platform-owned definition is never overridden by an organization.
+        rejectPlatformOverride(key, organizationDefinition, definitionOpt);
         String valueType = organizationDefinition == null
                 ? definitionOpt.map(ParameterDefinition::getValueType).orElse(null)
                 : organizationDefinition.getValueType();
@@ -365,7 +370,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         UUID organizationId = OrganizationContext.requireOrganizationId();
         OrganizationParameterDefinition organizationDefinition = organizationParameterDefinitionRepository
                 .findByOrganizationIdAndParamKey(organizationId, key)
-                .filter(definition -> "ACTIVE".equals(definition.getStatus())).orElse(null);
+                .filter(definition -> STATUS_ACTIVE.equals(definition.getStatus())).orElse(null);
         if (organizationDefinition != null) {
             return deprecateOrganizationDefinition(organizationId, organizationDefinition, actorId);
         }
@@ -408,12 +413,12 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
         // When no tenant override exists, logically deprecate the shared definition
         Object previousValue = parameter.getValue();
-        parameter.setStatus("DEPRECATED");
+        parameter.setStatus(STATUS_DEPRECATED);
         parameter.setUpdatedBy(actorId);
         parameter.setUpdatedAt(removedAt);
 
         parameterDefinitionRepository.findById(key).ifPresent(definition -> {
-            definition.setStatus("DEPRECATED");
+            definition.setStatus(STATUS_DEPRECATED);
             parameterDefinitionRepository.save(definition);
         });
 
@@ -423,7 +428,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .paramKey(saved.getParamKey())
                 .value(saved.getValue())
                 .version(saved.getVersion())
-                .reason("DEPRECATED")
+                .reason(STATUS_DEPRECATED)
                 .updatedBy(actorId)
                 .updatedAt(removedAt)
                 .build();
@@ -484,7 +489,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .description(definition.getDescription())
                 .value(value)
                 .version(version)
-                .status("CONFIRMED")
+                .status(STATUS_CONFIRMED)
                 .valueType(definition.getValueType())
                 .parameterType(definition.getParameterType())
                 .updatedAt(updatedAt)
@@ -504,7 +509,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         ParameterDefinition definition = parameterDefinitionRepository.findById(key)
                 .orElseThrow(() -> new ParameterNotFoundException(key));
         return GlobalParameter.builder().paramKey(key).name(definition.getName())
-                .description(definition.getDescription()).value(List.of()).version(0).status("CONFIRMED")
+                .description(definition.getDescription()).value(List.of()).version(0).status(STATUS_CONFIRMED)
                 .valueType(definition.getValueType()).parameterType(definition.getParameterType())
                 .updatedAt(definition.getCreatedAt()).build();
     }
@@ -512,7 +517,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     private GlobalParameter syntheticParameter(OrganizationParameterDefinition definition) {
         return GlobalParameter.builder().paramKey(definition.getParamKey()).name(definition.getName())
                 .description(definition.getDescription()).value(definition.getDefaultValue()).version(1)
-                .status("CONFIRMED").valueType(definition.getValueType()).parameterType(definition.getParameterType())
+                .status(STATUS_CONFIRMED).valueType(definition.getValueType()).parameterType(definition.getParameterType())
                 .updatedBy(definition.getCreatedBy()).updatedAt(definition.getCreatedAt()).build();
     }
 
@@ -532,7 +537,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 .findForUpdate(organizationId, definition.getParamKey())
                 .orElseThrow(() -> new ParameterNotFoundException(definition.getParamKey()));
         LocalDateTime deletedAt = LocalDateTime.now(ZoneOffset.UTC);
-        definition.setStatus("DEPRECATED");
+        definition.setStatus(STATUS_DEPRECATED);
         organizationParameterDefinitionRepository.save(definition);
         organizationParameterRepository.delete(override);
         organizationParameterRepository.flush();
@@ -549,7 +554,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         parameterChangeRecorder.record(event, override.getValue(), organizationId);
         publishAuditEvent(AuditActions.PARAMETER_DELETED, event, override.getValue(), actorId, organizationId);
         ParameterResponseDto response = organizationResponse(organizationId, definition, null, history);
-        response.setStatus("DEPRECATED");
+        response.setStatus(STATUS_DEPRECATED);
         return response;
     }
 
@@ -580,6 +585,23 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 definition.setDescription(request.getDescription().trim());
             }
             parameterDefinitionRepository.save(definition);
+        }
+    }
+
+    /**
+     * Rejects an organization trying to override a platform-owned definition.
+     *
+     * @param key parameter key
+     * @param organizationDefinition organization definition, or null
+     * @param definitionOpt platform definition of the key
+     */
+    private static void rejectPlatformOverride(String key,
+                                               OrganizationParameterDefinition organizationDefinition,
+                                               Optional<ParameterDefinition> definitionOpt) {
+        if (organizationDefinition == null && definitionOpt.map(ParameterDefinition::getScope)
+                .filter("PLATFORM"::equals).isPresent()) {
+            throw new BackofficeException(HttpStatus.FORBIDDEN, BackofficeErrorCode.FORBIDDEN,
+                    Map.of("key", key), "Platform parameter " + key + " cannot be overridden by an organization");
         }
     }
 

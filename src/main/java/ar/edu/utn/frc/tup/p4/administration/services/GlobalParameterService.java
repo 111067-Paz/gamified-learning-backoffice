@@ -34,15 +34,17 @@ public interface GlobalParameterService {
     ParameterResponseDto findByKey(String key);
 
     /**
-     * Resolves the organization override or platform default for the required organization context.
+     * Resolves the organization override or platform default for the required
+     * organization context.
      *
      * @param key parameter identifier, e.g. "PAR-01"
-     * @return the effective parameter for the organization in the request context
+     * @return the effective parameter for the organization
      */
     ParameterResponseDto findEffectiveByKey(String key);
 
     /**
-     * Idempotently initializes PAR-26 from ORGANIZATION_CREATED, including an empty domain list.
+     * Idempotently initializes PAR-26 from ORGANIZATION_CREATED, including an
+     * empty domain list.
      *
      * @param organizationId organization that owns the domain list
      * @param domains allowed email domains; an empty list means unrestricted

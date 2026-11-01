@@ -50,6 +50,7 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
      */
     @Override
     @Transactional(noRollbackFor = IllegalArgumentException.class)
+    @SuppressWarnings("PMD.CognitiveComplexity")
     public void receive(ParameterCatalogEventDto event, String kafkaKey, String sourceTopic) {
         ParameterCatalogEventDto.Payload payload = event.getPayload();
         String owner = payload.getOwnerMicroservice();
