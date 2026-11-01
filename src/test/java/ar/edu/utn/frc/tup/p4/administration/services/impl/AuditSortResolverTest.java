@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
@@ -7,6 +8,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Sort;
+
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,6 +42,20 @@ class AuditSortResolverTest {
     }
 
     @Test
+    @DisplayName("Sorting by the instant does not repeat it as a tie-break")
+    void resolve_occurredAt_doesNotRepeatTheInstant() {
+        // GIVEN / WHEN
+        Sort ascending = AuditSortResolver.resolve("occurred_at,asc");
+        Sort descending = AuditSortResolver.resolve("occurred_at,desc");
+
+        // THEN
+        assertThat(ascending.stream().map(order -> order.getProperty() + ":" + order.getDirection()).toList())
+                .containsExactly("updatedAt:ASC", "version:DESC", "id:DESC");
+        assertThat(descending.stream().map(order -> order.getProperty() + ":" + order.getDirection()).toList())
+                .containsExactly("updatedAt:DESC", "version:DESC", "id:DESC");
+    }
+
+    @Test
     @DisplayName("The direction is read ignoring case")
     void resolve_descendingInCapitals_isDescending() {
         // GIVEN / WHEN
@@ -56,6 +73,8 @@ class AuditSortResolverTest {
         assertThat(violationsOfSort("occurred_at")).isEmpty();
         assertThat(violationsOfSort("entity_key,asc")).isEmpty();
         assertThat(violationsOfSort("actor_id,desc")).isEmpty();
+        // The resolver reads any case, so the query must let it through (a client may send DESC)
+        assertThat(violationsOfSort("ENTITY_KEY,DESC")).isEmpty();
         assertThat(violationsOfSort("summary_label")).isNotEmpty();
         assertThat(violationsOfSort("entity_key,up")).isNotEmpty();
         assertThat(violationsOfSort("entity_key,asc,desc")).isNotEmpty();
@@ -73,7 +92,7 @@ class AuditSortResolverTest {
         assertThat(validator.validate(maxText)).isEmpty();
     }
 
-    private java.util.Set<?> violationsOfSort(String sort) {
+    private Set<ConstraintViolation<AuditQueryDto>> violationsOfSort(String sort) {
         return validator.validate(AuditQueryDto.builder().sort(sort).build());
     }
 }

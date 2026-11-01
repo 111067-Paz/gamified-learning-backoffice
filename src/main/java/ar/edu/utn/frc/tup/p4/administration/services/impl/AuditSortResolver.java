@@ -5,6 +5,8 @@ import lombok.NoArgsConstructor;
 import org.springframework.data.domain.Sort;
 import org.springframework.util.StringUtils;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -16,16 +18,19 @@ import java.util.Map;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AuditSortResolver {
 
+    /** Entity attribute holding the instant of a change. */
+    private static final String UPDATED_AT = "updatedAt";
+
     /** Newest change first: the order of the history without a sort. */
     public static final Sort NEWEST_FIRST = Sort.by(
-            Sort.Order.desc("updatedAt"), Sort.Order.desc("version"), Sort.Order.desc("id"));
+            Sort.Order.desc(UPDATED_AT), Sort.Order.desc("version"), Sort.Order.desc("id"));
 
     /** Wire field of the instant of a change. */
     private static final String OCCURRED_AT = "occurred_at";
 
     /** Entity attribute behind each wire field. */
     private static final Map<String, String> ATTRIBUTES = Map.of(
-            OCCURRED_AT, "updatedAt",
+            OCCURRED_AT, UPDATED_AT,
             "entity_key", "paramKey",
             "actor_id", "updatedBy");
 
@@ -46,8 +51,15 @@ public final class AuditSortResolver {
         }
         boolean descending = parts.length > 1 && "desc".equalsIgnoreCase(parts[1]);
         Sort.Order requested = descending ? Sort.Order.desc(attribute) : Sort.Order.asc(attribute);
-        // Within equal values the newest change comes first, whatever the direction asked for.
-        return Sort.by(requested, Sort.Order.desc("updatedAt"), Sort.Order.desc("version"),
-                Sort.Order.desc("id"));
+        List<Sort.Order> orders = new ArrayList<>();
+        orders.add(requested);
+        // Within equal values the newest change comes first, whatever the direction asked for; the
+        // instant itself is not repeated when it is the field asked for.
+        if (!UPDATED_AT.equals(attribute)) {
+            orders.add(Sort.Order.desc(UPDATED_AT));
+        }
+        orders.add(Sort.Order.desc("version"));
+        orders.add(Sort.Order.desc("id"));
+        return Sort.by(orders);
     }
 }

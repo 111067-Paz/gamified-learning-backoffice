@@ -74,9 +74,9 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
         int limit = normalizeLimit(effectiveQuery.getLimit());
         int offset = normalizeOffset(effectiveQuery.getOffset());
         UUID organizationId = OrganizationContext.requireOrganizationId();
-        // The database orders the rows (newest first unless the query sorts), so the window is
-        // read up to the end of the page and cut from its offset.
-        Pageable window = new OffsetLimitRequest(0, offset + limit, AuditSortResolver.resolve(effectiveQuery.getSort()));
+        // The database orders and pages the rows (newest first unless the query sorts), so only the
+        // rows of the requested page are read.
+        Pageable window = new OffsetLimitRequest(offset, limit, AuditSortResolver.resolve(effectiveQuery.getSort()));
         List<Candidate> candidates = new ArrayList<>();
         long total = 0;
         if (filter.asksForChanges()) {
@@ -86,7 +86,7 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
             total += organizational.getTotalElements();
             organizational.getContent().forEach(row -> candidates.add(new Candidate(asHistory(row), true)));
         }
-        List<Candidate> slice = candidates.stream().skip(offset).limit(limit).toList();
+        List<Candidate> slice = candidates;
         Map<UUID, AuditEntryDto> organizationalEntries = toOrganizationEntries(organizationId, slice);
         List<AuditEntryDto> items = slice.stream()
                 .map(candidate -> organizationalEntries.get(candidate.row().getId()))

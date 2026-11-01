@@ -131,10 +131,16 @@ persistencia del valor por cohorte en su mecanismo actual.
 
 | Método | Path | Rol | Query | Response |
 |---|---|---|---|---|
-| GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible), `from`, `to`, `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`) |
+| GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible), `from`, `to`, `q` (texto libre, ≤ 100), `sort` (`occurred_at`, `entity_key` o `actor_id`, con `,asc` o `,desc`; por defecto `occurred_at,desc`), `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`) |
 
 Cada `AuditEntryDto`: `event_id`, `event_type`, `occurred_at`, `correlation_id`, `actor_id`, `role`,
 `source`, `payload`, `entity_type`, `entity_key`, `summary_label`, `old_value`, `new_value`.
+
+`q` busca por coincidencia parcial, sin distinguir mayúsculas, en la clave, el nombre del parámetro (catálogo
+compartido o definición propia de la organización) y el autor; `%` y `_` se buscan literales. **No ignora
+tildes**: `maximo` no encuentra `máximo` (hace falta la extensión `unaccent` de la base). `sort` ordena todo el
+historial, no solo la página; un valor distinto de los listados responde 400. La exportación (` PARAMETERS_AUDIT`)
+todavía **no toma** `q` ni `sort`.
 
 ## Gobernanza LLM
 

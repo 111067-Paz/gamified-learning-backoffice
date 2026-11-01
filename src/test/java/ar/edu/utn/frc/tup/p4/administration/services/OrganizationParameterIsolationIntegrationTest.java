@@ -147,6 +147,33 @@ class OrganizationParameterIsolationIntegrationTest {
         assertThat(readFor(organizationB, "org.audit.b").getValue()).isEqualTo("B value");
     }
 
+    @Test
+    @DisplayName("The free text of the audit finds only the rows of the caller's organization")
+    void auditFreeText_textOfAnotherOrganization_findsNothing() {
+        // GIVEN: only organization A changed a parameter whose key carries the text
+        UUID organizationA = UUID.randomUUID();
+        UUID organizationB = UUID.randomUUID();
+        bindOrganization(organizationA);
+        definitionService.createDefinition(definition("org.text.secret", "A value"), "SYSTEM_SEED");
+        parameterService.update("org.text.secret", UpdateParameterRequestDto.builder()
+                .value("A changed")
+                .reason("A only")
+                .build(), null, "SYSTEM_SEED");
+
+        // WHEN
+        AuditPageDto forA = auditQueryService.findAuditEvents(AuditQueryDto.builder().q("TEXT.SECRET").build());
+        bindOrganization(organizationB);
+        AuditPageDto forB = auditQueryService.findAuditEvents(AuditQueryDto.builder().q("text.secret").build());
+        AuditPageDto sortedForB = auditQueryService.findAuditEvents(AuditQueryDto.builder()
+                .q("secret").sort("entity_key,asc").build());
+
+        // THEN: the text matches the key for A and for nobody else
+        assertThat(forA.getTotal()).isPositive();
+        assertThat(forB.getTotal()).isZero();
+        assertThat(forB.getItems()).isEmpty();
+        assertThat(sortedForB.getItems()).isEmpty();
+    }
+
     private ParameterDefinitionRequestDto definition(String key, String value) {
         return ParameterDefinitionRequestDto.builder()
                 .paramKey(key)
