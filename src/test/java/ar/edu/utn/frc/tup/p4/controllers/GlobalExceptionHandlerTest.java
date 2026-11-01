@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.controllers;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.common.exceptions.ExternalServiceUnavailableException;
@@ -54,6 +55,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.reflect.Method;
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
@@ -417,6 +419,38 @@ public class GlobalExceptionHandlerTest {
 
         // THEN
         assertErrorApi(response, HttpStatus.BAD_REQUEST, "Bad Request");
+    }
+
+    @Test
+    @DisplayName("organization-required is an application/problem+json 403 with the canonical type")
+    public void handleBackofficeException_organizationRequired_returnsCanonicalProblem() {
+        // GIVEN
+        BackofficeException exception = new BackofficeException(HttpStatus.FORBIDDEN,
+                BackofficeErrorCode.ORGANIZATION_REQUIRED, Map.of(), "Organization context is required");
+
+        // WHEN
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBackofficeException(exception);
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertEquals(MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
+        assertEquals(URI.create("https://tpi.utn.frc/errors/organization-required"), response.getBody().getType());
+    }
+
+    @Test
+    @DisplayName("organization-mismatch is an application/problem+json 403 with the canonical type")
+    public void handleBackofficeException_organizationMismatch_returnsCanonicalProblem() {
+        // GIVEN
+        BackofficeException exception = new BackofficeException(HttpStatus.FORBIDDEN,
+                BackofficeErrorCode.ORGANIZATION_MISMATCH, Map.of(), "organization_id does not match");
+
+        // WHEN
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleBackofficeException(exception);
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertEquals(MediaType.APPLICATION_PROBLEM_JSON, response.getHeaders().getContentType());
+        assertEquals(URI.create("https://tpi.utn.frc/errors/organization-mismatch"), response.getBody().getType());
     }
 
     @Test

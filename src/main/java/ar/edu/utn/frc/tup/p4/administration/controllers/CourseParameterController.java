@@ -41,7 +41,7 @@ public class CourseParameterController {
     private static final String NOT_FOUND_DESCRIPTION = "Parameter does not exist or is a SYSTEM parameter";
     /** Not found response description of validate, which also needs an organization. */
     private static final String VALIDATE_NOT_FOUND_DESCRIPTION = NOT_FOUND_DESCRIPTION
-            + ", or no valid organization (a service without organization_id)";
+            + "; organization context is required and query organization_id only asserts the header";
     /** Path key description. */
     private static final String KEY_DESCRIPTION = "Parameter identifier in registry (PAR-XX)";
 
@@ -79,6 +79,20 @@ public class CourseParameterController {
     }
 
     /**
+     * Lists effective course defaults after applying the required
+     * organization's overrides.
+     *
+     * @return the effective COURSE values of the organization
+     */
+    @Operation(summary = "Effective course defaults for an organization",
+            description = "Requires X-Organization-Id. Courses can use this route to load organization values.")
+    @GetMapping("/course-defaults/effective")
+    @PreAuthorize(PARAMETER_READ_AUTH)
+    public List<CourseParameterDefaultDto> getEffectiveCourseDefaults() {
+        return courseParameterService.getEffectiveCourseDefaults();
+    }
+
+    /**
      * Gets one course parameter with its current global value.
      *
      * @param key parameter identifier
@@ -113,10 +127,11 @@ public class CourseParameterController {
     @Operation(summary = "Validate a course override value",
             description = "Does not persist nor emit events. Invalid values answer 200 with valid=false. "
                     + "Panel users (ADMIN, PROFESSOR) and services with backoffice.parameters.read. "
-                    + "A service must send organization_id: without it the answer is 404.",
+                    + "Requires X-Organization-Id; a service without it receives 403 organization-required. "
+                    + "An optional organization_id query assertion must match the header.",
             parameters = @Parameter(in = ParameterIn.QUERY, name = "organization_id",
-                    description = "Organization of the override. Required for service credentials; "
-                            + "ignored for persons, whose organization comes from the Gateway",
+                    description = "Optional organization assertion; must match X-Organization-Id. "
+                            + "The Gateway header supplies the organization for persons and services.",
                     schema = @Schema(type = "string", format = "uuid")))
     @ApiResponses(value = {
             @ApiResponse(responseCode = OpenApiResponses.HTTP_OK, description = "Validation outcome"),

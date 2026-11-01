@@ -31,6 +31,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceDeadLetterCount;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventTypeCount;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceFailureCount;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionMonitorQuery;
+import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -79,8 +80,17 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
     /** Longest period accepted: the counts scan the rows of the period. */
     static final Duration MAX_PERIOD = Duration.ofDays(31);
 
+    /** Start of the whole history (all=true). */
+    static final OffsetDateTime ALL_HISTORY_START = OffsetDateTime.of(1970, 1, 1, 0, 0, 0, 0, ZoneOffset.UTC);
+
     /** Decimals of the error rate. */
     static final int ERROR_RATE_SCALE = 4;
+
+    /** Attribute of the team in both lists. */
+    private static final String SOURCE_TEAM = "sourceTeam";
+
+    /** Attribute of the event type in both lists. */
+    private static final String EVENT_TYPE = "eventType";
 
     /** Known sources and the flag of each one. */
     private final IngestionSourceCatalog catalog;
@@ -113,7 +123,7 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
     @Transactional(readOnly = true)
     public IngestionOverviewDto overview(IngestionPeriodQueryDto query) {
         OffsetDateTime now = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
-        Period period = resolvePeriod(query.getFrom(), query.getTo(), now);
+        Period period = periodOf(query.getFrom(), query.getTo(), query.isAll(), now);
 
         Map<String, IngestionCounter> counters = ingestionCounterRepository.findAll().stream()
                 .collect(Collectors.toMap(IngestionCounter::getSourceTeam, Function.identity()));
@@ -145,7 +155,7 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
     @Transactional(readOnly = true)
     public IngestionPageDto<IngestionFailureDto> failures(IngestionFailureQueryDto query) {
         OffsetDateTime now = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
-        Period period = resolvePeriod(query.getFrom(), query.getTo(), now);
+        Period period = periodOf(query.getFrom(), query.getTo(), query.isAll(), now);
         Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
         Specification<IngestionFailure> spec = (root, criteria, builder) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -153,7 +163,7 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
             predicates.add(builder.greaterThanOrEqualTo(root.<OffsetDateTime>get("failedAt"), period.from()));
             predicates.add(builder.lessThan(root.<OffsetDateTime>get("failedAt"), period.to()));
             if (hasText(query.getSourceTeam())) {
-                predicates.add(builder.equal(root.get("sourceTeam"), query.getSourceTeam().trim()));
+                predicates.add(builder.equal(root.get(SOURCE_TEAM), query.getSourceTeam().trim()));
             }
             if (query.getStatus() != null) {
                 predicates.add(builder.equal(root.get("status"), query.getStatus()));
@@ -162,18 +172,20 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
                 predicates.add(builder.equal(root.get("stage"), query.getStage()));
             }
             if (hasText(query.getEventType())) {
-                predicates.add(builder.equal(root.get("eventType"), query.getEventType().trim()));
+                predicates.add(builder.equal(root.get(EVENT_TYPE), query.getEventType().trim()));
             }
             if (hasText(query.getQ())) {
-                String pattern = likePattern(query.getQ());
-                predicates.add(builder.or(
-                        builder.like(builder.lower(root.<String>get("eventId")), pattern, '\\'),
-                        builder.like(builder.lower(root.<String>get("recordKey")), pattern, '\\'),
-                        builder.like(builder.lower(root.<String>get("detail")), pattern, '\\')));
+                List<Predicate> matches = new ArrayList<>();
+                matches.add(builder.like(builder.lower(root.<String>get(EVENT_TYPE)), likePattern(query.getQ()),
+                        '\\'));
+                addIn(matches, root.get(SOURCE_TEAM), query.getSearchSourceTeams());
+                addIn(matches, root.get(EVENT_TYPE), query.getSearchEventTypes());
+                addIn(matches, root.get("reasonCode"), query.getSearchReasons());
+                predicates.add(builder.or(matches.toArray(new Predicate[0])));
             }
             return builder.and(predicates.toArray(new Predicate[0]));
         };
-        Sort sort = Sort.by(Sort.Order.desc("failedAt"), Sort.Order.desc("id"));
+        Sort sort = sortOf(query.getSort(), query.getOrder(), "failedAt");
         Page<IngestionFailure> page = ingestionFailureRepository.findAll(spec,
                 PageRequest.of(pageOf(query.getPage()), sizeOf(query.getSize(), IngestionFailureQueryDto.DEFAULT_SIZE),
                         sort));
@@ -190,7 +202,7 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
     @Transactional(readOnly = true)
     public IngestionPageDto<IngestedEventDto> history(IngestionHistoryQueryDto query) {
         OffsetDateTime now = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
-        Period period = resolvePeriod(query.getFrom(), query.getTo(), now);
+        Period period = periodOf(query.getFrom(), query.getTo(), query.isAll(), now);
         Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
         Specification<IngestedEvent> spec = (root, criteria, builder) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -198,21 +210,22 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
             predicates.add(builder.greaterThanOrEqualTo(root.<OffsetDateTime>get("receivedAt"), period.from()));
             predicates.add(builder.lessThan(root.<OffsetDateTime>get("receivedAt"), period.to()));
             if (hasText(query.getSourceTeam())) {
-                predicates.add(builder.equal(root.get("sourceTeam"), query.getSourceTeam().trim()));
+                predicates.add(builder.equal(root.get(SOURCE_TEAM), query.getSourceTeam().trim()));
             }
             if (hasText(query.getEventType())) {
-                predicates.add(builder.equal(root.get("eventType"), query.getEventType().trim()));
+                predicates.add(builder.equal(root.get(EVENT_TYPE), query.getEventType().trim()));
             }
             if (hasText(query.getQ())) {
-                String pattern = likePattern(query.getQ());
-                predicates.add(builder.or(
-                        builder.like(builder.lower(root.<String>get("eventId")), pattern, '\\'),
-                        builder.like(builder.lower(root.<String>get("producer")), pattern, '\\')));
+                List<Predicate> matches = new ArrayList<>();
+                matches.add(builder.like(builder.lower(root.<String>get(EVENT_TYPE)), likePattern(query.getQ()),
+                        '\\'));
+                addIn(matches, root.get(SOURCE_TEAM), query.getSearchSourceTeams());
+                addIn(matches, root.get(EVENT_TYPE), query.getSearchEventTypes());
+                predicates.add(builder.or(matches.toArray(new Predicate[0])));
             }
             return builder.and(predicates.toArray(new Predicate[0]));
         };
-        Sort.Direction direction = query.getOrder() == null ? Sort.Direction.DESC : query.getOrder();
-        Sort sort = Sort.by(new Sort.Order(direction, "receivedAt"), new Sort.Order(direction, "id"));
+        Sort sort = sortOf(query.getSort(), query.getOrder(), "receivedAt");
         Page<IngestedEvent> page = ingestedEventRepository.findAll(spec,
                 PageRequest.of(pageOf(query.getPage()), sizeOf(query.getSize(), IngestionHistoryQueryDto.DEFAULT_SIZE),
                         sort));
@@ -354,6 +367,23 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
         return new Period(start, end);
     }
 
+    // The whole history starts at the epoch: no row is older, and the 31-day
+    // limit does not apply because the admin asked for everything on purpose.
+    /**
+     * The whole history up to to, in UTC; to defaults to now.
+     *
+     * @param to requested end, may be null
+     * @param now current instant
+     * @return the period
+     */
+    static Period wholeHistory(OffsetDateTime to, OffsetDateTime now) {
+        return new Period(ALL_HISTORY_START, to == null ? now : to.withOffsetSameInstant(ZoneOffset.UTC));
+    }
+
+    private static Period periodOf(OffsetDateTime from, OffsetDateTime to, boolean all, OffsetDateTime now) {
+        return all ? wholeHistory(to, now) : resolvePeriod(from, to, now);
+    }
+
     private static IngestionOverviewDto summarize(List<IngestionSourceOverviewDto> sources, Period period,
             OffsetDateTime now) {
         long processed = sources.stream().mapToLong(IngestionSourceOverviewDto::getEventsProcessed).sum();
@@ -398,6 +428,14 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
         return value != null && !value.isBlank();
     }
 
+    // The client resolves the visible names (source, event, reason) to codes:
+    // an empty list adds nothing, so the text alone still searches the type.
+    private static <T> void addIn(List<Predicate> matches, Path<T> path, List<? extends T> values) {
+        if (values != null && !values.isEmpty()) {
+            matches.add(path.in(values));
+        }
+    }
+
     // The searched text is literal: % and _ typed by the admin match
     // themselves, not any character.
     private static String likePattern(String text) {
@@ -406,6 +444,17 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
                 .replace("%", "\\%")
                 .replace("_", "\\_");
         return "%" + escaped + "%";
+    }
+
+    // The DTO only lets through the columns of its list. Rows that tie on the
+    // column keep the newest first, and the id makes the order stable, so a
+    // row never shows on two pages.
+    private static Sort sortOf(String column, Sort.Direction order, String instant) {
+        Sort.Direction direction = order == null ? Sort.Direction.DESC : order;
+        if (!hasText(column) || instant.equals(column)) {
+            return Sort.by(new Sort.Order(direction, instant), new Sort.Order(direction, "id"));
+        }
+        return Sort.by(new Sort.Order(direction, column), Sort.Order.desc(instant), Sort.Order.desc("id"));
     }
 
     private static int pageOf(Integer page) {

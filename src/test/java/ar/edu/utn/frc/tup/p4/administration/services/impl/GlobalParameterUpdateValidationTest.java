@@ -8,9 +8,9 @@ import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
-import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
@@ -77,10 +77,10 @@ class GlobalParameterUpdateValidationTest {
     private OrganizationParameterRepository organizationParameterRepository;
 
     @Mock
-    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
+    private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
 
     @Mock
-    private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
+    private OrganizationParameterDefinitionRepository organizationParameterDefinitionRepository;
 
     @Mock
     private IdempotencyKeyGuard idempotencyKeyGuard;
@@ -114,7 +114,8 @@ class GlobalParameterUpdateValidationTest {
         ParameterValidationServiceImpl validation =
                 new ParameterValidationServiceImpl(strategies, parameterDefinitionRepository);
         service = new GlobalParameterServiceImpl(globalParameterRepository, organizationParameterRepository,
-                globalParameterHistoryRepository, organizationParameterHistoryRepository, new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
+                organizationParameterHistoryRepository,
+                organizationParameterDefinitionRepository, new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
                 administrativeAuditPublisher, validation,
                 parameterDefinitionRepository, parameterCapabilityRepository);
         org.mockito.Mockito.lenient().when(idempotencyKeyGuard.findCached(org.mockito.ArgumentMatchers.anyString(),
@@ -258,6 +259,7 @@ class GlobalParameterUpdateValidationTest {
                 .paramKey(key)
                 .valueType(valueType)
                 .validationRules(rules)
+                .scope("ORGANIZATION")
                 .build();
     }
 
@@ -283,7 +285,6 @@ class GlobalParameterUpdateValidationTest {
         verify(globalParameterRepository, never()).saveAndFlush(any());
         verify(organizationParameterRepository, never()).saveAndFlush(any());
         verify(organizationParameterHistoryRepository, never()).save(any());
-        verify(globalParameterHistoryRepository, never()).save(any());
         verifyNoInteractions(parameterChangeRecorder, administrativeAuditPublisher);
     }
 }

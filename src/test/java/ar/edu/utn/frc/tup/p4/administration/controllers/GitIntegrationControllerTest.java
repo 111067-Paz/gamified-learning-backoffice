@@ -192,10 +192,10 @@ class GitIntegrationControllerTest {
 
     @Test
     @DisplayName("POST /installations without a tenant answers 404")
-    void startInstallation_withoutOrganization_returns404() throws Exception {
+    void startInstallation_withoutOrganization_returns403() throws Exception {
         // WHEN / THEN
         mockMvc.perform(post(BASE_URL + "/installations").header(USER_ID_HEADER, "admin-1"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isForbidden());
         verifyNoInteractions(service);
     }
 
@@ -219,9 +219,9 @@ class GitIntegrationControllerTest {
 
     @Test
     @DisplayName("GET without a tenant answers 404 instead of reading a platform scope")
-    void find_withoutOrganization_returns404() throws Exception {
+    void find_withoutOrganization_returns403() throws Exception {
         // WHEN / THEN
-        mockMvc.perform(get(BASE_URL)).andExpect(status().isNotFound());
+        mockMvc.perform(get(BASE_URL)).andExpect(status().isForbidden());
         verifyNoInteractions(service);
     }
 
@@ -274,11 +274,11 @@ class GitIntegrationControllerTest {
 
     @Test
     @DisplayName("PUT without a tenant answers 404")
-    void update_withoutOrganization_returns404() throws Exception {
+    void update_withoutOrganization_returns403() throws Exception {
         // WHEN / THEN
         mockMvc.perform(put(BASE_URL).header(IDEMPOTENCY_HEADER, "key-1")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}"))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isForbidden());
         verifyNoInteractions(service);
     }
 

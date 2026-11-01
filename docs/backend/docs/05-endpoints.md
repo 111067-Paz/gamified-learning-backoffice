@@ -60,22 +60,49 @@ Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 |---|---|---|---|---|---|
 | GET | `/parameters` | `PARAMETER_READERS` | — | `List<ParameterResponseDto>` | 200 |
 | GET | `/parameters/{key}` | `PARAMETER_READERS` | `key` (ej. `PAR-13`) | `ParameterResponseDto` | 200 / 404 |
+| GET | `/parameters/{key}/effective` | `PARAMETER_READERS` | `X-Organization-Id` obligatorio | `ParameterResponseDto` efectivo | 200 / 403 / 404 |
 | PUT | `/parameters/{key}` | `ADMIN` | `UpdateParameterRequestDto` + `Idempotency-Key` | `ParameterResponseDto` | 200 / 400 / 404 / 409 / 422 |
+| DELETE | `/parameters/{key}` | `ADMIN` | — | `ParameterResponseDto` (override eliminado o definición tenant dada de baja) | 200 / 403 / 404 / 409 |
 | GET | `/parameters/{key}/history` | `ADMIN` | — | `List<ParameterHistoryResponseDto>` | 200 |
-| POST | `/parameters` | `ADMIN` | `ParameterDefinitionRequestDto` | `ParameterDefinitionResponseDto` | 201 / 400 / 409 |
+| POST | `/parameters` | `ADMIN` | `ParameterDefinitionRequestDto` | `ParameterDefinitionResponseDto` | 201 / 400 / 403 / 409 |
 | GET | `/parameters/definitions` | `PARAMETER_READERS` | — | `List<ParameterDefinitionResponseDto>` | 200 |
 | GET | `/parameters/definitions/{key}` | `PARAMETER_READERS` | — | `ParameterDefinitionResponseDto` | 200 / 404 |
 | GET | `/parameters/capabilities?owner=T0X` | `PARAMETER_READERS` | `owner` obligatorio | `ParameterCatalogResponseDto` | 200 / 400 |
 | GET | `/parameters/course-defaults` | `PARAMETER_READERS` | — | `List<CourseParameterDefaultDto>` | 200 |
+| GET | `/parameters/course-defaults/effective` | `PARAMETER_READERS` | `X-Organization-Id` obligatorio | `List<CourseParameterDefaultDto>` efectivo | 200 / 403 |
 | GET | `/parameters/course-defaults/{key}` | `PARAMETER_READERS` | — | `CourseParameterDefaultDto` | 200 / 404 |
 | POST | `/parameters/{key}/validate` | `PARAMETER_READERS` | `ValidateParameterRequestDto` (body opcional) | `ValidationResult` | 200 |
+
+Los GET `/parameters/definitions`, `/parameters/capabilities`, `/parameters/course-defaults` y
+`/parameters/course-defaults/{key}` son lecturas globales de catálogo/default de plataforma y
+funcionan sin organización. `GET /parameters` y `GET /parameters/{key}` devuelven defaults de
+plataforma sin header y valores efectivos cuando llega `X-Organization-Id`; el endpoint explícito
+`/effective` siempre exige ese header. Las operaciones de escritura, validación, historial y
+exportes tenant requieren organización. El header confiable es la fuente de contexto; el query
+`organization_id`, si aparece, solo se compara: un mismatch responde `403` `organization-mismatch`,
+y una operación tenant de servicio sin header responde `403` `organization-required` como
+`application/problem+json`.
+
+`POST /parameters` crea una definición de plataforma sin header, o una definición tenant con header.
+En modo tenant, una clave libre debe cumplir `org.<name>`, ser `COURSE`, omitir
+`owner_microservice` (Backoffice fija `T12_BACKOFFICE`) y usar un tipo de valor admitido. Una clave
+declarada por un micro requiere una capacidad `OFFERED` con `scope=ORGANIZATION`; el alcance omitido
+en el evento de catálogo se interpreta como `ORGANIZATION`, mientras `PLATFORM` no admite alta
+tenant. `GET /parameters/definitions/{key}`, listar, actualizar, borrar y consultar historial solo
+resuelven definiciones y filas de la organización del header; una clave `org.*` de otra organización
+responde 404.
+
+Courses puede validar un override de cohorte `org.*` con `POST /parameters/{key}/validate`; la clave
+debe ser `COURSE`. Backoffice devuelve las reglas y la versión tenant, mientras Courses conserva la
+persistencia del valor por cohorte en su mecanismo actual.
 
 **`UpdateParameterRequestDto`**: `value` (obligatorio, JSON libre) y `reason` (opcional, ≤ 500).
 **`ParameterResponseDto`**: `key`, `name`, `description`, `value`, `version`, `status`, `value_type`,
 `consumers`, `parameter_type`, `updated_at`, `owner_microservice`, `origin`, `readiness`,
-`dynamic`, `drift`.
+`organization_id`, `scope`, `dynamic`, `drift`.
 **`ParameterDefinitionRequestDto`**: `param_key`, `name`, `description`, `owner_microservice`
-(`T01_USERS`…`T12_BACKOFFICE`), `parameter_type` (`COURSE`/`SYSTEM`), `value_type`
+(`T01_USERS`…`T12_BACKOFFICE` para plataforma/capacidad; opcional para `org.*`),
+`parameter_type` (`COURSE`/`SYSTEM`), `value_type`
 (`INTEGER`/`DECIMAL`/`BOOLEAN`/`STRING`/`OBJECT`/`ARRAY`), `validation_rules`, `default_value`.
 **`ValidationResult`**: `valid`, `errors[]` (`field`, `code`, `params`, `message`), `global_version`.
 
@@ -104,10 +131,16 @@ Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 
 | Método | Path | Rol | Query | Response |
 |---|---|---|---|---|
-| GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible), `from`, `to`, `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`) |
+| GET | `/audit` | `ADMIN` | `resource`, `actorId`, `eventType` (repetible), `from`, `to`, `q` (texto libre, ≤ 100), `sort` (`occurred_at`, `entity_key` o `actor_id`, con `,asc` o `,desc`; por defecto `occurred_at,desc`), `limit` (1..100, 50), `offset` (≥ 0) | `AuditPageDto` (`items`, `total`, `next_offset`) |
 
 Cada `AuditEntryDto`: `event_id`, `event_type`, `occurred_at`, `correlation_id`, `actor_id`, `role`,
 `source`, `payload`, `entity_type`, `entity_key`, `summary_label`, `old_value`, `new_value`.
+
+`q` busca por coincidencia parcial, sin distinguir mayúsculas, en la clave, el nombre del parámetro (catálogo
+compartido o definición propia de la organización) y el autor; `%` y `_` se buscan literales. **No ignora
+tildes**: `maximo` no encuentra `máximo` (hace falta la extensión `unaccent` de la base). `sort` ordena todo el
+historial, no solo la página; un valor distinto de los listados responde 400. La exportación (` PARAMETERS_AUDIT`)
+todavía **no toma** `q` ni `sort`.
 
 ## Gobernanza LLM
 
@@ -312,7 +345,7 @@ entre evaluaciones. Volver al rango, editar, deshabilitar o eliminar el umbral r
 la ventana. En el PUT, `duration_minutes: null` explícito elimina la duración anterior
 y un cuerpo sin el campo la conserva (un cliente que no lo envía no la borra). La ventana
 persiste ante reinicios, se mantiene separada para cada curso de un umbral global y
-pertenece a la organización del umbral (V163).
+pertenece a la organización del umbral (V168).
 
 Límites de la medición:
 - **Margen de 1 minuto.** La duración se da por cumplida cuando falta menos de un minuto

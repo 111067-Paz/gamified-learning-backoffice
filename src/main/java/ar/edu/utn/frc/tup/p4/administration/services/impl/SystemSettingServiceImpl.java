@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseD
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationSystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
-import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationSystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
@@ -249,7 +248,7 @@ public class SystemSettingServiceImpl implements SystemSettingService {
 
     private SystemSettingResponseDto toDto(SystemSetting setting) {
         if (SystemSettingRules.INSTITUTIONAL_DOMAIN.equals(setting.getSettingKey())) {
-            return institutionalDomainsDto(setting);
+            return institutionalDomainsDto();
         }
         return SystemSettingResponseDto.builder()
                 .key(setting.getSettingKey())
@@ -260,7 +259,7 @@ public class SystemSettingServiceImpl implements SystemSettingService {
 
     private SystemSettingResponseDto toDto(SystemSetting setting, OrganizationSystemSetting override) {
         if (SystemSettingRules.INSTITUTIONAL_DOMAIN.equals(setting.getSettingKey())) {
-            return institutionalDomainsDto(setting);
+            return institutionalDomainsDto();
         }
         if (override == null) {
             return toDto(setting);
@@ -273,24 +272,13 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     }
 
     /**
-     * SYS-06 as PAR-26 holds it; the stored row only when PAR-26 is missing.
+     * SYS-06 as PAR-26 holds it for the organization in the request context.
      *
-     * @param setting the stored SYS-06 row
      * @return SYS-06 with the domains and the version users-service enforces
      */
-    private SystemSettingResponseDto institutionalDomainsDto(SystemSetting setting) {
-        try {
-            return toInstitutionalDomainsDto(
-                    globalParameterService.findByKey(GlobalParameterService.INSTITUTIONAL_DOMAINS_PARAMETER));
-        } catch (ParameterNotFoundException ex) {
-            LOG.warn("Global parameter {} is missing; SYS-06 shows its stored value",
-                    GlobalParameterService.INSTITUTIONAL_DOMAINS_PARAMETER);
-            return SystemSettingResponseDto.builder()
-                    .key(setting.getSettingKey())
-                    .value(readValue(setting))
-                    .version(setting.getVersion())
-                    .build();
-        }
+    private SystemSettingResponseDto institutionalDomainsDto() {
+        return toInstitutionalDomainsDto(
+                globalParameterService.findByKey(GlobalParameterService.INSTITUTIONAL_DOMAINS_PARAMETER));
     }
 
     /**

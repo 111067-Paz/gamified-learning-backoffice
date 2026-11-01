@@ -1,0 +1,61 @@
+package ar.edu.utn.frc.tup.p4.administration.repositories;
+
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Persistence queries for organization-owned parameter definitions. */
+public interface OrganizationParameterDefinitionRepository
+        extends JpaRepository<OrganizationParameterDefinition, UUID> {
+
+    /**
+     * Finds a definition only inside its owning organization.
+     *
+     * @param organizationId organization that owns the definition
+     * @param paramKey parameter key
+     * @return the definition, or empty when this organization does not own it
+     */
+    Optional<OrganizationParameterDefinition> findByOrganizationIdAndParamKey(UUID organizationId, String paramKey);
+
+    /**
+     * Lists definitions for one organization, ordered by key.
+     *
+     * @param organizationId organization that owns the definitions
+     * @return the definitions ordered by parameter key
+     */
+    List<OrganizationParameterDefinition> findAllByOrganizationIdOrderByParamKeyAsc(UUID organizationId);
+
+    /**
+     * Reads metadata for only the requested keys of one organization.
+     *
+     * @param organizationId organization that owns the definitions
+     * @param paramKeys requested parameter keys
+     * @return the definitions of the requested keys
+     */
+    List<OrganizationParameterDefinition> findAllByOrganizationIdAndParamKeyIn(UUID organizationId,
+                                                                               List<String> paramKeys);
+
+    /**
+     * Lists active definitions of one classification for an organization.
+     *
+     * @param organizationId organization that owns the definitions
+     * @param parameterType COURSE or SYSTEM
+     * @param status ACTIVE or DEPRECATED
+     * @return the matching definitions ordered by parameter key
+     */
+    List<OrganizationParameterDefinition> findAllByOrganizationIdAndParameterTypeAndStatusOrderByParamKeyAsc(
+            UUID organizationId, String parameterType, String status);
+
+    /**
+     * Lists definitions of one classification for an organization.
+     *
+     * @param organizationId organization that owns the definitions
+     * @param parameterType COURSE or SYSTEM
+     * @return the matching definitions ordered by parameter key
+     */
+    List<OrganizationParameterDefinition> findAllByOrganizationIdAndParameterTypeOrderByParamKeyAsc(
+            UUID organizationId, String parameterType);
+}

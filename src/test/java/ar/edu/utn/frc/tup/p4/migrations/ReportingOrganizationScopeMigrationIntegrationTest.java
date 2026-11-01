@@ -32,8 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReportingOrganizationScopeMigrationIntegrationTest {
 
     private static final List<String> SCOPED_TABLES = List.of("ingested_event", "cohort_roster",
-            "student_activity_summary", "student_challenge_outcome", "survey_summary", "alert_threshold", "alert",
-            "report_template", "export_job");
+            "student_activity_summary", "student_challenge_outcome", "survey_summary", "survey_nps_summary",
+            "alert_threshold", "alert", "report_template", "export_job");
 
     @Container
     private static final PostgreSQLContainer POSTGRES =
@@ -96,6 +96,24 @@ class ReportingOrganizationScopeMigrationIntegrationTest {
 
             // THEN: 23502 is not_null_violation
             assertEquals("23502", rejected.getSQLState());
+        }
+    }
+
+    @Test
+    @DisplayName("A survey summary or NPS summary inserted without organization is rejected")
+    void insert_surveyAggregateWithoutOrganization_isRejected() throws SQLException {
+        // GIVEN: every other NOT NULL column of both tables has a default, so only the organization can fail
+        List<String> inserts = List.of(
+                "INSERT INTO reporting.survey_summary (course_id, dimension) VALUES ('C-1', 'COURSE')",
+                "INSERT INTO reporting.survey_nps_summary (course_id) VALUES ('C-1')");
+        try (Connection connection = open(); Statement statement = connection.createStatement()) {
+            for (String insert : inserts) {
+                // WHEN
+                SQLException rejected = assertThrows(SQLException.class, () -> statement.executeUpdate(insert));
+
+                // THEN: 23502 is not_null_violation
+                assertEquals("23502", rejected.getSQLState(), insert);
+            }
         }
     }
 

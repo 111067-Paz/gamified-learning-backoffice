@@ -254,14 +254,14 @@ class ParameterValueRulesTest {
 
     @ParameterizedTest(name = "PAR-26 on {0} -> {1}")
     @MethodSource("emailDomainCases")
-    @DisplayName("PAR-26 accepts a non-empty list of distinct lowercase email domains and rejects anything else")
+    @DisplayName("PAR-26 accepts a list of distinct lowercase email domains, empty means unrestricted, and rejects anything else")
     void validate_par26EmailDomains_isEnforced(Object value, String expectedMessage) {
         // WHEN / THEN
         assertOutcome(expectedMessage, () -> ParameterRulesByKey.validate("PAR-26", value));
     }
 
     private static Stream<Arguments> emailDomainCases() {
-        String notAList = "Value for PAR-26 must be a non-empty list of email domains";
+        String notAList = "Value for PAR-26 must be a list of email domains";
         String invalidSuffix = "' (lowercase, e.g. frc.utn.edu.ar)";
         String invalidPrefix = "Value for PAR-26 has an invalid email domain '";
         String longestLabel = "a".repeat(63);
@@ -269,7 +269,7 @@ class ParameterValueRulesTest {
                 Arguments.of(List.of("frc.utn.edu.ar"), null),
                 Arguments.of(List.of("frc.utn.edu.ar", "utn.edu.ar", "sub-domain.utn.edu.ar"), null),
                 Arguments.of(List.of(longestLabel + ".ar"), null),
-                Arguments.of(List.of(), notAList),
+                Arguments.of(List.of(), null),
                 Arguments.of("frc.utn.edu.ar", notAList),
                 Arguments.of(Map.of("domain", "frc.utn.edu.ar"), notAList),
                 Arguments.of(List.of("FRC.utn.edu.ar"), invalidPrefix + "FRC.utn.edu.ar" + invalidSuffix),
