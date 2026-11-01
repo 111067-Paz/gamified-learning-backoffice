@@ -18,7 +18,6 @@ import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,18 +41,6 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
 
     /** Page size when the query does not set one. */
     static final int DEFAULT_LIMIT = 50;
-
-    /** Newest change first; version and id keep the order stable. */
-    private static final Sort NEWEST_FIRST = Sort.by(
-            Sort.Order.desc("updatedAt"), Sort.Order.desc("version"), Sort.Order.desc("id"));
-
-    /** Newest change first version and id keep the order stable. */
-    private static final Comparator<Candidate> NEWEST_CANDIDATE_FIRST = Comparator
-            .comparing((Candidate candidate) -> candidate.row().getUpdatedAt(),
-                    Comparator.nullsFirst(Comparator.naturalOrder()))
-            .thenComparing(candidate -> candidate.row().getVersion())
-            .thenComparing(candidate -> candidate.row().getId(), Comparator.nullsFirst(Comparator.naturalOrder()))
-            .reversed();
 
     /** History of the overrides of each organization. */
     private final OrganizationParameterHistoryRepository organizationHistoryRepository;
@@ -87,19 +74,19 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
         int limit = normalizeLimit(effectiveQuery.getLimit());
         int offset = normalizeOffset(effectiveQuery.getOffset());
         UUID organizationId = OrganizationContext.requireOrganizationId();
-        // Both sources are read up to the end of the requested window and
-        // merged, newest first.
-        Pageable window = new OffsetLimitRequest(0, offset + limit, NEWEST_FIRST);
+        // The database orders and pages the rows (newest first unless the query sorts), so only the
+        // rows of the requested page are read.
+        Pageable window = new OffsetLimitRequest(offset, limit, AuditSortResolver.resolve(effectiveQuery.getSort()));
         List<Candidate> candidates = new ArrayList<>();
         long total = 0;
         if (filter.asksForChanges()) {
             Page<OrganizationParameterHistory> organizational = organizationHistoryRepository.findAll(
-                    AuditHistorySpecifications.ofOrganization(filter, organizationId), window);
+                    AuditHistorySpecifications.ofOrganization(filter, organizationId, effectiveQuery.getQ()),
+                    window);
             total += organizational.getTotalElements();
             organizational.getContent().forEach(row -> candidates.add(new Candidate(asHistory(row), true)));
         }
-        candidates.sort(NEWEST_CANDIDATE_FIRST);
-        List<Candidate> slice = candidates.stream().skip(offset).limit(limit).toList();
+        List<Candidate> slice = candidates;
         Map<UUID, AuditEntryDto> organizationalEntries = toOrganizationEntries(organizationId, slice);
         List<AuditEntryDto> items = slice.stream()
                 .map(candidate -> organizationalEntries.get(candidate.row().getId()))

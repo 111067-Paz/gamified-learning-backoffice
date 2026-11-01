@@ -4,6 +4,8 @@ import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -28,6 +30,12 @@ public class AuditQueryDto {
 
     /** Largest page size agreed with T01. */
     public static final int MAX_LIMIT = 100;
+
+    /** Longest free text accepted. */
+    public static final int MAX_TEXT_LENGTH = 100;
+
+    /** Fields the history can be ordered by, with an optional direction; case does not matter. */
+    public static final String SORT_PATTERN = "^(?i)(occurred_at|entity_key|actor_id)(,(asc|desc))?$";
 
     /** Audited resource, for example PAR-01. */
     @Schema(description = "Audited resource", example = "PAR-13")
@@ -56,6 +64,22 @@ public class AuditQueryDto {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Schema(description = "End of the time range (ISO-8601 instant)", example = "2026-09-27T23:59:59Z")
     private Instant to;
+
+    /**
+     * Free text, matched in part and ignoring case against the parameter key,
+     * the parameter name and the author of each row.
+     */
+    @Size(max = MAX_TEXT_LENGTH, message = "q must have at most 100 characters")
+    @Schema(description = "Free text matched in part, ignoring case, against the parameter key, "
+            + "its name and the author", example = "umbral")
+    private String q;
+
+    /** Order of the rows: field and optional direction, separated by a comma. */
+    @Pattern(regexp = SORT_PATTERN, message = "sort must be occurred_at, entity_key or actor_id, "
+            + "optionally followed by ,asc or ,desc")
+    @Schema(description = "Order of the rows: occurred_at, entity_key or actor_id, optionally followed by "
+            + ",asc or ,desc. Newest first (occurred_at,desc) by default", example = "entity_key,asc")
+    private String sort;
 
     /** Number of records requested in the page. */
     @Min(value = MIN_LIMIT, message = "limit must be between 1 and 100")
