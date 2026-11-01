@@ -299,7 +299,8 @@ class SystemSettingRulesTest {
                 Arguments.of(List.of("institucion.edu", "outlook.com"),
                         "[\"institucion.edu\", \"outlook.com\"]"),
                 Arguments.of(List.of("FRC.UTN.EDU.AR", "frc.utn.edu.ar", "GMAIL.COM"),
-                        "[\"frc.utn.edu.ar\", \"gmail.com\"]"));
+                        "[\"frc.utn.edu.ar\", \"gmail.com\"]"),
+                Arguments.of(List.of(), "[]"));
     }
 
     @ParameterizedTest(name = "{0} -> {1}")
@@ -322,7 +323,6 @@ class SystemSettingRulesTest {
                 Arguments.of("institucion.edu, notadomain"),
                 Arguments.of("institucion.edu, user@institucion.edu"),
                 Arguments.of("   "),
-                Arguments.of(List.of()),
                 Arguments.of(List.of("institucion.edu", "notadomain")),
                 Arguments.of(List.of("institucion.edu", "   ")),
                 Arguments.of(List.of("   ")),

@@ -6,10 +6,12 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OffsetLimitRequest;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
@@ -58,6 +60,9 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
 
     /** Current parameters, read for their names. */
     private final GlobalParameterRepository parameterRepository;
+
+    /** Tenant-owned definition metadata for audit rows without a global catalog entry. */
+    private final OrganizationParameterDefinitionRepository organizationDefinitionRepository;
 
     /** Maps each history row to its audit entry. */
     private final AuditEntryMapper auditEntryMapper;
@@ -129,6 +134,10 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
         Map<String, String> names = new HashMap<>();
         for (GlobalParameter parameter : parameterRepository.findByParamKeyIn(keys)) {
             names.put(parameter.getParamKey(), parameter.getName());
+        }
+        for (OrganizationParameterDefinition definition : organizationDefinitionRepository
+                .findAllByOrganizationIdAndParamKeyIn(organizationId, List.copyOf(keys))) {
+            names.put(definition.getParamKey(), definition.getName());
         }
         Map<UUID, AuditEntryDto> entries = new HashMap<>();
         for (Candidate candidate : slice) {

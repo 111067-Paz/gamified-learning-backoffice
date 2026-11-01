@@ -61,15 +61,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V162")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV162() {
+    @DisplayName("Every migration applies on an empty database, up to V167")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV167() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("162", migrateResult.targetSchemaVersion);
+        assertEquals("167", migrateResult.targetSchemaVersion);
     }
 
     @Test
@@ -463,26 +463,61 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("V34 seeds PAR-26 as a CONFIRMED array for T01, version 1, with its v1 history row")
-    void migrate_v34_seedsPar26InstitutionalEmailDomains() throws SQLException {
+    @DisplayName("V166 empties the global PAR-26 value in a new version, without deleting the row")
+    void migrate_v166_emptiesGlobalPar26ValueInNewVersion() throws SQLException {
         // GIVEN
-        String sql = "SELECT p.value::text AS value, p.version, p.status, p.value_type, p.consumers, "
+        String sql = "SELECT g.value::text AS global_value, g.version AS global_version, "
+                + "d.default_value::text AS default_value, "
+                + "d.validation_rules ->> 'min_items' AS min_items, d.validation_rules ->> 'rule' AS rule, "
                 + "(SELECT count(*) FROM administration.global_parameter_history h "
-                + "WHERE h.param_key = p.param_key AND h.version = 1) AS history_rows "
-                + "FROM administration.global_parameter p WHERE p.param_key = 'PAR-26'";
+                + "WHERE h.param_key = d.param_key AND h.version = 1) AS seed_history_rows, "
+                + "(SELECT h.value::text FROM administration.global_parameter_history h "
+                + "WHERE h.param_key = d.param_key AND h.version = g.version) AS current_history_value "
+                + "FROM administration.parameter_definition d "
+                + "JOIN administration.global_parameter g ON g.param_key = d.param_key "
+                + "WHERE d.param_key = 'PAR-26'";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
-            assertTrue(resultSet.next(), "V34 must seed PAR-26");
-            assertEquals("[\"frc.utn.edu.ar\"]", resultSet.getString("value"));
-            assertEquals(1, resultSet.getInt("version"));
-            assertEquals("CONFIRMED", resultSet.getString("status"));
-            assertEquals("ARRAY", resultSet.getString("value_type"));
-            assertEquals("T01", resultSet.getString("consumers"));
-            assertEquals(1, resultSet.getInt("history_rows"), "PAR-26 needs exactly one v1 history row");
+            assertTrue(resultSet.next(), "PAR-26 must keep its definition and its global row");
+            assertEquals("[]", resultSet.getString("global_value"));
+            assertEquals(2, resultSet.getInt("global_version"), "the empty list is a new version");
+            assertEquals("[]", resultSet.getString("default_value"));
+            assertEquals("0", resultSet.getString("min_items"));
+            assertEquals("email_domains", resultSet.getString("rule"));
+            assertEquals(1, resultSet.getInt("seed_history_rows"), "V34 audit history is retained");
+            assertEquals("[]", resultSet.getString("current_history_value"),
+                    "the new version has its history row");
         }
+    }
+
+    @Test
+    @DisplayName("V167 keeps only PAR-10, PAR-11, PAR-23, PAR-24 and PAR-27 as PLATFORM definitions")
+    void migrate_v167_classifiesParameterDefinitionScope() throws SQLException {
+        // GIVEN
+        String sql = "SELECT param_key, scope FROM administration.parameter_definition "
+                + "WHERE param_key LIKE 'PAR-%'";
+
+        // WHEN
+        Map<String, String> scopes = new HashMap<>();
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            while (resultSet.next()) {
+                scopes.put(resultSet.getString("param_key"), resultSet.getString("scope"));
+            }
+        }
+
+        // THEN
+        List<String> platformKeys = List.of("PAR-10", "PAR-11", "PAR-23", "PAR-24", "PAR-27");
+        assertFalse(scopes.isEmpty(), "the PAR definitions must be seeded");
+        for (Map.Entry<String, String> entry : scopes.entrySet()) {
+            String expected = platformKeys.contains(entry.getKey()) ? "PLATFORM" : "ORGANIZATION";
+            assertEquals(expected, entry.getValue(), "scope of " + entry.getKey());
+        }
+        assertTrue(scopes.keySet().containsAll(platformKeys), "every platform key must exist");
     }
 
     @Test
@@ -491,7 +526,7 @@ class FlywayMigrationsIntegrationTest {
         // GIVEN
         String countSql = "SELECT count(*) FROM administration.parameter_definition";
         String courseClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-12'";
-        String systemClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-26'";
+        String systemClassificationSql = "SELECT parameter_type FROM administration.parameter_definition WHERE param_key = 'PAR-26'";
         String integerBoundsSql = "SELECT param_key, validation_rules ->> 'min' AS min_val, validation_rules ->> 'max' AS max_val "
                 + "FROM administration.parameter_definition "
                 + "WHERE param_key IN ('PAR-06', 'PAR-08', 'PAR-13', 'PAR-16', 'PAR-17', 'PAR-18', 'PAR-24')";

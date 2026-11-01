@@ -126,29 +126,32 @@ class ProdProfileRealConfigTest {
     }
 
     @Test
-    @DisplayName("The real prod files ingest T07 and T08 even when the deployment does not pass their variables")
-    void realProd_withoutIngestionVariables_ingestsT07AndT08() {
+    @DisplayName("The real prod files ingest T07, T08 and T10 even when the deployment does not pass their variables")
+    void realProd_withoutIngestionVariables_ingestsT07T08AndT10() {
         realProd.withPropertyValues(deploymentVariables()).run(context -> {
             Environment env = context.getEnvironment();
             assertThat(env.getProperty("ingestion.sources.t07.enabled")).isEqualTo("true");
             assertThat(env.getProperty("ingestion.sources.t08.enabled")).isEqualTo("true");
+            assertThat(env.getProperty("ingestion.sources.t10.enabled")).isEqualTo("true");
         });
     }
 
     @Test
-    @DisplayName("INGESTION_T07_ENABLED and INGESTION_T08_ENABLED set to false still turn each source off in prod")
+    @DisplayName("INGESTION_T07_ENABLED, INGESTION_T08_ENABLED and INGESTION_T10_ENABLED set to false turn each off")
     void realProd_ingestionVariablesFalse_turnsTheSourcesOff() {
         realProd.withPropertyValues(deploymentVariables())
-                .withPropertyValues("INGESTION_T07_ENABLED=false", "INGESTION_T08_ENABLED=false")
+                .withPropertyValues("INGESTION_T07_ENABLED=false", "INGESTION_T08_ENABLED=false",
+                        "INGESTION_T10_ENABLED=false")
                 .run(context -> {
                     Environment env = context.getEnvironment();
                     assertThat(env.getProperty("ingestion.sources.t07.enabled")).isEqualTo("false");
                     assertThat(env.getProperty("ingestion.sources.t08.enabled")).isEqualTo("false");
+                    assertThat(env.getProperty("ingestion.sources.t10.enabled")).isEqualTo("false");
                 });
     }
 
     @Test
-    @DisplayName("Outside prod T07 and T08 stay off by default, so local runs and tests do not change")
+    @DisplayName("Outside prod T07, T08 and T10 stay off by default, so local runs and tests do not change")
     void realDev_ingestionSources_stayOff() {
         new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
@@ -158,6 +161,7 @@ class ProdProfileRealConfigTest {
                     Environment env = context.getEnvironment();
                     assertThat(env.getProperty("ingestion.sources.t07.enabled")).isEqualTo("false");
                     assertThat(env.getProperty("ingestion.sources.t08.enabled")).isEqualTo("false");
+                    assertThat(env.getProperty("ingestion.sources.t10.enabled")).isEqualTo("false");
                 });
     }
 }

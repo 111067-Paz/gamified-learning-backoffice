@@ -19,6 +19,10 @@ public enum BackofficeErrorCode {
     UNAUTHENTICATED(HttpStatus.UNAUTHORIZED, "Missing or invalid credentials"),
     /** Forbidden access error code. */
     FORBIDDEN(HttpStatus.FORBIDDEN, "Access denied"),
+    /** Organization context is required for a tenant-owned route. */
+    ORGANIZATION_REQUIRED(HttpStatus.FORBIDDEN, "Organization context is required"),
+    /** Organization context disagrees with an asserted query parameter. */
+    ORGANIZATION_MISMATCH(HttpStatus.FORBIDDEN, "Organization context does not match"),
     /** Generic resource not found error code. */
     NOT_FOUND(HttpStatus.NOT_FOUND, "Resource not found"),
     /** API route not found error code. */
