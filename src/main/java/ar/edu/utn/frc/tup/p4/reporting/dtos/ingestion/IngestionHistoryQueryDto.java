@@ -13,6 +13,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Filters, order and page of the accepted events, as query parameters
@@ -41,14 +43,32 @@ public class IngestionHistoryQueryDto {
     @Schema(description = "eventType exacto", example = "COURSE_CREATED")
     private String eventType;
 
-    /** Text searched in the eventId and the producer, ignoring case. */
-    @Schema(description = "Texto a buscar en eventId y producer")
+    // Never searched in an identifier or a key (eventId, producer): the admin
+    // searches what the list shows.
+    /** Text searched in the eventType, ignoring case; enables search*. */
+    @Schema(description = "Texto a buscar en el tipo de evento; habilita las listas search*")
     private String q;
+
+    /** Teams whose visible name matched q, as the client resolved it. */
+    @JsonProperty("search_source_teams")
+    @Builder.Default
+    @Schema(description = "Temas cuyo nombre visible coincide con q")
+    private List<String> searchSourceTeams = new ArrayList<>();
+
+    /** Event types whose visible name matched q, as the client resolved it. */
+    @JsonProperty("search_event_types")
+    @Builder.Default
+    @Schema(description = "Tipos de evento cuyo nombre visible coincide con q")
+    private List<String> searchEventTypes = new ArrayList<>();
 
     /** Start of the period, inclusive; to minus 24 hours when omitted. */
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Schema(description = "Inicio del periodo, inclusive (ISO-8601)")
     private OffsetDateTime from;
+
+    /** Whole history: from and the 31-day limit are ignored. */
+    @Schema(description = "true para todo el historial, sin limite de 31 dias", defaultValue = "false")
+    private boolean all;
 
     /** End of the period, exclusive; now when omitted. */
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)

@@ -219,20 +219,17 @@ class IngestionFailureRepositoryTest {
     }
 
     @Test
-    @DisplayName("The failures list filters by team, status and stage and searches the detail ignoring case")
+    @DisplayName("The failures list filters by team, status and stage and searches the event type ignoring case")
     void failures_filtersAndSearch() {
         // GIVEN
-        failure("T03", "x-1", IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(5),
-                "Cannot deserialize COURSE_ID");
-        failure("T03", "x-2", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC.minusMinutes(4),
-                "Unexpected character");
-        failure("T02", "x-3", IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(3),
-                "Cannot deserialize course_id");
+        failure("T03", "x-1", IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(5), null);
+        failure("T03", "x-2", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC.minusMinutes(4), null);
+        failure("T02", "x-3", IngestionFailureReason.INVALID_PAYLOAD, true, NOW_UTC.minusMinutes(3), null);
 
         // WHEN
         IngestionPageDto<IngestionFailureDto> page = service.failures(IngestionFailureQueryDto.builder()
                 .sourceTeam("T03").stage(IngestionFailureStage.PAYLOAD).status(IngestionFailureStatus.FAILED)
-                .q("course_id").build());
+                .q("challenge_comp").build());
 
         // THEN
         assertEquals(1, page.getTotalElements());
@@ -240,11 +237,68 @@ class IngestionFailureRepositoryTest {
     }
 
     @Test
+    @DisplayName("The failures search never matches an eventId, a record key or the technical detail")
+    void failures_searchByIdentifierKeyOrDetail_findsNothing() {
+        // GIVEN
+        IngestionFailure failure = failure("T03", "evt-secret", IngestionFailureReason.INVALID_PAYLOAD, true,
+                NOW_UTC.minusMinutes(5), "Cannot deserialize course_id");
+        failure.setRecordKey("key-secret");
+        failureRepository.saveAndFlush(failure);
+
+        // WHEN
+        long byEventId = service.failures(IngestionFailureQueryDto.builder().q("evt-secret").build())
+                .getTotalElements();
+        long byKey = service.failures(IngestionFailureQueryDto.builder().q("key-secret").build())
+                .getTotalElements();
+        long byDetail = service.failures(IngestionFailureQueryDto.builder().q("course_id").build())
+                .getTotalElements();
+
+        // THEN
+        assertEquals(0, byEventId);
+        assertEquals(0, byKey);
+        assertEquals(0, byDetail);
+    }
+
+    @Test
+    @DisplayName("The failures search adds the teams, types and reasons whose visible name matched the text")
+    void failures_searchWithResolvedNames_matchesAnyOfThem() {
+        // GIVEN
+        failure("T03", "by-team", IngestionFailureReason.PROCESSING_ERROR, false, NOW_UTC.minusMinutes(5), null);
+        failure("T05", "by-reason", IngestionFailureReason.MALFORMED_ENVELOPE, true, NOW_UTC.minusMinutes(4),
+                null);
+        failure("T07", "neither", IngestionFailureReason.PROCESSING_ERROR, false, NOW_UTC.minusMinutes(3), null);
+
+        // WHEN: "desafios" names no event type, but names T03; the client also resolved a reason
+        IngestionPageDto<IngestionFailureDto> page = service.failures(IngestionFailureQueryDto.builder()
+                .q("desafios").searchSourceTeams(List.of("T03"))
+                .searchReasons(List.of(IngestionFailureReason.MALFORMED_ENVELOPE)).build());
+
+        // THEN
+        assertEquals(List.of("by-reason", "by-team"), page.getContent().stream()
+                .map(IngestionFailureDto::getEventId).toList());
+    }
+
+    @Test
+    @DisplayName("Resolved names without a text search nothing: the lists only widen a search")
+    void failures_resolvedNamesWithoutText_filterNothing() {
+        // GIVEN
+        failure("T03", "a", IngestionFailureReason.PROCESSING_ERROR, false, NOW_UTC.minusMinutes(5), null);
+        failure("T05", "b", IngestionFailureReason.PROCESSING_ERROR, false, NOW_UTC.minusMinutes(4), null);
+
+        // WHEN
+        IngestionPageDto<IngestionFailureDto> page = service.failures(IngestionFailureQueryDto.builder()
+                .searchSourceTeams(List.of("T03")).build());
+
+        // THEN
+        assertEquals(2, page.getTotalElements());
+    }
+
+    @Test
     @DisplayName("A % or _ typed in the search matches itself, not any character")
     void history_searchWithWildcards_isLiteral() {
         // GIVEN
-        event("T03", "evt_50%", "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusMinutes(2));
-        event("T03", "evtX50Y", "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusMinutes(1));
+        event("T03", "e1", "SCORE_50%_REACHED", "tema-03", NOW_UTC.minusMinutes(2));
+        event("T03", "e2", "SCOREX50YREACHED", "tema-03", NOW_UTC.minusMinutes(1));
 
         // WHEN
         IngestionPageDto<IngestedEventDto> page = service.history(IngestionHistoryQueryDto.builder()
@@ -252,7 +306,41 @@ class IngestionFailureRepositoryTest {
 
         // THEN
         assertEquals(1, page.getTotalElements());
-        assertEquals("evt_50%", page.getContent().get(0).getEventId());
+        assertEquals("e1", page.getContent().get(0).getEventId());
+    }
+
+    @Test
+    @DisplayName("The history search matches the type and the resolved teams and types, never the eventId or producer")
+    void history_search_matchesWhatTheListShows() {
+        // GIVEN
+        event("T02", "by-type", "COURSE_CREATED", "tema-02", NOW_UTC.minusMinutes(4));
+        event("T03", "by-team", "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusMinutes(3));
+        event("T05", "by-name", "PRACTICE_SUBMITTED", "tema-05", NOW_UTC.minusMinutes(2));
+        event("T07", "course-secret", "LLM_EVALUATED", "course-producer", NOW_UTC.minusMinutes(1));
+
+        // WHEN: the client resolved "curso" to T03 and to a type by its visible name
+        IngestionPageDto<IngestedEventDto> page = service.history(IngestionHistoryQueryDto.builder()
+                .q("course").searchSourceTeams(List.of("T03"))
+                .searchEventTypes(List.of("PRACTICE_SUBMITTED")).build());
+
+        // THEN
+        assertEquals(List.of("by-name", "by-team", "by-type"), page.getContent().stream()
+                .map(IngestedEventDto::getEventId).toList());
+    }
+
+    @Test
+    @DisplayName("The whole history (all) lists events older than 31 days")
+    void history_all_listsEventsOlderThanTheLimit() {
+        // GIVEN
+        event("T03", "old", "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusDays(200));
+        event("T03", "new", "CHALLENGE_COMPLETED", "tema-03", NOW_UTC.minusHours(1));
+
+        // WHEN
+        IngestionPageDto<IngestedEventDto> page = service.history(IngestionHistoryQueryDto.builder()
+                .all(true).build());
+
+        // THEN
+        assertEquals(2, page.getTotalElements());
     }
 
     @Test
