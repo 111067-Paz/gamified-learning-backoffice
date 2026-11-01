@@ -55,6 +55,9 @@ public class ParameterController {
     /** OpenAPI response code when parameter is not found in registry. */
     private static final String HTTP_NOT_FOUND = "404";
 
+    /** OpenAPI response code of a removal without an organization override. */
+    private static final String HTTP_CONFLICT = "409";
+
     /** OpenAPI description when parameter is not found in registry. */
     private static final String NOT_FOUND_DESCRIPTION = "Parameter does not exist in registry";
 
@@ -231,16 +234,24 @@ public class ParameterController {
     }
 
     /**
-     * Logically deletes (deprecates) a parameter.
+     * Removes the organization's override, or deprecates a definition the
+     * organization owns.
      * @param key parameter identifier, e.g. "PAR-01"
      * @param actorId identifier of the acting user, injected by the gateway
-     * @return the deprecated parameter response DTO
+     * @return the parameter as the organization sees it after the removal
      */
     @Operation(
-            summary = "Logically delete a parameter",
-            description = "Marks parameter as DEPRECATED. Role: ADMIN only.")
+            summary = "Remove an organization override or deprecate an organization definition",
+            description = "Removes the organization's override (the platform default applies again) or "
+                    + "deprecates an organization-owned definition. Shared definitions are never deprecated "
+                    + "from an organization: a platform key answers 403 and a key without override 409. "
+                    + "Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = HTTP_OK, description = "Parameter marked as DEPRECATED"),
+            @ApiResponse(responseCode = HTTP_OK, description = "Override removed or organization definition deprecated"),
+            @ApiResponse(
+                    responseCode = HTTP_CONFLICT,
+                    description = "The organization has no override of this key to remove",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = HTTP_FORBIDDEN,
                     description = FORBIDDEN_DESCRIPTION,

@@ -1,5 +1,5 @@
--- V159: Classify the existing PAR definitions by owner of the value.
--- V158 left every definition as PLATFORM, which made all of them read-only for an
+-- V167: Classify the existing PAR definitions by owner of the value.
+-- V166 left every definition as PLATFORM, which made all of them read-only for an
 -- organization administrator. Only security, cost/load and shared-vocabulary
 -- parameters stay platform-owned; every other PAR is configured per organization.
 --   PAR-10  AI audit sampling          (cost)

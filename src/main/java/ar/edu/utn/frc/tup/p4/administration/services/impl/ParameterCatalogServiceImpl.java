@@ -50,7 +50,6 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
      */
     @Override
     @Transactional(noRollbackFor = IllegalArgumentException.class)
-    @SuppressWarnings("PMD.CognitiveComplexity")
     public void receive(ParameterCatalogEventDto event, String kafkaKey, String sourceTopic) {
         ParameterCatalogEventDto.Payload payload = event.getPayload();
         String owner = payload.getOwnerMicroservice();
@@ -91,7 +90,7 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
             ParameterCapability capability = ParameterCapability.builder()
                     .ownerMicroservice(owner).paramKey(entry.getParamKey()).name(entry.getName())
                     .description(entry.getDescription()).parameterType(entry.getParameterType())
-                    .scope(entry.getScope() == null ? "ORGANIZATION" : entry.getScope())
+                    .scope(scopeOf(entry))
                     .valueType(entry.getValueType()).defaultValue(entry.getDefaultValue())
                     .validationRules(entry.getValidationRules()).readiness(entry.getReadiness())
                     .status("OFFERED").drift(drift).catalogVersion(version).build();
@@ -135,5 +134,15 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
                                 : String.valueOf(value.get("paramKey")))
                         .code(String.valueOf(value.get("code"))).build())
                 .toList();
+    }
+
+    /**
+     * Scope a producer declares; an absent one is ORGANIZATION.
+     *
+     * @param entry declared catalog entry
+     * @return PLATFORM or ORGANIZATION
+     */
+    private static String scopeOf(ParameterCatalogEventDto.Entry entry) {
+        return entry.getScope() == null ? "ORGANIZATION" : entry.getScope();
     }
 }

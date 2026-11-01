@@ -126,7 +126,7 @@ class OrganizationLifecycleConsumerTest {
     }
 
     @Test
-    void onOrganizationEvent_createdWithoutDomainArray_sendsRecordToDeadLetterTopic() {
+    void onOrganizationEvent_createdWithoutDomains_activatesOrganizationWithoutSeeding() {
         // GIVEN
         String json = "{\"event_id\":\"" + UUID.randomUUID() + "\","
                 + "\"event_type\":\"ORGANIZATION_CREATED\",\"event_version\":1,"
@@ -139,9 +139,39 @@ class OrganizationLifecycleConsumerTest {
         // WHEN
         consumer.onOrganizationEvent(record);
 
+        // THEN the organization is active (its ingestion is accepted) and PAR-26 stays unrestricted
+        verify(repository).apply(ORGANIZATION_ID, "ACTIVE", OCCURRED_AT);
+        verify(globalParameterService, never()).initializeOrganizationDomains(any(), anyList());
+        verify(deadLetterPublisher, never()).publish(any(), any(), any(), any());
+    }
+
+    @Test
+    void onOrganizationEvent_createdWithDomainsNotAnArray_activatesOrganizationAndSendsRecordToDeadLetterTopic() {
+        // GIVEN
+        ConsumerRecord<String, String> record = createdRecord("\"frc.utn.edu.ar\"");
+
+        // WHEN
+        consumer.onOrganizationEvent(record);
+
         // THEN
+        verify(repository).apply(ORGANIZATION_ID, "ACTIVE", OCCURRED_AT);
         verify(deadLetterPublisher).publish("users.events", ORGANIZATION_ID.toString(), record.value(),
-                "allowed email domains are required as an array");
+                "allowed email domains must be an array");
+        verify(globalParameterService, never()).initializeOrganizationDomains(any(), anyList());
+    }
+
+    @Test
+    void onOrganizationEvent_createdWithInvalidDomain_activatesOrganizationAndSendsRecordToDeadLetterTopic() {
+        // GIVEN
+        ConsumerRecord<String, String> record = createdRecord("[\"Not A Domain\"]");
+
+        // WHEN
+        consumer.onOrganizationEvent(record);
+
+        // THEN
+        verify(repository).apply(ORGANIZATION_ID, "ACTIVE", OCCURRED_AT);
+        verify(deadLetterPublisher).publish("users.events", ORGANIZATION_ID.toString(), record.value(),
+                "allowed email domains violate PAR-26 rules");
         verify(globalParameterService, never()).initializeOrganizationDomains(any(), anyList());
     }
 

@@ -61,15 +61,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V162")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV162() {
+    @DisplayName("Every migration applies on an empty database, up to V167")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV167() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("162", migrateResult.targetSchemaVersion);
+        assertEquals("167", migrateResult.targetSchemaVersion);
     }
 
     @Test
@@ -463,27 +463,61 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("V158 removes the global PAR-26 value and leaves an empty unrestricted definition")
-    void migrate_v158_removesGlobalPar26Value() throws SQLException {
+    @DisplayName("V166 empties the global PAR-26 value in a new version, without deleting the row")
+    void migrate_v166_emptiesGlobalPar26ValueInNewVersion() throws SQLException {
         // GIVEN
-        String sql = "SELECT (SELECT count(*) FROM administration.global_parameter "
-                + "WHERE param_key = 'PAR-26') AS global_rows, d.default_value::text AS default_value, "
+        String sql = "SELECT g.value::text AS global_value, g.version AS global_version, "
+                + "d.default_value::text AS default_value, "
                 + "d.validation_rules ->> 'min_items' AS min_items, d.validation_rules ->> 'rule' AS rule, "
                 + "(SELECT count(*) FROM administration.global_parameter_history h "
-                + "WHERE h.param_key = d.param_key AND h.version = 1) AS history_rows "
-                + "FROM administration.parameter_definition d WHERE d.param_key = 'PAR-26'";
+                + "WHERE h.param_key = d.param_key AND h.version = 1) AS seed_history_rows, "
+                + "(SELECT h.value::text FROM administration.global_parameter_history h "
+                + "WHERE h.param_key = d.param_key AND h.version = g.version) AS current_history_value "
+                + "FROM administration.parameter_definition d "
+                + "JOIN administration.global_parameter g ON g.param_key = d.param_key "
+                + "WHERE d.param_key = 'PAR-26'";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
-            assertTrue(resultSet.next(), "PAR-26 definition must remain available for validation");
-            assertEquals(0, resultSet.getInt("global_rows"));
+            assertTrue(resultSet.next(), "PAR-26 must keep its definition and its global row");
+            assertEquals("[]", resultSet.getString("global_value"));
+            assertEquals(2, resultSet.getInt("global_version"), "the empty list is a new version");
             assertEquals("[]", resultSet.getString("default_value"));
             assertEquals("0", resultSet.getString("min_items"));
             assertEquals("email_domains", resultSet.getString("rule"));
-            assertEquals(1, resultSet.getInt("history_rows"), "V34 audit history is retained");
+            assertEquals(1, resultSet.getInt("seed_history_rows"), "V34 audit history is retained");
+            assertEquals("[]", resultSet.getString("current_history_value"),
+                    "the new version has its history row");
         }
+    }
+
+    @Test
+    @DisplayName("V167 keeps only PAR-10, PAR-11, PAR-23, PAR-24 and PAR-27 as PLATFORM definitions")
+    void migrate_v167_classifiesParameterDefinitionScope() throws SQLException {
+        // GIVEN
+        String sql = "SELECT param_key, scope FROM administration.parameter_definition "
+                + "WHERE param_key LIKE 'PAR-%'";
+
+        // WHEN
+        Map<String, String> scopes = new HashMap<>();
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            while (resultSet.next()) {
+                scopes.put(resultSet.getString("param_key"), resultSet.getString("scope"));
+            }
+        }
+
+        // THEN
+        List<String> platformKeys = List.of("PAR-10", "PAR-11", "PAR-23", "PAR-24", "PAR-27");
+        assertFalse(scopes.isEmpty(), "the PAR definitions must be seeded");
+        for (Map.Entry<String, String> entry : scopes.entrySet()) {
+            String expected = platformKeys.contains(entry.getKey()) ? "PLATFORM" : "ORGANIZATION";
+            assertEquals(expected, entry.getValue(), "scope of " + entry.getKey());
+        }
+        assertTrue(scopes.keySet().containsAll(platformKeys), "every platform key must exist");
     }
 
     @Test

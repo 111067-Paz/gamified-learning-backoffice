@@ -8,7 +8,6 @@ import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
-import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
@@ -78,9 +77,6 @@ class GlobalParameterUpdateValidationTest {
     private OrganizationParameterRepository organizationParameterRepository;
 
     @Mock
-    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
-
-    @Mock
     private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
 
     @Mock
@@ -118,7 +114,7 @@ class GlobalParameterUpdateValidationTest {
         ParameterValidationServiceImpl validation =
                 new ParameterValidationServiceImpl(strategies, parameterDefinitionRepository);
         service = new GlobalParameterServiceImpl(globalParameterRepository, organizationParameterRepository,
-                globalParameterHistoryRepository, organizationParameterHistoryRepository,
+                organizationParameterHistoryRepository,
                 organizationParameterDefinitionRepository, new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
                 administrativeAuditPublisher, validation,
                 parameterDefinitionRepository, parameterCapabilityRepository);
@@ -289,7 +285,6 @@ class GlobalParameterUpdateValidationTest {
         verify(globalParameterRepository, never()).saveAndFlush(any());
         verify(organizationParameterRepository, never()).saveAndFlush(any());
         verify(organizationParameterHistoryRepository, never()).save(any());
-        verify(globalParameterHistoryRepository, never()).save(any());
         verifyNoInteractions(parameterChangeRecorder, administrativeAuditPublisher);
     }
 }

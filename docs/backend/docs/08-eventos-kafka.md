@@ -108,9 +108,13 @@ de la organización en el envelope para cambios tenant, incluyendo claves `org.*
 
 `OrganizationLifecycleConsumer` acepta el envelope de Users (`producer=tema-01-users-service`,
 `event_version=1`, `organization_id`), compara organización de envelope, payload, key y header, y
-envía registros malformados al DLT de `users.events`. Para `ORGANIZATION_CREATED`, el payload debe
+envía registros malformados al DLT de `users.events`. El estado de la organización se aplica
+siempre, antes de mirar los dominios: una organización nueva queda `ACTIVE` aunque sus dominios
+falten o estén mal, así su ingesta no se rechaza. Para `ORGANIZATION_CREATED`, el payload puede
 incluir `allowedEmailDomains` (también se acepta `allowed_email_domains`) como array de strings;
-`[]` es válido. El consumidor inserta un único override PAR-26 e historial v1 por organización;
+`[]` es válido. Sin el campo no se crea override (PAR-26 queda sin restricción); si no es un array
+de dominios válidos, el registro va al DLT y el estado igual queda aplicado. El consumidor inserta
+un único override PAR-26 por organización, con versión mayor a la de plataforma, y su historial;
 una reentrega no reemplaza valores posteriores administrados por esa organización.
 
 Los eventos `PARAMETER_CATALOG_DECLARED` pueden incluir `scope` en cada parámetro: si se omite,

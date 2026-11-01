@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -104,17 +105,18 @@ public class CourseParameterServiceImpl implements CourseParameterService {
             return results;
         }
         results.forEach(result -> result.setOrganizationId(organizationId.get()));
+        // The organization's own definitions follow the same status filter as the
+        // platform ones.
         List<CourseParameterDefaultDto> organizationDefinitions = organizationParameterDefinitionRepository
                 .findAllByOrganizationIdAndParameterTypeOrderByParamKeyAsc(organizationId.get(), COURSE_TYPE).stream()
                 .filter(definition -> status == null || "ALL".equalsIgnoreCase(status.trim())
                         || definition.getStatus().equalsIgnoreCase(status.trim()))
-                .filter(definition -> STATUS_ACTIVE.equals(definition.getStatus()))
                 .map(definition -> toCourseDefault(definition, organizationId.get(), overrides.get(
                         definition.getParamKey())))
                 .toList();
         Map<String, CourseParameterDefaultDto> merged = results.stream().collect(Collectors.toMap(
                 CourseParameterDefaultDto::getKey, Function.identity(), (first, second) -> second,
-                java.util.LinkedHashMap::new));
+                LinkedHashMap::new));
         organizationDefinitions.forEach(dto -> merged.put(dto.getKey(), dto));
         return List.copyOf(merged.values());
     }

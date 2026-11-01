@@ -209,10 +209,10 @@ class ParameterDefinitionCatalogIntegrationTest {
                         + " LEFT JOIN administration.global_parameter g ON g.param_key = d.param_key"
                         + " WHERE g.param_key IS NULL ORDER BY d.param_key", String.class);
 
-        // THEN every global parameter has its definition, and PAR-26 is the only definition without a
-        // platform value: its domain list lives per organization since V158.
+        // THEN every global parameter has its definition and every definition its global value: since V166
+        // PAR-26 keeps its platform row with an empty (unrestricted) list, and each organization its override.
         assertThat(withoutDefinition).as("global parameters without a definition").isEmpty();
-        assertThat(withoutGlobalValue).as("definitions without a global parameter").containsExactly("PAR-26");
+        assertThat(withoutGlobalValue).as("definitions without a global parameter").isEmpty();
     }
 
     @Test
@@ -871,7 +871,7 @@ class ParameterDefinitionCatalogIntegrationTest {
 
     /**
      * Makes a definition created by the platform endpoint organization-owned, so this
-     * organization can override it, the way V158/V159 classify the catalog.
+     * organization can override it, the way V166/V167 classify the catalog.
      *
      * @param key definition key created through the endpoint
      */

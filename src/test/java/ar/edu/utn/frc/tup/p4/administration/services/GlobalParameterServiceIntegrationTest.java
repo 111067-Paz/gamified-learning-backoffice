@@ -170,8 +170,24 @@ class GlobalParameterServiceIntegrationTest {
         // THEN
         assertThat(result.getKey()).isEqualTo("PAR-26");
         assertThat(result.getValue()).isEqualTo(List.of());
-        assertThat(result.getVersion()).isZero();
+        assertThat(result.getVersion()).isEqualTo(2);
         assertThat(result.getOrganizationId()).isEqualTo(organizationId);
+    }
+
+    @Test
+    @DisplayName("PAR-26 read without organization (users-service) answers the empty platform list, not 404")
+    void findByKey_institutionalDomainsWithoutOrganization_returnsEmptyPlatformList() {
+        // GIVEN a service request without X-Organization-Id
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+
+        // WHEN
+        ParameterResponseDto result = parameterService.findByKey("PAR-26");
+
+        // THEN
+        assertThat(result.getKey()).isEqualTo("PAR-26");
+        assertThat(result.getValue()).isEqualTo(List.of());
+        assertThat(result.getVersion()).isEqualTo(2);
+        assertThat(result.getOrganizationId()).isNull();
     }
 
     @Test
@@ -187,6 +203,9 @@ class GlobalParameterServiceIntegrationTest {
         // THEN
         assertThat(organizationParameterRepository.findByOrganizationIdAndParamKey(organizationId, "PAR-26"))
                 .get().extracting(OrganizationParameter::getValue).isEqualTo(List.of());
+        // AND the override starts above the platform PAR-26 version (2 since V166)
+        assertThat(organizationParameterRepository.findByOrganizationIdAndParamKey(organizationId, "PAR-26"))
+                .get().extracting(OrganizationParameter::getVersion).isEqualTo(3);
         assertThat(organizationParameterHistoryRepository
                 .findAllByOrganizationIdAndParamKeyOrderByVersionAsc(organizationId, "PAR-26"))
                 .hasSize(1);

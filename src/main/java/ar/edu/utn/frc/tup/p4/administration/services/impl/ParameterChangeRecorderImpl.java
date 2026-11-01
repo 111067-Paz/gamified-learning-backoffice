@@ -112,9 +112,8 @@ public class ParameterChangeRecorderImpl implements ParameterChangeRecorder {
     }
 
     /**
-     * Builds the platform envelope with explicit nullable organization routing
-     * and serializes it as JSON; this is the only method to replace once the
-     * official envelope class is available.
+     * Builds the envelope (organization_id null for the platform) as JSON; the
+     * only method to replace once the official envelope class is available.
      *
      * @param payload business payload of the event
      * @param organizationId owning organization, or null for the platform default

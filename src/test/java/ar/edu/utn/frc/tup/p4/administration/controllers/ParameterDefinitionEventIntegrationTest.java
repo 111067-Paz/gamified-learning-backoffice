@@ -714,7 +714,7 @@ class ParameterDefinitionEventIntegrationTest {
 
     /**
      * Makes a definition created by the platform endpoint organization-owned, so this
-     * organization can override it, the way V158/V159 classify the catalog.
+     * organization can override it, the way V166/V167 classify the catalog.
      *
      * @param key definition key created through the endpoint
      */

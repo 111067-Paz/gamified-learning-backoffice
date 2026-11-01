@@ -211,6 +211,41 @@ class CourseParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("getCourseDefaults applies the status filter to the organization's own definitions too")
+    void getCourseDefaults_organizationDefinitions_followTheStatusFilter() {
+        // GIVEN the organization owns one active and one deprecated COURSE definition
+        OrganizationParameterDefinition active = organizationDefinition("org.active", "ACTIVE");
+        OrganizationParameterDefinition deprecated = organizationDefinition("org.retired", "DEPRECATED");
+        when(organizationParameterDefinitionRepository.findAllByOrganizationIdAndParameterTypeOrderByParamKeyAsc(
+                ORGANIZATION_ID, "COURSE")).thenReturn(List.of(active, deprecated));
+
+        // WHEN
+        List<CourseParameterDefaultDto> deprecatedOnly = service.getCourseDefaults("DEPRECATED");
+        List<CourseParameterDefaultDto> activeOnly = service.getCourseDefaults("ACTIVE");
+        List<CourseParameterDefaultDto> all = service.getCourseDefaults("ALL");
+
+        // THEN
+        assertEquals(List.of("org.retired"), deprecatedOnly.stream().map(CourseParameterDefaultDto::getKey).toList());
+        assertEquals("DEPRECATED", deprecatedOnly.get(0).getLifecycleStatus());
+        assertEquals(List.of("org.active"), activeOnly.stream().map(CourseParameterDefaultDto::getKey).toList());
+        assertEquals(List.of("org.active", "org.retired"),
+                all.stream().map(CourseParameterDefaultDto::getKey).toList());
+    }
+
+    private OrganizationParameterDefinition organizationDefinition(String key, String status) {
+        OrganizationParameterDefinition definition = new OrganizationParameterDefinition();
+        definition.setOrganizationId(ORGANIZATION_ID);
+        definition.setParamKey(key);
+        definition.setName(key);
+        definition.setParameterType("COURSE");
+        definition.setValueType("STRING");
+        definition.setDefaultValue("value");
+        definition.setStatus(status);
+        definition.setOrigin("MANUAL");
+        return definition;
+    }
+
+    @Test
     @DisplayName("getCourseDefaults gives a service without organization the global defaults")
     void getCourseDefaults_serviceWithoutOrganization_returnsGlobalDefaults() {
         // GIVEN

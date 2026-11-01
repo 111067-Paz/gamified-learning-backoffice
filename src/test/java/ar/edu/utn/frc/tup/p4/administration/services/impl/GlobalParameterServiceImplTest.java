@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResp
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
@@ -36,6 +35,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -1162,25 +1162,59 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("deleteByKey on shared parameter marks parameter as DEPRECATED")
-    void deleteByKey_globalKeyWithoutOverride_isRejectedWithoutChanges() {
+    @DisplayName("deleteByKey without an override answers 409 and never deprecates the shared parameter")
+    void deleteByKey_organizationKeyWithoutOverride_isRejectedWithoutChanges() {
         // GIVEN
         String key = "PAR-13";
         GlobalParameter param = GlobalParameter.builder()
                 .paramKey(key).name("Test param").status("CONFIRMED").value(3).version(1).build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key).name("Test param").parameterType("COURSE").valueType("INTEGER")
+                .defaultValue(3).status("ACTIVE").scope("ORGANIZATION").build();
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
-        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class))).thenAnswer(inv -> inv.getArgument(0));
         when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key)).thenReturn(Optional.empty());
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
 
         // WHEN
-        ParameterResponseDto response = globalParameterService.deleteByKey(key, "admin-1");
+        BackofficeException ex = assertThrows(BackofficeException.class,
+                () -> globalParameterService.deleteByKey(key, "admin-1"));
 
         // THEN
-        assertNotNull(response);
-        assertEquals("DEPRECATED", param.getStatus());
-        verify(globalParameterRepository).saveAndFlush(param);
-        verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
-        verify(parameterChangeRecorder).record(eq(param), eq(3), eq(ORGANIZATION_ID));
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        assertEquals(BackofficeErrorCode.CONFLICT, ex.getErrorCode());
+        assertEquals("CONFIRMED", param.getStatus());
+        assertEquals("ACTIVE", definition.getStatus());
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+        verify(parameterDefinitionRepository, never()).save(any());
+        verifyNoInteractions(globalParameterHistoryRepository, parameterChangeRecorder,
+                administrativeAuditPublisher);
+    }
+
+    @Test
+    @DisplayName("deleteByKey of a platform-owned key from an organization answers 403 and changes nothing")
+    void deleteByKey_platformKeyWithoutOverride_isForbiddenWithoutChanges() {
+        // GIVEN
+        String key = "PAR-24";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key).name("Session timeout").status("CONFIRMED").value(15).version(1).build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key).name("Session timeout").parameterType("SYSTEM").valueType("INTEGER")
+                .defaultValue(15).status("ACTIVE").scope("PLATFORM").build();
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key)).thenReturn(Optional.empty());
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+
+        // WHEN
+        BackofficeException ex = assertThrows(BackofficeException.class,
+                () -> globalParameterService.deleteByKey(key, "admin-1"));
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
+        assertEquals("CONFIRMED", param.getStatus());
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+        verify(parameterDefinitionRepository, never()).save(any());
+        verifyNoInteractions(globalParameterHistoryRepository, parameterChangeRecorder,
+                administrativeAuditPublisher);
     }
 
     @Test
