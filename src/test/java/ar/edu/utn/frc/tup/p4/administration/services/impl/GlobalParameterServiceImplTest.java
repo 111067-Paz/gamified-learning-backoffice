@@ -1233,4 +1233,29 @@ class GlobalParameterServiceImplTest {
         verify(globalParameterRepository, never()).saveAndFlush(any());
         verifyNoInteractions(administrativeAuditPublisher);
     }
+
+    @Test
+    @DisplayName("validateOrganizationDomains should accept valid domains without touching the repositories")
+    void validateOrganizationDomains_validDomains_doesNotThrow() {
+        // GIVEN
+        List<String> domains = List.of("frc.utn.edu.ar", "utn.edu.ar");
+
+        // WHEN
+        globalParameterService.validateOrganizationDomains(domains);
+
+        // THEN
+        verifyNoInteractions(organizationParameterRepository, parameterValidationService);
+    }
+
+    @Test
+    @DisplayName("validateOrganizationDomains should reject a domain that breaks the PAR-26 rules")
+    void validateOrganizationDomains_invalidDomain_throwsInvalidParameterValueException() {
+        // GIVEN
+        List<String> domains = List.of("Not A Domain");
+
+        // WHEN / THEN
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.validateOrganizationDomains(domains));
+        verifyNoInteractions(organizationParameterRepository, parameterValidationService);
+    }
 }

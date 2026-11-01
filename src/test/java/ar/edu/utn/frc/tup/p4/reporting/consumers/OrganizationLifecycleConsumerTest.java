@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.consumers;
 
 import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
+import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -16,6 +17,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -164,6 +166,8 @@ class OrganizationLifecycleConsumerTest {
     void onOrganizationEvent_createdWithInvalidDomain_activatesOrganizationAndSendsRecordToDeadLetterTopic() {
         // GIVEN
         ConsumerRecord<String, String> record = createdRecord("[\"Not A Domain\"]");
+        doThrow(new InvalidParameterValueException("PAR-26 must be a list of email domains"))
+                .when(globalParameterService).validateOrganizationDomains(List.of("Not A Domain"));
 
         // WHEN
         consumer.onOrganizationEvent(record);

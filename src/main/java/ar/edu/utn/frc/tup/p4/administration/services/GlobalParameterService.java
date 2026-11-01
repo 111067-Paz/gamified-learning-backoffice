@@ -51,6 +51,16 @@ public interface GlobalParameterService {
      */
     void initializeOrganizationDomains(UUID organizationId, List<String> domains);
 
+    /**
+     * Checks a PAR-26 domain list without touching any transaction, so a caller
+     * inside its own transaction can reject the list without rolling it back.
+     *
+     * @param domains allowed email domains; an empty list means unrestricted
+     * @throws ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException
+     *         if the list breaks the PAR-26 rules
+     */
+    void validateOrganizationDomains(List<String> domains);
+
     // Throws ParameterNotFoundException for an unknown key and
     // InvalidParameterValueException when the value breaks its rule. Replaying
     // the same idempotency key returns the previous result, no new version.

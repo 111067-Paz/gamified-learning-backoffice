@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.OrganizationStatusRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.DeadLetterPublisher;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
-import ar.edu.utn.frc.tup.p4.administration.services.impl.EmailDomainRules;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -128,8 +127,10 @@ public class OrganizationLifecycleConsumer {
         }
         List<String> domains = objectMapper.convertValue(domainsNode,
                 new TypeReference<>() { });
+        // Validated before the transactional seed: an exception thrown through that
+        // proxy would mark this listener's transaction rollback-only and undo the status.
         try {
-            EmailDomainRules.validate("PAR-26", domains);
+            globalParameterService.validateOrganizationDomains(domains);
         } catch (InvalidParameterValueException exception) {
             deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
                     "allowed email domains violate PAR-26 rules");

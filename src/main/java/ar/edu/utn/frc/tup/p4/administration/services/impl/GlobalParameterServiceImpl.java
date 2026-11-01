@@ -228,6 +228,12 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
 
     /** {@inheritDoc} */
     @Override
+    public void validateOrganizationDomains(List<String> domains) {
+        EmailDomainRules.validate(INSTITUTIONAL_DOMAINS_PARAMETER, domains);
+    }
+
+    /** {@inheritDoc} */
+    @Override
     @Transactional
     public void initializeOrganizationDomains(UUID organizationId, List<String> domains) {
         if (organizationParameterRepository.findByOrganizationIdAndParamKey(organizationId,
