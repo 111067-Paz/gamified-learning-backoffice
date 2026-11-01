@@ -131,8 +131,8 @@ tienen default en el código.
 
 | Variable | Default | Efecto |
 |---|---|---|
-| `INGESTION_T08_ENABLED` | `false` | `accounting.events` |
-| `INGESTION_T07_ENABLED` | `false` | `llm.events` |
+| `INGESTION_T08_ENABLED` | `false` (`true` en el perfil `prod`) | `accounting.events` |
+| `INGESTION_T07_ENABLED` | `false` (`true` en el perfil `prod`) | `llm.events` |
 | `INGESTION_T10_ENABLED` | `false` | `roadmap.events` |
 | `INGESTION_T05_ENABLED` | `false` | Eventos de T05 por `challenges.events` |
 | `INGESTION_T05_EVENT_TYPES` | vacío | Lista blanca de T05 |
