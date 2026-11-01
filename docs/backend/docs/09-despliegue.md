@@ -134,8 +134,8 @@ tienen default en el código.
 | `INGESTION_T08_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `accounting.events` |
 | `INGESTION_T07_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `llm.events` |
 | `INGESTION_T10_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `roadmap.events` (contrato `roadmap-events-v1` de tpi-roadmap#360) |
-| `INGESTION_T05_ENABLED` | `false` | Eventos de T05 por `challenges.events` |
-| `INGESTION_T05_EVENT_TYPES` | vacío | Lista blanca de T05 |
+| `INGESTION_T05_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | Eventos de T05 por `challenges.events` (tpi-practical-challenge#337) |
+| `INGESTION_T05_EVENT_TYPES` | vacío (en el perfil `prod`: `ATTEMPT_FINALIZED,CHALLENGE_CORRECTED,PRACTICAL_CONTENT_PERSISTED`) | Lista blanca de T05; `CHALLENGE_GRADE_RECTIFIED` queda afuera |
 | `INGESTION_T02_SURVEY_ENABLED` | `false` | `SURVEY_SUBMITTED` de T02 |
 | `REPORTING_PROJECTION_ENABLED` | `true` | Job de proyección al read model |
 | `REPORTING_ORGANIZATION_ATTESTATION_ENABLED` | `true` | Registro de la organización atestiguada por el Gateway (`07-seguridad.md`) |
