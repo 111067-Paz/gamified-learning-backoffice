@@ -133,7 +133,7 @@ tienen default en el código.
 |---|---|---|
 | `INGESTION_T08_ENABLED` | `false` (`true` en `.tpi/platform`) | `accounting.events` |
 | `INGESTION_T07_ENABLED` | `false` (`true` en `.tpi/platform`) | `llm.events` |
-| `INGESTION_T10_ENABLED` | `false` (`true` en `.tpi/platform`) | `roadmap.events` (contrato `roadmap-events-v1` de tpi-roadmap#360) |
+| `INGESTION_T10_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `roadmap.events` (contrato `roadmap-events-v1` de tpi-roadmap#360) |
 | `INGESTION_T05_ENABLED` | `false` | Eventos de T05 por `challenges.events` |
 | `INGESTION_T05_EVENT_TYPES` | vacío | Lista blanca de T05 |
 | `INGESTION_T02_SURVEY_ENABLED` | `false` | `SURVEY_SUBMITTED` de T02 |

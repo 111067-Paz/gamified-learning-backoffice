@@ -9,7 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Consumer of the Roadmap (T10) events, S7 7.5. Off unless
- * {@code ingestion.sources.t10.enabled=true}, which the platform template sets.
+ * {@code ingestion.sources.t10.enabled=true}, the default of the prod profile.
  * The contract is roadmap-events-v1 of tpi-roadmap (#360): NODE_COMPLETED,
  * NODE_UNLOCKED, BADGE_AWARDED and ROADMAP_MANDATORY_AVAILABILITY_CHANGED on
  * {@code ingestion.topics.roadmap-events}. {@code sandbox.events} belongs to

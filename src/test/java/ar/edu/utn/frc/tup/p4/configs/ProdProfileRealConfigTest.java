@@ -124,4 +124,20 @@ class ProdProfileRealConfigTest {
                     assertThat(env.getProperty("spring.datasource.url")).contains("localhost");
                 });
     }
+
+    @Test
+    @DisplayName("The real prod files ingest Roadmap (T10) unless INGESTION_T10_ENABLED is false; dev keeps it off")
+    void realProd_roadmapIngestion_onByDefaultAndOffWithFalse() {
+        realProd.withPropertyValues(deploymentVariables()).run(context ->
+                assertThat(context.getEnvironment().getProperty("ingestion.sources.t10.enabled")).isEqualTo("true"));
+        realProd.withPropertyValues(deploymentVariables()).withPropertyValues("INGESTION_T10_ENABLED=false")
+                .run(context -> assertThat(context.getEnvironment().getProperty("ingestion.sources.t10.enabled"))
+                        .isEqualTo("false"));
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withPropertyValues("spring.config.location=optional:file:src/main/resources/",
+                        "spring.profiles.active=dev")
+                .run(context -> assertThat(context.getEnvironment().getProperty("ingestion.sources.t10.enabled"))
+                        .isEqualTo("false"));
+    }
 }
