@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -40,13 +41,69 @@ import static org.mockito.Mockito.when;
 class AlertEvaluationEngineTest {
 
     @Mock
+    private AlertBreachTracker breachTracker;
+
+    @Mock
     private AlertRepository alertRepository;
 
     private AlertEvaluationEngine engine;
 
     @BeforeEach
     void setUp() {
-        engine = new AlertEvaluationEngine(alertRepository);
+        engine = new AlertEvaluationEngine(alertRepository, breachTracker);
+    }
+
+    @Test
+    @DisplayName("evaluate: a breach before the duration elapses creates no alert")
+    void evaluate_durationNotElapsed_createsNoAlert() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setMinValue(BigDecimal.TEN);
+        threshold.setDurationMinutes(15);
+        when(breachTracker.ready(threshold, "C-1")).thenReturn(false);
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.ONE);
+        // THEN
+        assertTrue(result.isEmpty());
+        verify(alertRepository, never()).save(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("evaluate: a breach after the duration elapses creates the alert")
+    void evaluate_durationElapsed_createsAlert() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setIndicator(AlertIndicator.FAILURE_RATE);
+        threshold.setMinValue(BigDecimal.TEN);
+        threshold.setDurationMinutes(15);
+        when(breachTracker.ready(threshold, "C-1")).thenReturn(true);
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                threshold.getId(), "C-1", AlertStatus.ACTIVE)).thenReturn(Optional.empty());
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.ONE);
+        // THEN
+        assertTrue(result.isPresent());
+        assertEquals(15, result.orElseThrow().getDurationMinutes());
+    }
+
+    @Test
+    @DisplayName("evaluate: a value back in range clears the sustained window")
+    void evaluate_recoveredDuringWindow_clearsTimer() {
+        // GIVEN
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(UUID.randomUUID());
+        threshold.setMinValue(BigDecimal.TEN);
+        threshold.setDurationMinutes(15);
+        when(alertRepository.findByThresholdIdAndCourseIdAndStatus(
+                threshold.getId(), "C-1", AlertStatus.ACTIVE)).thenReturn(Optional.empty());
+        // WHEN
+        final Optional<Alert> result = engine.evaluate(threshold, "C-1", BigDecimal.TEN);
+        // THEN
+        assertTrue(result.isEmpty());
+        verify(breachTracker).clear(threshold.getId(), "C-1");
     }
 
     @Test
@@ -72,6 +129,8 @@ class AlertEvaluationEngineTest {
         assertEquals(AlertStatus.ACTIVE, result.get().getStatus());
         assertEquals(BigDecimal.valueOf(65), result.get().getCurrentValue());
         verify(alertRepository).save(any(Alert.class));
+        // Without a duration the first breach alerts and no window is kept.
+        verifyNoInteractions(breachTracker);
     }
 
     @Test
@@ -81,6 +140,7 @@ class AlertEvaluationEngineTest {
         final AlertThreshold threshold = new AlertThreshold();
         threshold.setId(UUID.randomUUID());
         threshold.setIndicator(AlertIndicator.DROPOUT_RATE);
+        threshold.setDurationMinutes(15);
         threshold.setMinValue(BigDecimal.ZERO);
         threshold.setMaxValue(BigDecimal.valueOf(15));
 

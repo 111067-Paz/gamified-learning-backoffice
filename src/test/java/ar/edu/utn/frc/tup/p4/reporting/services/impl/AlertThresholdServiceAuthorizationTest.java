@@ -74,6 +74,9 @@ class AlertThresholdServiceAuthorizationTest {
     private AlertThresholdRepository alertThresholdRepository;
 
     @Mock
+    private AlertBreachTracker breachTracker;
+
+    @Mock
     private AlertRepository alertRepository;
 
     @Mock
@@ -104,7 +107,8 @@ class AlertThresholdServiceAuthorizationTest {
                 new ReportScopeResolverImpl(teacherMembershipPort, tenantContext, courseOrganizationRepository,
                         permissionEvaluator, authzProperties),
                 new ModelMapper(),
-                new AlertThresholdValidator());
+                new AlertThresholdValidator(),
+                breachTracker);
         // The evaluator decides like the starter does while it is off: the legacy roles of the code.
         lenient().doAnswer(invocation -> {
             AuthzIdentity identity = invocation.getArgument(0);
