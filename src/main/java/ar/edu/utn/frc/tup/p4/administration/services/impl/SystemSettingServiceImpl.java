@@ -272,9 +272,8 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     }
 
     /**
-     * SYS-06 as PAR-26 holds it; the stored row only when PAR-26 is missing.
+     * SYS-06 as PAR-26 holds it for the organization in the request context.
      *
-     * @param setting the stored SYS-06 row
      * @return SYS-06 with the domains and the version users-service enforces
      */
     private SystemSettingResponseDto institutionalDomainsDto() {

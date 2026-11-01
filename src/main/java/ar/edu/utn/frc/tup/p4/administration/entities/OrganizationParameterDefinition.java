@@ -28,6 +28,15 @@ import java.util.UUID;
 @NoArgsConstructor
 public class OrganizationParameterDefinition {
 
+    /** Maximum column length of parameter key. */
+    private static final int KEY_LENGTH = 50;
+
+    /** Maximum column length of parameter name and created_by. */
+    private static final int NAME_LENGTH = 100;
+
+    /** Maximum column length of classification and status codes. */
+    private static final int CODE_LENGTH = 20;
+
     /** Technical identifier. */
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -39,11 +48,11 @@ public class OrganizationParameterDefinition {
     private UUID organizationId;
 
     /** Parameter key, unique only inside the owning organization. */
-    @Column(name = "param_key", nullable = false, length = 50)
+    @Column(name = "param_key", nullable = false, length = KEY_LENGTH)
     private String paramKey;
 
     /** Human-readable name. */
-    @Column(name = "name", nullable = false, length = 100)
+    @Column(name = "name", nullable = false, length = NAME_LENGTH)
     private String name;
 
     /** Functional description. */
@@ -51,15 +60,15 @@ public class OrganizationParameterDefinition {
     private String description;
 
     /** Declared capability owner or Backoffice for a free org.* key. */
-    @Column(name = "owner_microservice", nullable = false, length = 50)
+    @Column(name = "owner_microservice", nullable = false, length = KEY_LENGTH)
     private String ownerMicroservice;
 
     /** COURSE parameters can be overridden for a cohort by Courses. */
-    @Column(name = "parameter_type", nullable = false, length = 20)
+    @Column(name = "parameter_type", nullable = false, length = CODE_LENGTH)
     private String parameterType;
 
     /** Data type used by the validation strategy. */
-    @Column(name = "value_type", nullable = false, length = 20)
+    @Column(name = "value_type", nullable = false, length = CODE_LENGTH)
     private String valueType;
 
     /** Declarative validation rules. */
@@ -75,11 +84,11 @@ public class OrganizationParameterDefinition {
     private Object defaultValue;
 
     /** Lifecycle status. */
-    @Column(name = "status", nullable = false, length = 20)
+    @Column(name = "status", nullable = false, length = CODE_LENGTH)
     private String status;
 
     /** DECLARED when paired to a capability, otherwise MANUAL. */
-    @Column(name = "origin", nullable = false, length = 20)
+    @Column(name = "origin", nullable = false, length = CODE_LENGTH)
     private String origin;
 
     /** Creation time in UTC. */
@@ -87,6 +96,6 @@ public class OrganizationParameterDefinition {
     private LocalDateTime createdAt;
 
     /** Actor that created the definition. */
-    @Column(name = "created_by", nullable = false, length = 100)
+    @Column(name = "created_by", nullable = false, length = NAME_LENGTH)
     private String createdBy;
 }

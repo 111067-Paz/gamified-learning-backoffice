@@ -78,7 +78,11 @@ public class CourseParameterController {
         return courseParameterService.getCourseDefaults(status);
     }
 
-    /** Lists effective course defaults after applying the required organization's overrides. */
+    /**
+     * Lists effective course defaults after applying the required organization's overrides.
+     *
+     * @return the effective COURSE values of the organization in the request context
+     */
     @Operation(summary = "Effective course defaults for an organization",
             description = "Requires X-Organization-Id. Courses can use this route to load organization values.")
     @GetMapping("/course-defaults/effective")

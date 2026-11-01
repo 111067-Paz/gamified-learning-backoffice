@@ -134,7 +134,12 @@ public class ParameterController {
         return parameterService.findByKey(key);
     }
 
-    /** Resolves an organization's override or the platform default for one key. */
+    /**
+     * Resolves an organization's override or the platform default for one key.
+     *
+     * @param key parameter identifier, e.g. "PAR-01"
+     * @return the effective parameter for the organization in the request context
+     */
     @Operation(summary = "Effective parameter value for an organization",
             description = "Requires X-Organization-Id. Resolves the organization override before the platform default.")
     @PreAuthorize("@parameterReadAuthorization.allowed()")

@@ -73,7 +73,11 @@ public final class OrganizationContext {
         return requireOrganizationId();
     }
 
-    /** Compares the optional query assertion to the trusted organization header. */
+    /**
+     * Compares the optional query assertion to the trusted organization header.
+     *
+     * @param organizationId organization resolved from the Gateway header
+     */
     private static void assertQueryMatches(UUID organizationId) {
         RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
         if (!(attributes instanceof ServletRequestAttributes servletAttributes)) {
