@@ -287,6 +287,17 @@ class IngestionMonitorServiceImplTest {
         assertEquals(BackofficeErrorCode.VALIDATION_OUT_OF_RANGE, error.getCode());
     }
 
+    @Test
+    @DisplayName("The whole history starts at the epoch and ignores from and the 31-day limit")
+    void wholeHistory_startsAtTheEpochWithoutLimit() {
+        // WHEN: far longer than the 31 days a period may span
+        IngestionMonitorServiceImpl.Period period = IngestionMonitorServiceImpl.wholeHistory(null, NOW_UTC);
+
+        // THEN
+        assertEquals(IngestionMonitorServiceImpl.ALL_HISTORY_START, period.from());
+        assertEquals(NOW_UTC, period.to());
+    }
+
     // -------------------------------------------------------------- overview
 
     @Test
