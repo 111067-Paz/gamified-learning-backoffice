@@ -56,8 +56,7 @@ public interface GlobalParameterService {
      * inside its own transaction can reject the list without rolling it back.
      *
      * @param domains allowed email domains; an empty list means unrestricted
-     * @throws ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException
-     *         if the list breaks the PAR-26 rules
+     * @throws InvalidParameterValueException if the list breaks the PAR-26 rules
      */
     void validateOrganizationDomains(List<String> domains);
 
