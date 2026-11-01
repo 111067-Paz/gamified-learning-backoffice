@@ -95,7 +95,7 @@ de la organización en el envelope para cambios tenant, incluyendo claves `org.*
 | `ChallengeEventConsumer` | `challenges.events` | `tema-12-backoffice-group` | Guarda intentos/resultados de desafíos |
 | `CourseEventConsumer` | `courses.events` | `tema-12-backoffice-group` | Padrón y encuestas (C3) |
 | `EconomyTransactionConsumer` | `accounting.events` | `tema-12-backoffice-group` | Transacciones de T08 |
-| `RoadmapEventConsumer` | `roadmap.events` | `tema-12-backoffice-group` | Progreso, promoción y abandono |
+| `RoadmapEventConsumer` | `roadmap.events` | `tema-12-backoffice-group` | `NODE_COMPLETED`, `NODE_UNLOCKED`, `BADGE_AWARDED` y `ROADMAP_MANDATORY_AVAILABILITY_CHANGED` (contrato `roadmap-events-v1`, tpi-roadmap#360). No hay eventos de nivel, promoción ni abandono |
 | `LlmEventConsumer` | `llm.events` | `tema-12-backoffice-group` | Solo `SCORE_CALCULATED` y `SCORE_DEFERRED` |
 | `OrganizationLifecycleConsumer` | `users.events` | `backoffice-organization-status-v1` | Actualiza estado y crea idempotentemente el override PAR-26 al recibir `ORGANIZATION_CREATED` |
 | `ReferenceConfigConsumer` | `administration.events` | `tema-12-backoffice-group` | Refresca la configuración de referencia local al cambiar un parámetro |
