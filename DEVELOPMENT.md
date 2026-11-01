@@ -358,7 +358,7 @@ Salen del read model `reporting.student_lives_balance` (V51, misma RLS por curso
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
-| `INGESTION_T08_ENABLED` | `false` | Consume `accounting.events`; con él, los eventos de vidas mantienen el saldo |
+| `INGESTION_T08_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | Consume `accounting.events`; con él, los eventos de vidas mantienen el saldo |
 | `REPORTING_T08_LIVES_ENABLED` | `false` | Siembra en segundo plano desde T08. Apagado, nunca se llama a T08 |
 | `REPORTING_T08_LIVES_MAX_SEEDS` | `10` | Alumnos pedidos por trabajo |
 | `REPORTING_T08_LIVES_RESEED_AFTER` | `6h` | Edad a la que se vuelve a pedir una fila `SEED` o `LOOKUP_FAILED`. Sin los eventos prendidos conviene bajarla |
@@ -369,7 +369,9 @@ Salen del read model `reporting.student_lives_balance` (V51, misma RLS por curso
 | `T08_CONNECT_TIMEOUT_MS` / `T08_READ_TIMEOUT_MS` | `1000` / `1500` | Timeouts de cada llamada |
 | `T08_MAX_READ_ATTEMPTS` / `T08_RETRY_BACKOFF_MS` | `1` / `200` | Un solo intento: el reintento es el próximo trabajo |
 
-El scope `accounting.account.read` ya está en los `needs` de `tpi-integration.yml`; falta el PR al registro de `tpi-system-compose` para que Identidad emita el token (sin eso T08 responde 403: falla de servicio y el panel sale sin vidas). Con `REPORTING_T08_LIVES_ENABLED=true` y sin el secreto del cliente de servicio, el arranque falla. **Hoy no se puede encender desde los composes:** ni `INGESTION_T08_ENABLED` ni `REPORTING_T08_LIVES_ENABLED` (ni las demás `REPORTING_T08_LIVES_*` / `T08_*`) están en el bloque `environment` de `.compose/docker-compose.yml` ni de `.tpi/platform/docker-compose.yml` (archivos compartidos). Hay que sumarlas ahí antes de prenderlas en un entorno.
+El scope `accounting.account.read` ya está en los `needs` de `tpi-integration.yml`; falta el PR al registro de `tpi-system-compose` para que Identidad emita el token (sin eso T08 responde 403: falla de servicio y el panel sale sin vidas). Con `REPORTING_T08_LIVES_ENABLED=true` y sin el secreto del cliente de servicio, el arranque falla. `INGESTION_T08_ENABLED` ya no hay que pasarlo: el perfil `prod` lo deja prendido sin variables (y `.tpi/platform/docker-compose.yml` también, con `${INGESTION_T08_ENABLED:-true}`), y se apaga con `INGESTION_T08_ENABLED=false` en el `.env`. **La siembra, en cambio, todavía no se puede encender desde los composes:** `REPORTING_T08_LIVES_ENABLED` (ni las demás `REPORTING_T08_LIVES_*` / `T08_*`) no está en el bloque `environment` de `.compose/docker-compose.yml` ni de `.tpi/platform/docker-compose.yml` (archivos compartidos). Hay que sumarlas ahí antes de prenderlas en un entorno.
+
+**Desde dónde consume al prenderse:** los listeners no fijan `auto.offset.reset`, así que rige el default del cliente de Kafka, `latest`. Un grupo que nunca leyó `accounting.events` arranca en el final de la partición y **no** consume el backlog histórico: solo entran los eventos publicados después de que el contenedor se suscribe. Si el grupo ya tenía offset confirmado en ese topic (un deploy anterior con la ingesta prendida), retoma desde ahí. La regla de no-retroactividad es la misma que para los parámetros, y el saldo previo no se pierde: lo siembra el panel docente por REST (`REPORTING_T08_LIVES_ENABLED`) y un `EVENT` posterior pisa esa fila con el saldo que manda T08.
 
 ---
 

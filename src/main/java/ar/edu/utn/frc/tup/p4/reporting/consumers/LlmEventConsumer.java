@@ -15,8 +15,9 @@ import java.util.Set;
 // for the chat. The contract asks consumers to keep only the scores.
 /**
  * Consumer of {@code llm.events} (T07), 08-T1. Off unless
- * {@code ingestion.sources.t07.enabled=true}: the contract (C1) is not
- * signed yet. Stores the raw envelope of the scores only.
+ * {@code ingestion.sources.t07.enabled=true}, which the prod profile
+ * turns on by default (contract tpi-llm#280, closed). Stores the raw
+ * envelope of the scores only.
  */
 @Component
 @ConditionalOnProperty(name = "ingestion.sources.t07.enabled", havingValue = "true")
