@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.CourseOrganizationRegistrar;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -83,6 +84,9 @@ class AlertThresholdServiceAuthorizationTest {
     private TeacherMembershipPort teacherMembershipPort;
 
     @Mock
+    private CourseOrganizationRegistrar courseOrganizationRegistrar;
+
+    @Mock
     private TenantContext tenantContext;
 
     @Mock
@@ -102,7 +106,7 @@ class AlertThresholdServiceAuthorizationTest {
         service = new AlertThresholdServiceImpl(alertThresholdRepository, alertRepository,
                 courseOrganizationRepository,
                 new ReportScopeResolverImpl(teacherMembershipPort, tenantContext, courseOrganizationRepository,
-                        permissionEvaluator, authzProperties),
+                        courseOrganizationRegistrar, permissionEvaluator, authzProperties),
                 new ModelMapper(),
                 new AlertThresholdValidator());
         // The evaluator decides like the starter does while it is off: the legacy roles of the code.

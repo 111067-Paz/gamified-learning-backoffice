@@ -77,6 +77,7 @@ class TeacherPanelRlsIntegrationTest {
     private static final String COURSE_A = "CURS-A";
     private static final String COURSE_B = "CURS-B";
     private static final String UNKNOWN_COURSE = "CURS-Z";
+    private static final String COURSE_NEW = "CURS-NEW";
     private static final String PROFESSOR = "b64b8c0b-0ada-53ca-a8cf-066b388eb403";
     private static final String ADMIN = "c0c5941e-b886-5f54-944d-cad965f6909f";
     private static final String DENIED_MESSAGE = "The report is not available for this course";
@@ -247,6 +248,57 @@ class TeacherPanelRlsIntegrationTest {
     }
 
     @Test
+    @DisplayName("A professor T02 confirms reads a course no Courses event announced, and it gets registered")
+    void getTeacherPanel_professorOfUnregisteredCourse_registersTheCourseAndReturns200() throws Exception {
+        // GIVEN: rows for the course but no ownership row, as for a cohort that never emitted an event
+        insertStudent(COURSE_NEW, "n-green", 5, 0, "GREEN");
+        when(teacherMembershipPort.isMember(COURSE_NEW, PROFESSOR, TestOrganizations.ORGANIZATION_ID.toString()))
+                .thenReturn(true);
+
+        // WHEN: the first request registers it (inside the read-only transaction of the panel), the second finds it
+        ResultActions first = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_NEW));
+        ResultActions second = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_NEW));
+
+        // THEN
+        first.andExpect(status().isOk())
+                .andExpect(jsonPath("$.students[0].student_id").value("n-green"));
+        second.andExpect(status().isOk());
+        assertEquals(TestOrganizations.ORGANIZATION_ID.toString(), ownerOf(COURSE_NEW));
+    }
+
+    @Test
+    @DisplayName("A professor T02 does not confirm gets 404 for an unregistered course, and nothing is registered")
+    void getTeacherPanel_professorNotConfirmedByT02_leavesTheCourseUnregistered() throws Exception {
+        // GIVEN: the port answers false, as when the membership is off or the user does not teach there
+        insertStudent(COURSE_NEW, "n-green", 5, 0, "GREEN");
+
+        // WHEN
+        ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_NEW));
+
+        // THEN
+        result.andExpect(status().isNotFound());
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.course_organization WHERE course_id = ?", Integer.class, COURSE_NEW));
+    }
+
+    @Test
+    @DisplayName("A course another organization already owns stays a 404 and keeps its first owner")
+    void getTeacherPanel_courseOwnedByAnotherOrganization_keepsItsOwner() throws Exception {
+        // GIVEN: the course belongs to the other organization, and the port would confirm the professor
+        jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?)",
+                COURSE_NEW, TestOrganizations.OTHER_ORGANIZATION_ID);
+        when(teacherMembershipPort.isMember(COURSE_NEW, PROFESSOR, TestOrganizations.ORGANIZATION_ID.toString()))
+                .thenReturn(true);
+
+        // WHEN
+        ResultActions result = mockMvc.perform(panelAs(PROFESSOR, "PROFESSOR", COURSE_NEW));
+
+        // THEN
+        result.andExpect(status().isNotFound());
+        assertEquals(TestOrganizations.OTHER_ORGANIZATION_ID.toString(), ownerOf(COURSE_NEW));
+    }
+
+    @Test
     @DisplayName("A professor gets 404 for a course that does not exist")
     void getTeacherPanel_professorUnknownCourse_returns404() throws Exception {
         // GIVEN
@@ -386,6 +438,12 @@ class TeacherPanelRlsIntegrationTest {
         request.addHeader("X-User-Roles", role);
         request.addHeader(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private String ownerOf(String courseId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT organization_id::text FROM reporting.course_organization WHERE course_id = ?",
+                String.class, courseId);
     }
 
     private void registerCourse(String courseId) {
