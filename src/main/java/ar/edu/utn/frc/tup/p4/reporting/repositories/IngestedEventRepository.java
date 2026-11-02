@@ -135,7 +135,7 @@ public interface IngestedEventRepository
     // Backed by idx_ingested_event_org_received_at (V150). Teams without events
     // in the window are absent.
     /**
-     * Accepted events per source team of one organization received at or after an instant.
+     * Accepted events per source team of an organization since an instant.
      *
      * @param organizationId organization that owns the events
      * @param since start of the window, inclusive

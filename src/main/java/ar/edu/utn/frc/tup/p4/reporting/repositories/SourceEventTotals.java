@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.repositories;
 import java.time.OffsetDateTime;
 
 /**
- * Accepted events of one source team within one organization, over its whole history.
+ * Accepted events of one source team in one organization, all its history.
  */
 public interface SourceEventTotals {
 

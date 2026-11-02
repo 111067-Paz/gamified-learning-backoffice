@@ -34,7 +34,7 @@ public class AuditQueryDto {
     /** Longest free text accepted. */
     public static final int MAX_TEXT_LENGTH = 100;
 
-    /** Fields the history can be ordered by, with an optional direction; case does not matter. */
+    /** Sortable fields with an optional direction; case is ignored. */
     public static final String SORT_PATTERN = "^(?i)(occurred_at|entity_key|actor_id)(,(asc|desc))?$";
 
     /** Audited resource, for example PAR-01. */
