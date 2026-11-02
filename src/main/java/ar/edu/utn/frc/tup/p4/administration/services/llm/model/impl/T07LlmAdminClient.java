@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07EvaluatorModelDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.T07EvaluatorModelPageDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.model.LlmModelException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07ErrorTranslator;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.model.EvaluatorDeployLock;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmAdminClient;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -85,16 +86,21 @@ public class T07LlmAdminClient implements LlmAdminClient {
     /** Turns T07 problem+json answers into domain exceptions. */
     private final T07ErrorTranslator errorTranslator;
 
+    /** Serializes the deploys: choosing the slot and taking it is one step. */
+    private final EvaluatorDeployLock deployLock;
+
     /**
      * Creates the real client; the qualifier names the T07 bean of #82.
      *
      * @param restClient client to the T07 admin endpoints
      * @param translator maps upstream errors to domain exceptions
+     * @param lock serializes the deploys across instances
      */
     public T07LlmAdminClient(@Qualifier(T07ClientConfig.T07_REST_CLIENT) RestClient restClient,
-                             T07ErrorTranslator translator) {
+                             T07ErrorTranslator translator, EvaluatorDeployLock lock) {
         this.t07RestClient = restClient;
         this.errorTranslator = translator;
+        this.deployLock = lock;
     }
 
     /**
@@ -164,18 +170,28 @@ public class T07LlmAdminClient implements LlmAdminClient {
         if (request.getFunction() != LlmFunction.EVALUATOR) {
             throw new LlmModelException(HttpStatus.BAD_REQUEST, NOT_EVALUATOR_MESSAGE);
         }
+        T07EvaluatorModelDto deployed = deployLock.runExclusively(() -> deployInFreeSlot(request));
+        return requireReadable(deployed);
+    }
+
+    /**
+     * Deploys the model in the lowest free slot; runs under the deploy lock.
+     *
+     * @param request the facade deploy request
+     * @return the candidate T07 registered
+     */
+    private T07EvaluatorModelDto deployInFreeSlot(DeployModelRequestDto request) {
         T07DeployModelRequestDto payload = T07DeployModelRequestDto.builder()
                 .modelId(request.getModelName())
                 .slot(freeSlot())
                 .build();
-        T07EvaluatorModelDto deployed = execute(() -> t07RestClient.post()
+        return execute(() -> t07RestClient.post()
                 .uri(DEPLOY_PATH, request.getCredentialId())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(payload)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
                 .body(T07EvaluatorModelDto.class));
-        return requireReadable(deployed);
     }
 
     /**
@@ -195,9 +211,9 @@ public class T07LlmAdminClient implements LlmAdminClient {
     }
 
     /**
-     * Picks the lowest candidate slot no model takes: T07 archives the model
-     * of a taken slot, so the facade never deploys over one. The choice is not
-     * atomic: two concurrent deploys may pick the same slot.
+     * Picks the lowest free candidate slot (T07 archives the model of a taken
+     * one). Called only under {@link EvaluatorDeployLock}, so two deploys
+     * never pick the same slot, in this or another instance.
      *
      * @return the free slot
      */

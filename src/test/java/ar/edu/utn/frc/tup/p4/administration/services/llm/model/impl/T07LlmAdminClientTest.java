@@ -8,11 +8,13 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelStatus;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.model.LlmModelException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07ErrorTranslator;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07RestClientFactory;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.model.EvaluatorDeployLock;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.http.Fault;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,9 +24,19 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
@@ -125,8 +137,33 @@ class T07LlmAdminClientTest {
     private static final String DEPLOYED_JSON = UNVERIFIED_CANDIDATE_JSON.replace("\"candidate_slot\": 2",
             "\"candidate_slot\": 1");
 
+    /** WireMock scenario of two concurrent deploys. */
+    private static final String DEPLOY_SCENARIO = "concurrent deploys";
+
+    /** Scenario state once a deploy took slot 1. */
+    private static final String SLOT_1_TAKEN = "slot 1 taken";
+
+    /** Delay of T07 answers, so two unserialized deploys would overlap. */
+    private static final int T07_DELAY_MS = 300;
+
     private WireMockServer gateway;
     private T07LlmAdminClient client;
+
+    /** In-process stand-in of the PostgreSQL advisory lock: same contract, one JVM. */
+    private static final class InProcessDeployLock implements EvaluatorDeployLock {
+
+        private final ReentrantLock lock = new ReentrantLock();
+
+        @Override
+        public <T> T runExclusively(Supplier<T> action) {
+            lock.lock();
+            try {
+                return action.get();
+            } finally {
+                lock.unlock();
+            }
+        }
+    }
 
     @BeforeEach
     void setUp() {
@@ -138,7 +175,8 @@ class T07LlmAdminClientTest {
         properties.setRetryBackoffMs(0);
         RestClient restClient = T07RestClientFactory.create(RestClient.builder(), gateway.baseUrl(),
                 properties, tokenProvider);
-        client = new T07LlmAdminClient(restClient, new T07ErrorTranslator(new ObjectMapper()));
+        client = new T07LlmAdminClient(restClient, new T07ErrorTranslator(new ObjectMapper()),
+                new InProcessDeployLock());
     }
 
     @AfterEach
@@ -391,6 +429,49 @@ class T07LlmAdminClientTest {
     }
 
     @Test
+    @DisplayName("Two concurrent deploys with slots 2 and 3 taken: one takes slot 1, the other gets CONFLICT")
+    void deployModel_twoConcurrentDeploys_onlyOneTakesTheFreeSlot() throws Exception {
+        // GIVEN slots 2 and 3 are taken, and T07 lists slot 1 as taken once a deploy took it
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).inScenario(DEPLOY_SCENARIO)
+                .whenScenarioStateIs(Scenario.STARTED)
+                .willReturn(okJson(page(UNVERIFIED_CANDIDATE_JSON, VERIFIED_CANDIDATE_JSON))
+                        .withFixedDelay(T07_DELAY_MS)));
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).inScenario(DEPLOY_SCENARIO)
+                .whenScenarioStateIs(SLOT_1_TAKEN)
+                .willReturn(okJson(page(DEPLOYED_JSON, UNVERIFIED_CANDIDATE_JSON, VERIFIED_CANDIDATE_JSON))));
+        gateway.stubFor(post(urlEqualTo(DEPLOY_URL)).inScenario(DEPLOY_SCENARIO)
+                .withRequestBody(equalToJson("{\"model_id\": \"gpt-4o-mini\", \"slot\": 1}"))
+                .willReturn(okJson(DEPLOYED_JSON).withFixedDelay(T07_DELAY_MS))
+                .willSetStateTo(SLOT_1_TAKEN));
+        CountDownLatch start = new CountDownLatch(1);
+        Callable<LlmModelDto> deploy = () -> {
+            start.await();
+            return client.deployModel(deployRequest());
+        };
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+
+        // WHEN both deploys are released at once
+        List<Future<LlmModelDto>> results = List.of(pool.submit(deploy), pool.submit(deploy));
+        start.countDown();
+        List<LlmModelDto> deployed = new ArrayList<>();
+        List<LlmModelException> rejected = new ArrayList<>();
+        for (Future<LlmModelDto> result : results) {
+            try {
+                deployed.add(result.get(10, TimeUnit.SECONDS));
+            } catch (ExecutionException failure) {
+                rejected.add((LlmModelException) failure.getCause());
+            }
+        }
+        pool.shutdownNow();
+
+        // THEN one deploy took slot 1, the other found no free slot, and slot 1 was posted once
+        assertEquals(1, deployed.size());
+        assertEquals(1, rejected.size());
+        assertEquals(HttpStatus.CONFLICT, rejected.get(0).getStatusCode());
+        gateway.verify(1, postRequestedFor(urlEqualTo(DEPLOY_URL)));
+    }
+
+    @Test
     @DisplayName("Deploying a model for a function other than EVALUATOR is a BAD_REQUEST without calling T07")
     void deployModel_notAnEvaluator_throwsBadRequestWithoutCallingT07() {
         // GIVEN a tutor model
@@ -637,8 +718,11 @@ class T07LlmAdminClientTest {
     }
 
     private void stubCandidates(String... models) {
-        gateway.stubFor(get(urlEqualTo(MODELS_URL))
-                .willReturn(okJson("{\"items\": [" + String.join(",", models) + "]}")));
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(okJson(page(models))));
+    }
+
+    private static String page(String... models) {
+        return "{\"items\": [" + String.join(",", models) + "]}";
     }
 
     private static ResponseDefinitionBuilder problem(int status, String errorCode, String detail) {
