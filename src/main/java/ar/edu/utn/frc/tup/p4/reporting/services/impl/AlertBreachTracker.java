@@ -20,8 +20,8 @@ import java.util.UUID;
 @Transactional(propagation = Propagation.MANDATORY)
 public class AlertBreachTracker {
     /**
-     * Slack for the time each run takes to reach a pair: two ticks of a 15-minute cron can
-     * observe it a few seconds less than 15 minutes apart, which would push the alert one tick.
+     * Slack for run timing: two ticks of a 15-minute cron can see a pair a few
+     * seconds under 15 minutes apart, which would push the alert one tick.
      */
     static final Duration OBSERVATION_TOLERANCE = Duration.ofMinutes(1);
 
@@ -34,7 +34,7 @@ public class AlertBreachTracker {
      * Starts or resumes the window and checks its elapsed duration.
      * @param threshold current threshold configuration
      * @param courseId observed course or platform
-     * @return true once the configured duration, less {@link #OBSERVATION_TOLERANCE}, has elapsed
+     * @return true once the duration, less {@link #OBSERVATION_TOLERANCE}, elapsed
      */
     public boolean ready(final AlertThreshold threshold, final String courseId) {
         // The window is owned by the organization of its threshold.
