@@ -156,8 +156,8 @@
 - `export_job` guarda tipo, formato, filtros, estado, vencimiento y error tipado.
 - `alert_threshold` y `alert` cubren umbrales y alertas; `notice_dispatch` registra los avisos
   enviados a alumnos. V56 agrega `alert.deleted_at`; la baja oculta la alerta de consultas y
-  evaluación operativa, sin borrar su historia. La duración sostenida del umbral sigue pendiente
-  (#282), aunque el campo se valida y persiste.
+  evaluación operativa, sin borrar su historia. La duración sostenida del umbral se aplica
+  con `alert_breach` (#303, V168); la issue #282 sigue abierta en GitHub.
 - `survey_summary` alimenta CSAT; `report_template` y `export_job` se limitan por RLS.
 
 ## 7. Transversal

@@ -2,8 +2,9 @@
 
 > **Corte histórico:** 27/10/2026, `develop` en `303c837a`. Este capítulo conserva ese registro
 > y no es la guía vigente: las cifras y los pendientes de abajo describen el corte, no el
-> `develop` actual. El estado vigente (31/10/2026, `3a11c314`) está en los capítulos 01 a 12 y
-> la evolución posterior al corte, en [Evolución posterior al corte](#evolución-posterior-al-corte-2831-10).
+> `develop` actual. El estado vigente (02/11/2026, `cc5c1dfb`) está en los capítulos 01 a 12 y
+> la evolución posterior al corte, en [Evolución posterior al corte](#evolución-posterior-al-corte)
+> (28 a 31/10) y [Segunda tanda posterior al corte](#segunda-tanda-posterior-al-corte) (31/10 a 02/11).
 > **Actualización general anterior:** [PR #261](https://github.com/111067-Paz/gamified-learning-backoffice/pull/261),
 > integrada el 24/10; los capítulos describían el código del 23/10 (`b59b61eb`).
 > Este registro distingue código integrado, PR sin merge, contrato y verificación del entorno.
@@ -49,7 +50,8 @@ que el flag esté activo ni que exista un E2E satisfactorio.
 ## Implementaciones pendientes en este corte (27/10, histórico)
 
 Las filas de #232, #288, #290 y #289 ya no son pendientes en `develop`; ver
-[Evolución posterior al corte](#evolución-posterior-al-corte-2831-10).
+[Evolución posterior al corte](#evolución-posterior-al-corte) y la
+[segunda tanda](#segunda-tanda-posterior-al-corte).
 
 | Pendiente | Estado y evidencia | Qué falta |
 |---|---|---|
@@ -65,10 +67,11 @@ Las filas de #232, #288, #290 y #289 ya no son pendientes en `develop`; ver
 Esta tabla reúne pendientes confirmados por el relevamiento; no reemplaza el backlog completo
 ni asigna tareas a otros integrantes.
 
-## Evolución posterior al corte (28–31/10)
+## Evolución posterior al corte
 
-`develop` pasó de `303c837a` a `3a11c314`. Estado verificado el 31/10/2026 contra el árbol y la
-API de GitHub. Un merge acredita código integrado, no un despliegue.
+Del 28 al 31/10, `develop` pasó de `303c837a` a `3a11c314`. Estado verificado el 31/10/2026 contra
+el árbol y la API de GitHub. Un merge acredita código integrado, no un despliegue. La tanda
+siguiente está en [Segunda tanda posterior al corte](#segunda-tanda-posterior-al-corte).
 
 | Frente | Qué quedó en `develop` | PR | Migración |
 |---|---|---|---|
@@ -85,21 +88,57 @@ API de GitHub. Un merge acredita código integrado, no un despliegue.
 | Release | `release/2.1.0` integrada en `main` | [#289](https://github.com/111067-Paz/gamified-learning-backoffice/pull/289) (29/10) | — |
 
 **Cierres sin merge.** La #232 y la #243 están cerradas, no integradas. El alcance de la #232
-llegó por la #292; los estados nuevos de KPIs y la ingesta de cierre de la #243 **no** están en
-`develop` (`CsatKpiDto` conserva sus flags). La #232 no es evidencia de que falte el aislamiento.
+llegó por la #292. Los estados nuevos de KPIs y la ingesta de cierre de la #243 no estaban en
+`develop` al 31/10 (`CsatKpiDto` conservaba sus flags); después llegaron por la #307 (V162), y el
+contrato de Cursos quedó acordado con la #324 (V170); ver la segunda tanda. La #232 no es evidencia
+de que falte el aislamiento.
 
-**Pendientes al 31/10.**
+**Pendientes al 31/10 (histórico).** Eran las PR abiertas [#301](https://github.com/111067-Paz/gamified-learning-backoffice/pull/301)
+(`notice_dispatch` por organización), [#302](https://github.com/111067-Paz/gamified-learning-backoffice/pull/302)
+(reintentos y DLT en los listeners) y [#303](https://github.com/111067-Paz/gamified-learning-backoffice/pull/303)
+(duración sostenida de umbrales, H-10). Las tres se integraron entre el 01 y el 02/11; los
+pendientes que siguen vigentes están en la segunda tanda.
+
+## Segunda tanda posterior al corte
+
+`develop` pasó de `3a11c314` a `cc5c1dfb` (31/10 a 02/11): 22 PRs integradas. Estado verificado el
+02/11/2026 contra el árbol, las migraciones y la API de GitHub. Un merge acredita código
+integrado, no un despliegue.
+
+| Frente | Qué quedó en `develop` | PR | Migración |
+|---|---|---|---|
+| Encuestas y KPIs | `CsatKpiDto` con `status`, `nps` y `participation`; ingesta del resumen cerrado de encuestas de Cursos; NPS por curso | [#307](https://github.com/111067-Paz/gamified-learning-backoffice/pull/307) | V162 |
+| Encuestas en el constructor | Las cuatro métricas de encuesta en el constructor dinámico y en su export; contrato de Cursos (T02) en `AGREED` | [#324](https://github.com/111067-Paz/gamified-learning-backoffice/pull/324) | V170 |
+| Parámetros por organización | Definiciones `org.*` propias de la organización, `scope` `PLATFORM`/`ORGANIZATION`, lectura efectiva (`/effective`) | [#311](https://github.com/111067-Paz/gamified-learning-backoffice/pull/311) | V166, V167 |
+| Parámetros | Metadata sincronizada en el update y baja lógica; los deprecados vuelven al catálogo de la organización con su estado real | [#309](https://github.com/111067-Paz/gamified-learning-backoffice/pull/309), [#322](https://github.com/111067-Paz/gamified-learning-backoffice/pull/322) | — |
+| Sistema | SYS-01 admite portugués | [#306](https://github.com/111067-Paz/gamified-learning-backoffice/pull/306) | — |
+| Organización | Registro de la organización atestiguada por el Gateway | [#308](https://github.com/111067-Paz/gamified-learning-backoffice/pull/308) | — |
+| Avisos | `organization_id` en `notice_dispatch` y clave de idempotencia por organización | [#301](https://github.com/111067-Paz/gamified-learning-backoffice/pull/301) | V164 |
+| Kafka | Reintentos y DLT en los listeners; lock por réplica en las tareas programadas | [#302](https://github.com/111067-Paz/gamified-learning-backoffice/pull/302) | V169 |
+| Alertas | Duración sostenida por umbral y curso; resolver solo alertas de la organización del pedido | [#303](https://github.com/111067-Paz/gamified-learning-backoffice/pull/303), [#310](https://github.com/111067-Paz/gamified-learning-backoffice/pull/310) | V168 |
+| Ingesta | `roadmap.events` de T10; T07, T08 y T05 encendidas en el perfil `prod`; búsqueda legible y orden por columna en el monitor | [#312](https://github.com/111067-Paz/gamified-learning-backoffice/pull/312), [#314](https://github.com/111067-Paz/gamified-learning-backoffice/pull/314), [#321](https://github.com/111067-Paz/gamified-learning-backoffice/pull/321), [#315](https://github.com/111067-Paz/gamified-learning-backoffice/pull/315) | — |
+| Pertenencia docente | Registra el curso del profesor cuando T02 confirma su membresía | [#320](https://github.com/111067-Paz/gamified-learning-backoffice/pull/320) | — |
+| Auditoría y salud | Búsqueda libre y orden en `GET /audit`; `/reports/health/freshness` acotado a la organización del pedido | [#317](https://github.com/111067-Paz/gamified-learning-backoffice/pull/317), [#327](https://github.com/111067-Paz/gamified-learning-backoffice/pull/327) | — |
+| Operación y calidad | Access log de management sin `/dev/management_stdout`; comentarios que PMD marcaba por tamaño | [#326](https://github.com/111067-Paz/gamified-learning-backoffice/pull/326), [#328](https://github.com/111067-Paz/gamified-learning-backoffice/pull/328) | — |
+| Tests y contratos | Tests de agregados de encuestas (#316); puntos abiertos de E1 cerrados con las respuestas de Engine (#319, documental) | [#316](https://github.com/111067-Paz/gamified-learning-backoffice/pull/316), [#319](https://github.com/111067-Paz/gamified-learning-backoffice/pull/319) | — |
+
+Inventario de `cc5c1dfb`: **63 migraciones hasta V170**, **41 tablas** (20 en `administration` y 21
+en `reporting`) y **30 controladores / 79 operaciones** contando `/ping` (29 / 78 sin ping). Las
+dos operaciones nuevas son `GET /parameters/{key}/effective` y
+`GET /parameters/course-defaults/effective`. `@RequirePermission` sigue en 27 de 30 controladores.
+
+**Pendientes al 02/11.**
 
 | Pendiente | Estado |
 |---|---|
-| [#301](https://github.com/111067-Paz/gamified-learning-backoffice/pull/301), `notice_dispatch` por organización | PR abierta hacia `develop` |
-| [#302](https://github.com/111067-Paz/gamified-learning-backoffice/pull/302), reintentos y DLT en los listeners | PR abierta hacia `develop` |
-| [#303](https://github.com/111067-Paz/gamified-learning-backoffice/pull/303), duración sostenida de umbrales (H-10) | PR abierta; la issue [#282](https://github.com/111067-Paz/gamified-learning-backoffice/issues/282) sigue abierta |
+| [#323](https://github.com/111067-Paz/gamified-learning-backoffice/pull/323), límites del período SYS-05 en plantillas y auditoría | PR abierta hacia `develop`; no agrega migraciones |
+| [#282](https://github.com/111067-Paz/gamified-learning-backoffice/issues/282), duración sostenida de alertas | La #303 está integrada y la issue sigue abierta en GitHub: reconciliar el seguimiento |
 | [#254](https://github.com/111067-Paz/gamified-learning-backoffice/issues/254), nombres en exportaciones | Issue abierta; `NoOpExportNameResolver` sigue conectado |
-| Backfill de organización para una base con reporting poblado | Requiere un mapping aprobado; V150 y V154 no lo hacen |
+| Backfill de organización para una base con datos | Requiere un mapping aprobado; V150, V154 y V164 no lo hacen |
 | `authz.mode` | `off` por defecto; el paso a `shadow` y `on` se decide por entorno |
+| Migraciones y flags en los entornos | Que V162, V164 y V166..V170 estén aplicadas y que `prod` tenga las ingestas encendidas se comprueba por entorno |
 
-Las migraciones de #301, #302 y #303 no están cerradas: recalcular versiones después de cada merge.
+La próxima versión libre de Flyway es V171; si otra PR la reserva, recalcular después de cada merge.
 
 ## Issues abiertas que requieren reconciliar seguimiento y código
 
@@ -127,16 +166,19 @@ Fuentes de código: [normalización](../../../src/main/java/ar/edu/utn/frc/tup/p
 
 ## Contratos, activación y validación del entorno
 
-- **Vidas T08:** la implementación está mergeada, pero ambos flags siguen en `false` por defecto.
-  El grant `accounting.account.read`, conectividad y datos se comprueban en el entorno.
+- **Vidas T08:** la implementación está mergeada. Los eventos de T08 (`INGESTION_T08_ENABLED`) vienen
+  encendidos en el perfil `prod` desde la #314; la siembra REST (`REPORTING_T08_LIVES_ENABLED`)
+  sigue en `false` por defecto. El grant `accounting.account.read`, conectividad y datos se
+  comprueban en el entorno.
   `current_lives = null` no significa saldo cero.
 - **Catálogo:** la plantilla de plataforma lo enciende; confirmar entorno efectivo, ACL/topics,
   offsets, `catalog_version`, `rejected` y `drift`. No asegurar que todos los micros publican
   o aplican parámetros por tener el consumidor implementado.
 - **Scoring T07:** el acuerdo está en
   [CONTRATOS_T07_RESPUESTA, §7](../../Contracts/CONTRATOS_T07_RESPUESTA.md);
-  la ingesta sigue opt-in. No convertir el estado histórico de `source_contract` en una
-  certificación de despliegue.
+  la ingesta de T07 viene encendida en el perfil `prod` desde la #314 y sigue apagada por defecto
+  en la aplicación. No convertir el estado de `source_contract` en una certificación de despliegue
+  ni de un E2E.
 - **Dashboards externos:** E1 quedó documentado en #287, pero el registro no acredita su
   implementación por Engine. Siguen preguntas sobre alumnos sin intentos, cohortes de más de
   200 y estadísticas combinadas; ver
@@ -147,10 +189,11 @@ Fuentes de código: [normalización](../../../src/main/java/ar/edu/utn/frc/tup/p
 
 ## Secuencia para mantener la documentación
 
-1. Revisar y mergear esta actualización del repo a `develop`, la última de la cola documental.
-2. Cuando se integren las PR pendientes (#301, #302, #303), actualizar los capítulos afectados y
-   mover su fila de pendiente a implementado, con evidencia del merge y recalculando las
-   versiones de migración.
+1. Revisar y mergear esta actualización del repo a `develop`. Las PR #301, #302 y #303 que
+   precedían a esta en la cola ya están integradas y reflejadas arriba.
+2. Cuando se integre la #323 o cualquier otra PR con cambios funcionales o migraciones, actualizar
+   los capítulos afectados y mover su fila de pendiente a implementado, con evidencia del merge y
+   recalculando las versiones de migración.
 3. Después de que esta PR documental esté en `develop`, actualizar Skill Hub por pedido del
    usuario, usando el SHA integrado como fuente. En esta etapa no se modifica ni se propone
    ninguna revisión en Skill Hub.
@@ -161,6 +204,8 @@ esos archivos no publica cambios en Skill Hub.
 ## Validación de esta actualización
 
 Lectura estática de controllers, DTOs, servicios, configuración, migraciones y tests; revisión
-de PRs/compare en GitHub e integridad de enlaces de documentación. No se ejecutan Maven,
+de PRs/compare en GitHub e integridad de enlaces de documentación. El inventario del 02/11
+(controladores, operaciones, migraciones y tablas) se recontó sobre el árbol de `cc5c1dfb` con el
+mismo método que reprodujo las cifras del 31/10. No se ejecutan Maven,
 builds, tests de aplicación ni escenarios contra el entorno desplegado. Los resultados de
 pruebas citados en las PR originales no se atribuyen a esta revisión.

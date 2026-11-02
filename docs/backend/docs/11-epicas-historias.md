@@ -165,8 +165,8 @@ exportación.
   promedios; no se oculta solo en el frontend.
 - Alertas: umbrales (`alert_threshold`), alertas calculadas (`alert`), alertas manuales
   (`manual_alert`) y evaluador cada 15 minutos (`ALERT_EVALUATOR_CRON`). Paginación en servidor
-  y baja lógica de alertas de monitoreo (V56). La ventana sostenida de `duration_minutes` sigue
-  sin implementarse (#282); la frecuencia del scheduler no la reemplaza.
+  y baja lógica de alertas de monitoreo (V56). La ventana sostenida de `duration_minutes` se
+  aplica con `alert_breach` (#303, V168); la frecuencia del scheduler no la reemplaza.
 - Avisos manuales: `notice_dispatch` con `idempotency_key` propia y evento
   `MANUAL_STUDENT_NOTICE_REQUESTED`.
 - Exportación asíncrona: `export_job`, workers con pool propio, descarga autenticada y
@@ -203,6 +203,10 @@ parámetros (#288), aislamiento por organización y permisos `backoffice.*` (#29
 la plataforma (#290), monitor de ingesta por período (#294, V155), tope del 100% en umbrales (#295),
 filtro por estado en parámetros de curso (#296), export de métricas dinámicas con los datos reales
 de la corrida (#297, V156), integración Git por organización (#299, V157) y el port de la
-estabilización 2.1.0 (#305). Las PR #232 y #243 se cerraron sin mergear; sus KPIs de encuestas no
-están en `develop`. Ver [avances y pendientes](14-avances-y-pendientes.md) para el corte histórico
-y las dependencias, y [04](04-modelo-datos.md) / [05](05-endpoints.md) para el estado vigente.
+estabilización 2.1.0 (#305). Entre el 31/10 y el 02/11 se sumaron los estados de KPIs, NPS y
+participación de encuestas (#307, V162), los parámetros por organización (#311), la ingesta de
+roadmap.events (#312), el aviso por organización (#301), los reintentos y el lock por réplica
+(#302), la duración sostenida de umbrales (#303) y las métricas de encuesta del constructor
+dinámico (#324). Las PR #232 y #243 se cerraron sin mergear. Ver
+[avances y pendientes](14-avances-y-pendientes.md) para el corte histórico y las dependencias, y
+[04](04-modelo-datos.md) / [05](05-endpoints.md) para el estado vigente.

@@ -94,7 +94,7 @@ Taiga). Cada slice tiene tareas `SL-xx.Tn` con criterios de aceptación y DoD pr
 | SL-08 | Team Member 04 | Panel docente (vidas y riesgo), CSAT y avisos manuales; XP desde su tema dueño | `V38`, `V46`, `V51` |
 
 La tabla cita versiones reales del repositorio, que difieren de las reservas del plan original.
-Hay 56 archivos de migración hasta V157 en `develop` (`3a11c314`, con huecos). La aplicación de
+Hay 63 archivos de migración hasta V170 en `develop` (`cc5c1dfb`, con huecos). La aplicación de
 cada migración se verifica por entorno, no se deduce de su merge.
 
 Desde la actualización general #261 (24/10) se integraron **22 PRs**: 76 commits y 189 archivos
@@ -134,18 +134,26 @@ En la práctica, todo lo marcado Must del S1/S2 está entregado; las historias C
 ## Deuda y límites conocidos
 
 - El detalle de deriva de modelos (US-07) no está en este repo: el Backoffice no evalúa LLMs.
-- Varias fuentes de ingesta siguen detrás de flags apagados hasta que cierren sus contratos
-  (T05, T07, T08, T10 y el padrón de T02). Ver `08-eventos-kafka.md`.
+- Las fuentes de ingesta T05, T07, T08, T10 y las encuestas de T02 vienen encendidas solo en el perfil
+  `prod` (el default de la aplicación es apagado) y cada una se apaga con su variable. La proyección
+  del padrón de T02 y la validación de pertenencia docente siguen apagadas por defecto. Ver
+  `08-eventos-kafka.md` y `09-despliegue.md`.
 - La verificación automática (`verify.yml`) no corre en PRs a `develop`; ver `09-despliegue.md`.
 - Los riesgos técnicos abiertos y el análisis del read model están en `12-riesgo-read-model.md`.
-- Duración sostenida de alertas: el campo existe, falta la ventana persistente de infracción
-  (#282); la PR #303 (H-10) la aborda y sigue abierta.
+- Duración sostenida de alertas: la #303 (H-10) se integró el 01/11 con la ventana persistente de
+  infracción (`reporting.alert_breach`, V168). La issue #282 sigue abierta en GitHub al 02/11.
 - Resolver de nombres en exportaciones: sigue `NoOpExportNameResolver` y un IT deshabilitado (#254).
 - Integrado después del corte del 27/10: edición integral y baja lógica de parámetros (#288),
   panel docente de plataforma (#290) y permisos y organizaciones (#292). La #232 y la #243 se
-  cerraron sin mergear; los KPIs de encuestas de la #243 no están en `develop`.
-- Cola abierta al 31/10: #301, #302 y #303, con migraciones propias. Recalcular versiones después
-  de cada merge.
+  cerraron sin mergear; los estados de KPIs, NPS y participación de encuestas llegaron después por
+  la #307.
+- Integrado entre el 31/10 y el 02/11: aviso por organización (#301), reintentos, DLT y lock por
+  réplica (#302), duración sostenida de umbrales (#303), parámetros por organización (#311),
+  roadmap.events de T10 (#312), búsqueda y orden en el monitor de ingesta (#315) y en la auditoría
+  (#317), prácticos de T05 en prod (#321) y métricas de encuesta del constructor (#324). La lista
+  completa está en el capítulo 14.
+- Cola abierta al 02/11: solo la #323 (límites del período SYS-05), sin migraciones. Si otra PR
+  reserva una versión, recalcular después de cada merge.
 - No usar una issue abierta como prueba única de falta de implementación: #252 ya tiene fix
   integrado; #253 ya tiene normalización por tipo en producción, aunque su IT sigue deshabilitado.
   Ver el registro de evidencias en el capítulo 14.

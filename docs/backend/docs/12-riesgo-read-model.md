@@ -168,9 +168,10 @@ panel por curso; sin saldo válido devuelve `null`. Un saldo de 0 es real. El sa
 - Siembra: consulta por alumno a `lives-availability` de T08 en segundo plano, sin bloquear el
   panel. Lo sembrado se observa en el próximo refresco. Orígenes: `EVENT`, `SEED`,
   `NO_ACCOUNT`, `LOOKUP_FAILED`.
-- Flags independientes, ambos apagados por defecto: `INGESTION_T08_ENABLED` (eventos) y
-  `REPORTING_T08_LIVES_ENABLED` (REST). La siembra necesita `accounting.account.read` en
-  plataforma; declararlo en `tpi-integration.yml` no confirma el grant efectivo.
+- Flags independientes: `INGESTION_T08_ENABLED` (eventos; apagado por defecto en la aplicación y
+  encendido en el perfil `prod`) y `REPORTING_T08_LIVES_ENABLED` (REST; apagado por defecto). La
+  siembra necesita `accounting.account.read` en plataforma; declararlo en `tpi-integration.yml` no
+  confirma el grant efectivo.
 - Este saldo no modifica por sí solo las reglas ni el flag
   `reporting.risk.lives-exhausted.enabled` del semáforo.
 

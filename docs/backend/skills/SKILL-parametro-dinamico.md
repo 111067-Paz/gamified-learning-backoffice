@@ -99,7 +99,7 @@ endpoint.
 - [ ] Tests de la estrategia y del endpoint (`400`, `404` de `SYSTEM` en course-defaults).
 - [ ] `docs/backend/docs/04-modelo-datos.md` y `05-endpoints.md` actualizados.
 
-## Estado del catálogo al 31/10/2026
+## Estado del catálogo al 02/11/2026
 
 - `GET /parameters` omite PAR-26: SYS-06 es la superficie de edición. La lectura/escritura
   por clave, historial y eventos de PAR-26 se conservan.
@@ -108,8 +108,9 @@ endpoint.
   `tema-09-market-service` como producers (V52).
 - SYS-08 es el favicon institucional: JSON `null` o data URL base64 SVG/PNG/ICO/WebP ≤ 512 KiB.
 - `DELETE /parameters/{key}` está integrado (#288, #292) y elimina el **override de la organización
-  activa**, no el parámetro del catálogo: responde `409` si la organización no tiene override.
-  `PUT` también escribe el override. Ambos exigen contexto de organización
+  activa**, no el parámetro del catálogo. Si la clave es una definición `org.*` de la organización,
+  la deprecia; una clave de plataforma sin override responde `403` y cualquier otra sin override,
+  `409` (#311). `PUT` también escribe el override. Ambos exigen contexto de organización
   (`X-Organization-Id`) y el permiso `backoffice.parameters.write`; el catálogo compartido no se
   escribe desde una organización.
 - Las lecturas por clave aceptan `backoffice.parameter.read` (persona) o `ROLE_MS` con

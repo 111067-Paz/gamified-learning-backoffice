@@ -1,7 +1,7 @@
 # 01 — Overview del BackOffice
 
-> Este documento describe **lo que está implementado y mergeado en `develop`** al 31/10/2026
-> (`3a11c314`). No es la propuesta original: el corte histórico del 27/10 (`303c837a`) y los
+> Este documento describe **lo que está implementado y mergeado en `develop`** al 02/11/2026
+> (`cc5c1dfb`). No es la propuesta original: el corte histórico del 27/10 (`303c837a`) y los
 > pendientes se identifican en [`14-avances-y-pendientes.md`](14-avances-y-pendientes.md).
 
 ## Qué es
@@ -68,8 +68,9 @@ con **dos esquemas lógicos** en la misma base PostgreSQL:
 - **Alertas**: umbrales configurables (`FAILURE_RATE`, `INACTIVITY_DAYS`, `HIGH_RISK_STUDENTS_RATE`,
   `DROPOUT_RATE`, `CSAT_SATISFACTION`, `CSAT_DETRACTORS`), evaluación programada cada 15 minutos,
   resolución, notificación a alumnos y **alertas manuales** por curso. Incluye paginación en
-  servidor y baja lógica de alertas de monitoreo con V56. `duration_minutes` se guarda, pero la
-  espera sostenida antes del disparo sigue pendiente (#282).
+  servidor y baja lógica de alertas de monitoreo con V56. `duration_minutes` aplica una espera
+  sostenida con una ventana persistente de infracción (#303, V168); la issue #282 sigue abierta
+  en GitHub.
 - **KPIs CSAT**: por curso y de plataforma, con muestra mínima y distribución; exportables.
 
 ### 5. Auditoría administrativa

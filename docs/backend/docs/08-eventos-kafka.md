@@ -1,8 +1,9 @@
 # 08 — Eventos con Kafka
 
-> Topics, grupos y eventos **reales** al 27/10/2026 (`303c837a`); la sección de organización se
-> contrastó con `develop` al 31/10/2026 (`3a11c314`). Kafka (y su catálogo de topics) lo provee
-> **T11**; el Backoffice no crea topics.
+> Topics, grupos y eventos **reales** al 27/10/2026 (`303c837a`); la sección de organización, los
+> consumidores, los reintentos y los contratos de lectura se contrastaron con `develop` al
+> 02/11/2026 (`cc5c1dfb`). Kafka (y su catálogo de topics) lo provee **T11**; el Backoffice no
+> crea topics.
 
 ## Sobre canónico
 
@@ -32,7 +33,7 @@ T11. Los eventos de configuración incluyen además `organization_id`:
 
 ## Organización en los eventos (tras V150)
 
-Al 31/10/2026 (`3a11c314`) el sobre admite un campo `organization_id` y el registro puede llevar el
+Al 02/11/2026 (`cc5c1dfb`) el sobre admite un campo `organization_id` y el registro puede llevar el
 header `organization_id`. Los consumers de reporting lo exigen:
 
 - `KafkaOrganizationResolver` toma la organización del sobre o del header. Si ambos existen y no
@@ -115,7 +116,7 @@ de la organización en el envelope para cambios tenant, incluyendo claves `org.*
 | Consumidor | Topic | Grupo | Qué hace |
 |---|---|---|---|
 | `ChallengeEventConsumer` | `challenges.events` | `tema-12-backoffice-group` | Guarda intentos/resultados de desafíos |
-| `CourseEventConsumer` | `courses.events` | `tema-12-backoffice-group` | Padrón y encuestas (C3) |
+| `CourseEventConsumer` | `courses.events` | `tema-12-backoffice-group` | Padrón y encuestas: `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` (con `INGESTION_T02_SURVEY_ENABLED`); el padrón (`ROSTER_UPDATED`) lo proyecta `ReadModelProjectionJob` |
 | `EconomyTransactionConsumer` | `accounting.events` | `tema-12-backoffice-group` | Transacciones de T08; `LIFE_CREDITED` / `LIFE_DEBITED` además actualizan las vidas |
 | `RoadmapEventConsumer` | `roadmap.events` | `tema-12-backoffice-group` | `NODE_COMPLETED`, `NODE_UNLOCKED`, `BADGE_AWARDED` y `ROADMAP_MANDATORY_AVAILABILITY_CHANGED` (contrato `roadmap-events-v1`, tpi-roadmap#360). No hay eventos de nivel, promoción ni abandono |
 | `LlmEventConsumer` | `llm.events` | `tema-12-backoffice-group` | Solo `SCORE_CALCULATED` y `SCORE_DEFERRED` |
@@ -187,15 +188,19 @@ El consumidor usa `auto.offset.reset=earliest` solo cuando el grupo aún no tien
 6. Al agotar intentos, la fila se publica en `<topic>.DLT` y queda `DEAD_LETTER`. Si el DLT también
    falla, sigue en backoff y no se pierde.
 
-La garantía de orden asume **una sola instancia activa del publisher**. Con varias réplicas haría
-falta una reserva de filas (`FOR UPDATE SKIP LOCKED`) o un lock distribuido.
+La garantía de orden asume **una sola instancia activa del publisher**. Con varias réplicas la
+asegura un lock distribuido (ShedLock, `administration.shedlock`, V169): solo una réplica corre el
+publisher a la vez. Los detalles y sus límites están en
+[09](09-despliegue.md#limitaciones-conocidas).
 
 ## Idempotencia y DLT de consumo
 
 - Cada consumidor registra `(event_id, consumer)` en `reporting.processed_event`; si ya existe, se
   ignora el evento.
 - Un evento con JSON inválido, sin `event_id`, con `event_version` distinta de `1` o con payload
-  incompleto se envía al **DLT del topic de origen** (`DeadLetterPublisher`) con el motivo.
+  incompleto se envía al **DLT del topic de origen** (`DeadLetterPublisher`) con el motivo. Un
+  evento válido cuyo procesamiento lanza una excepción se reentrega 3 veces antes de ir al DLT
+  (ver [09](09-despliegue.md#limitaciones-conocidas)).
 - Un evento salteado deja un hueco en la secuencia: los consumidores no deben asumir versiones
   contiguas.
 - La ingesta **no ordena por versión**: cada evento es un hecho independiente. El orden por versión
@@ -208,7 +213,7 @@ falta una reserva de filas (`FOR UPDATE SKIP LOCKED`) o un lock distribuido.
 
 | Tema | Topic actual | Mecanismo | Estado |
 |---|---|---|---|
-| T02 Cursos | `courses.events` | KAFKA | `REQUEST_READY` |
+| T02 Cursos | `courses.events` | KAFKA | `AGREED` v1 (V170) |
 | T03 Desafíos | `challenges.events` | KAFKA | `AGREED` v1 |
 | T04 Teóricos | — | NONE | `NO_CONTRACT` |
 | T05 Prácticos | `challenges.events` | KAFKA | `PENDING` |

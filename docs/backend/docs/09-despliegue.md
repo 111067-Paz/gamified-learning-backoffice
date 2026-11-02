@@ -1,6 +1,6 @@
 # 09 — Despliegue, empaquetado y entornos
 
-> Estado al 31/10/2026 (`develop`, `3a11c314`). Un solo microservicio, un solo artefacto y tres formas de
+> Estado al 02/11/2026 (`develop`, `cc5c1dfb`). Un solo microservicio, un solo artefacto y tres formas de
 > correrlo: IDE con perfil `dev`, `.compose` (infra local) y `.tpi/platform` (red de la
 > plataforma).
 
@@ -196,8 +196,9 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 ## Flyway
 
 - `spring.flyway.schemas=administration,reporting`, `default-schema=administration`.
-- `locations=classpath:db/migration`, 56 migraciones hasta `V157` en `develop` (`3a11c314`): hay
-  huecos `V9..V13`, `V16`, `V49` y `V152`, y un salto de `V56` a `V150`. Ver `04-modelo-datos.md`.
+- `locations=classpath:db/migration`, 63 migraciones hasta `V170` en `develop` (`cc5c1dfb`): hay
+  huecos `V9..V13`, `V16`, `V49`, `V152`, `V158..V161`, `V163` y `V165`, y un salto de `V56` a
+  `V150`. Ver `04-modelo-datos.md`.
 - La historia de migraciones debe ser **la misma en todos los entornos**. Por eso `prod` prohíbe
   `out-of-order`: una migración con versión menor a la última aplicada **falla el arranque** en
   vez de colarse.
@@ -393,7 +394,26 @@ Reglas de nombre de rama:
 - **Permisos.** Subir `AUTHZ_MODE` de a un paso y revisar `authz.shadow.diff` antes de pasar a
   `on`. El grant efectivo de los permisos `backoffice.*` en Identity se comprueba en el entorno; el
   código no lo acredita.
-- **Pendientes de la cola de `develop` (PR abiertas al 31/10).** #301 (`notice_dispatch` por
-  organización), #302 (reintentos y DLT en los listeners) y #303 (duración sostenida de umbrales)
-  siguen abiertas y traen migraciones propias. Hasta integrarlas, la numeración de V158 en adelante
-  no está cerrada: recalcular versiones después de cada merge.
+
+## Despliegue de los cambios del 31/10–02/11
+
+- **Migraciones nuevas: `V162`, `V164` y `V166`..`V170`.** `prod` no admite `out-of-order`, así que
+  se aplican en orden y junto con el código que las usa.
+- **`V164` agrega `notice_dispatch.organization_id NOT NULL`, sin default ni backfill** (#301): una
+  base que ya tenga avisos manuales debe recrearse, como dice la propia migración.
+- **`V166` deja el valor global de PAR-26 en `[]`** (si tenía otro valor, con una versión nueva y su
+  historial) y crea las definiciones de parámetros por organización; `V167` clasifica el alcance de
+  cada parámetro (#311).
+- **`V169` crea `administration.shedlock`** (#302). `V168` crea `reporting.alert_breach`, con RLS, para
+  la duración sostenida de las alertas (#303).
+- **Ingesta encendida en `prod`.** El perfil `prod` enciende T07, T08, T10, T05 (con los tipos
+  acordados) y las encuestas de T02 aunque el despliegue no pase la variable; se apagan con
+  `INGESTION_T07_ENABLED=false` y sus equivalentes (tabla de variables más arriba). `V170` deja el
+  contrato de T02 en `AGREED`: las cuatro métricas de encuesta del constructor existen, pero
+  necesitan `INGESTION_T02_SURVEY_ENABLED` para tener datos.
+- **Sin evidencia de despliegue.** Nada de esto acredita que las migraciones estén aplicadas ni que
+  las variables tengan ese valor en un entorno: se comprueba en el historial Flyway y en la
+  configuración efectiva de cada uno.
+- **Pendiente en `develop`.** Al 02/11 solo queda abierta la #323 (límites del período SYS-05), que
+  no agrega migraciones. La próxima versión libre es `V171`; si otra PR la reserva, recalcular
+  después de cada merge.

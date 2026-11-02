@@ -120,7 +120,7 @@ respuesta. Es para KPIs acotados, no para el dataset completo.
 - [ ] CSAT suprimido si `N < 5`.
 - [ ] `EXPORT_READY` no lleva datos de alumnos, solo metadatos del archivo.
 
-## Comportamiento vigente y pendientes (31/10/2026)
+## Comportamiento vigente y pendientes (02/11/2026)
 
 - El período se toma de SYS-05 en cada request; no fijar 7/30/180 como límites invariables.
   Son el respaldo de settings; `reporting.dynamic.*` se usa si el servicio no existe o falla.
@@ -132,8 +132,8 @@ respuesta. Es para KPIs acotados, no para el dataset completo.
   ejecuta para cualquier exportación.
 - El resumen global agregado `/reports/platform/overview` está integrado (#260), solo ADMIN.
   El panel docente de toda la organización (`/reports/platform/teacher`, #290) también está
-  integrado y exige `backoffice.org-reports.read`. La #243 se cerró sin mergear: sus estados
-  nuevos de KPIs no están en `develop`.
+  integrado y exige `backoffice.org-reports.read`. La #243 se cerró sin mergear, pero
+  `CsatKpiDto` ya trae `status`, `nps` y `participation` desde la #307 (V162).
 - Toda lectura y exportación de reporting queda acotada a la organización activa y al curso por
   RLS (`app.current_organization`, `app.current_course`); `export_job.organization_id` es
   obligatorio (V150).

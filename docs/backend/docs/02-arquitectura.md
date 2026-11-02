@@ -1,6 +1,6 @@
 # 02 — Arquitectura del Backend
 
-> Describe la arquitectura **implementada** en `develop` (`3a11c314`, 31/10/2026).
+> Describe la arquitectura **implementada** en `develop` (`cc5c1dfb`, 02/11/2026).
 
 ## Estilo
 
@@ -119,7 +119,7 @@ poder operar sin T07 levantado (`app.integration.t07.enabled=false`).
 - `ddl-auto=validate`: Hibernate valida, no crea ni altera.
 - Dev: `baseline-on-migrate=true` y `out-of-order=true`.
 - Prod: ambos en `false`; una migración fuera de orden detiene el arranque.
-- 56 migraciones (`V1`..`V157`, con huecos) y 37 tablas. Ver
+- 63 migraciones (`V1`..`V170`, con huecos) y 41 tablas. Ver
   [`04-modelo-datos.md`](04-modelo-datos.md).
 
 ## Consistencia e idempotencia

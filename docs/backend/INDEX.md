@@ -5,7 +5,7 @@
 
 ## Corte de la documentación
 
-Los capítulos 01 a 12 están contrastados con `develop` al **31/10/2026**, commit `3a11c314`. El
+Los capítulos 01 a 12 están contrastados con `develop` al **02/11/2026**, commit `cc5c1dfb`. El
 merge no acredita que una funcionalidad esté desplegada ni que sus flags estén activos. El
 registro de avances, brechas y PR pendientes, con el corte histórico del 27/10 (`303c837a`), está
 en [`docs/14-avances-y-pendientes.md`](docs/14-avances-y-pendientes.md).

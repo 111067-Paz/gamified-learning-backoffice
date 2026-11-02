@@ -1,7 +1,7 @@
 # 05 — Endpoints y autorización
 
-> Inventario real de `develop` al 31/10/2026 (`3a11c314`): **30 controladores** y **77
-> operaciones**, incluyendo `PingController` y `/ping` (29 y 76 sin ping; los alias legacy no se
+> Inventario real de `develop` al 02/11/2026 (`cc5c1dfb`): **30 controladores** y **79
+> operaciones**, incluyendo `PingController` y `/ping` (29 y 78 sin ping; los alias legacy no se
 > cuentan de nuevo). El corte histórico del 27/10 (28 y 71) está en
 > [14](14-avances-y-pendientes.md). La fuente siempre actualizada es `/v3/api-docs` y
 > `/swagger-ui.html`.
@@ -366,8 +366,13 @@ identidades ni IDs/nombres de curso. `/reports/platform` conserva CSAT. El panel
 toda la organización (`/reports/platform/teacher`, PR #290) reutiliza `TeacherPanelResponseDto` y
 exige `backoffice.org-reports.read`.
 
-`CsatKpiDto`: `course_id`, `distribution`, `responses`, `abstentions`, `satisfied_pct`,
-`detractor_pct`, `insufficient_sample`, `available_after_course_close`, `freshness`.
+`CsatKpiDto` (#307, V162): `course_id`, `status` (`AVAILABLE`, `INSUFFICIENT_SAMPLE`,
+`AVAILABLE_AFTER_COURSE_CLOSE` o `NO_DATA`), `distribution`, `responses`, `abstentions`,
+`satisfied_pct`, `detractor_pct`, `insufficient_sample`, `available_after_course_close`,
+`participation` (`eligible`, `submissions`, `rate_pct`), `nps` (`score`, `promoters_pct`,
+`passives_pct`, `detractors_pct`, `responses`, `distribution`), `targets` (`satisfied_pct`,
+`detractor_pct`) y `freshness`. `participation` y `nps` son `null` mientras estén ocultos o sin
+datos; `status` distingue `NO_DATA` de una muestra visible. Todo sale de conteos agregados.
 
 ## Alertas
 
@@ -410,10 +415,6 @@ Dynamic updates protect the deletion marker from a stale evaluator write. Deploy
 and migration before the frontend action. The index rebuild takes a lock according to history
 size; rolling back to code without the entity restriction makes stored removed rows visible again.
 The command is isolated in `AlertDeletionController` / `AlertDeletionService`.
-
-**Duración sostenida pendiente (#282, H-10):** `duration_minutes` se valida y guarda, pero el
-motor todavía no espera una ventana de infracción antes de disparar. El scheduler de 15 minutos
-no implementa esa espera.
 
 **`AlertThresholdRequestDto`**: `indicator`, `course_id` (null = global), `min_value`, `max_value`,
 `enabled`, `duration_minutes`.
