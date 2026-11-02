@@ -245,4 +245,65 @@ class ExcelStreamGeneratorImplTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("generateExcelBytes with null rows produces workbook with headers only")
+    void generateExcelBytes_withNullRows_producesWorkbookWithOnlyHeaders() throws IOException {
+        // GIVEN
+        List<String> headers = List.of("Col1", "Col2");
+
+        // WHEN
+        byte[] bytes = generator.generateExcelBytes(headers, null);
+
+        // THEN
+        assertNotNull(bytes);
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            XSSFSheet sheet = workbook.getSheetAt(0);
+            assertNotNull(sheet);
+            assertEquals(1, sheet.getPhysicalNumberOfRows());
+            assertEquals("Col1", sheet.getRow(0).getCell(0).getStringCellValue());
+        }
+    }
+
+    @Test
+    @DisplayName("generateExcelBytes with null header cell writes empty text")
+    void generateExcelBytes_withNullHeaderCell_writesEmptyText() throws IOException {
+        // GIVEN
+        List<String> headers = new ArrayList<>();
+        headers.add(null);
+        headers.add("ValidHeader");
+
+        // WHEN
+        byte[] bytes = generator.generateExcelBytes(headers, List.of(List.of("val1", "val2")));
+
+        // THEN
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            XSSFSheet sheet = workbook.getSheetAt(0);
+            assertEquals("", sheet.getRow(0).getCell(0).getStringCellValue());
+            assertEquals("ValidHeader", sheet.getRow(0).getCell(1).getStringCellValue());
+        }
+    }
+
+    @Test
+    @DisplayName("generateExcelBytes without headers infers column count from first row")
+    void generateExcelBytes_withoutHeaders_infersColumnCountFromFirstRow() throws IOException {
+        // GIVEN
+        List<List<String>> rows = List.of(
+                List.of("val1", "val2", "val3"),
+                List.of("val4", "val5", "val6")
+        );
+
+        // WHEN
+        byte[] bytes = generator.generateExcelBytes(null, rows);
+
+        // THEN
+        try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            XSSFSheet sheet = workbook.getSheetAt(0);
+            assertEquals(2, sheet.getPhysicalNumberOfRows());
+            XSSFRow firstRow = sheet.getRow(0);
+            assertEquals("val1", firstRow.getCell(0).getStringCellValue());
+            assertEquals("val2", firstRow.getCell(1).getStringCellValue());
+            assertEquals("val3", firstRow.getCell(2).getStringCellValue());
+        }
+    }
 }

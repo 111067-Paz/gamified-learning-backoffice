@@ -1004,6 +1004,68 @@ class AlertThresholdServiceImplTest {
         verify(alertThresholdRepository, never()).findByCourseIdAndDeletedAtIsNull(any(String.class));
     }
 
+    @Test
+    @DisplayName("createThreshold: course not belonging to organization throws ResourceNotFoundException")
+    void createThreshold_courseNotBelongingToOrganization_throwsResourceNotFoundException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
+                .minValue(BigDecimal.valueOf(10))
+                .build();
+        when(courseOrganizationRepository.findById(COURSE_ID)).thenReturn(Optional.empty());
+
+        // WHEN
+        final Executable action = () -> alertThresholdService.createThreshold(request);
+
+        // THEN
+        final ResourceNotFoundException exception = assertThrows(ResourceNotFoundException.class, action);
+        assertEquals("Alert threshold course not found", exception.getMessage());
+        verify(alertThresholdRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("createThreshold: duplicate indicator and null courseId throws BusinessConflictException")
+    void createThreshold_duplicateIndicatorNullCourse_throwsConflictException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(null)
+                .minValue(BigDecimal.valueOf(10))
+                .build();
+        when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
+                AlertIndicator.FAILURE_RATE, null))
+                .thenReturn(Optional.of(new AlertThreshold()));
+
+        // WHEN
+        final Executable action = () -> alertThresholdService.createThreshold(request);
+
+        // THEN
+        assertThrows(BusinessConflictException.class, action);
+    }
+
+    @Test
+    @DisplayName("createThreshold: data integrity violation with null courseId throws BusinessConflictException")
+    void createThreshold_dataIntegrityViolationNullCourse_throwsConflictException() {
+        // GIVEN
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(null)
+                .minValue(BigDecimal.valueOf(10))
+                .build();
+        when(alertThresholdRepository.findByIndicatorAndCourseIdAndDeletedAtIsNull(
+                AlertIndicator.FAILURE_RATE, null))
+                .thenReturn(Optional.empty());
+        when(alertThresholdRepository.saveAndFlush(any(AlertThreshold.class)))
+                .thenThrow(new DataIntegrityViolationException("ux_alert_threshold_indicator_course"));
+
+        // WHEN
+        final Executable action = () -> alertThresholdService.createThreshold(request);
+
+        // THEN
+        assertThrows(BusinessConflictException.class, action);
+    }
+
     private static AlertThreshold buildThreshold(final UUID id, final AlertIndicator indicator,
                                                  final String courseId, final BigDecimal minValue,
                                                  final BigDecimal maxValue, final boolean enabled,

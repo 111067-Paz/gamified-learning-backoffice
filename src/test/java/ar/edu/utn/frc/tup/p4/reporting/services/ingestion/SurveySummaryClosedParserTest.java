@@ -288,4 +288,77 @@ class SurveySummaryClosedParserTest {
         assertThat(fromNull).isEmpty();
         assertThat(fromNullNode).isEmpty();
     }
+
+    @Test
+    @DisplayName("Negative eligibleStudents returns empty")
+    void parse_negativeEligibleStudents_returnsEmpty() throws Exception {
+        // GIVEN
+        JsonNode payload = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"eligible_students\": -5, \"submissions\": 2}");
+
+        // WHEN
+        Optional<SurveySummaryClosed> parsed = parser.parse(payload);
+
+        // THEN
+        assertThat(parsed).isEmpty();
+    }
+
+    @Test
+    @DisplayName("CSAT with negative abstentions or invalid star key returns empty")
+    void parse_invalidCsatAbstentionsOrStars_returnsEmpty() throws Exception {
+        // GIVEN
+        JsonNode negAbstentions = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"submissions\": 2, \"csat\": {\"abstentions\": -1}}");
+        JsonNode nonNumericStar = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"submissions\": 2, \"csat\": {\"distribution\": {\"abc\": 1}}}");
+        JsonNode outOfRangeStarLow = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"submissions\": 2, \"csat\": {\"distribution\": {\"0\": 1}}}");
+        JsonNode outOfRangeStarHigh = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"submissions\": 2, \"csat\": {\"distribution\": {\"6\": 1}}}");
+        JsonNode negStarCount = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"submissions\": 2, \"csat\": {\"distribution\": {\"3\": -2}}}");
+
+        // WHEN & THEN
+        assertThat(parser.parse(negAbstentions)).isEmpty();
+        assertThat(parser.parse(nonNumericStar)).isEmpty();
+        assertThat(parser.parse(outOfRangeStarLow)).isEmpty();
+        assertThat(parser.parse(outOfRangeStarHigh)).isEmpty();
+        assertThat(parser.parse(negStarCount)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("NPS with non-numeric score or out of range score returns empty")
+    void parse_invalidNpsDistribution_returnsEmpty() throws Exception {
+        // GIVEN
+        JsonNode nonNumericScore = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"submissions\": 2, \"nps\": {\"distribution\": {\"xyz\": 1}}}");
+        JsonNode outOfRangeLow = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"submissions\": 2, \"nps\": {\"distribution\": {\"0\": 1}}}");
+        JsonNode outOfRangeHigh = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"submissions\": 2, \"nps\": {\"distribution\": {\"11\": 1}}}");
+        JsonNode negScoreCount = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"submissions\": 2, \"nps\": {\"distribution\": {\"8\": -1}}}");
+
+        // WHEN & THEN
+        assertThat(parser.parse(nonNumericScore)).isEmpty();
+        assertThat(parser.parse(outOfRangeLow)).isEmpty();
+        assertThat(parser.parse(outOfRangeHigh)).isEmpty();
+        assertThat(parser.parse(negScoreCount)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Array container with forbidden field inside returns empty")
+    void parse_arrayWithForbiddenField_returnsEmpty() throws Exception {
+        // GIVEN
+        JsonNode payload = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"submissions\": 2, \"extra\": [{\"docente\": \"Juan\"}]}");
+
+        // WHEN
+        Optional<SurveySummaryClosed> parsed = parser.parse(payload);
+
+        // THEN
+        assertThat(parsed).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Payload that cannot be converted to DTO returns empty")
+    void parse_malformedPayloadType_returnsEmpty() throws Exception {
+        // GIVEN
+        JsonNode arrayPayload = OBJECT_MAPPER.readTree("[1, 2, 3]");
+
+        // WHEN
+        Optional<SurveySummaryClosed> parsed = parser.parse(arrayPayload);
+
+        // THEN
+        assertThat(parsed).isEmpty();
+    }
 }

@@ -710,6 +710,56 @@ public class GlobalExceptionHandlerTest {
         assertErrorApi(response, HttpStatus.INTERNAL_SERVER_ERROR, "Unknown status");
     }
 
+    @Test
+    @DisplayName("handlePermissionDenied returns 403 FORBIDDEN")
+    public void handlePermissionDenied_returnsForbidden() {
+        // GIVEN
+        ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException ex =
+                new ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException();
+
+        // WHEN
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handlePermissionDenied(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.FORBIDDEN, "Access denied: insufficient permissions");
+    }
+
+    @Test
+    @DisplayName("handleProtocolException with HttpMediaTypeNotAcceptableException returns 406 NOT_ACCEPTABLE")
+    public void handleProtocolException_mediaTypeNotAcceptable_returnsNotAcceptable() {
+        // GIVEN
+        org.springframework.web.HttpMediaTypeNotAcceptableException ex =
+                new org.springframework.web.HttpMediaTypeNotAcceptableException("Not acceptable");
+
+        // WHEN
+        ResponseEntity<ProblemDetail> response = exceptionHandler.handleProtocolException(ex);
+
+        // THEN
+        assertErrorApi(response, HttpStatus.NOT_ACCEPTABLE, "Requested media type is not acceptable");
+    }
+
+    @Test
+    @DisplayName("resolveInstanceUri returns about:blank when request URI is invalid URI")
+    public void resolveInstanceUri_invalidUri_returnsAboutBlank() {
+        // GIVEN
+        org.springframework.mock.web.MockHttpServletRequest request =
+                new org.springframework.mock.web.MockHttpServletRequest();
+        request.setRequestURI("http://invalid uri with spaces");
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+
+        try {
+            // WHEN
+            ResponseEntity<ProblemDetail> response =
+                    exceptionHandler.handleBadRequestExceptions(new IllegalArgumentException("test"));
+
+            // THEN
+            assertEquals(URI.create("about:blank"), response.getBody().getInstance());
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
     /** ErrorResponse with a non-standard status code HttpStatus cannot resolve. */
     private static final class UnknownStatusErrorResponse extends RuntimeException implements ErrorResponse {
 

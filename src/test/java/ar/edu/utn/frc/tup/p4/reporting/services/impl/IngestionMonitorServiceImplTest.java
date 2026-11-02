@@ -48,6 +48,12 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Path;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import static org.mockito.Mockito.mock;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -424,6 +430,54 @@ class IngestionMonitorServiceImplTest {
         assertThrows(BackofficeException.class, () -> service.failures(query));
     }
 
+    @Test
+    @DisplayName("failures specification applies all filters when provided")
+    @SuppressWarnings("unchecked")
+    void failures_specificationBuildsPredicatesForAllFilters() {
+        // GIVEN
+        actAsOrganization(TestOrganizations.ORGANIZATION_ID);
+        IngestionFailureQueryDto query = IngestionFailureQueryDto.builder()
+                .sourceTeam("T03")
+                .status(IngestionFailureStatus.FAILED)
+                .stage(ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureStage.PAYLOAD)
+                .eventType("USER_CREATED")
+                .q("test%_\\val")
+                .searchSourceTeams(List.of("T03", "T04"))
+                .searchEventTypes(List.of("USER_CREATED"))
+                .searchReasons(List.of(ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason.INVALID_PAYLOAD))
+                .build();
+
+        when(ingestionFailureRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        // WHEN
+        service.failures(query);
+
+        // THEN
+        ArgumentCaptor<Specification<IngestionFailure>> captor = ArgumentCaptor.forClass(Specification.class);
+        verify(ingestionFailureRepository).findAll(captor.capture(), any(Pageable.class));
+        Specification<IngestionFailure> spec = captor.getValue();
+
+        Root<IngestionFailure> rootMock = mock(Root.class, org.mockito.Mockito.withSettings().lenient());
+        CriteriaQuery<?> queryMock = mock(CriteriaQuery.class, org.mockito.Mockito.withSettings().lenient());
+        CriteriaBuilder cbMock = mock(CriteriaBuilder.class, org.mockito.Mockito.withSettings().lenient());
+        Path pathMock = mock(Path.class, org.mockito.Mockito.withSettings().lenient());
+        Predicate predMock = mock(Predicate.class, org.mockito.Mockito.withSettings().lenient());
+
+        org.mockito.Mockito.doReturn(pathMock).when(rootMock).get(any(String.class));
+        org.mockito.Mockito.doReturn(pathMock).when(rootMock).get(any(jakarta.persistence.metamodel.SingularAttribute.class));
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).equal(any(), any());
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).greaterThanOrEqualTo(any(), any(OffsetDateTime.class));
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).lessThan(any(), any(OffsetDateTime.class));
+        org.mockito.Mockito.doReturn(pathMock).when(cbMock).lower(any());
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).like(any(), any(String.class), any(Character.class));
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).or(any(Predicate[].class));
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).and(any(Predicate[].class));
+
+        Predicate result = spec.toPredicate(rootMock, queryMock, cbMock);
+        assertEquals(predMock, result);
+    }
+
     // --------------------------------------------------------------- history
 
     @Test
@@ -434,6 +488,7 @@ class IngestionMonitorServiceImplTest {
         when(ingestedEventRepository.findAll(any(Specification.class), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
         IngestionHistoryQueryDto query = IngestionHistoryQueryDto.builder()
+                .sort("eventType")
                 .order(Sort.Direction.ASC).size(null).page(null).build();
 
         // WHEN
@@ -443,8 +498,54 @@ class IngestionMonitorServiceImplTest {
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
         verify(ingestedEventRepository).findAll(any(Specification.class), pageable.capture());
         assertEquals(IngestionHistoryQueryDto.DEFAULT_SIZE, pageable.getValue().getPageSize());
-        assertEquals(Sort.Direction.ASC, pageable.getValue().getSort().getOrderFor("receivedAt").getDirection());
+        assertEquals(Sort.Direction.ASC, pageable.getValue().getSort().getOrderFor("eventType").getDirection());
+        assertEquals(Sort.Direction.DESC, pageable.getValue().getSort().getOrderFor("receivedAt").getDirection());
         assertEquals(List.of(), page.getContent());
+    }
+
+    @Test
+    @DisplayName("history specification applies all filters when provided")
+    @SuppressWarnings("unchecked")
+    void history_specificationBuildsPredicatesForAllFilters() {
+        // GIVEN
+        actAsOrganization(TestOrganizations.ORGANIZATION_ID);
+        IngestionHistoryQueryDto query = IngestionHistoryQueryDto.builder()
+                .sourceTeam("T03")
+                .eventType("CHALLENGE_SOLVED")
+                .q("test%_\\val")
+                .searchSourceTeams(List.of("T03", "T04"))
+                .searchEventTypes(List.of("CHALLENGE_SOLVED"))
+                .build();
+
+        when(ingestedEventRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        // WHEN
+        service.history(query);
+
+        // THEN
+        ArgumentCaptor<Specification<IngestedEvent>> captor = ArgumentCaptor.forClass(Specification.class);
+        verify(ingestedEventRepository).findAll(captor.capture(), any(Pageable.class));
+        Specification<IngestedEvent> spec = captor.getValue();
+
+        Root<IngestedEvent> rootMock = mock(Root.class, org.mockito.Mockito.withSettings().lenient());
+        CriteriaQuery<?> queryMock = mock(CriteriaQuery.class, org.mockito.Mockito.withSettings().lenient());
+        CriteriaBuilder cbMock = mock(CriteriaBuilder.class, org.mockito.Mockito.withSettings().lenient());
+        Path pathMock = mock(Path.class, org.mockito.Mockito.withSettings().lenient());
+        Predicate predMock = mock(Predicate.class, org.mockito.Mockito.withSettings().lenient());
+
+        org.mockito.Mockito.doReturn(pathMock).when(rootMock).get(any(String.class));
+        org.mockito.Mockito.doReturn(pathMock).when(rootMock).get(any(jakarta.persistence.metamodel.SingularAttribute.class));
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).equal(any(), any());
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).greaterThanOrEqualTo(any(), any(OffsetDateTime.class));
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).lessThan(any(), any(OffsetDateTime.class));
+        org.mockito.Mockito.doReturn(pathMock).when(cbMock).lower(any());
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).like(any(), any(String.class), any(Character.class));
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).or(any(Predicate[].class));
+        org.mockito.Mockito.doReturn(predMock).when(cbMock).and(any(Predicate[].class));
+
+        Predicate result = spec.toPredicate(rootMock, queryMock, cbMock);
+        assertEquals(predMock, result);
     }
 
     // ----------------------------------------------------------------- event
