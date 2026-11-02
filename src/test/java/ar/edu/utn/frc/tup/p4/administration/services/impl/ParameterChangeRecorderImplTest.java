@@ -108,11 +108,13 @@ class ParameterChangeRecorderImplTest {
         Set<String> fieldNames = new HashSet<>();
         envelope.fieldNames().forEachRemaining(fieldNames::add);
         assertEquals(
-                Set.of("event_id", "event_type", "event_version", "timestamp", "producer", "payload"), fieldNames);
+                Set.of("event_id", "event_type", "event_version", "timestamp", "producer", "organization_id",
+                        "payload"), fieldNames);
         assertEquals("GLOBAL_CONFIGURATION_CHANGED", envelope.get("event_type").asText());
         assertEquals(1, envelope.get("event_version").asInt());
         assertTrue(envelope.get("event_version").isInt());
         assertEquals("tema-12-backoffice-service", envelope.get("producer").asText());
+        assertTrue(envelope.get("organization_id").isNull());
         assertNotNull(UUID.fromString(envelope.get("event_id").asText()));
         assertNotNull(Instant.parse(envelope.get("timestamp").asText()));
     }

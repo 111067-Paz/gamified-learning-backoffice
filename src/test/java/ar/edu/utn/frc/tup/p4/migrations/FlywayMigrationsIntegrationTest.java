@@ -46,6 +46,77 @@ class FlywayMigrationsIntegrationTest {
     /** Result of migrating the empty database once for the whole class. */
     private static MigrateResult migrateResult;
 
+    @Test
+    @DisplayName("V168 isolates sustained observations by organization and course")
+    void migrate_v168_enforcesWindowUniquenessAndOrganizationRls() throws SQLException {
+        // GIVEN
+        final UUID thresholdId = UUID.randomUUID();
+        final UUID organizationId = UUID.randomUUID();
+        final UUID otherOrganizationId = UUID.randomUUID();
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate("INSERT INTO reporting.alert_threshold "
+                    + "(id, organization_id, indicator, min_value, enabled, created_at, updated_at) VALUES ('"
+                    + thresholdId + "', '" + organizationId + "', 'FAILURE_RATE', 10, true, now(), now())");
+            final String insert = "INSERT INTO reporting.alert_breach "
+                    + "(id, organization_id, threshold_id, course_id, breach_since, threshold_updated_at) "
+                    + "VALUES (gen_random_uuid(), '"
+                    + organizationId + "', '" + thresholdId + "', ";
+            statement.executeUpdate(insert + "NULL, now(), now())");
+            statement.executeUpdate(insert + "'WINDOW-A', now(), now())");
+            statement.executeUpdate(insert + "'WINDOW-B', now(), now())");
+
+            // WHEN
+            final SQLException duplicate = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(insert + "NULL, now(), now())"));
+            final SQLException withoutOrganization = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("INSERT INTO reporting.alert_breach "
+                            + "(id, threshold_id, course_id, breach_since, threshold_updated_at) "
+                            + "VALUES (gen_random_uuid(), '" + thresholdId + "', 'WINDOW-C', now(), now())"));
+            final SQLException withoutConfigurationVersion = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("INSERT INTO reporting.alert_breach "
+                            + "(id, organization_id, threshold_id, course_id, breach_since) "
+                            + "VALUES (gen_random_uuid(), '" + organizationId + "', '" + thresholdId
+                            + "', 'WINDOW-C', now())"));
+            statement.execute("SET ROLE backoffice_rls");
+            statement.execute("SET app.current_organization = '" + organizationId + "'");
+            statement.execute("SET app.current_course = 'WINDOW-A'");
+            final List<String> visible = new ArrayList<>();
+            try (ResultSet rows = statement.executeQuery(
+                    "SELECT coalesce(course_id, 'PLATFORM') FROM reporting.alert_breach ORDER BY 1")) {
+                while (rows.next()) {
+                    visible.add(rows.getString(1));
+                }
+            }
+            // The read role only gets SELECT: even rows it can see are not writable.
+            final SQLException deniedInsert = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(insert + "'WINDOW-D', now(), now())"));
+            final SQLException deniedUpdate = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("UPDATE reporting.alert_breach SET breach_since = now()"));
+            final SQLException deniedDelete = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("DELETE FROM reporting.alert_breach"));
+            statement.execute("SET app.current_organization = '" + otherOrganizationId + "'");
+            statement.execute("SET app.current_course = 'ALL'");
+            final boolean otherOrganizationSeesRows;
+            try (ResultSet rows = statement.executeQuery("SELECT 1 FROM reporting.alert_breach")) {
+                otherOrganizationSeesRows = rows.next();
+            }
+            statement.execute("RESET ROLE");
+            statement.executeUpdate("DELETE FROM reporting.alert_threshold WHERE id = '" + thresholdId + "'");
+
+            // THEN
+            assertEquals("23505", duplicate.getSQLState());
+            assertEquals("23502", withoutOrganization.getSQLState());
+            assertEquals("23502", withoutConfigurationVersion.getSQLState());
+            assertEquals(List.of("PLATFORM", "WINDOW-A"), visible);
+            for (final SQLException denied : List.of(deniedInsert, deniedUpdate, deniedDelete)) {
+                assertEquals("42501", denied.getSQLState());
+                assertTrue(denied.getMessage().contains("permission denied"), denied.getMessage());
+            }
+            assertFalse(otherOrganizationSeesRows);
+        }
+    }
+
     /**
      * Applies every migration with the same schemas as the application configuration.
      */
@@ -61,15 +132,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V165")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV165() {
+    @DisplayName("Every migration applies on an empty database, up to V169")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV169() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("165", migrateResult.targetSchemaVersion);
+        assertEquals("169", migrateResult.targetSchemaVersion);
     }
 
     @Test
@@ -463,26 +534,61 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("V34 seeds PAR-26 as a CONFIRMED array for T01, version 1, with its v1 history row")
-    void migrate_v34_seedsPar26InstitutionalEmailDomains() throws SQLException {
+    @DisplayName("V166 empties the global PAR-26 value in a new version, without deleting the row")
+    void migrate_v166_emptiesGlobalPar26ValueInNewVersion() throws SQLException {
         // GIVEN
-        String sql = "SELECT p.value::text AS value, p.version, p.status, p.value_type, p.consumers, "
+        String sql = "SELECT g.value::text AS global_value, g.version AS global_version, "
+                + "d.default_value::text AS default_value, "
+                + "d.validation_rules ->> 'min_items' AS min_items, d.validation_rules ->> 'rule' AS rule, "
                 + "(SELECT count(*) FROM administration.global_parameter_history h "
-                + "WHERE h.param_key = p.param_key AND h.version = 1) AS history_rows "
-                + "FROM administration.global_parameter p WHERE p.param_key = 'PAR-26'";
+                + "WHERE h.param_key = d.param_key AND h.version = 1) AS seed_history_rows, "
+                + "(SELECT h.value::text FROM administration.global_parameter_history h "
+                + "WHERE h.param_key = d.param_key AND h.version = g.version) AS current_history_value "
+                + "FROM administration.parameter_definition d "
+                + "JOIN administration.global_parameter g ON g.param_key = d.param_key "
+                + "WHERE d.param_key = 'PAR-26'";
 
         // WHEN / THEN
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
-            assertTrue(resultSet.next(), "V34 must seed PAR-26");
-            assertEquals("[\"frc.utn.edu.ar\"]", resultSet.getString("value"));
-            assertEquals(1, resultSet.getInt("version"));
-            assertEquals("CONFIRMED", resultSet.getString("status"));
-            assertEquals("ARRAY", resultSet.getString("value_type"));
-            assertEquals("T01", resultSet.getString("consumers"));
-            assertEquals(1, resultSet.getInt("history_rows"), "PAR-26 needs exactly one v1 history row");
+            assertTrue(resultSet.next(), "PAR-26 must keep its definition and its global row");
+            assertEquals("[]", resultSet.getString("global_value"));
+            assertEquals(2, resultSet.getInt("global_version"), "the empty list is a new version");
+            assertEquals("[]", resultSet.getString("default_value"));
+            assertEquals("0", resultSet.getString("min_items"));
+            assertEquals("email_domains", resultSet.getString("rule"));
+            assertEquals(1, resultSet.getInt("seed_history_rows"), "V34 audit history is retained");
+            assertEquals("[]", resultSet.getString("current_history_value"),
+                    "the new version has its history row");
         }
+    }
+
+    @Test
+    @DisplayName("V167 keeps only PAR-10, PAR-11, PAR-23, PAR-24 and PAR-27 as PLATFORM definitions")
+    void migrate_v167_classifiesParameterDefinitionScope() throws SQLException {
+        // GIVEN
+        String sql = "SELECT param_key, scope FROM administration.parameter_definition "
+                + "WHERE param_key LIKE 'PAR-%'";
+
+        // WHEN
+        Map<String, String> scopes = new HashMap<>();
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            while (resultSet.next()) {
+                scopes.put(resultSet.getString("param_key"), resultSet.getString("scope"));
+            }
+        }
+
+        // THEN
+        List<String> platformKeys = List.of("PAR-10", "PAR-11", "PAR-23", "PAR-24", "PAR-27");
+        assertFalse(scopes.isEmpty(), "the PAR definitions must be seeded");
+        for (Map.Entry<String, String> entry : scopes.entrySet()) {
+            String expected = platformKeys.contains(entry.getKey()) ? "PLATFORM" : "ORGANIZATION";
+            assertEquals(expected, entry.getValue(), "scope of " + entry.getKey());
+        }
+        assertTrue(scopes.keySet().containsAll(platformKeys), "every platform key must exist");
     }
 
     @Test
@@ -491,7 +597,7 @@ class FlywayMigrationsIntegrationTest {
         // GIVEN
         String countSql = "SELECT count(*) FROM administration.parameter_definition";
         String courseClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-12'";
-        String systemClassificationSql = "SELECT parameter_type FROM administration.global_parameter WHERE param_key = 'PAR-26'";
+        String systemClassificationSql = "SELECT parameter_type FROM administration.parameter_definition WHERE param_key = 'PAR-26'";
         String integerBoundsSql = "SELECT param_key, validation_rules ->> 'min' AS min_val, validation_rules ->> 'max' AS max_val "
                 + "FROM administration.parameter_definition "
                 + "WHERE param_key IN ('PAR-06', 'PAR-08', 'PAR-13', 'PAR-16', 'PAR-17', 'PAR-18', 'PAR-24')";

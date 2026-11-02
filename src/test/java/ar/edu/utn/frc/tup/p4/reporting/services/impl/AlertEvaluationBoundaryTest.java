@@ -42,6 +42,9 @@ class AlertEvaluationBoundaryTest {
     private static final BigDecimal MAX = new BigDecimal("90");
 
     @Mock
+    private AlertBreachTracker breachTracker;
+
+    @Mock
     private AlertRepository alertRepository;
 
     private AlertEvaluationEngine engine;
@@ -50,7 +53,7 @@ class AlertEvaluationBoundaryTest {
 
     @BeforeEach
     void setUp() {
-        engine = new AlertEvaluationEngine(alertRepository);
+        engine = new AlertEvaluationEngine(alertRepository, breachTracker);
         threshold = threshold(MIN, MAX);
     }
 

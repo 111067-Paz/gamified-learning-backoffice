@@ -571,6 +571,47 @@ class OutboxPublisherServiceImplTest {
     }
 
     @Test
+    @DisplayName("A send() that can block before returning the future moves the last start of a row earlier")
+    void publishPendingMessages_sendCanBlock_stopsStartingRowsEarlier() {
+        // GIVEN: send() may wait 60 s for metadata, so a row takes up to 2 x (60 + 10) = 140 s and
+        // the last start is 300 - 30 - 140 = 130 s into the lease; the second row would start at 131 s
+        properties.setSendBlockMs(60_000L);
+        Instant start = Instant.parse("2026-10-31T12:00:00Z");
+        Clock clock = mock(Clock.class);
+        when(clock.instant()).thenReturn(start, start, start.plusSeconds(131));
+        OutboxPublisherServiceImpl publisher =
+                new OutboxPublisherServiceImpl(outboxMessageRepository, kafkaTemplate, properties, clock);
+        OutboxMessage first = pendingMessage(PARAM_KEY);
+        OutboxMessage second = pendingMessage(OTHER_PARAM_KEY);
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(first, second));
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(acknowledged());
+
+        // WHEN
+        publisher.publishPendingMessages();
+
+        // THEN: with the 10 s of the timeout alone it would have started (131 s < 250 s)
+        assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(second.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        verify(kafkaTemplate, never()).send(recordFor(TOPIC, OTHER_PARAM_KEY));
+    }
+
+    @Test
+    @DisplayName("A send block that leaves no room for one row in the lease stops the service from starting")
+    void checkLeaseFitsOneRow_blockTooLong_throws() {
+        // GIVEN: two sends of 60 s + 90 s plus the 30 s margin reach the 300 s lease
+        properties.setSendBlockMs(60_000L);
+        properties.setSendTimeoutMs(90_000L);
+
+        // WHEN / THEN
+        assertThatThrownBy(outboxPublisherService::checkLeaseFitsOneRow)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("send-timeout-ms=90000")
+                .hasMessageContaining("send-block-ms=60000");
+    }
+
+    @Test
     @DisplayName("With the configured timeout, a row started at the last moment ends inside the lease, DLT included")
     void lease_configuredTimeout_coversTheWorstCaseOfTheLastRow() {
         // GIVEN

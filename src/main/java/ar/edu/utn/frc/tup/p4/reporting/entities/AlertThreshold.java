@@ -73,7 +73,7 @@ public class AlertThreshold {
     @Column(name = "enabled", nullable = false)
     private boolean enabled;
 
-    /** Evaluation frequency or duration in minutes (>= 15 and multiple of 15) (S3-27). */
+    /** Required breach duration in minutes; null triggers immediately (H-10). */
     @Column(name = "duration_minutes")
     private Integer durationMinutes;
 

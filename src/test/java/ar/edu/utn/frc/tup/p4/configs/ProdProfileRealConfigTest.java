@@ -1,10 +1,15 @@
 package ar.edu.utn.frc.tup.p4.configs;
 
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.Environment;
+
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -15,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * properties, which feed the same ${...} placeholders. It assumes the shell running the tests does not
  * export SPRING_DATASOURCE_*, DB_*, GATEWAY_* or EUREKA_URL.
  */
+@Tag("unit")
 class ProdProfileRealConfigTest {
 
     /** The seven settings prod requires; the keys the failure message must name when none is given. */
@@ -122,6 +128,80 @@ class ProdProfileRealConfigTest {
                     assertThat(env.getProperty("spring.flyway.out-of-order")).isEqualTo("true");
                     assertThat(env.getProperty("spring.flyway.baseline-on-migrate")).isEqualTo("true");
                     assertThat(env.getProperty("spring.datasource.url")).contains("localhost");
+                });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"t07", "t08", "t10"})
+    @DisplayName("The real prod files ingest every source even when the deployment does not pass its variable")
+    void context_whenProdProfileActiveAndNoVariables_ingestsEachSource(String source) {
+        // GIVEN the variables of a deployment, without the one of the source
+        // WHEN the real prod files start
+        realProd.withPropertyValues(deploymentVariables()).run(context -> {
+            // THEN the source is on
+            assertThat(context.getEnvironment().getProperty(enabled(source))).isEqualTo("true");
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"t07", "t08", "t10"})
+    @DisplayName("A source variable set to false still turns that source off in prod")
+    void context_whenSourceVariableIsFalse_turnsThatSourceOff(String source) {
+        // GIVEN the variables of a deployment and the source turned off
+        String variable = "INGESTION_" + source.toUpperCase(Locale.ROOT) + "_ENABLED=false";
+        // WHEN the real prod files start
+        realProd.withPropertyValues(deploymentVariables()).withPropertyValues(variable).run(context -> {
+            // THEN only that source is off
+            assertThat(context.getEnvironment().getProperty(enabled(source))).isEqualTo("false");
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"t07", "t08", "t10"})
+    @DisplayName("Outside prod every source stays off by default, so local runs and tests do not change")
+    void context_whenDevProfileActive_keepsIngestionSourcesOff(String source) {
+        // GIVEN the real dev files
+        // WHEN they start
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withPropertyValues("spring.config.location=optional:file:src/main/resources/",
+                        "spring.profiles.active=dev")
+                .run(context -> {
+                    // THEN the source stays off
+                    assertThat(context.getEnvironment().getProperty(enabled(source))).isEqualTo("false");
+                });
+    }
+
+    /**
+     * Property of one ingestion source, as the listeners read it.
+     *
+     * @param source team code of the source, in lower case (t07)
+     * @return the property the consumer reads to decide whether it exists
+     */
+    private static String enabled(String source) {
+        return "ingestion.sources." + source + ".enabled";
+    }
+
+    @Test
+    @DisplayName("The real prod files ingest the agreed T05 types unless INGESTION_T05_ENABLED is false; dev keeps it off")
+    void realProd_practiceIngestion_onWithAgreedTypesAndOffWithFalse() {
+        realProd.withPropertyValues(deploymentVariables()).run(context -> {
+            Environment env = context.getEnvironment();
+            assertThat(env.getProperty("ingestion.sources.t05.enabled")).isEqualTo("true");
+            assertThat(env.getProperty("ingestion.sources.t05.event-types"))
+                    .isEqualTo("ATTEMPT_FINALIZED,CHALLENGE_CORRECTED,PRACTICAL_CONTENT_PERSISTED");
+        });
+        realProd.withPropertyValues(deploymentVariables()).withPropertyValues("INGESTION_T05_ENABLED=false")
+                .run(context -> assertThat(context.getEnvironment().getProperty("ingestion.sources.t05.enabled"))
+                        .isEqualTo("false"));
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withPropertyValues("spring.config.location=optional:file:src/main/resources/",
+                        "spring.profiles.active=dev")
+                .run(context -> {
+                    Environment env = context.getEnvironment();
+                    assertThat(env.getProperty("ingestion.sources.t05.enabled")).isEqualTo("false");
+                    assertThat(env.getProperty("ingestion.sources.t05.event-types")).isEmpty();
                 });
     }
 }

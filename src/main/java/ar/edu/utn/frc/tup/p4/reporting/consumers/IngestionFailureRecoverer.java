@@ -127,6 +127,19 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
         record(record, exception, true);
     }
 
+    /**
+     * Tells whether the record belongs to a source filtered by event type,
+     * whose records must not be copied to the DLT of a shared topic.
+     *
+     * @param record the failed record
+     * @return true for T07 and T05 records, false for any other record
+     */
+    public boolean isTypeFiltered(ConsumerRecord<?, ?> record) {
+        return catalog.sourceOf(record.topic(), text(envelopeOf(record.value()), "producer"))
+                .map(IngestionSource::typeFiltered)
+                .orElse(false);
+    }
+
     private void record(ConsumerRecord<?, ?> record, Exception exception, boolean deadLettered) {
         int deliveries = Optional.ofNullable(attempts.remove(keyOf(record))).orElse(1);
         Throwable cause = rootCause(exception);

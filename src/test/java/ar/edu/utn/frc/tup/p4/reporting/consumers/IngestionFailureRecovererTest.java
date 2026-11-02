@@ -218,6 +218,37 @@ class IngestionFailureRecovererTest {
     }
 
     @Test
+    @DisplayName("A record of a source filtered by type (T07, T05) is flagged so it is not copied to the shared DLT")
+    void isTypeFiltered_llmAndPracticeRecords_isTrue() {
+        // GIVEN
+        ConsumerRecord<String, String> llm = new ConsumerRecord<>("llm.events", 0, 1L, "k", "{}");
+        ConsumerRecord<String, String> practice = new ConsumerRecord<>(TOPIC, 0, 2L, "k", ENVELOPE);
+        when(catalog.sourceOf("llm.events", null)).thenReturn(Optional.of(
+                new IngestionSource("T07", "llm.events", "llm-score-consumer", null)));
+        when(catalog.sourceOf(TOPIC, "tema-03-desafios")).thenReturn(Optional.of(
+                new IngestionSource("T05", TOPIC, "practice-consumer", null)));
+
+        // WHEN / THEN
+        assertTrue(recoverer.isTypeFiltered(llm));
+        assertTrue(recoverer.isTypeFiltered(practice));
+    }
+
+    @Test
+    @DisplayName("A record of a source that keeps every type, or of an unknown topic, is not flagged")
+    void isTypeFiltered_unfilteredSourceOrUnknownTopic_isFalse() {
+        // GIVEN
+        ConsumerRecord<String, String> challenges = new ConsumerRecord<>(TOPIC, 0, 3L, "k", ENVELOPE);
+        ConsumerRecord<String, String> other = new ConsumerRecord<>("parameters.events", 0, 4L, "k", "not json");
+        when(catalog.sourceOf(TOPIC, "tema-03-desafios")).thenReturn(Optional.of(
+                new IngestionSource("T03", TOPIC, "challenges-results-consumer", null)));
+        when(catalog.sourceOf("parameters.events", null)).thenReturn(Optional.empty());
+
+        // WHEN / THEN
+        assertFalse(recoverer.isTypeFiltered(challenges));
+        assertFalse(recoverer.isTypeFiltered(other));
+    }
+
+    @Test
     @DisplayName("A record the error handler already sent to the DLT is recorded as dead-lettered")
     void recordDeadLettered_reportingRecord_marksTheRowAsDeadLettered() {
         // GIVEN

@@ -23,12 +23,12 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * V165 and the lock provider on PostgreSQL: while a replica holds a task, the
+ * V169 and the lock provider on PostgreSQL: while a replica holds a task, the
  * other one gets no lock for it, and the lock is free again once released.
  */
 @Tag("integration")
 @Testcontainers(disabledWithoutDocker = true)
-@DisplayName("Integration tests for V165 shedlock on PostgreSQL")
+@DisplayName("Integration tests for V169 shedlock on PostgreSQL")
 class ShedlockMigrationIntegrationTest {
 
     private static final Duration AT_MOST = Duration.ofMinutes(5);

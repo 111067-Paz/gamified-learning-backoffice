@@ -20,8 +20,8 @@ import java.util.function.IntFunction;
 // Risk is recomputed only once both projections have caught up: a batch is
 // a slice of history, so evaluating it against "now" raised false alerts.
 // The students changed meanwhile wait in pendingRisk. Both scheduled methods
-// share one lock (LOCK_NAME) and are synchronized, so a risk refresh never
-// runs halfway through a catch-up, in this replica or in another one.
+// share one lock (LOCK_NAME), which is what keeps them from overlapping, in
+// this replica or in another one; synchronized only guards the shared maps.
 /**
  * Runs the cohort read model projector every few minutes and refreshes the
  * risk of every course periodically (#305). Each batch is its own

@@ -58,6 +58,11 @@ public class KafkaConsumerConfig {
                 environment.getProperty(RETRY_PREFIX + "max-retries", Long.class, DEFAULT_MAX_RETRIES));
         ConsumerRecordRecoverer toDeadLetterTopic = deadLetterRecoverer(deadLetterPublisher);
         DefaultErrorHandler handler = new DefaultErrorHandler((record, failure) -> {
+            if (failureRecoverer.isTypeFiltered(record)) {
+                // contratos-kafka 8.1: no raw copy to a DLT shared with other groups.
+                failureRecoverer.accept(record, failure);
+                return;
+            }
             toDeadLetterTopic.accept(record, failure);
             failureRecoverer.recordDeadLettered(record, failure);
         }, backOff);

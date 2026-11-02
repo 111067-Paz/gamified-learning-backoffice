@@ -11,6 +11,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Current state of a global parameter.
@@ -96,6 +97,15 @@ public class ParameterResponseDto {
     /** Stores or describes @JsonProperty("owner_microservice"). */
     @JsonProperty("owner_microservice")
     private String ownerMicroservice;
+
+    /** Organization whose effective value was resolved; null for platform reads. */
+    @Schema(description = "Organization whose value was resolved", example = "10000000-0000-4000-8000-000000000001")
+    @JsonProperty("organization_id")
+    private UUID organizationId;
+
+    /** Ownership scope of the resolved definition. */
+    @Schema(description = "Definition ownership scope", example = "PLATFORM")
+    private String scope;
 
     /** Stores or describes origin. */
     private String origin;

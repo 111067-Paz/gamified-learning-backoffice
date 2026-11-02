@@ -41,6 +41,8 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 /**
  * What the listeners do when they throw: retry, then the Dead Letter Topic of
@@ -206,6 +208,24 @@ class KafkaConsumerConfigTest {
         order.verify(deadLetterPublisher).publish(eq(TOPIC), eq("k"), eq("{}"), any());
         order.verify(failureRecoverer).recordDeadLettered(record, failure);
         verify(failureRecoverer).failedDelivery(record, failure, 3);
+    }
+
+    @Test
+    @DisplayName("kafkaErrorHandler: a record of a source filtered by type is never copied to the DLT, only recorded")
+    void kafkaErrorHandler_typeFilteredSource_isRecordedWithoutTheDlt() {
+        // GIVEN: llm.events shares its topic with transcripts, and its DLT belongs to another team
+        CommonErrorHandler handler = handlerWithRetries(failureRecoverer, 0);
+        ConsumerRecord<String, String> record = new ConsumerRecord<>("llm.events", 0, 6L, "k", "{\"event_id\":\"e-1\"}");
+        Exception failure = new IllegalStateException("database is down");
+        when(failureRecoverer.isTypeFiltered(record)).thenReturn(true);
+
+        // WHEN: the retries are over
+        handler.handleRemaining(failure, List.of(record), consumer, container);
+
+        // THEN: the failure row is written (not dead-lettered) and nothing reaches the DLT
+        verify(failureRecoverer).accept(record, failure);
+        verify(failureRecoverer, never()).recordDeadLettered(any(), any());
+        verifyNoInteractions(deadLetterPublisher);
     }
 
     @Test

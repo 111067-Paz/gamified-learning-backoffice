@@ -131,11 +131,11 @@ tienen default en el código.
 
 | Variable | Default | Efecto |
 |---|---|---|
-| `INGESTION_T08_ENABLED` | `false` | `accounting.events` |
-| `INGESTION_T07_ENABLED` | `false` | `llm.events` |
-| `INGESTION_T10_ENABLED` | `false` | `roadmap.events` |
-| `INGESTION_T05_ENABLED` | `false` | Eventos de T05 por `challenges.events` |
-| `INGESTION_T05_EVENT_TYPES` | vacío | Lista blanca de T05 |
+| `INGESTION_T08_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `accounting.events` |
+| `INGESTION_T07_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `llm.events` |
+| `INGESTION_T10_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `roadmap.events` (contrato `roadmap-events-v1` de tpi-roadmap#360) |
+| `INGESTION_T05_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | Eventos de T05 por `challenges.events` (tpi-practical-challenge#337) |
+| `INGESTION_T05_EVENT_TYPES` | vacío (en el perfil `prod`: `ATTEMPT_FINALIZED,CHALLENGE_CORRECTED,PRACTICAL_CONTENT_PERSISTED`) | Lista blanca de T05; `CHALLENGE_GRADE_RECTIFIED` queda afuera |
 | `INGESTION_T02_SURVEY_ENABLED` | `false` | `SURVEY_SUBMITTED` de T02 |
 | `REPORTING_PROJECTION_ENABLED` | `true` | Job de proyección al read model |
 | `REPORTING_ORGANIZATION_ATTESTATION_ENABLED` | `true` | Registro de la organización atestiguada por el Gateway (`07-seguridad.md`) |
@@ -144,6 +144,8 @@ tienen default en el código.
 | `REPORTING_RISK_REFRESH_MS` | `3600000` | Refresco periódico de riesgo |
 | `PARAMETERS_CATALOG_CONSUMER_ENABLED` | `false` (aplicación); `true` en `.tpi/platform/docker-compose.yml` | Consumidor de `PARAMETER_CATALOG_DECLARED`; con la plataforma los topics ya están provisionados, fuera de ella habilitar explícitamente desde el entorno |
 | `PARAMETERS_CATALOG_TOPICS` | Lista de topics de dominio | Topics en los que se reciben declaraciones de catálogo; se puede acotar por entorno |
+
+**Desde dónde consume la ingesta:** los listeners de `reporting` no fijan `auto.offset.reset`, así que rige el default de Kafka (`latest`). Un consumer group que nunca leyó un topic arranca en el final de la partición y no consume el backlog: solo entran los eventos publicados después de la suscripción. Un grupo que ya tenía offset confirmado en ese topic retoma desde ahí. El estado previo no se pierde: las vidas se siembran por REST (`REPORTING_T08_LIVES_ENABLED`) y cada evento posterior pisa esa fila con el saldo que manda T08; los demás paneles muestran lo que llega desde que la fuente está prendida.
 
 ### Acceso a reportes e integraciones
 
@@ -292,25 +294,35 @@ Reglas de nombre de rama:
 
 - Con réplicas, cada tarea programada (publisher del outbox, proyección del modelo de lectura,
   evaluador de alertas y limpieza de exportaciones) corre en una sola réplica a la vez: toma una fila
-  de `administration.shedlock` (V165, ShedLock). `app.scheduling.lock.enabled=false` apaga el lock
+  de `administration.shedlock` (V169, ShedLock). `app.scheduling.lock.enabled=false` apaga el lock
   (solo para pruebas).
 - El lock no se renueva: vence a los `lockAtMostFor` aunque la réplica siga trabajando. Por eso el
   publisher del outbox (lease de 5 min) solo empieza una fila si, en su peor caso (envío al topic y a
-  la DLT, `2 × outbox.publisher.send-timeout-ms`), termina antes de que venza, con 30 s de margen; el
-  resto del lote queda `PENDING` para el ciclo siguiente, en orden. Si el timeout no deja lugar ni para
-  una fila, el servicio no arranca. Un lease más largo admite lotes más grandes, pero demora que otra
+  la DLT, `2 × (outbox.publisher.send-block-ms + outbox.publisher.send-timeout-ms)`), termina antes de
+  que venza, con 30 s de margen; el resto del lote queda `PENDING` para el ciclo siguiente, en orden.
+  `send-block-ms` es lo que `send()` puede esperar metadata antes de devolver el future (es el
+  `max.block.ms` del productor, que se fija con ese mismo valor); sin él, con el broker caído, una fila
+  podía tardar más que el lease. Si los dos valores no dejan lugar ni para una fila, el servicio no
+  arranca. Un lease más largo admite lotes más grandes, pero demora que otra
   réplica tome el publisher cuando la primera se cae.
 - La proyección del modelo de lectura y el refresco periódico de riesgo comparten el lock
   `readModelProjection`: nunca corren a la vez, ni en réplicas distintas. Antes de refrescar, el
   refresco se pone al día contra los checkpoints de la base (no contra la memoria de su réplica) y se
-  saltea si quedan eventos por proyectar.
+  saltea si quedan eventos por proyectar. Si una tarea encuentra el lock tomado (porque la otra está
+  corriendo), ShedLock la saltea sin ejecutarla y solo lo registra en DEBUG
+  (`net.javacrumbs.shedlock.core.DefaultLockingTaskExecutor`): el refresco de riesgo, que es horario,
+  puede quedar sin correr una hora cuando coincide con una proyección larga. No se pierde nada, porque
+  el refresco siguiente recalcula todos los cursos; para diagnosticarlo se sube ese logger a DEBUG.
 - Si un listener de Kafka lanza una excepción (por ejemplo, la base cae un momento), el mensaje se
   reentrega 3 veces con 2 s de pausa (4 entregas en total, `contratos-kafka` §8;
   `ingestion.listener.retry.max-retries` e `interval-ms`). Después va a `<topic>.DLT` y queda una
   fila `PROCESSING_ERROR` con `dead_lettered = true` en `reporting.ingestion_failure`. El header
   `x-dlt-reason` y los logs solo llevan la clase de la causa, la ruta de campos JSON y el SQLState,
   nunca el mensaje crudo (puede citar la fila o un valor del evento). Si la DLT falla, el mensaje se
-  vuelve a entregar y no se registra como recuperado. Reintentar es seguro: los consumidores
+  vuelve a entregar y no se registra como recuperado. Las fuentes que solo guardan algunos tipos de
+  un topic compartido (T07 en `llm.events` y T05 en `challenges.events`) no se copian a la DLT, igual
+  que sus registros ilegibles (`contratos-kafka` §8.1): el registro queda en `ingestion_failure` con
+  `dead_lettered = false` y en el log, nunca el sobre crudo. Reintentar es seguro: los consumidores
   deduplican por `event_id`. Reprocesar lo que quedó en la DLT es manual.
 - El compose local corre el perfil `prod` con Flyway permisivo; no es un compose de producción.
 - Los secretos de `.compose/.env` son de desarrollo.

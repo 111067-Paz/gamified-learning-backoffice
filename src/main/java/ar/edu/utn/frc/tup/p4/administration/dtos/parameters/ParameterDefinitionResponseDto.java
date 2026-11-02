@@ -47,6 +47,10 @@ public class ParameterDefinitionResponseDto {
     @JsonProperty("owner_microservice")
     private String ownerMicroservice;
 
+    /** Ownership scope of the definition. */
+    @Schema(description = "Definition ownership scope", example = "ORGANIZATION")
+    private String scope;
+
     /**
      * Parameter classification: COURSE or SYSTEM.
      */

@@ -71,8 +71,9 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     private final Clock clock;
 
     // A row can take two sends (the topic, then the DLT), each up to
-    // send-timeout-ms. With such a timeout no row fits in the lease, so
-    // the service does not start instead of never publishing.
+    // send-block-ms (send() waiting for metadata) plus send-timeout-ms (the
+    // ack). With such values no row fits in the lease, so the service does
+    // not start instead of never publishing.
     /**
      * Checks that one row in its worst case fits in the lease of the publisher.
      *
@@ -82,7 +83,8 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
     void checkLeaseFitsOneRow() {
         if (latestRowStart().compareTo(Duration.ZERO) <= 0) {
             throw new IllegalStateException("outbox.publisher.send-timeout-ms="
-                    + outboxPublisherProperties.getSendTimeoutMs() + " leaves no time for one row in the "
+                    + outboxPublisherProperties.getSendTimeoutMs() + " and send-block-ms="
+                    + outboxPublisherProperties.getSendBlockMs() + " leave no time for one row in the "
                     + LOCK_AT_MOST_FOR + " lease of the outbox publisher");
         }
     }
@@ -132,7 +134,9 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
      * @return the lease minus the margin and the worst case of one row
      */
     private Duration latestRowStart() {
-        Duration worstRow = Duration.ofMillis(outboxPublisherProperties.getSendTimeoutMs()).multipliedBy(2);
+        Duration worstSend = Duration.ofMillis(
+                outboxPublisherProperties.getSendTimeoutMs() + outboxPublisherProperties.getSendBlockMs());
+        Duration worstRow = worstSend.multipliedBy(2);
         return Duration.parse(LOCK_AT_MOST_FOR).minus(LEASE_MARGIN).minus(worstRow);
     }
 

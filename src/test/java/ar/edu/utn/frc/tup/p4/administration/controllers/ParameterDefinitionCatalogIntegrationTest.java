@@ -186,6 +186,8 @@ class ParameterDefinitionCatalogIntegrationTest {
         jdbcTemplate.update("DELETE FROM administration.organization_parameter WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter_history WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.global_parameter WHERE param_key LIKE ?", pattern);
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter_definition"
+                + " WHERE param_key LIKE ?", pattern);
         jdbcTemplate.update("DELETE FROM administration.parameter_definition WHERE param_key LIKE ?", pattern);
     }
 
@@ -207,7 +209,8 @@ class ParameterDefinitionCatalogIntegrationTest {
                         + " LEFT JOIN administration.global_parameter g ON g.param_key = d.param_key"
                         + " WHERE g.param_key IS NULL ORDER BY d.param_key", String.class);
 
-        // THEN
+        // THEN every global parameter has its definition and every definition its global value: since V166
+        // PAR-26 keeps its platform row with an empty (unrestricted) list, and each organization its override.
         assertThat(withoutDefinition).as("global parameters without a definition").isEmpty();
         assertThat(withoutGlobalValue).as("definitions without a global parameter").isEmpty();
     }
@@ -370,7 +373,7 @@ class ParameterDefinitionCatalogIntegrationTest {
         JsonNode par12 = findByKey(body, "param_key", "PAR-12");
         assertThat(fieldNames(par12)).containsExactlyInAnyOrder("param_key", "name", "description",
                 "owner_microservice", "parameter_type", "value_type", "validation_rules", "default_value",
-                "status", "created_at", "created_by", "origin", "readiness", "dynamic", "drift");
+                "status", "created_at", "created_by", "origin", "readiness", "dynamic", "drift", "scope");
         assertThat(par12.get("owner_microservice").asText()).isEqualTo("T08_ACCOUNTING");
         assertThat(par12.get("parameter_type").asText()).isEqualTo("COURSE");
         assertThat(par12.get("value_type").asText()).isEqualTo("OBJECT");
@@ -448,7 +451,7 @@ class ParameterDefinitionCatalogIntegrationTest {
     }
 
     @Test
-    @DisplayName("GET /parameters/definitions/{key} returns PAR-26 as a SYSTEM array with its rule")
+    @DisplayName("GET /parameters/definitions/{key} returns PAR-26 as an empty SYSTEM array with its rule")
     void getDefinitionByKey_seededSystemArray_returnsItsMetadata() throws Exception {
         // GIVEN PAR-26 seeded as a SYSTEM array
         // WHEN
@@ -460,7 +463,7 @@ class ParameterDefinitionCatalogIntegrationTest {
                 .andExpect(jsonPath("$.parameter_type").value("SYSTEM"))
                 .andExpect(jsonPath("$.value_type").value("ARRAY"))
                 .andExpect(jsonPath("$.validation_rules.rule").value("email_domains"))
-                .andExpect(jsonPath("$.default_value[0]").value("frc.utn.edu.ar"));
+                .andExpect(jsonPath("$.default_value").isEmpty());
     }
 
     @Test
@@ -692,6 +695,7 @@ class ParameterDefinitionCatalogIntegrationTest {
         ObjectNode request = drawerPayload(key, "INTEGER", objectMapper.getNodeFactory().numberNode(5),
                 objectMapper.readTree("{\"min\":1,\"max\":10}"));
         mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString())).andExpect(status().isCreated());
+        ownInOrganization(key);
 
         // WHEN an ADMIN tries a value above the declared maximum
         ResultActions refused = mockMvc.perform(asAdminOfOrganization(put(BASE_URL + "/" + key))
@@ -863,5 +867,23 @@ class ParameterDefinitionCatalogIntegrationTest {
     private static MockHttpServletRequestBuilder asAdminOfOrganization(MockHttpServletRequestBuilder builder) {
         return asAdmin(builder)
                 .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString());
+    }
+
+    /**
+     * Makes a definition created by the platform endpoint organization-owned, so this
+     * organization can override it, the way V166/V167 classify the catalog.
+     *
+     * @param key definition key created through the endpoint
+     */
+    private void ownInOrganization(String key) {
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_definition"
+                + " (organization_id, param_key, name, description, owner_microservice, parameter_type,"
+                + " value_type, validation_rules, default_value, status, origin, created_at, created_by)"
+                + " SELECT ?, d.param_key, d.name, d.description, d.owner_microservice, d.parameter_type,"
+                + " d.value_type, d.validation_rules, d.default_value, 'ACTIVE', 'MANUAL', now(), 'test'"
+                + " FROM administration.parameter_definition d WHERE d.param_key = ?",
+                TestOrganizations.ORGANIZATION_ID, key);
+        jdbcTemplate.update("UPDATE administration.parameter_definition SET scope = 'ORGANIZATION'"
+                + " WHERE param_key = ?", key);
     }
 }

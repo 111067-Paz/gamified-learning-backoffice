@@ -118,6 +118,10 @@ public class ParameterCatalogEntryValidator {
         if (!"COURSE".equals(entry.getParameterType()) && !"SYSTEM".equals(entry.getParameterType())) {
             return "INVALID_PARAMETER_TYPE";
         }
+        if (entry.getScope() != null && !"PLATFORM".equals(entry.getScope())
+                && !"ORGANIZATION".equals(entry.getScope())) {
+            return "INVALID_SCOPE";
+        }
         if (entry.getName() == null || entry.getName().isBlank() || entry.getName().length() > MAX_NAME_LENGTH
                 || entry.getDescription() != null && entry.getDescription().length() > MAX_DESCRIPTION_LENGTH) {
             return "FIELD_TOO_LONG";

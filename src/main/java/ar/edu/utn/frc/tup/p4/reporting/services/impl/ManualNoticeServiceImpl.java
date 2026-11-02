@@ -65,24 +65,29 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
     @Override
     @Transactional
     public ManualNoticeResultDto notify(ManualNoticeRequestDto request, String idempotencyKey,
-                                        String actorId) {
+                                        String actorId, UUID organizationId) {
+        if (organizationId == null) {
+            throw new IllegalStateException("The notice needs the organization of its course");
+        }
         validate(request, idempotencyKey, actorId);
 
         String trimmedKey = idempotencyKey.trim();
-        Optional<NoticeDispatch> existing = noticeDispatchRepository.findByIdempotencyKey(trimmedKey);
+        Optional<NoticeDispatch> existing =
+                noticeDispatchRepository.findByOrganizationIdAndIdempotencyKey(organizationId, trimmedKey);
         if (existing.isPresent()) {
             return toResult(existing.get(), true);
         }
 
-        return createNotice(request, trimmedKey, actorId.trim());
+        return createNotice(request, trimmedKey, actorId.trim(), organizationId);
     }
 
     private ManualNoticeResultDto createNotice(ManualNoticeRequestDto request, String idempotencyKey,
-                                               String actorId) {
+                                               String actorId, UUID organizationId) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
 
         NoticeDispatch notice = new NoticeDispatch();
         notice.setId(UUID.randomUUID());
+        notice.setOrganizationId(organizationId);
         notice.setIdempotencyKey(idempotencyKey);
         notice.setCourseId(request.getCourseId().trim());
         notice.setStudentId(request.getStudentId());
@@ -92,7 +97,7 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
 
         int inserted = noticeDispatchRepository.insertIfAbsent(notice);
         if (inserted == 0) {
-            NoticeDispatch existing = noticeDispatchRepository.findByIdempotencyKey(idempotencyKey)
+            NoticeDispatch existing = noticeDispatchRepository.findByOrganizationIdAndIdempotencyKey(organizationId, idempotencyKey)
                     .orElseThrow(() -> new IllegalStateException("Notice not found for existing key"));
             return toResult(existing, true);
         }
@@ -104,6 +109,7 @@ public class ManualNoticeServiceImpl implements ManualNoticeService {
                 .eventType(EVENT_TYPE)
                 .payload(payloadOf(notice))
                 .topic(noticeTopic)
+                .organizationId(organizationId)
                 .build());
 
         return toResult(notice, false);
