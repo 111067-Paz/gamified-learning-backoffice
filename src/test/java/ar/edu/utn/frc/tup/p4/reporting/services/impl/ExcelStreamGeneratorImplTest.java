@@ -266,7 +266,7 @@ class ExcelStreamGeneratorImplTest {
     }
 
     @Test
-    @DisplayName("generateExcelBytes with null header cell writes empty text")
+    @DisplayName("generateExcelBytes with null header cell writes empty text and handles rows safely")
     void generateExcelBytes_withNullHeaderCell_writesEmptyText() throws IOException {
         // GIVEN
         List<String> headers = new ArrayList<>();
@@ -279,8 +279,17 @@ class ExcelStreamGeneratorImplTest {
         // THEN
         try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
             XSSFSheet sheet = workbook.getSheetAt(0);
-            assertEquals("", sheet.getRow(0).getCell(0).getStringCellValue());
-            assertEquals("ValidHeader", sheet.getRow(0).getCell(1).getStringCellValue());
+            assertNotNull(sheet);
+            XSSFRow headerRow = sheet.getRow(0);
+            assertNotNull(headerRow.getCell(0));
+            assertEquals(CellType.STRING, headerRow.getCell(0).getCellType());
+            assertEquals("", headerRow.getCell(0).getStringCellValue());
+            assertNotNull(headerRow.getCell(1));
+            assertEquals("ValidHeader", headerRow.getCell(1).getStringCellValue());
+
+            XSSFRow dataRow = sheet.getRow(1);
+            assertEquals("val1", dataRow.getCell(0).getStringCellValue());
+            assertEquals("val2", dataRow.getCell(1).getStringCellValue());
         }
     }
 

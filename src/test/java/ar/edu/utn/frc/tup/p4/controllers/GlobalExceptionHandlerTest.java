@@ -87,6 +87,11 @@ public class GlobalExceptionHandlerTest {
         exceptionHandler = new GlobalExceptionHandler();
     }
 
+    @org.junit.jupiter.api.AfterEach
+    void tearDown() {
+        org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+    }
+
     private void assertErrorApi(ResponseEntity<ProblemDetail> response, HttpStatus status, String message) {
         assertEquals(status, response.getStatusCode());
         assertNotNull(response.getBody());
@@ -711,8 +716,8 @@ public class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("handlePermissionDenied returns 403 FORBIDDEN")
-    public void handlePermissionDenied_returnsForbidden() {
+    @DisplayName("handlePermissionDenied returns 403 FORBIDDEN with FORBIDDEN error code")
+    public void handlePermissionDenied_accessDenied_returnsForbidden() {
         // GIVEN
         ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException ex =
                 new ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException();
@@ -722,10 +727,11 @@ public class GlobalExceptionHandlerTest {
 
         // THEN
         assertErrorApi(response, HttpStatus.FORBIDDEN, "Access denied: insufficient permissions");
+        assertEquals(BackofficeErrorCode.FORBIDDEN.name(), response.getBody().getProperties().get("code"));
     }
 
     @Test
-    @DisplayName("handleProtocolException with HttpMediaTypeNotAcceptableException returns 406 NOT_ACCEPTABLE")
+    @DisplayName("handleProtocolException with HttpMediaTypeNotAcceptableException returns 406 NOT_ACCEPTABLE with NOT_ACCEPTABLE code")
     public void handleProtocolException_mediaTypeNotAcceptable_returnsNotAcceptable() {
         // GIVEN
         org.springframework.web.HttpMediaTypeNotAcceptableException ex =
@@ -736,6 +742,7 @@ public class GlobalExceptionHandlerTest {
 
         // THEN
         assertErrorApi(response, HttpStatus.NOT_ACCEPTABLE, "Requested media type is not acceptable");
+        assertEquals(BackofficeErrorCode.NOT_ACCEPTABLE.name(), response.getBody().getProperties().get("code"));
     }
 
     @Test
@@ -748,16 +755,15 @@ public class GlobalExceptionHandlerTest {
         org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
                 new org.springframework.web.context.request.ServletRequestAttributes(request));
 
-        try {
-            // WHEN
-            ResponseEntity<ProblemDetail> response =
-                    exceptionHandler.handleBadRequestExceptions(new IllegalArgumentException("test"));
+        // WHEN
+        ResponseEntity<ProblemDetail> response =
+                exceptionHandler.handleBadRequestExceptions(new IllegalArgumentException("test"));
 
-            // THEN
-            assertEquals(URI.create("about:blank"), response.getBody().getInstance());
-        } finally {
-            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
-        }
+        // THEN
+        assertNotNull(response.getBody());
+        assertEquals(URI.create("about:blank"), response.getBody().getInstance());
+        assertEquals(HttpStatus.BAD_REQUEST.value(), response.getBody().getStatus());
+        assertEquals("test", response.getBody().getDetail());
     }
 
     /** ErrorResponse with a non-standard status code HttpStatus cannot resolve. */

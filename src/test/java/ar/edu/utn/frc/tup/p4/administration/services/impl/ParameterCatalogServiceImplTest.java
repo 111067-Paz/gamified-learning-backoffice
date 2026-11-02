@@ -167,12 +167,16 @@ class ParameterCatalogServiceImplTest {
                 .thenReturn(true);
         when(entryValidator.isOwnerAllowed("T10_ROADMAP")).thenReturn(true);
 
-        // WHEN / THEN
-        assertThrows(IllegalArgumentException.class, () -> service.receive(event, "DIFFERENT_KEY", "roadmap.events"));
+        // WHEN
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.receive(event, "DIFFERENT_KEY", "roadmap.events"));
+
+        // THEN
+        assertEquals("owner does not match catalog key", ex.getMessage());
     }
 
     @Test
-    @DisplayName("receive updates existing capabilities to DEPRECATED and detects drift")
+    @DisplayName("receive updates existing capabilities to DEPRECATED and detects drift when rules differ")
     void receive_existingCapabilitiesAndDrift_deprecatesOldAndMarksDrift() {
         // GIVEN
         ParameterCatalogEventDto event = event(5L, entry("t10.limit", 10));
@@ -198,12 +202,52 @@ class ParameterCatalogServiceImplTest {
         // THEN
         assertEquals("DEPRECATED", existingCap.getStatus());
         assertEquals(5L, existingCap.getCatalogVersion());
-        verify(capabilityRepository).save(any());
+
+        org.mockito.ArgumentCaptor<ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability> capCaptor =
+                org.mockito.ArgumentCaptor.forClass(ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability.class);
+        verify(capabilityRepository).save(capCaptor.capture());
+        ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability savedCap = capCaptor.getValue();
+        assertEquals("t10.limit", savedCap.getParamKey());
+        assertEquals("OFFERED", savedCap.getStatus());
+        assertTrue(savedCap.isDrift());
+        assertEquals("ORGANIZATION", savedCap.getScope());
+        assertEquals(5L, savedCap.getCatalogVersion());
+
         verify(snapshotRepository).save(any());
     }
 
     @Test
-    @DisplayName("receive accumulates rejected entries when validator fails entry")
+    @DisplayName("receive saves capability with drift false when rules and valueType match definition")
+    void receive_matchingDefinition_savesCapabilityWithoutDrift() {
+        // GIVEN
+        ParameterCatalogEventDto event = event(5L, entry("t10.limit", 10));
+        when(producerRepository.existsByOwnerMicroserviceAndProducer("T10_ROADMAP", "tema-10-roadmap-service"))
+                .thenReturn(true);
+        when(entryValidator.isOwnerAllowed("T10_ROADMAP")).thenReturn(true);
+        when(entryValidator.isTopicOfOwner("T10_ROADMAP", "roadmap.events")).thenReturn(true);
+        when(snapshotRepository.findById("T10_ROADMAP")).thenReturn(Optional.empty());
+        when(capabilityRepository.findByOwnerMicroserviceOrderByParamKeyAsc("T10_ROADMAP")).thenReturn(List.of());
+
+        ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition matchingDef = ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition.builder()
+                .paramKey("t10.limit").valueType("INTEGER").validationRules(Map.of("min", 1, "max", 20)).build();
+        when(definitionRepository.findById("t10.limit")).thenReturn(Optional.of(matchingDef));
+        when(entryValidator.validate(any(), any(), any())).thenReturn(null);
+
+        // WHEN
+        service.receive(event, "T10_ROADMAP", "roadmap.events");
+
+        // THEN
+        org.mockito.ArgumentCaptor<ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability> capCaptor =
+                org.mockito.ArgumentCaptor.forClass(ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability.class);
+        verify(capabilityRepository).save(capCaptor.capture());
+        ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability savedCap = capCaptor.getValue();
+        assertEquals("t10.limit", savedCap.getParamKey());
+        assertEquals("OFFERED", savedCap.getStatus());
+        assertFalse(savedCap.isDrift());
+    }
+
+    @Test
+    @DisplayName("receive accumulates rejected entries in snapshot when validator fails entry")
     void receive_validatorRejection_addsToRejectedList() {
         // GIVEN
         ParameterCatalogEventDto event = event(6L, entry("t10.invalid", 10));
@@ -220,7 +264,18 @@ class ParameterCatalogServiceImplTest {
 
         // THEN
         verify(capabilityRepository, never()).save(any());
-        verify(snapshotRepository).save(any());
+        org.mockito.ArgumentCaptor<ParameterCatalogSnapshot> snapshotCaptor =
+                org.mockito.ArgumentCaptor.forClass(ParameterCatalogSnapshot.class);
+        verify(snapshotRepository).save(snapshotCaptor.capture());
+        ParameterCatalogSnapshot savedSnapshot = snapshotCaptor.getValue();
+        assertEquals(6L, savedSnapshot.getCatalogVersion());
+        assertEquals("T10_ROADMAP", savedSnapshot.getOwnerMicroservice());
+        assertNotNull(savedSnapshot.getRejected());
+        assertEquals(1, ((List<?>) savedSnapshot.getRejected()).size());
+        ar.edu.utn.frc.tup.p4.administration.dtos.catalog.RejectedCatalogEntryDto rejectedDto =
+                (ar.edu.utn.frc.tup.p4.administration.dtos.catalog.RejectedCatalogEntryDto) ((List<?>) savedSnapshot.getRejected()).get(0);
+        assertEquals("t10.invalid", rejectedDto.getParamKey());
+        assertEquals("INVALID_DEFAULT_VALUE", rejectedDto.getCode());
     }
 
     @Test
@@ -248,11 +303,26 @@ class ParameterCatalogServiceImplTest {
 
         // THEN
         assertNotNull(response);
+        assertEquals("T10_ROADMAP", response.getOwnerMicroservice());
+        assertEquals(8L, response.getCatalogVersion());
         assertEquals(1, response.getParameters().size());
-        assertEquals("t10.limit", response.getParameters().get(0).getParamKey());
+        ar.edu.utn.frc.tup.p4.administration.dtos.catalog.ParameterCapabilityDto paramDto = response.getParameters().get(0);
+        assertEquals("t10.limit", paramDto.getParamKey());
+        assertEquals("Limit", paramDto.getName());
+        assertEquals("Desc", paramDto.getDescription());
+        assertEquals("SYSTEM", paramDto.getParameterType());
+        assertEquals("INTEGER", paramDto.getValueType());
+        assertEquals("ORGANIZATION", paramDto.getScope());
+        assertEquals(10, paramDto.getDefaultValue());
+        assertEquals("READY", paramDto.getReadiness());
+        assertEquals("OFFERED", paramDto.getStatus());
+        assertFalse(paramDto.isDrift());
+
         assertEquals(2, response.getRejected().size());
         assertEquals("t10.bad1", response.getRejected().get(0).getParamKey());
+        assertEquals("BAD_CODE_1", response.getRejected().get(0).getCode());
         assertEquals("t10.bad2", response.getRejected().get(1).getParamKey());
+        assertEquals("BAD_CODE_2", response.getRejected().get(1).getCode());
     }
 
     @Test

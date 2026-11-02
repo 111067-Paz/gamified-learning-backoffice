@@ -290,9 +290,9 @@ class SurveySummaryClosedParserTest {
     }
 
     @Test
-    @DisplayName("Negative eligibleStudents returns empty")
-    void parse_negativeEligibleStudents_returnsEmpty() throws Exception {
-        // GIVEN
+    @DisplayName("Payload with negative eligible students or submissions greater than eligible returns empty")
+    void parse_negativeEligibleStudentsOrSubmissionsExceedingEligible_returnsEmpty() throws Exception {
+        // GIVEN: negative eligible students (note: any valid non-negative submissions is also > eligible)
         JsonNode payload = OBJECT_MAPPER.readTree("{\"course_id\": \"cur-1\", \"eligible_students\": -5, \"submissions\": 2}");
 
         // WHEN

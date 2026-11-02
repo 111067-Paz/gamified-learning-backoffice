@@ -72,6 +72,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -476,6 +477,19 @@ class IngestionMonitorServiceImplTest {
 
         Predicate result = spec.toPredicate(rootMock, queryMock, cbMock);
         assertEquals(predMock, result);
+
+        // Verify specific criteria builder invocations
+        verify(cbMock).equal(pathMock, TestOrganizations.ORGANIZATION_ID);
+        verify(cbMock).greaterThanOrEqualTo(eq(pathMock), any(OffsetDateTime.class));
+        verify(cbMock).lessThan(eq(pathMock), any(OffsetDateTime.class));
+        verify(cbMock).equal(pathMock, "T03");
+        verify(cbMock).equal(pathMock, IngestionFailureStatus.FAILED);
+        verify(cbMock).equal(pathMock, ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureStage.PAYLOAD);
+        verify(cbMock).equal(pathMock, "USER_CREATED");
+        verify(cbMock).like(pathMock, "%test\\%\\_\\\\val%", '\\');
+        verify(pathMock).in(query.getSearchSourceTeams());
+        verify(pathMock).in(query.getSearchEventTypes());
+        verify(pathMock).in(query.getSearchReasons());
     }
 
     // --------------------------------------------------------------- history
@@ -501,6 +515,27 @@ class IngestionMonitorServiceImplTest {
         assertEquals(Sort.Direction.ASC, pageable.getValue().getSort().getOrderFor("eventType").getDirection());
         assertEquals(Sort.Direction.DESC, pageable.getValue().getSort().getOrderFor("receivedAt").getDirection());
         assertEquals(List.of(), page.getContent());
+    }
+
+    @Test
+    @DisplayName("The history with default column sort orders by instant and id")
+    @SuppressWarnings("unchecked")
+    void history_defaultInstantSort_ordersByInstantAndId() {
+        // GIVEN
+        when(ingestedEventRepository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
+        IngestionHistoryQueryDto query = IngestionHistoryQueryDto.builder()
+                .sort("receivedAt")
+                .order(Sort.Direction.ASC).size(null).page(null).build();
+
+        // WHEN
+        service.history(query);
+
+        // THEN
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(ingestedEventRepository).findAll(any(Specification.class), pageable.capture());
+        assertEquals(Sort.Direction.ASC, pageable.getValue().getSort().getOrderFor("receivedAt").getDirection());
+        assertEquals(Sort.Direction.ASC, pageable.getValue().getSort().getOrderFor("id").getDirection());
     }
 
     @Test
@@ -546,6 +581,16 @@ class IngestionMonitorServiceImplTest {
 
         Predicate result = spec.toPredicate(rootMock, queryMock, cbMock);
         assertEquals(predMock, result);
+
+        // Verify specific criteria builder invocations
+        verify(cbMock).equal(pathMock, TestOrganizations.ORGANIZATION_ID);
+        verify(cbMock).greaterThanOrEqualTo(eq(pathMock), any(OffsetDateTime.class));
+        verify(cbMock).lessThan(eq(pathMock), any(OffsetDateTime.class));
+        verify(cbMock).equal(pathMock, "T03");
+        verify(cbMock).equal(pathMock, "CHALLENGE_SOLVED");
+        verify(cbMock).like(pathMock, "%test\\%\\_\\\\val%", '\\');
+        verify(pathMock).in(query.getSearchSourceTeams());
+        verify(pathMock).in(query.getSearchEventTypes());
     }
 
     // ----------------------------------------------------------------- event
