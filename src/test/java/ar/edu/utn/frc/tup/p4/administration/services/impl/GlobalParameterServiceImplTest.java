@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
@@ -233,6 +234,63 @@ class GlobalParameterServiceImplTest {
         assertEquals(true, dynamic.getDynamic());
         verify(parameterDefinitionRepository, never()).findById(any());
         verify(parameterCapabilityRepository, never()).findByOwnerMicroserviceAndParamKey(any(), any());
+    }
+
+    @Test
+    @DisplayName("findAll includes deprecated organization definitions with DEPRECATED status and active with CONFIRMED")
+    void findAll_withOrganizationDefinitions_preservesDeprecatedAndConfirmedStatuses() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of());
+
+        OrganizationParameterDefinition activeDef = new OrganizationParameterDefinition();
+        activeDef.setId(UUID.randomUUID());
+        activeDef.setOrganizationId(ORGANIZATION_ID);
+        activeDef.setParamKey("org.active.param");
+        activeDef.setName("Active Param");
+        activeDef.setDescription("Active description");
+        activeDef.setDefaultValue(10);
+        activeDef.setValueType("INTEGER");
+        activeDef.setParameterType("SYSTEM");
+        activeDef.setStatus("ACTIVE");
+        activeDef.setOrigin("MANUAL");
+        activeDef.setCreatedAt(LocalDateTime.now().minusDays(2));
+        activeDef.setCreatedBy("USER_1");
+
+        OrganizationParameterDefinition deprecatedDef = new OrganizationParameterDefinition();
+        deprecatedDef.setId(UUID.randomUUID());
+        deprecatedDef.setOrganizationId(ORGANIZATION_ID);
+        deprecatedDef.setParamKey("org.deprecated.param");
+        deprecatedDef.setName("Deprecated Param");
+        deprecatedDef.setDescription("Deprecated description");
+        deprecatedDef.setDefaultValue(20);
+        deprecatedDef.setValueType("INTEGER");
+        deprecatedDef.setParameterType("SYSTEM");
+        deprecatedDef.setStatus("DEPRECATED");
+        deprecatedDef.setOrigin("MANUAL");
+        deprecatedDef.setCreatedAt(LocalDateTime.now().minusDays(5));
+        deprecatedDef.setCreatedBy("USER_1");
+
+        when(organizationParameterDefinitionRepository.findAllByOrganizationIdOrderByParamKeyAsc(ORGANIZATION_ID))
+                .thenReturn(List.of(activeDef, deprecatedDef));
+
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(2, result.size());
+
+        ParameterResponseDto activeResult = result.stream()
+                .filter(p -> "org.active.param".equals(p.getKey()))
+                .findFirst().orElseThrow();
+        assertEquals("CONFIRMED", activeResult.getStatus());
+        assertEquals(10, activeResult.getValue());
+
+        ParameterResponseDto deprecatedResult = result.stream()
+                .filter(p -> "org.deprecated.param".equals(p.getKey()))
+                .findFirst().orElseThrow();
+        assertEquals("DEPRECATED", deprecatedResult.getStatus());
+        assertEquals(20, deprecatedResult.getValue());
     }
 
     @Test

@@ -11,9 +11,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Turns the {@code sort} parameter of GET /audit ({@code field[,asc|desc]}) into the order
- * of the query. The field names are the ones of the wire, not the ones of the entity.
- * Version and id always close the order, so two rows never swap places between pages.
+ * Turns the {@code sort} parameter of GET /audit into the query order.
+ * The field names are the ones of the wire, not of the entity.
+ * Version and id close the order, so rows never swap places between pages.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AuditSortResolver {
@@ -53,8 +53,8 @@ public final class AuditSortResolver {
         Sort.Order requested = descending ? Sort.Order.desc(attribute) : Sort.Order.asc(attribute);
         List<Sort.Order> orders = new ArrayList<>();
         orders.add(requested);
-        // Within equal values the newest change comes first, whatever the direction asked for; the
-        // instant itself is not repeated when it is the field asked for.
+        // Within equal values the newest change comes first, whatever the
+        // direction; the instant is not repeated when it is the sort field.
         if (!UPDATED_AT.equals(attribute)) {
             orders.add(Sort.Order.desc(UPDATED_AT));
         }

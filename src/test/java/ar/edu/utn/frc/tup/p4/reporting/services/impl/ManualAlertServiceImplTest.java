@@ -127,7 +127,7 @@ class ManualAlertServiceImplTest {
         // AND each student gets the message with a key derived from the alert
         final ArgumentCaptor<ManualNoticeRequestDto> notices = ArgumentCaptor.forClass(ManualNoticeRequestDto.class);
         final ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
-        verify(manualNoticeService, times(2)).notify(notices.capture(), keys.capture(), eq(ACTOR));
+        verify(manualNoticeService, times(2)).notify(notices.capture(), keys.capture(), eq(ACTOR), eq(ORGANIZATION));
         assertThat(notices.getAllValues()).extracting(ManualNoticeRequestDto::getStudentId)
                 .containsExactly(STUDENT_A, STUDENT_B);
         assertThat(notices.getAllValues()).allSatisfy(notice -> {
@@ -171,7 +171,7 @@ class ManualAlertServiceImplTest {
         verify(cohortSummaryQuery, times(1)).getCohortRoster(COURSE);
         verify(cohortSummaryQuery, never()).isStudentEnrolled(anyString(), anyString());
         final ArgumentCaptor<ManualNoticeRequestDto> notice = ArgumentCaptor.forClass(ManualNoticeRequestDto.class);
-        verify(manualNoticeService).notify(notice.capture(), anyString(), eq(ACTOR));
+        verify(manualNoticeService).notify(notice.capture(), anyString(), eq(ACTOR), eq(ORGANIZATION));
         assertEquals(STUDENT_B, notice.getValue().getStudentId());
     }
 

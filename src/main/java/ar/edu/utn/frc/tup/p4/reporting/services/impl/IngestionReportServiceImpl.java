@@ -12,7 +12,10 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionFailureRepository;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceDeadLetterCount;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventCount;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventTotals;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestedEventQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionStatsQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.EventCourseResolver;
@@ -32,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -67,6 +71,9 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     /** Append-only store of the accepted events. */
     private final IngestedEventRepository ingestedEventRepository;
 
+    /** Failures of each organization, source of its dead letter count. */
+    private final IngestionFailureRepository ingestionFailureRepository;
+
     /** Source of PAR-23. */
     private final GlobalParameterService globalParameterService;
 
@@ -79,12 +86,15 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     // Deliberately not @Transactional: a missing PAR-23 makes findByKey throw
     // inside its own transaction, which marks any enclosing one rollback-only;
     // the fallback to 15 would then end in UnexpectedRollbackException (500).
-    // The counters are the health of each source team, shared by every
-    // organization and already shown in their reports (findStatsForReport):
-    // backoffice.ingestion.read is an organization permission, so an
-    // organization ADMIN reads them too. They carry no event or course data.
+    // ingestion_counter has no organization, so its totals are platform-wide.
+    // An organization caller never reads them: its numbers are rebuilt from the
+    // events and failures that carry its organization_id. The source teams listed
+    // still come from the counters, so an organization with no activity sees
+    // every source with zero events instead of an empty screen.
     /**
-     * Counters and freshness of every source team, sorted by team.
+     * Counters and freshness of every source team, sorted by team. An
+     * organization caller only gets the numbers of its own organization; the
+     * platform gets the platform-wide counters.
      *
      * @return one entry per source team, empty when none was recorded
      */
@@ -104,13 +114,53 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     private List<SourceIngestionStatsDto> sourceStats() {
         int thresholdMinutes = freshnessThresholdMinutes();
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        Map<String, Long> eventsLastHour = ingestedEventRepository
-                .countBySourceTeamReceivedSince(now.minus(RECENT_EVENTS_WINDOW)).stream()
+        OffsetDateTime since = now.minus(RECENT_EVENTS_WINDOW);
+        Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
+        return organizationId
+                .map(orgId -> organizationStats(orgId, thresholdMinutes, now, since))
+                .orElseGet(() -> platformStats(thresholdMinutes, now, since));
+    }
+
+    private List<SourceIngestionStatsDto> platformStats(int thresholdMinutes, OffsetDateTime now,
+            OffsetDateTime since) {
+        Map<String, Long> eventsLastHour = ingestedEventRepository.countBySourceTeamReceivedSince(since).stream()
                 .collect(Collectors.toMap(SourceEventCount::getSourceTeam, SourceEventCount::getEvents));
         return ingestionCounterRepository.findAllByOrderBySourceTeamAsc().stream()
                 .map(counter -> toStats(counter, thresholdMinutes, now,
                         eventsLastHour.getOrDefault(counter.getSourceTeam(), 0L)))
                 .toList();
+    }
+
+    // Duplicates are only counted platform-wide (no organization is recorded
+    // when a redelivery is discarded), so an organization reports none.
+    private List<SourceIngestionStatsDto> organizationStats(UUID organizationId, int thresholdMinutes,
+            OffsetDateTime now, OffsetDateTime since) {
+        Map<String, SourceEventTotals> totals = ingestedEventRepository
+                .summarizeBySourceTeamForOrganization(organizationId).stream()
+                .collect(Collectors.toMap(SourceEventTotals::getSourceTeam, Function.identity()));
+        Map<String, Long> eventsLastHour = ingestedEventRepository
+                .countBySourceTeamReceivedSinceForOrganization(organizationId, since).stream()
+                .collect(Collectors.toMap(SourceEventCount::getSourceTeam, SourceEventCount::getEvents));
+        Map<String, Long> deadLettered = ingestionFailureRepository
+                .countDeadLetteredBySourceTeamForOrganization(organizationId).stream()
+                .collect(Collectors.toMap(SourceDeadLetterCount::getSourceTeam, SourceDeadLetterCount::getFailures));
+        return ingestionCounterRepository.findAllByOrderBySourceTeamAsc().stream()
+                .map(platform -> toStats(
+                        organizationCounter(platform.getSourceTeam(), totals.get(platform.getSourceTeam()),
+                                deadLettered.getOrDefault(platform.getSourceTeam(), 0L)),
+                        thresholdMinutes, now, eventsLastHour.getOrDefault(platform.getSourceTeam(), 0L)))
+                .toList();
+    }
+
+    private static IngestionCounter organizationCounter(String sourceTeam, SourceEventTotals totals,
+            long deadLettered) {
+        IngestionCounter counter = IngestionCounter.emptyFor(sourceTeam);
+        counter.setDeadLettered(deadLettered);
+        if (totals != null) {
+            counter.setEventsProcessed(totals.getEvents());
+            counter.setLastEventAt(totals.getLastReceivedAt());
+        }
+        return counter;
     }
 
     /**

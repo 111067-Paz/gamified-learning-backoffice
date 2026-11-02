@@ -94,8 +94,7 @@ public final class AuditHistorySpecifications {
     }
 
     /**
-     * History of one organization, narrowed like {@link #ofOrganization(AuditHistoryFilter, UUID)}
-     * and by a free text that must appear in the key, the name or the author of the row.
+     * History of one organization, narrowed by the filters and a free text.
      * @param filter filters of the query
      * @param organizationId organization whose history is read
      * @param text free text, or null or blank for no text filter
@@ -129,11 +128,11 @@ public final class AuditHistorySpecifications {
     }
 
     /**
-     * Rows whose key, author or parameter name contain the text, in part and ignoring case.
-     * The name is the one of the shared catalogue or of the organization's own definition.
+     * Rows whose key, author or parameter name contain the text, any case.
+     * The name is the catalogue's or the organization's own definition.
      *
      * @param text text to find, already trimmed and not blank
-     * @param organizationId organization whose own definitions are read for their names
+     * @param organizationId organization whose own definitions name the rows
      * @return the specification of the matching rows
      */
     private static Specification<OrganizationParameterHistory> matchingText(String text, UUID organizationId) {

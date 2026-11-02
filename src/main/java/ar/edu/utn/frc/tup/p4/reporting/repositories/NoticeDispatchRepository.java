@@ -18,11 +18,12 @@ import java.util.UUID;
 public interface NoticeDispatchRepository extends JpaRepository<NoticeDispatch, UUID> {
 
     /**
-     * Finds the notice stored with the given idempotency key.
+     * Finds the notice an organization stored with the given idempotency key.
+     * @param organizationId organization that owns the notice
      * @param idempotencyKey client key of the request
      * @return the stored notice, or empty when not found
      */
-    Optional<NoticeDispatch> findByIdempotencyKey(String idempotencyKey);
+    Optional<NoticeDispatch> findByOrganizationIdAndIdempotencyKey(UUID organizationId, String idempotencyKey);
 
     /**
      * Inserts notice ignoring unique constraint conflict.
@@ -31,9 +32,9 @@ public interface NoticeDispatchRepository extends JpaRepository<NoticeDispatch, 
      */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query(value = "INSERT INTO reporting.notice_dispatch "
-            + "(id, idempotency_key, course_id, student_id, reason, requested_by, created_at) "
-            + "VALUES (:#{#notice.id}, :#{#notice.idempotencyKey}, :#{#notice.courseId}, "
+            + "(id, organization_id, idempotency_key, course_id, student_id, reason, requested_by, created_at) "
+            + "VALUES (:#{#notice.id}, :#{#notice.organizationId}, :#{#notice.idempotencyKey}, :#{#notice.courseId}, "
             + ":#{#notice.studentId}, :#{#notice.reason}, :#{#notice.requestedBy}, :#{#notice.createdAt}) "
-            + "ON CONFLICT (idempotency_key) DO NOTHING", nativeQuery = true)
+            + "ON CONFLICT (organization_id, idempotency_key) DO NOTHING", nativeQuery = true)
     int insertIfAbsent(@Param("notice") NoticeDispatch notice);
 }
