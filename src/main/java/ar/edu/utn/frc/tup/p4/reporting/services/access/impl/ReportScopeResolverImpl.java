@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
 import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.CourseOrganizationRegistrar;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScopeResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
@@ -53,6 +55,9 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     /** Ownership associations learned from trusted Courses events. */
     private final CourseOrganizationRepository courseOrganizationRepository;
 
+    /** Registers a course the Courses events have not announced yet. */
+    private final CourseOrganizationRegistrar courseOrganizationRegistrar;
+
     /** Checks the current person's effective report permission. */
     private final PermissionEvaluator permissionEvaluator;
 
@@ -91,7 +96,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     private ReportScope scopeFor(Authentication caller, String courseId, Optional<UUID> organizationId) {
         if (holdsOrganizationReports()) {
             if (organizationId.isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found");
+                throw courseNotFound();
             }
             UUID orgId = organizationId.get();
             if (courseId.isEmpty()) {
@@ -101,13 +106,43 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
             return ReportScope.forCourse(courseId, orgId);
         }
         if (!courseId.isEmpty() && organizationId.isPresent()) {
-            UUID orgId = organizationId.get();
-            requireCourseOrganization(courseId, orgId);
-            if (teacherMembershipPort.isMember(courseId, caller.getName(), orgId.toString())) {
-                return ReportScope.forCourse(courseId, orgId);
-            }
+            return scopeOfTeacher(caller, courseId, organizationId.get());
         }
         return denied(caller, courseId);
+    }
+
+    /**
+     * Scope of a professor; an unannounced course is registered if T02 confirms.
+     * @param caller the authenticated caller
+     * @param courseId requested course
+     * @param orgId trusted organization scope
+     * @return the scope of that course
+     */
+    private ReportScope scopeOfTeacher(Authentication caller, String courseId, UUID orgId) {
+        Optional<CourseOrganization> known = courseOrganizationRepository.findById(courseId);
+        if (known.isEmpty()) {
+            return registerFromMembership(caller, courseId, orgId);
+        }
+        if (!orgId.equals(known.get().getOrganizationId())) {
+            throw courseNotFound();
+        }
+        if (isTeacherOf(caller, courseId, orgId)) {
+            return ReportScope.forCourse(courseId, orgId);
+        }
+        return denied(caller, courseId);
+    }
+
+    private ReportScope registerFromMembership(Authentication caller, String courseId, UUID orgId) {
+        if (isTeacherOf(caller, courseId, orgId) && courseOrganizationRegistrar.register(courseId, orgId)) {
+            log.info("Course {} registered for organization {} from the teaching membership of {}",
+                    courseId, orgId, caller.getName());
+            return ReportScope.forCourse(courseId, orgId);
+        }
+        throw courseNotFound();
+    }
+
+    private boolean isTeacherOf(Authentication caller, String courseId, UUID orgId) {
+        return teacherMembershipPort.isMember(courseId, caller.getName(), orgId.toString());
     }
 
     private boolean holdsOrganizationReports() {
@@ -135,8 +170,12 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
                 .map(course -> organizationId.equals(course.getOrganizationId()))
                 .orElse(false);
         if (!belongsToOrganization) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found");
+            throw courseNotFound();
         }
+    }
+
+    private static ResponseStatusException courseNotFound() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Resource not found");
     }
 
     private ReportScope denied(Authentication caller, String courseId) {
