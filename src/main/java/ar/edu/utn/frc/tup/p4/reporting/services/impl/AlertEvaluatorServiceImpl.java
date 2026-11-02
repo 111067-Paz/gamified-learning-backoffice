@@ -175,7 +175,7 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
             throw new IllegalArgumentException("Alert ID must not be null");
         }
 
-        // A write transaction may run without RLS, so the organization is also checked here.
+        // Organization is validated here in case write transactions bypass RLS.
         final Alert alert = alertRepository.findById(alertId)
                 .filter(candidate -> organizationId.equals(candidate.getOrganizationId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));

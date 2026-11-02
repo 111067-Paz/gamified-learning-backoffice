@@ -982,6 +982,29 @@ class AlertEvaluatorServiceImplTest {
     }
 
     @Test
+    @DisplayName("notifyAlert: alert with blank courseId throws BAD_REQUEST and does not mark notified")
+    void notifyAlert_alertWithBlankCourseId_throwsBadRequestException() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+        alert.setId(alertId);
+        alert.setCourseId("   ");
+        alert.setStatus(AlertStatus.ACTIVE);
+
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.notifyAlert(alertId, null);
+
+        // THEN
+        final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertTrue(ex.getReason().contains("Alert must be associated with a course"));
+        verify(alertRepository, never()).markNotified(any(), any(), any());
+    }
+
+    @Test
     @DisplayName("notifyAlert: alert already notified throws ResponseStatusException with CONFLICT")
     void notifyAlert_alertAlreadyNotified_throwsConflictException() {
         // GIVEN
