@@ -21,4 +21,17 @@ public record IngestionSource(String sourceTeam, String topic, String consumer,
     public boolean enabled() {
         return disabledReason == null;
     }
+
+    // These sources share their topic with types the Backoffice must not keep
+    // (a student transcript or code), and the DLT of the topic belongs to its
+    // owner, so a record of theirs is never copied to it.
+    /**
+     * Tells whether the source only stores some event types of a shared topic.
+     *
+     * @return true for T07 (llm.events) and T05 (practice, on challenges.events)
+     */
+    public boolean typeFiltered() {
+        return LlmEventConsumer.SOURCE_TEAM.equals(sourceTeam)
+                || PracticeChallengeIngestor.SOURCE_TEAM.equals(sourceTeam);
+    }
 }

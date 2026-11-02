@@ -21,19 +21,20 @@ public class ScopedReportRunner {
     /** Decides what the caller may read; a denial answers 403. */
     private final ReportScopeGuard scopeGuard;
 
-    /** Strategy of the activity family, the only executable one. */
-    private final ActivityQueryStrategy activityStrategy;
+    /** Executes the plan with the strategy of each metric family. */
+    private final DynamicReportExecutor executor;
 
     /**
      * Resolves the scope first and reads only when the caller is allowed.
      *
      * @param plan validated plan with the executable metrics
      * @param courseId course asked for, or null for the platform
+     * @param minimumSample PAR-18, read before this transaction (surveys only)
      * @return the rows of the report, ordered by its dimensions
      */
     @Transactional(readOnly = true)
-    public List<ReportRowDto> run(ReportPlan plan, String courseId) {
+    public List<ReportRowDto> run(ReportPlan plan, String courseId, int minimumSample) {
         ReportScope scope = scopeGuard.resolve(courseId);
-        return activityStrategy.execute(plan, scope);
+        return executor.execute(plan, scope, minimumSample);
     }
 }

@@ -35,7 +35,7 @@ public interface AlertBreachRepository extends JpaRepository<AlertBreach, UUID> 
 
     /**
      * Locks one window until the surrounding evaluation transaction completes.
-     * A null course is derived as {@code course_id IS NULL}, here and in the delete below.
+     * A null course is derived as {@code course_id IS NULL}, as in the delete.
      * @param thresholdId threshold identity
      * @param courseId course or null
      * @return existing observation window

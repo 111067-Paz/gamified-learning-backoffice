@@ -563,10 +563,10 @@ class ReportDatasetFormatterTest {
         ReportConfigDto definition = ReportConfigDto.builder().courseId("C-1").build();
         ReportScope scope = ReportScope.forCourse("C-1", TestOrganizations.ORGANIZATION_ID);
         ExportTable table = ExportTable.of(List.of("Alumnos activos", "Período"), List.of(List.of("3", "x")));
-        when(dynamicReportRows.build(definition, scope)).thenReturn(table);
+        when(dynamicReportRows.build(definition, scope, 5)).thenReturn(table);
 
         // WHEN
-        ExportTable result = formatter.getDynamicTable(definition, scope);
+        ExportTable result = formatter.getDynamicTable(definition, scope, 5);
 
         // THEN
         assertSame(table, result);

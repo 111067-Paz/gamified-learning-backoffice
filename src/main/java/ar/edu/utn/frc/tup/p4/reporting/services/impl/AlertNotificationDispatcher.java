@@ -316,7 +316,7 @@ public class AlertNotificationDispatcher {
                     .studentId(studentId)
                     .reason(reason)
                     .build();
-            manualNoticeService.notify(noticeReq, idempotencyKey, actorId);
+            manualNoticeService.notify(noticeReq, idempotencyKey, actorId, alert.getOrganizationId());
             count++;
         }
         return count;

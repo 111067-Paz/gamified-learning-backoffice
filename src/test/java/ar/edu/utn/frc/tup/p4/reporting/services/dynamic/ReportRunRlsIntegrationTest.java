@@ -62,6 +62,7 @@ import java.util.UUID;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -161,6 +162,8 @@ class ReportRunRlsIntegrationTest {
         setOrganizationContext(ORGANIZATION_A);
         jdbcTemplate.update("DELETE FROM reporting.report_template");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
+        jdbcTemplate.update("DELETE FROM reporting.survey_nps_summary");
+        jdbcTemplate.update("DELETE FROM reporting.survey_summary");
         jdbcTemplate.update("DELETE FROM reporting.course_organization");
         jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) VALUES (?, ?), (?, ?)",
                 COURSE_A, ORGANIZATION_A, COURSE_B, ORGANIZATION_B);
@@ -288,6 +291,82 @@ class ReportRunRlsIntegrationTest {
                 .filter(value -> value != null)
                 .mapToLong(BigDecimal::longValueExact).sum();
         assertEquals(2, students);
+    }
+
+    @Test
+    @DisplayName("An organization ADMIN reads the closed surveys of its own courses, never those of another organization")
+    void run_surveyMetricsAsOrganizationAdmin_returnsOnlyItsOwnSurveys() {
+        // GIVEN: both courses have a closed survey with enough people; B belongs to another organization
+        insertSurvey(COURSE_A, ORGANIZATION_A, new int[] {0, 1, 1, 3, 3}, 2, 10, true);
+        insertSurvey(COURSE_B, ORGANIZATION_B, new int[] {0, 0, 0, 0, 9}, 0, 9, true);
+        authenticateAs(ADMIN, "ADMIN");
+
+        // WHEN
+        ReportRunResponseDto response = reportRunService.run(inline(surveyByCourse(null,
+                ReportMetric.CSAT_SATISFIED_PCT, ReportMetric.CSAT_DETRACTOR_PCT, ReportMetric.SURVEY_RESPONSES,
+                ReportMetric.SURVEY_ABSTENTIONS)));
+
+        // THEN: 7 of 8 answers are 4 or 5 stars; the platform view of A never mentions B
+        assertEquals(List.of(), response.getUnavailableMetrics());
+        assertEquals(List.of(COURSE_A), coursesOf(response));
+        ReportRowDto row = response.getRows().get(0);
+        assertEquals(0, new BigDecimal("75.0").compareTo(row.getValues().get(ReportMetric.CSAT_SATISFIED_PCT)));
+        assertEquals(0, new BigDecimal("12.5").compareTo(row.getValues().get(ReportMetric.CSAT_DETRACTOR_PCT)));
+        assertEquals(0, BigDecimal.valueOf(8).compareTo(row.getValues().get(ReportMetric.SURVEY_RESPONSES)));
+        assertEquals(0, BigDecimal.valueOf(2).compareTo(row.getValues().get(ReportMetric.SURVEY_ABSTENTIONS)));
+    }
+
+    @Test
+    @DisplayName("A survey with fewer people than PAR-18 shows no value, not even a count")
+    void run_surveyBelowTheMinimumOrOpen_returnsEmptyCells() {
+        // GIVEN: 3 people answered in A, and PAR-18 is 5 in the seed
+        insertSurvey(COURSE_A, ORGANIZATION_A, new int[] {0, 0, 0, 1, 2}, 0, 3, true);
+        authenticateAs(ADMIN, "ADMIN");
+
+        // WHEN
+        ReportRunResponseDto response = reportRunService.run(inline(surveyByCourse(null,
+                ReportMetric.CSAT_SATISFIED_PCT, ReportMetric.SURVEY_RESPONSES)));
+
+        // THEN
+        assertEquals(List.of(COURSE_A), coursesOf(response));
+        assertNull(response.getRows().get(0).getValues().get(ReportMetric.CSAT_SATISFIED_PCT));
+        assertNull(response.getRows().get(0).getValues().get(ReportMetric.SURVEY_RESPONSES));
+    }
+
+    @Test
+    @DisplayName("Activity and survey metrics of one report come out in the same row of the course")
+    void run_activityAndSurveyMetrics_shareTheRowOfTheCourse() {
+        // GIVEN
+        insertSurvey(COURSE_A, ORGANIZATION_A, new int[] {0, 0, 0, 0, 6}, 0, 6, true);
+        authenticateAs(ADMIN, "ADMIN");
+
+        // WHEN
+        ReportRunResponseDto response = reportRunService.run(inline(surveyByCourse(null,
+                ReportMetric.WEEKLY_ACTIVITY, ReportMetric.CSAT_SATISFIED_PCT)));
+
+        // THEN
+        assertEquals(List.of(COURSE_A), coursesOf(response));
+        ReportRowDto row = response.getRows().get(0);
+        assertActivity(3, row);
+        assertEquals(0, new BigDecimal("100.0").compareTo(row.getValues().get(ReportMetric.CSAT_SATISFIED_PCT)));
+    }
+
+    @Test
+    @DisplayName("A professor of the course reads the survey of that course only")
+    void run_surveyMetricsAsProfessor_returnsTheSurveyOfItsCourse() {
+        // GIVEN
+        insertSurvey(COURSE_A, ORGANIZATION_A, new int[] {0, 0, 1, 2, 3}, 0, 6, true);
+        insertSurvey(COURSE_B, ORGANIZATION_B, new int[] {0, 0, 0, 0, 9}, 0, 9, true);
+        authenticateAs(PROFESSOR, "PROFESSOR");
+
+        // WHEN
+        ReportRunResponseDto response = reportRunService.run(inline(surveyByCourse(COURSE_A,
+                ReportMetric.SURVEY_RESPONSES)));
+
+        // THEN
+        assertEquals(List.of(COURSE_A), coursesOf(response));
+        assertEquals(0, BigDecimal.valueOf(6).compareTo(response.getRows().get(0).getValues()
+                .get(ReportMetric.SURVEY_RESPONSES)));
     }
 
     @Test
@@ -480,6 +559,21 @@ class ReportRunRlsIntegrationTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
         return request;
+    }
+
+    private static ReportConfigDto surveyByCourse(String courseId, ReportMetric... metrics) {
+        return ReportConfigDto.builder().courseId(courseId).metrics(List.of(metrics))
+                .groupBy(List.of(ReportDimension.COURSE)).from(FROM).to(TO).build();
+    }
+
+    /** One closed or open survey summary of a course, loaded through the superuser, which bypasses RLS. */
+    private void insertSurvey(String courseId, UUID organizationId, int[] stars, int abstentions, int submissions,
+                              boolean closed) {
+        jdbcTemplate.update("INSERT INTO reporting.survey_summary (course_id, dimension, organization_id, one_star, "
+                        + "two_stars, three_stars, four_stars, five_stars, abstentions, survey_closed, "
+                        + "eligible_students, submissions) VALUES (?, 'COURSE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                courseId, organizationId, stars[0], stars[1], stars[2], stars[3], stars[4], abstentions, closed,
+                submissions + 2, submissions);
     }
 
     private void insertStudent(String courseId, String studentId, String riskLevel, UUID organizationId) {

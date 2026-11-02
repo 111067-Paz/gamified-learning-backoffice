@@ -89,15 +89,16 @@ public class ReportDatasetFormatter {
     }
 
     /**
-     * Builds the table of a dynamic metrics export by running its report. It
-     * needs the read-only transaction the scope was applied to.
-     *
+     * Builds the table of a dynamic metrics export by running its report, in the
+     * read-only transaction the scope was applied to.
      * @param definition definition stored by the export, with its period resolved
      * @param scope data the job may read, already applied to the transaction
+     * @param minimumSample minimum people a survey needs to show (PAR-18)
      * @return the headers, the rows and the columns that hold numbers
      */
-    public ExportTable getDynamicTable(final ReportConfigDto definition, final ReportScope scope) {
-        return dynamicReportRows.build(definition, scope);
+    public ExportTable getDynamicTable(final ReportConfigDto definition, final ReportScope scope,
+                                       final int minimumSample) {
+        return dynamicReportRows.build(definition, scope, minimumSample);
     }
 
     /**

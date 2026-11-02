@@ -71,7 +71,7 @@ class ExecutableMetricsTest {
 
         // WHEN
         List<ReportMetric> kept = executableMetrics.of(
-                List.of(ReportMetric.CSAT_SATISFIED_PCT, ReportMetric.APPROVAL_RATE, ReportMetric.DROPOUT_RATE));
+                List.of(ReportMetric.PROMOTION_RATE, ReportMetric.APPROVAL_RATE, ReportMetric.DROPOUT_RATE));
 
         // THEN
         assertThat(kept).containsExactly(ReportMetric.APPROVAL_RATE);

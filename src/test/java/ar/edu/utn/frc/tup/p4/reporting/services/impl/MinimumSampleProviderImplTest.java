@@ -11,7 +11,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.UUID;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -197,6 +201,40 @@ class MinimumSampleProviderImplTest {
 
         // WHEN
         final int sample = provider.getMinimumSample();
+
+        // THEN
+        assertEquals(MinimumSampleProviderImpl.DEFAULT_MINIMUM_SAMPLE, sample);
+    }
+
+    @Test
+    @DisplayName("getMinimumSample(organization): the override of that organization is the minimum")
+    void getMinimumSample_forOrganization_returnsTheValueOfThatOrganization() {
+        // GIVEN an organization whose PAR-18 is higher than the platform default
+        final UUID organizationId = UUID.fromString("22222222-2222-4222-8222-222222222222");
+        final ParameterResponseDto dto = new ParameterResponseDto();
+        dto.setValue(10);
+        when(globalParameterService.findByKeyForOrganization(
+                MinimumSampleProviderImpl.MINIMUM_SAMPLE_PARAMETER_KEY, organizationId)).thenReturn(dto);
+
+        // WHEN
+        final int sample = provider.getMinimumSample(organizationId);
+
+        // THEN: the value does not come from the request, which a job does not have
+        assertEquals(10, sample);
+        verify(globalParameterService, never()).findByKey(MinimumSampleProviderImpl.MINIMUM_SAMPLE_PARAMETER_KEY);
+    }
+
+    @Test
+    @DisplayName("getMinimumSample(organization): a failed read returns default 5, like the one of the request")
+    void getMinimumSample_forOrganizationWithFailedRead_returnsDefault() {
+        // GIVEN
+        final UUID organizationId = UUID.fromString("22222222-2222-4222-8222-222222222222");
+        when(globalParameterService.findByKeyForOrganization(
+                MinimumSampleProviderImpl.MINIMUM_SAMPLE_PARAMETER_KEY, organizationId))
+                .thenThrow(new RuntimeException("Database error"));
+
+        // WHEN
+        final int sample = provider.getMinimumSample(organizationId);
 
         // THEN
         assertEquals(MinimumSampleProviderImpl.DEFAULT_MINIMUM_SAMPLE, sample);

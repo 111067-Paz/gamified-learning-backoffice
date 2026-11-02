@@ -148,6 +148,10 @@ class ReportExportCsvIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.export_job");
         jdbcTemplate.update("DELETE FROM reporting.student_activity_summary");
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
+        jdbcTemplate.update("DELETE FROM reporting.survey_nps_summary");
+        jdbcTemplate.update("DELETE FROM reporting.survey_summary");
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter "
+                + "WHERE organization_id = ? AND param_key = 'PAR-18'", TestOrganizations.ORGANIZATION_ID);
         jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason LIKE ?",
                 HISTORY_MARKER + "%");
     }
@@ -311,6 +315,73 @@ class ReportExportCsvIntegrationTest {
     }
 
     @Test
+    @DisplayName("A dynamic export of survey metrics has the closed survey, with PAR-18 read before the worker scope")
+    void dynamicExport_surveyMetrics_hasTheValuesOfTheClosedSurvey() throws Exception {
+        // GIVEN a closed survey of the course: 8 answers, 6 of them 4 or 5 stars, 2 abstentions, 10 people
+        insertSurvey(new int[] {0, 1, 1, 3, 3}, 2, 10, true);
+
+        // WHEN it is exported by the worker, which reads under the RLS role and cannot read PAR-18 there
+        MockHttpServletResponse download = exportBodyAndDownload(dynamicExportBody(courseId,
+                "\"CSAT_SATISFIED_PCT\",\"SURVEY_RESPONSES\",\"SURVEY_ABSTENTIONS\"", "\"COURSE\""));
+
+        // THEN the file has the same values as the survey, with the course named in words
+        assertThat(linesOf(download)).containsExactly(
+                "Curso,CSAT: satisfechos (%),Respuestas de encuesta,Abstenciones de encuesta,Período",
+                "Curso sin nombre,75.0,8,2," + PERIOD_CELL);
+        assertThat(textOf(download)).doesNotContainPattern(UUID_SHAPE.pattern());
+    }
+
+    @Test
+    @DisplayName("A dynamic export of a survey below PAR-18 has empty cells, never the small count")
+    void dynamicExport_surveyBelowTheMinimum_hasEmptyCells() throws Exception {
+        // GIVEN a closed survey that only 3 people answered (PAR-18 is 5 in the seed)
+        insertSurvey(new int[] {0, 0, 0, 1, 2}, 0, 3, true);
+
+        // WHEN
+        MockHttpServletResponse download = exportBodyAndDownload(dynamicExportBody(courseId,
+                "\"CSAT_SATISFIED_PCT\",\"SURVEY_RESPONSES\"", "\"COURSE\""));
+
+        // THEN
+        assertThat(linesOf(download)).containsExactly(
+                "Curso,CSAT: satisfechos (%),Respuestas de encuesta,Período",
+                "Curso sin nombre,,," + PERIOD_CELL);
+    }
+
+    @Test
+    @DisplayName("A dynamic export uses the PAR-18 of the organization, as the screen does, not the platform one")
+    void dynamicExport_surveyBelowTheMinimumOfTheOrganization_hasEmptyCells() throws Exception {
+        // GIVEN an organization that asks for 10 people (the platform default is 5) and a survey of 6
+        insertMinimumOverride(10);
+        insertSurvey(new int[] {0, 0, 1, 2, 3}, 0, 6, true);
+
+        // WHEN the worker, which has no request to say the organization, reads PAR-18
+        MockHttpServletResponse download = exportBodyAndDownload(dynamicExportBody(courseId,
+                "\"CSAT_SATISFIED_PCT\",\"SURVEY_RESPONSES\"", "\"COURSE\""));
+
+        // THEN the cells are empty: with the platform default the file would show what the screen hides
+        assertThat(linesOf(download)).containsExactly(
+                "Curso,CSAT: satisfechos (%),Respuestas de encuesta,Período",
+                "Curso sin nombre,,," + PERIOD_CELL);
+    }
+
+    @Test
+    @DisplayName("A dynamic export shows a small survey when the PAR-18 of the organization is lower")
+    void dynamicExport_surveyAboveTheMinimumOfTheOrganization_hasTheValues() throws Exception {
+        // GIVEN an organization that asks for 3 people (the platform default is 5) and a survey of 4
+        insertMinimumOverride(3);
+        insertSurvey(new int[] {0, 0, 0, 1, 2}, 0, 4, true);
+
+        // WHEN
+        MockHttpServletResponse download = exportBodyAndDownload(dynamicExportBody(courseId,
+                "\"CSAT_SATISFIED_PCT\",\"SURVEY_RESPONSES\"", "\"COURSE\""));
+
+        // THEN the file follows the organization in both directions
+        assertThat(linesOf(download)).containsExactly(
+                "Curso,CSAT: satisfechos (%),Respuestas de encuesta,Período",
+                "Curso sin nombre,100.0,3," + PERIOD_CELL);
+    }
+
+    @Test
     @DisplayName("A dynamic export without a definition is refused with 400 and saves nothing")
     void dynamicExport_withoutDefinition_answers400AndSavesNothing() throws Exception {
         // GIVEN no config and no template
@@ -442,6 +513,24 @@ class ReportExportCsvIntegrationTest {
         return mockMvc.perform(as(get(EXPORTS_PATH + "/{id}/download", jobId)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse();
+    }
+
+    /** A closed or open survey summary of the course of the test. */
+    private void insertSurvey(int[] stars, int abstentions, int submissions, boolean closed) {
+        jdbcTemplate.update("INSERT INTO reporting.survey_summary (course_id, dimension, organization_id, one_star, "
+                        + "two_stars, three_stars, four_stars, five_stars, abstentions, survey_closed, "
+                        + "eligible_students, submissions) "
+                        + "VALUES (?, 'COURSE', '11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                courseId, stars[0], stars[1], stars[2], stars[3], stars[4], abstentions, closed,
+                submissions + 2, submissions);
+    }
+
+    /** PAR-18 of the organization of the test, as its override of the platform default. */
+    private void insertMinimumOverride(int people) {
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter "
+                + "(organization_id, param_key, value, version) VALUES (?, 'PAR-18', CAST(? AS jsonb), 2) "
+                + "ON CONFLICT (organization_id, param_key) DO UPDATE SET value = EXCLUDED.value",
+                TestOrganizations.ORGANIZATION_ID, String.valueOf(people));
     }
 
     private void insertStudent(String studentId, String riskLevel) {

@@ -34,6 +34,16 @@ public interface GlobalParameterService {
     ParameterResponseDto findByKey(String key);
 
     /**
+     * Returns the current value of one parameter for an explicit organization,
+     * for a thread that has no request to say which one (an asynchronous job).
+     *
+     * @param key parameter identifier, e.g. "PAR-18"
+     * @param organizationId organization whose value is read; null: the default
+     * @return the override of the organization, or the platform default
+     */
+    ParameterResponseDto findByKeyForOrganization(String key, UUID organizationId);
+
+    /**
      * Resolves the organization override or platform default for the required
      * organization context.
      *

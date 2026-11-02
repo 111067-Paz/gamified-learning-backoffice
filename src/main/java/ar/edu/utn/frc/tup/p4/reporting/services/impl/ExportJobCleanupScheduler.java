@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +31,7 @@ public class ExportJobCleanupScheduler {
      * Periodically finds expired export jobs and purges content via bulk update.
      */
     @Scheduled(cron = "${app.reports.export-cleanup-cron:0 0 * * * *}")
+    @SchedulerLock(name = "exportCleanup", lockAtMostFor = "PT10M", lockAtLeastFor = "PT1M")
     @Transactional
     public void purgeExpiredJobs() {
         tenantContext.applySystemScope();

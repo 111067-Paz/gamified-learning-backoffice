@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
@@ -236,6 +237,63 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("findAll includes deprecated organization definitions with DEPRECATED status and active with CONFIRMED")
+    void findAll_withOrganizationDefinitions_preservesDeprecatedAndConfirmedStatuses() {
+        // GIVEN
+        when(globalParameterRepository.findAll()).thenReturn(List.of());
+
+        OrganizationParameterDefinition activeDef = new OrganizationParameterDefinition();
+        activeDef.setId(UUID.randomUUID());
+        activeDef.setOrganizationId(ORGANIZATION_ID);
+        activeDef.setParamKey("org.active.param");
+        activeDef.setName("Active Param");
+        activeDef.setDescription("Active description");
+        activeDef.setDefaultValue(10);
+        activeDef.setValueType("INTEGER");
+        activeDef.setParameterType("SYSTEM");
+        activeDef.setStatus("ACTIVE");
+        activeDef.setOrigin("MANUAL");
+        activeDef.setCreatedAt(LocalDateTime.now().minusDays(2));
+        activeDef.setCreatedBy("USER_1");
+
+        OrganizationParameterDefinition deprecatedDef = new OrganizationParameterDefinition();
+        deprecatedDef.setId(UUID.randomUUID());
+        deprecatedDef.setOrganizationId(ORGANIZATION_ID);
+        deprecatedDef.setParamKey("org.deprecated.param");
+        deprecatedDef.setName("Deprecated Param");
+        deprecatedDef.setDescription("Deprecated description");
+        deprecatedDef.setDefaultValue(20);
+        deprecatedDef.setValueType("INTEGER");
+        deprecatedDef.setParameterType("SYSTEM");
+        deprecatedDef.setStatus("DEPRECATED");
+        deprecatedDef.setOrigin("MANUAL");
+        deprecatedDef.setCreatedAt(LocalDateTime.now().minusDays(5));
+        deprecatedDef.setCreatedBy("USER_1");
+
+        when(organizationParameterDefinitionRepository.findAllByOrganizationIdOrderByParamKeyAsc(ORGANIZATION_ID))
+                .thenReturn(List.of(activeDef, deprecatedDef));
+
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        assertNotNull(result);
+        assertEquals(2, result.size());
+
+        ParameterResponseDto activeResult = result.stream()
+                .filter(p -> "org.active.param".equals(p.getKey()))
+                .findFirst().orElseThrow();
+        assertEquals("CONFIRMED", activeResult.getStatus());
+        assertEquals(10, activeResult.getValue());
+
+        ParameterResponseDto deprecatedResult = result.stream()
+                .filter(p -> "org.deprecated.param".equals(p.getKey()))
+                .findFirst().orElseThrow();
+        assertEquals("DEPRECATED", deprecatedResult.getStatus());
+        assertEquals(20, deprecatedResult.getValue());
+    }
+
+    @Test
     @DisplayName("findAll should return an empty list when there are no parameters")
     void findAll_withoutRecords_returnsEmptyList() {
         // GIVEN
@@ -311,6 +369,46 @@ class GlobalParameterServiceImplTest {
 
         // WHEN
         ParameterResponseDto result = globalParameterService.findByKey("PAR-13");
+
+        // THEN
+        assertEquals(3, result.getValue());
+        verify(organizationParameterRepository, never()).findByOrganizationIdAndParamKey(any(), anyString());
+    }
+
+    @Test
+    @DisplayName("findByKeyForOrganization reads the override of the organization with no request at all")
+    void findByKeyForOrganization_nonRequestThread_returnsTheOrganizationOverride() {
+        // GIVEN: an asynchronous job thread, which has no request and so no organization header
+        RequestContextHolder.resetRequestAttributes();
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID)
+                .paramKey("PAR-13")
+                .value(9)
+                .version(4)
+                .updatedAt(LocalDateTime.now())
+                .build();
+        when(organizationParameterRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, "PAR-13"))
+                .thenReturn(Optional.of(override));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKeyForOrganization("PAR-13", ORGANIZATION_ID);
+
+        // THEN: findByKey would have read the platform default here
+        assertEquals(9, result.getValue());
+        assertEquals(4, result.getVersion());
+        assertEquals(ORGANIZATION_ID, result.getOrganizationId());
+    }
+
+    @Test
+    @DisplayName("findByKeyForOrganization without an organization reads the platform default")
+    void findByKeyForOrganization_nullOrganization_returnsTheGlobalValue() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKeyForOrganization("PAR-13", null);
 
         // THEN
         assertEquals(3, result.getValue());

@@ -183,6 +183,27 @@ class ProdProfileRealConfigTest {
     }
 
     @Test
+    @DisplayName("The real prod files ingest the T02 surveys unless INGESTION_T02_SURVEY_ENABLED is false; dev keeps it off")
+    void realProd_surveyIngestion_onUnlessFalse() {
+        // GIVEN the variables of a deployment, without the one of the survey ingestion
+        realProd.withPropertyValues(deploymentVariables()).run(context ->
+                // THEN it is on
+                assertThat(context.getEnvironment().getProperty("reporting.ingestion.t02-survey-enabled"))
+                        .isEqualTo("true"));
+        // WHEN the deployment turns it off
+        realProd.withPropertyValues(deploymentVariables()).withPropertyValues("INGESTION_T02_SURVEY_ENABLED=false")
+                .run(context -> assertThat(context.getEnvironment().getProperty("reporting.ingestion.t02-survey-enabled"))
+                        .isEqualTo("false"));
+        // THEN local runs and tests are not changed
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withPropertyValues("spring.config.location=optional:file:src/main/resources/",
+                        "spring.profiles.active=dev")
+                .run(context -> assertThat(context.getEnvironment().getProperty("reporting.ingestion.t02-survey-enabled"))
+                        .isEqualTo("false"));
+    }
+
+    @Test
     @DisplayName("The real prod files ingest the agreed T05 types unless INGESTION_T05_ENABLED is false; dev keeps it off")
     void realProd_practiceIngestion_onWithAgreedTypesAndOffWithFalse() {
         realProd.withPropertyValues(deploymentVariables()).run(context -> {

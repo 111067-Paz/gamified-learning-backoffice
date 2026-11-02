@@ -136,7 +136,7 @@ tienen default en el código.
 | `INGESTION_T10_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `roadmap.events` (contrato `roadmap-events-v1` de tpi-roadmap#360) |
 | `INGESTION_T05_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | Eventos de T05 por `challenges.events` (tpi-practical-challenge#337) |
 | `INGESTION_T05_EVENT_TYPES` | vacío (en el perfil `prod`: `ATTEMPT_FINALIZED,CHALLENGE_CORRECTED,PRACTICAL_CONTENT_PERSISTED`) | Lista blanca de T05; `CHALLENGE_GRADE_RECTIFIED` queda afuera |
-| `INGESTION_T02_SURVEY_ENABLED` | `false` | `SURVEY_SUBMITTED` de T02 |
+| `INGESTION_T02_SURVEY_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` de T02 en `courses.events`; sin ella, las cuatro métricas de encuesta del constructor de reportes salen vacías. Apagada, esos eventos se ignoran sin registrarlos ni contarlos (ver «Reingestar») |
 | `REPORTING_PROJECTION_ENABLED` | `true` | Job de proyección al read model |
 | `REPORTING_ORGANIZATION_ATTESTATION_ENABLED` | `true` | Registro de la organización atestiguada por el Gateway (`07-seguridad.md`) |
 | `REPORTING_PROJECTION_T02_ROSTER_ENABLED` | `false` | Padrón de T02 en vez de derivarlo de T03 |
@@ -146,6 +146,25 @@ tienen default en el código.
 | `PARAMETERS_CATALOG_TOPICS` | Lista de topics de dominio | Topics en los que se reciben declaraciones de catálogo; se puede acotar por entorno |
 
 **Desde dónde consume la ingesta:** los listeners de `reporting` no fijan `auto.offset.reset`, así que rige el default de Kafka (`latest`). Un consumer group que nunca leyó un topic arranca en el final de la partición y no consume el backlog: solo entran los eventos publicados después de la suscripción. Un grupo que ya tenía offset confirmado en ese topic retoma desde ahí. El estado previo no se pierde: las vidas se siembran por REST (`REPORTING_T08_LIVES_ENABLED`) y cada evento posterior pisa esa fila con el saldo que manda T08; los demás paneles muestran lo que llega desde que la fuente está prendida.
+
+**Reingestar** eventos que llegaron con la fuente apagada (hoy, los de encuesta de T02). Un evento que se ignora por la bandera no queda en `processed_event` ni en `ingested_event` ni suma al monitor, así que su reenvío con la fuente prendida se acepta. Los que llegaron **antes** de ese comportamiento sí quedaron registrados y su reenvío se descartaría como duplicado. Para recuperarlos:
+
+1. Desplegar la versión que ignora el evento sin registrarlo y tener la fuente prendida.
+2. Ver si hay eventos viejos: `SELECT count(*) FROM reporting.ingested_event WHERE event_type = 'SURVEY_SUMMARY_CLOSED';`. Si da 0, ir al paso 4.
+3. Borrar **una sola vez por entorno** sus filas de deduplicación, en una transacción y comprobando el conteo:
+   ```sql
+   BEGIN;
+   SELECT count(*) FROM reporting.processed_event
+    WHERE consumer = 'courses-lifecycle-consumer' AND event_type = 'SURVEY_SUMMARY_CLOSED';
+   DELETE FROM reporting.processed_event
+    WHERE consumer = 'courses-lifecycle-consumer' AND event_type = 'SURVEY_SUMMARY_CLOSED';
+   -- El DELETE tiene que informar el mismo número que el SELECT; si no, ROLLBACK.
+   COMMIT;
+   ```
+   Solo toca el registro de deduplicación de un consumidor y un tipo de evento. `ingested_event` es de solo agregado y no se toca: el registrador no vuelve a guardar un evento que ya tiene. Es un hard delete, que `AGENTS.md` prohíbe en producción: probarlo antes en un entorno que no sea producción, exportar las filas antes de borrarlas y pedir el OK del equipo.
+4. Reenviar los eventos: que T02 republique el resumen de cada cohorte cerrada (`POST /course-cohorts/{id}/survey/resend-summary`, ADMIN con `course.surveys.write`; el `event_id` es fijo por cohorte) o, para recuperar un tramo del tópico, reiniciar los offsets del consumer group (`ingestion.consumer.group-id`) sobre `courses.events`. Lo ya procesado se descarta como duplicado; lo demás entra.
+
+Para las métricas del constructor alcanza con el resumen cerrado de cada cohorte: trae los conteos finales. Las respuestas sueltas (`SURVEY_SUBMITTED`) perdidas solo se recuperan con el reinicio de offsets, y esas métricas no las necesitan.
 
 ### Acceso a reportes e integraciones
 
@@ -292,7 +311,37 @@ Reglas de nombre de rama:
 
 ## Limitaciones conocidas
 
-- Una sola instancia del publisher del outbox: el orden se garantiza con una instancia activa.
-  Con réplicas haría falta reservar filas (`FOR UPDATE SKIP LOCKED`) o un lock distribuido.
+- Con réplicas, cada tarea programada (publisher del outbox, proyección del modelo de lectura,
+  evaluador de alertas y limpieza de exportaciones) corre en una sola réplica a la vez: toma una fila
+  de `administration.shedlock` (V169, ShedLock). `app.scheduling.lock.enabled=false` apaga el lock
+  (solo para pruebas).
+- El lock no se renueva: vence a los `lockAtMostFor` aunque la réplica siga trabajando. Por eso el
+  publisher del outbox (lease de 5 min) solo empieza una fila si, en su peor caso (envío al topic y a
+  la DLT, `2 × (outbox.publisher.send-block-ms + outbox.publisher.send-timeout-ms)`), termina antes de
+  que venza, con 30 s de margen; el resto del lote queda `PENDING` para el ciclo siguiente, en orden.
+  `send-block-ms` es lo que `send()` puede esperar metadata antes de devolver el future (es el
+  `max.block.ms` del productor, que se fija con ese mismo valor); sin él, con el broker caído, una fila
+  podía tardar más que el lease. Si los dos valores no dejan lugar ni para una fila, el servicio no
+  arranca. Un lease más largo admite lotes más grandes, pero demora que otra
+  réplica tome el publisher cuando la primera se cae.
+- La proyección del modelo de lectura y el refresco periódico de riesgo comparten el lock
+  `readModelProjection`: nunca corren a la vez, ni en réplicas distintas. Antes de refrescar, el
+  refresco se pone al día contra los checkpoints de la base (no contra la memoria de su réplica) y se
+  saltea si quedan eventos por proyectar. Si una tarea encuentra el lock tomado (porque la otra está
+  corriendo), ShedLock la saltea sin ejecutarla y solo lo registra en DEBUG
+  (`net.javacrumbs.shedlock.core.DefaultLockingTaskExecutor`): el refresco de riesgo, que es horario,
+  puede quedar sin correr una hora cuando coincide con una proyección larga. No se pierde nada, porque
+  el refresco siguiente recalcula todos los cursos; para diagnosticarlo se sube ese logger a DEBUG.
+- Si un listener de Kafka lanza una excepción (por ejemplo, la base cae un momento), el mensaje se
+  reentrega 3 veces con 2 s de pausa (4 entregas en total, `contratos-kafka` §8;
+  `ingestion.listener.retry.max-retries` e `interval-ms`). Después va a `<topic>.DLT` y queda una
+  fila `PROCESSING_ERROR` con `dead_lettered = true` en `reporting.ingestion_failure`. El header
+  `x-dlt-reason` y los logs solo llevan la clase de la causa, la ruta de campos JSON y el SQLState,
+  nunca el mensaje crudo (puede citar la fila o un valor del evento). Si la DLT falla, el mensaje se
+  vuelve a entregar y no se registra como recuperado. Las fuentes que solo guardan algunos tipos de
+  un topic compartido (T07 en `llm.events` y T05 en `challenges.events`) no se copian a la DLT, igual
+  que sus registros ilegibles (`contratos-kafka` §8.1): el registro queda en `ingestion_failure` con
+  `dead_lettered = false` y en el log, nunca el sobre crudo. Reintentar es seguro: los consumidores
+  deduplican por `event_id`. Reprocesar lo que quedó en la DLT es manual.
 - El compose local corre el perfil `prod` con Flyway permisivo; no es un compose de producción.
 - Los secretos de `.compose/.env` son de desarrollo.

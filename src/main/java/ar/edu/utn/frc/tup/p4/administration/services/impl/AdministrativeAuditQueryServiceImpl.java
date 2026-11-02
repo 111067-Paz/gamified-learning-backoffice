@@ -90,8 +90,7 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
         int limit = normalizeLimit(effectiveQuery.getLimit());
         int offset = normalizeOffset(effectiveQuery.getOffset());
         UUID organizationId = OrganizationContext.requireOrganizationId();
-        // The database orders and pages the rows (newest first unless the
-        // query sorts), so only the rows of the requested page are read.
+        // The database orders and pages the rows, so only the page is read.
         Pageable window = new OffsetLimitRequest(offset, limit, AuditSortResolver.resolve(effectiveQuery.getSort()));
         List<Candidate> candidates = new ArrayList<>();
         long total = 0;

@@ -71,7 +71,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * It covers what the engine tests prove only below the controller: the scope
  * of each role, a scope that never outlives its run on a pooled connection,
  * the events table without RLS, no comparison between courses or students,
- * and the survey metrics that stay out until PAR-18 is applied to them.
+ * and the survey metrics, which stay hidden below PAR-18.
  * The pool has a single connection, so every run reuses the previous one.
  */
 @SpringBootTest
@@ -387,9 +387,9 @@ class ReportRunScopeIsolationIntegrationTest {
     }
 
     @Test
-    @DisplayName("Survey metrics stay out even with the T02 contract agreed: unavailable, no column and no value")
-    void run_surveyMetricWithAgreedContract_isUnavailableAndNeverComputed() throws Exception {
-        // GIVEN: the catalog offers CSAT and a closed survey of A exists
+    @DisplayName("A survey metric with the T02 contract agreed runs, and a survey below PAR-18 shows no value")
+    void run_surveyMetricBelowTheMinimum_runsButHidesTheValue() throws Exception {
+        // GIVEN: the catalog offers CSAT and a closed survey of A exists, but with a single answer
         jdbcTemplate.update("UPDATE reporting.source_contract SET contract_status = 'AGREED' WHERE source_team = 'T02'");
         jdbcTemplate.update("INSERT INTO reporting.survey_summary (organization_id, course_id, dimension, five_stars, survey_closed) "
                 + "VALUES ('11111111-1111-4111-8111-111111111111', ?, 'COURSE', 1, true)", COURSE_A);
@@ -402,16 +402,13 @@ class ReportRunScopeIsolationIntegrationTest {
         // WHEN
         ResultActions result = mockMvc.perform(request);
 
-        // THEN: one answer would be 100 % satisfied; the engine must not compute it before PAR-18
+        // THEN: one answer would be 100 % satisfied; PAR-18 keeps the value hidden, in the row of the course
         result.andExpect(status().isOk())
-                .andExpect(jsonPath("$.metrics.length()").value(1))
-                .andExpect(jsonPath("$.metrics[0]").value("ACTIVE_STUDENTS"))
-                .andExpect(jsonPath("$.unavailable_metrics.length()").value(1))
-                .andExpect(jsonPath("$.unavailable_metrics[0]").value("CSAT_SATISFIED_PCT"))
+                .andExpect(jsonPath("$.metrics.length()").value(2))
+                .andExpect(jsonPath("$.unavailable_metrics.length()").value(0))
                 .andExpect(jsonPath("$.rows[0].values.CSAT_SATISFIED_PCT").doesNotExist())
                 .andExpect(jsonPath("$.rows[0].values.ACTIVE_STUDENTS").value(2));
     }
-
     private MetricAvailability availabilityOf(ReportMetric metric) {
         return reportMetricCatalogService.listMetrics().stream()
                 .filter(info -> info.getMetric() == metric)

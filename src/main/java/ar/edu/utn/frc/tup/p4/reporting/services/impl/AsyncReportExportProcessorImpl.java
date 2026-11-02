@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.AsyncReportExportProcessor;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileNames;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriter;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
+import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -80,6 +81,9 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
     /** Reads back the report definition a dynamic metrics export stored. */
     private final DynamicExportDefinitionCodec definitionCodec;
+
+    /** Minimum people a survey needs to show its values (PAR-18). */
+    private final MinimumSampleProvider minimumSampleProvider;
 
     /**
      * {@inheritDoc}
@@ -191,10 +195,16 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         final ReportScope scope = job.getCourseId() != null
                 ? ReportScope.forCourse(job.getCourseId(), job.getOrganizationId())
                 : ReportScope.forOrganization(job.getOrganizationId());
+        // PAR-18 is in the administration schema, which the RLS role of the read
+        // below cannot read: it is asked first, outside of that transaction. This
+        // thread has no request, so it is the one of the job's organization.
+        final int minimumSample = job.getExportType() == ExportType.DYNAMIC_METRICS
+                ? minimumSampleProvider.getMinimumSample(job.getOrganizationId()) : 0;
         return readTx.execute(status -> {
             tenantContext.apply(scope);
             if (job.getExportType() == ExportType.DYNAMIC_METRICS) {
-                return datasetFormatter.getDynamicTable(definitionCodec.toDefinition(job.getReportDefinition()), scope);
+                return datasetFormatter.getDynamicTable(definitionCodec.toDefinition(job.getReportDefinition()),
+                        scope, minimumSample);
             }
             return ExportTable.of(datasetFormatter.getHeaders(job.getExportType()),
                     datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,

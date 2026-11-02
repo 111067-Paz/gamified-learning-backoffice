@@ -174,6 +174,8 @@ class ReportMetricCatalogTest {
         assertEquals(MetricAvailability.AVAILABLE, info.getAvailability());
         assertNotNull(info.getNote());
         assertTrue(info.getNote().contains("PAR-18"), "The note must warn about the PAR-18 minimum sample");
+        assertTrue(info.getNote().contains("Without grouping, the total adds up only the courses that show"),
+                "The note must say that an ungrouped total leaves out the courses that do not show their values");
     }
 
     @ParameterizedTest(name = "T02 contract {0}")

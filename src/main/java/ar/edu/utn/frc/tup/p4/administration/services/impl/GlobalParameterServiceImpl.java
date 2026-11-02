@@ -79,6 +79,9 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     /** Lifecycle status of a usable definition. */
     private static final String STATUS_ACTIVE = "ACTIVE";
 
+    /** Lifecycle status of a deprecated definition. */
+    private static final String STATUS_DEPRECATED = "DEPRECATED";
+
     /** Status of a confirmed parameter value. */
     private static final String STATUS_CONFIRMED = "CONFIRMED";
 
@@ -173,7 +176,6 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 }).forEach(response -> resolved.put(response.getKey(), response));
         organizationId.ifPresent(id -> organizationParameterDefinitionRepository
                 .findAllByOrganizationIdOrderByParamKeyAsc(id).stream()
-                .filter(definition -> STATUS_ACTIVE.equals(definition.getStatus()))
                 .map(definition -> organizationResponse(id, definition, overrides.get(definition.getParamKey()),
                         latestRevisions.get(definition.getParamKey())))
                 .forEach(response -> resolved.put(response.getKey(), response)));
@@ -190,7 +192,17 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Override
     @Transactional(readOnly = true)
     public ParameterResponseDto findByKey(String key) {
-        Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
+        return resolveByKey(key, OrganizationContext.organizationOrGlobalForService());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public ParameterResponseDto findByKeyForOrganization(String key, UUID organizationId) {
+        return resolveByKey(key, Optional.ofNullable(organizationId));
+    }
+
+    private ParameterResponseDto resolveByKey(String key, Optional<UUID> organizationId) {
         if (organizationId.isPresent()) {
             UUID id = organizationId.get();
             Optional<OrganizationParameterDefinition> organizationDefinition =
@@ -491,13 +503,14 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
             version = latest.getVersion();
             updatedAt = latest.getUpdatedAt();
         }
+        String resolvedStatus = STATUS_DEPRECATED.equals(definition.getStatus()) ? STATUS_DEPRECATED : STATUS_CONFIRMED;
         return ParameterResponseDto.builder()
                 .key(definition.getParamKey())
                 .name(definition.getName())
                 .description(definition.getDescription())
                 .value(value)
                 .version(version)
-                .status(STATUS_CONFIRMED)
+                .status(resolvedStatus)
                 .valueType(definition.getValueType())
                 .parameterType(definition.getParameterType())
                 .updatedAt(updatedAt)

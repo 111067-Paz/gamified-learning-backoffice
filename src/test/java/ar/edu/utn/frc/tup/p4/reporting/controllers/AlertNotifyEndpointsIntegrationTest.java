@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.controllers;
 
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
+import ar.edu.utn.frc.tup.p4.common.exceptions.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -666,6 +668,63 @@ class AlertNotifyEndpointsIntegrationTest {
         assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.notice_dispatch", Integer.class));
         assertEquals(before, jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM administration.outbox_message", Integer.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("Cross-organization resolve is hidden with or without database RLS")
+    void resolveAlert_otherOrganization_leavesTheAlertActive(final boolean restrictedRole) {
+        // GIVEN
+        createApplicationRole();
+        final UUID alertId = insertActiveAlert(COURSE, "FAILURE_RATE");
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+
+        // WHEN
+        final Executable action = () -> resolveUnderScope(alertId, TestOrganizations.OTHER_ORGANIZATION_ID,
+                restrictedRole);
+
+        // THEN
+        assertThrows(ResourceNotFoundException.class, action);
+        assertEquals("ACTIVE", jdbcTemplate.queryForObject(
+                "SELECT status FROM reporting.alert WHERE id = ?", String.class, alertId));
+    }
+
+    @Test
+    @DisplayName("resolveAlert: an ADMIN of the organization resolves its alert without RLS")
+    void resolveAlert_sameOrganizationWithoutRls_resolvesTheAlert() {
+        // GIVEN
+        final UUID alertId = insertActiveAlert(COURSE, "FAILURE_RATE");
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                ADMIN_ID, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+
+        // WHEN
+        final AlertResponseDto response = resolveUnderScope(alertId, TestOrganizations.ORGANIZATION_ID, false);
+
+        // THEN
+        assertNotNull(response);
+        assertEquals("RESOLVED", jdbcTemplate.queryForObject(
+                "SELECT status FROM reporting.alert WHERE id = ?", String.class, alertId));
+    }
+
+    private AlertResponseDto resolveUnderScope(final UUID alertId, final UUID organizationId,
+                                               final boolean restrictedRole) {
+        final MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
+        request.addHeader("X-Principal-Type", "user");
+        request.addHeader("X-User-Id", ADMIN_ID);
+        request.addHeader("X-User-Roles", "ADMIN");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            return writeTransaction.execute(status -> {
+                if (restrictedRole) {
+                    jdbcTemplate.execute("SET LOCAL ROLE " + APP_ROLE);
+                }
+                return alertEvaluatorService.resolveAlert(alertId);
+            });
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
     }
 
     private AlertResponseDto notifyUnderRls(final UUID alertId, final UUID organizationId) {

@@ -67,6 +67,10 @@ class ManualNoticeServiceIntegrationTest {
 
     private static final String TEACHER = "prof-it";
 
+    private static final UUID ORGANIZATION = UUID.fromString("5a1e0c2d-7b3f-4c8e-9d41-0f6a2b7c8d90");
+
+    private static final UUID OTHER_ORGANIZATION = UUID.fromString("b7d3e9f1-2a4c-4b6d-8e0f-1c3a5e7f9b2d");
+
     private static final int CALLERS = 2;
 
     private static final long WAIT_SECONDS = 30L;
@@ -128,10 +132,10 @@ class ManualNoticeServiceIntegrationTest {
         String key = "it-new-" + UUID.randomUUID();
 
         // WHEN
-        ManualNoticeResultDto result = manualNoticeService.notify(request(studentId), key, TEACHER);
+        ManualNoticeResultDto result = manualNoticeService.notify(request(studentId), key, TEACHER, ORGANIZATION);
 
         // THEN
-        NoticeDispatch stored = noticeDispatchRepository.findByIdempotencyKey(key).orElseThrow();
+        NoticeDispatch stored = noticeDispatchRepository.findByOrganizationIdAndIdempotencyKey(ORGANIZATION, key).orElseThrow();
         assertThat(result.isReplayed()).isFalse();
         assertThat(stored.getId()).isEqualTo(result.getNoticeId());
         assertThat(stored.getRequestedBy()).isEqualTo(TEACHER);
@@ -167,12 +171,12 @@ class ManualNoticeServiceIntegrationTest {
         doThrow(new IllegalStateException("outbox unavailable")).when(spy).append(any());
 
         // WHEN
-        assertThatThrownBy(() -> manualNoticeService.notify(request(studentId), key, TEACHER))
+        assertThatThrownBy(() -> manualNoticeService.notify(request(studentId), key, TEACHER, ORGANIZATION))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("outbox unavailable");
 
         // THEN: the native insert already ran, so only the rollback can remove it
-        assertThat(noticeDispatchRepository.findByIdempotencyKey(key)).isEmpty();
+        assertThat(noticeDispatchRepository.findByOrganizationIdAndIdempotencyKey(ORGANIZATION, key)).isEmpty();
         assertThat(noticeEventsOfStudent(studentId)).isEmpty();
     }
 
@@ -182,10 +186,10 @@ class ManualNoticeServiceIntegrationTest {
         // GIVEN
         UUID studentId = UUID.randomUUID();
         String key = "it-retry-" + UUID.randomUUID();
-        ManualNoticeResultDto first = manualNoticeService.notify(request(studentId), key, TEACHER);
+        ManualNoticeResultDto first = manualNoticeService.notify(request(studentId), key, TEACHER, ORGANIZATION);
 
         // WHEN
-        ManualNoticeResultDto retry = manualNoticeService.notify(request(studentId), "  " + key + "  ", TEACHER);
+        ManualNoticeResultDto retry = manualNoticeService.notify(request(studentId), "  " + key + "  ", TEACHER, ORGANIZATION);
 
         // THEN
         assertThat(retry.isReplayed()).isTrue();
@@ -202,7 +206,7 @@ class ManualNoticeServiceIntegrationTest {
         CountDownLatch gate = new CountDownLatch(1);
         Callable<ManualNoticeResultDto> call = () -> {
             gate.await(WAIT_SECONDS, TimeUnit.SECONDS);
-            return manualNoticeService.notify(request(studentId), key, TEACHER);
+            return manualNoticeService.notify(request(studentId), key, TEACHER, ORGANIZATION);
         };
         ExecutorService pool = Executors.newFixedThreadPool(CALLERS);
         List<ManualNoticeResultDto> results;
@@ -237,12 +241,35 @@ class ManualNoticeServiceIntegrationTest {
         atLimit.setReason("ñ".repeat(NoticeDispatch.REASON_MAX_LENGTH));
 
         // WHEN
-        ManualNoticeResultDto result = manualNoticeService.notify(atLimit, key, TEACHER);
+        ManualNoticeResultDto result = manualNoticeService.notify(atLimit, key, TEACHER, ORGANIZATION);
 
         // THEN
-        NoticeDispatch stored = noticeDispatchRepository.findByIdempotencyKey(key).orElseThrow();
+        NoticeDispatch stored = noticeDispatchRepository.findByOrganizationIdAndIdempotencyKey(ORGANIZATION, key).orElseThrow();
         assertThat(stored.getId()).isEqualTo(result.getNoticeId());
         assertThat(stored.getIdempotencyKey()).hasSize(NoticeDispatch.IDEMPOTENCY_KEY_MAX_LENGTH);
         assertThat(stored.getReason()).isEqualTo(atLimit.getReason());
+    }
+
+    @Test
+    @DisplayName("The same key in two organizations stores two notices and never replays across them")
+    void notify_sameKeyInAnotherOrganization_storesItsOwnNotice() {
+        // GIVEN
+        UUID studentId = UUID.randomUUID();
+        String key = "it-tenants-" + UUID.randomUUID();
+        ManualNoticeResultDto first = manualNoticeService.notify(request(studentId), key, TEACHER, ORGANIZATION);
+
+        // WHEN
+        ManualNoticeResultDto other =
+                manualNoticeService.notify(request(studentId), key, TEACHER, OTHER_ORGANIZATION);
+
+        // THEN
+        assertThat(other.isReplayed()).isFalse();
+        assertThat(other.getNoticeId()).isNotEqualTo(first.getNoticeId());
+        assertThat(noticeDispatchRepository.findByOrganizationIdAndIdempotencyKey(OTHER_ORGANIZATION, key))
+                .get().extracting(NoticeDispatch::getId).isEqualTo(other.getNoticeId());
+        assertThat(noticeEventsOf(first.getNoticeId())).extracting(OutboxMessage::getOrganizationId)
+                .containsExactly(ORGANIZATION);
+        assertThat(noticeEventsOf(other.getNoticeId())).extracting(OutboxMessage::getOrganizationId)
+                .containsExactly(OTHER_ORGANIZATION);
     }
 }

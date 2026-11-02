@@ -44,6 +44,17 @@ public interface IngestedEventRepository
      */
     Optional<IngestedEvent> findByIdAndOrganizationId(UUID id, UUID organizationId);
 
+    // Backed by uk_ingested_event_org_topic_event (V150).
+    /**
+     * Whether an event was already stored: the same event is one fact, not two.
+     *
+     * @param organizationId organization that owns the event
+     * @param topic topic the event was read from
+     * @param eventId identifier carried by the envelope
+     * @return true when the history already holds the event
+     */
+    boolean existsByOrganizationIdAndTopicAndEventId(UUID organizationId, String topic, String eventId);
+
     // Backed by idx_ingested_event_team_type_received_at (V155). Teams and types
     // without events in the period are absent.
     /**
@@ -115,6 +126,40 @@ public interface IngestedEventRepository
             group by e.sourceTeam
             """)
     List<SourceEventCount> countBySourceTeamReceivedSince(@Param("since") OffsetDateTime since);
+
+    // Backed by idx_ingested_event_org_received_at (V150). Teams without events
+    // in the organization are absent.
+    /**
+     * Accepted events and the latest reception per source team of one organization.
+     *
+     * @param organizationId organization that owns the events
+     * @return one row per team with events in the organization, empty when none
+     */
+    @Query("""
+            select e.sourceTeam as sourceTeam, count(e) as events, max(e.receivedAt) as lastReceivedAt
+              from IngestedEvent e
+             where e.organizationId = :organizationId
+             group by e.sourceTeam
+            """)
+    List<SourceEventTotals> summarizeBySourceTeamForOrganization(@Param("organizationId") UUID organizationId);
+
+    // Backed by idx_ingested_event_org_received_at (V150). Teams without events
+    // in the window are absent.
+    /**
+     * Accepted events per source team of an organization since an instant.
+     *
+     * @param organizationId organization that owns the events
+     * @param since start of the window, inclusive
+     * @return one row per team with events in the window, empty when none
+     */
+    @Query("""
+            select e.sourceTeam as sourceTeam, count(e) as events
+              from IngestedEvent e
+             where e.organizationId = :organizationId and e.receivedAt >= :since
+             group by e.sourceTeam
+            """)
+    List<SourceEventCount> countBySourceTeamReceivedSinceForOrganization(
+            @Param("organizationId") UUID organizationId, @Param("since") OffsetDateTime since);
 
     // Keyset over (receivedAt, id) instead of an offset: the projector resumes
     // right after its checkpoint, and the upper bound leaves out the events

@@ -54,7 +54,10 @@ public class IngestionReportController {
                     + "accepted-event totals for the last hour, the DLT error ratio (excluding duplicates), and "
                     + "health_status: STALE when overdue, DEGRADED when error_ratio exceeds 0.05, otherwise "
                     + "HEALTHY. PAR-23 defaults to 15 minutes. "
-                    + "The counters are platform-wide: every organization sees the same source team health.")
+                    + "An organization caller only gets the numbers of its own organization (every source "
+                    + "team is listed, with zero events and no last event while the organization has none; "
+                    + "duplicates_discarded is always 0 because redeliveries are not counted per organization). "
+                    + "The platform gets the platform-wide counters.")
     @ApiResponses(value = {
             @ApiResponse(
                     responseCode = "200",

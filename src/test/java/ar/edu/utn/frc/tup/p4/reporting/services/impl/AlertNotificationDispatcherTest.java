@@ -49,6 +49,7 @@ import static org.mockito.Mockito.when;
 @DisplayName("Unit tests for AlertNotificationDispatcher")
 class AlertNotificationDispatcherTest {
 
+    private static final UUID ORGANIZATION_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
     private static final String COURSE_ID = "CS-101";
 
     @Mock
@@ -84,7 +85,7 @@ class AlertNotificationDispatcherTest {
         final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         assertTrue(ex.getReason().contains("Alert must be associated with a course"));
-        verify(manualNoticeService, never()).notify(any(), any(), any());
+        verify(manualNoticeService, never()).notify(any(), any(), any(), any());
     }
 
     @Test
@@ -105,7 +106,7 @@ class AlertNotificationDispatcherTest {
         final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         assertTrue(ex.getReason().contains("No affected students found"));
-        verify(manualNoticeService, never()).notify(any(), any(), any());
+        verify(manualNoticeService, never()).notify(any(), any(), any(), any());
     }
 
     @Test
@@ -129,7 +130,7 @@ class AlertNotificationDispatcherTest {
         );
 
         when(cohortSummaryQuery.isStudentEnrolled(eq(COURSE_ID), any())).thenReturn(true);
-        when(manualNoticeService.notify(any(ManualNoticeRequestDto.class), any(String.class), any(String.class)))
+        when(manualNoticeService.notify(any(ManualNoticeRequestDto.class), any(String.class), any(String.class), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -137,7 +138,7 @@ class AlertNotificationDispatcherTest {
 
         // THEN
         assertEquals(2, count);
-        verify(manualNoticeService, times(2)).notify(any(ManualNoticeRequestDto.class), any(String.class), eq("prof_carballo"));
+        verify(manualNoticeService, times(2)).notify(any(ManualNoticeRequestDto.class), any(String.class), eq("prof_carballo"), any());
     }
 
     @Test
@@ -162,7 +163,7 @@ class AlertNotificationDispatcherTest {
         final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         assertTrue(ex.getReason().contains("is not enrolled in course"));
-        verify(manualNoticeService, never()).notify(any(), any(), any());
+        verify(manualNoticeService, never()).notify(any(), any(), any(), any());
     }
 
     @Test
@@ -173,6 +174,7 @@ class AlertNotificationDispatcherTest {
         final Alert alert = new Alert();
         alert.setId(alertId);
         alert.setCourseId(COURSE_ID);
+        alert.setOrganizationId(ORGANIZATION_ID);
         alert.setIndicator(AlertIndicator.HIGH_RISK_STUDENTS_RATE);
         alert.setDetails("High risk rate exceeded");
 
@@ -183,7 +185,7 @@ class AlertNotificationDispatcherTest {
                 .build();
 
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(summary));
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -194,7 +196,8 @@ class AlertNotificationDispatcherTest {
         verify(manualNoticeService).notify(
                 any(ManualNoticeRequestDto.class),
                 eq("alert-" + alertId + "-student-" + studentId),
-                eq("system")
+                eq("system"),
+                eq(ORGANIZATION_ID)
         );
     }
 
@@ -216,7 +219,7 @@ class AlertNotificationDispatcherTest {
                 .build();
 
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(summary));
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -227,7 +230,8 @@ class AlertNotificationDispatcherTest {
         verify(manualNoticeService).notify(
                 any(ManualNoticeRequestDto.class),
                 eq("alert-" + alertId + "-student-" + studentId),
-                eq("system")
+                eq("system"),
+                any()
         );
     }
 
@@ -254,7 +258,7 @@ class AlertNotificationDispatcherTest {
                 .build();
 
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(inactiveSummary, activeSummary));
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -265,7 +269,8 @@ class AlertNotificationDispatcherTest {
         verify(manualNoticeService).notify(
                 any(ManualNoticeRequestDto.class),
                 eq("alert-" + alertId + "-student-" + inactiveStudentId),
-                eq("system")
+                eq("system"),
+                any()
         );
     }
 
@@ -291,7 +296,7 @@ class AlertNotificationDispatcherTest {
                 .build();
 
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(dropoutSummary, normalSummary));
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -302,7 +307,8 @@ class AlertNotificationDispatcherTest {
         verify(manualNoticeService).notify(
                 any(ManualNoticeRequestDto.class),
                 eq("alert-" + alertId + "-student-" + dropoutStudentId),
-                eq("system")
+                eq("system"),
+                any()
         );
     }
 
@@ -327,7 +333,7 @@ class AlertNotificationDispatcherTest {
         final ResponseStatusException ex = assertThrows(ResponseStatusException.class, action);
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
         assertTrue(ex.getReason().contains("does not target individual students automatically"));
-        verify(manualNoticeService, never()).notify(any(), any(), any());
+        verify(manualNoticeService, never()).notify(any(), any(), any(), any());
     }
 
     @Test
@@ -351,7 +357,7 @@ class AlertNotificationDispatcherTest {
                 .build();
 
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(validSummary, invalidSummary));
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -362,7 +368,8 @@ class AlertNotificationDispatcherTest {
         verify(manualNoticeService, times(1)).notify(
                 any(ManualNoticeRequestDto.class),
                 eq("alert-" + alertId + "-student-" + validStudentId),
-                eq("system")
+                eq("system"),
+                any()
         );
     }
 
@@ -394,7 +401,7 @@ class AlertNotificationDispatcherTest {
                 .build();
 
         when(cohortSummaryQuery.getCohortSummary(COURSE_ID)).thenReturn(List.of(overdueSummary, recentSummary));
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -405,7 +412,8 @@ class AlertNotificationDispatcherTest {
         verify(manualNoticeService).notify(
                 any(ManualNoticeRequestDto.class),
                 eq("alert-" + alertId + "-student-" + overdueStudentId),
-                eq("system")
+                eq("system"),
+                any()
         );
     }
 
@@ -442,7 +450,7 @@ class AlertNotificationDispatcherTest {
                 .build();
 
         when(cohortSummaryQuery.isStudentEnrolled(eq(COURSE_ID), any())).thenReturn(true);
-        when(manualNoticeService.notify(any(), any(), any()))
+        when(manualNoticeService.notify(any(), any(), any(), any()))
                 .thenReturn(ManualNoticeResultDto.builder().noticeId(UUID.randomUUID()).build());
 
         // WHEN
@@ -450,7 +458,7 @@ class AlertNotificationDispatcherTest {
 
         // THEN
         final ArgumentCaptor<ManualNoticeRequestDto> captor = ArgumentCaptor.forClass(ManualNoticeRequestDto.class);
-        verify(manualNoticeService).notify(captor.capture(), any(String.class), any(String.class));
+        verify(manualNoticeService).notify(captor.capture(), any(String.class), any(String.class), any());
         assertEquals(450, captor.getValue().getReason().length());
     }
 }
