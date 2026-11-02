@@ -30,6 +30,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionFailureRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceDeadLetterCount;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventTotals;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventTypeCount;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceFailureCount;
 import org.junit.jupiter.api.AfterEach;
@@ -148,6 +149,25 @@ class IngestionMonitorServiceImplTest {
 
             @Override
             public OffsetDateTime getLastFailedAt() {
+                return last;
+            }
+        };
+    }
+
+    private static SourceEventTotals eventTotals(String team, long events, OffsetDateTime last) {
+        return new SourceEventTotals() {
+            @Override
+            public String getSourceTeam() {
+                return team;
+            }
+
+            @Override
+            public long getEvents() {
+                return events;
+            }
+
+            @Override
+            public OffsetDateTime getLastReceivedAt() {
                 return last;
             }
         };
@@ -380,6 +400,85 @@ class IngestionMonitorServiceImplTest {
         assertNull(t10.getLastFailureAt());
         assertEquals(0, t10.getTotalProcessed());
         assertEquals(List.of(), t10.getEventTypes());
+        assertNull(overview.getErrorRate());
+        assertNull(overview.getLastProcessedAt());
+    }
+
+    @Test
+    @DisplayName("An organization account gets the counts of its own organization, never the platform counters")
+    void overview_organizationAccount_isBuiltFromItsOwnRows() {
+        // GIVEN: T03 has 5 + 90 events of the organization in the period, 4 open and 1 recovered failures
+        OffsetDateTime lastT03 = NOW_UTC.minusMinutes(7);
+        UUID organizationId = TestOrganizations.ORGANIZATION_ID;
+        actAsOrganization(organizationId);
+        when(catalog.sources()).thenReturn(List.of(
+                new IngestionSource("T02", "courses.events", "courses-lifecycle-consumer", null),
+                new IngestionSource("T03", "challenges.events", "challenges-results-consumer", null)));
+        when(listenerProbe.stateOf("courses.events")).thenReturn(new ListenerState(IngestionConnectionState.CONNECTED, 3));
+        when(listenerProbe.stateOf("challenges.events"))
+                .thenReturn(new ListenerState(IngestionConnectionState.CONNECTED, 3));
+        when(ingestedEventRepository.summarizeBySourceTeamForOrganization(organizationId))
+                .thenReturn(List.of(eventTotals("T03", 300, lastT03)));
+        when(ingestedEventRepository.countBySourceTeamAndEventTypeForOrganization(
+                NOW_UTC.minusHours(24), NOW_UTC, organizationId))
+                .thenReturn(List.of(typeCount("T03", "CHALLENGE_ABORTED", 5),
+                        typeCount("T03", "CHALLENGE_COMPLETED", 90)));
+        when(ingestionFailureRepository.countBySourceTeamAndStatusForOrganization(
+                NOW_UTC.minusHours(24), NOW_UTC, organizationId))
+                .thenReturn(List.of(failureCount("T03", IngestionFailureStatus.FAILED, 4, NOW_UTC.minusHours(1)),
+                        failureCount("T03", IngestionFailureStatus.RECOVERED, 1, NOW_UTC.minusHours(5))));
+        when(ingestionFailureRepository.countDeadLetteredBySourceTeamForOrganization(organizationId))
+                .thenReturn(List.of(deadLetterCount("T03", 2)));
+
+        // WHEN
+        IngestionOverviewDto overview = service.overview(new IngestionPeriodQueryDto());
+
+        // THEN: the platform counters and the platform queries are never read
+        verifyNoInteractions(ingestionCounterRepository);
+        verify(ingestedEventRepository, never()).countBySourceTeamAndEventType(any(), any());
+        verify(ingestionFailureRepository, never()).countBySourceTeamAndStatus(any(), any());
+        verify(ingestionFailureRepository, never()).countDeadLetteredBySourceTeam();
+        assertEquals(2, overview.getSourcesTotal());
+        assertEquals(95, overview.getEventsProcessed());
+        assertEquals(5, overview.getFailures());
+        assertEquals(4, overview.getOpenFailures());
+        assertEquals(lastT03, overview.getLastProcessedAt());
+
+        IngestionSourceOverviewDto t03 = overview.getSources().get(1);
+        assertEquals(IngestionSourceStatus.FAILING, t03.getStatus());
+        assertEquals(300, t03.getTotalProcessed());
+        assertEquals(0, t03.getTotalDuplicates());
+        assertEquals(2, t03.getTotalDeadLettered());
+        assertEquals(0, t03.getDeadLetteredWithoutDetail());
+        assertEquals(lastT03, t03.getLastEventAt());
+    }
+
+    @Test
+    @DisplayName("An organization without activity sees every source with zeros and no last event")
+    void overview_organizationWithoutActivity_listsEverySourceWithZeros() {
+        // GIVEN
+        UUID organizationId = TestOrganizations.OTHER_ORGANIZATION_ID;
+        actAsOrganization(organizationId);
+        when(catalog.sources()).thenReturn(List.of(
+                new IngestionSource("T02", "courses.events", "courses-lifecycle-consumer", null)));
+        when(listenerProbe.stateOf("courses.events")).thenReturn(new ListenerState(IngestionConnectionState.CONNECTED, 3));
+        when(ingestedEventRepository.summarizeBySourceTeamForOrganization(organizationId)).thenReturn(List.of());
+        when(ingestedEventRepository.countBySourceTeamAndEventTypeForOrganization(any(), any(), any()))
+                .thenReturn(List.of());
+        when(ingestionFailureRepository.countBySourceTeamAndStatusForOrganization(any(), any(), any()))
+                .thenReturn(List.of());
+        when(ingestionFailureRepository.countDeadLetteredBySourceTeamForOrganization(organizationId))
+                .thenReturn(List.of());
+
+        // WHEN
+        IngestionOverviewDto overview = service.overview(new IngestionPeriodQueryDto());
+
+        // THEN
+        IngestionSourceOverviewDto t02 = overview.getSources().get(0);
+        assertEquals(IngestionSourceStatus.IDLE, t02.getStatus());
+        assertEquals(0, t02.getTotalProcessed());
+        assertEquals(0, t02.getTotalDeadLettered());
+        assertNull(t02.getLastEventAt());
         assertNull(overview.getErrorRate());
         assertNull(overview.getLastProcessedAt());
     }

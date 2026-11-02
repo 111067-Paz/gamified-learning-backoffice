@@ -113,6 +113,24 @@ public interface IngestionFailureRepository
             @Param("to") OffsetDateTime to);
 
     /**
+     * Failures of one organization per team recorded in a period, split by status.
+     *
+     * @param from start of the period, inclusive
+     * @param to end of the period, exclusive
+     * @param organizationId organization that owns the failures
+     * @return one row per team and status with failures of the organization in the period
+     */
+    @Query("""
+            select f.sourceTeam as sourceTeam, f.status as status, count(f) as failures,
+                   max(f.failedAt) as lastFailedAt
+              from IngestionFailure f
+             where f.organizationId = :orgId and f.failedAt >= :from and f.failedAt < :to
+             group by f.sourceTeam, f.status
+            """)
+    List<SourceFailureCount> countBySourceTeamAndStatusForOrganization(@Param("from") OffsetDateTime from,
+            @Param("to") OffsetDateTime to, @Param("orgId") UUID organizationId);
+
+    /**
      * Failures per team that went to the DLT, over the whole history.
      * Compared with ingestion_counter.dead_lettered it tells how many DLT
      * records predate V155 and so have no detail.
