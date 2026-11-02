@@ -128,7 +128,7 @@ class ReportExportServiceImplTest {
 
     /** The real codec, with the same mapper configuration as the application. */
     private static AuditExportFilterCodec filterCodec() {
-        return new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule()));
+        return new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule()), null);
     }
 
     // The real writers: only their Content-Type is read here, the generators are never called.
