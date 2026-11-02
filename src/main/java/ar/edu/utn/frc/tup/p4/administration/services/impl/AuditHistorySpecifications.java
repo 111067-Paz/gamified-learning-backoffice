@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.administration.services.impl;
 
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
@@ -9,12 +11,14 @@ import jakarta.persistence.criteria.Subquery;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.util.StringUtils;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -26,6 +30,9 @@ public final class AuditHistorySpecifications {
 
     /** Attribute holding the parameter key of a history row. */
     private static final String PARAM_KEY = "paramKey";
+
+    /** Escape character of the LIKE patterns of the free text. */
+    private static final char LIKE_ESCAPE = '\\';
 
     /** Attribute holding the instant of a history row. */
     private static final String UPDATED_AT = "updatedAt";
@@ -83,7 +90,24 @@ public final class AuditHistorySpecifications {
      */
     public static Specification<OrganizationParameterHistory> ofOrganization(AuditHistoryFilter filter,
                                                                               UUID organizationId) {
+        return ofOrganization(filter, organizationId, null);
+    }
+
+    /**
+     * History of one organization, narrowed like {@link #ofOrganization(AuditHistoryFilter, UUID)}
+     * and by a free text that must appear in the key, the name or the author of the row.
+     * @param filter filters of the query
+     * @param organizationId organization whose history is read
+     * @param text free text, or null or blank for no text filter
+     * @return the combined specification
+     */
+    public static Specification<OrganizationParameterHistory> ofOrganization(AuditHistoryFilter filter,
+                                                                              UUID organizationId,
+                                                                              String text) {
         List<Specification<OrganizationParameterHistory>> filters = new ArrayList<>();
+        if (StringUtils.hasText(text)) {
+            filters.add(matchingText(text.trim(), organizationId));
+        }
         filters.add((root, criteria, builder) -> builder.equal(root.get("organizationId"), organizationId));
         if (filter.resource() != null) {
             String resource = filter.resource();
@@ -102,6 +126,46 @@ public final class AuditHistorySpecifications {
             filters.add((root, criteria, builder) -> builder.lessThanOrEqualTo(root.get(UPDATED_AT), to));
         }
         return Specification.allOf(filters);
+    }
+
+    /**
+     * Rows whose key, author or parameter name contain the text, in part and ignoring case.
+     * The name is the one of the shared catalogue or of the organization's own definition.
+     *
+     * @param text text to find, already trimmed and not blank
+     * @param organizationId organization whose own definitions are read for their names
+     * @return the specification of the matching rows
+     */
+    private static Specification<OrganizationParameterHistory> matchingText(String text, UUID organizationId) {
+        String pattern = "%" + escapeLike(text.toLowerCase(Locale.ROOT)) + "%";
+        return (root, criteria, builder) -> {
+            Subquery<Integer> sharedName = criteria.subquery(Integer.class);
+            Root<GlobalParameter> shared = sharedName.from(GlobalParameter.class);
+            sharedName.select(builder.literal(1)).where(
+                    builder.equal(shared.get(PARAM_KEY), root.get(PARAM_KEY)),
+                    builder.like(builder.lower(shared.get("name")), pattern, LIKE_ESCAPE));
+            Subquery<Integer> ownName = criteria.subquery(Integer.class);
+            Root<OrganizationParameterDefinition> own = ownName.from(OrganizationParameterDefinition.class);
+            ownName.select(builder.literal(1)).where(
+                    builder.equal(own.get("organizationId"), organizationId),
+                    builder.equal(own.get(PARAM_KEY), root.get(PARAM_KEY)),
+                    builder.like(builder.lower(own.get("name")), pattern, LIKE_ESCAPE));
+            return builder.or(
+                    builder.like(builder.lower(root.get(PARAM_KEY)), pattern, LIKE_ESCAPE),
+                    builder.like(builder.lower(root.get("updatedBy")), pattern, LIKE_ESCAPE),
+                    builder.exists(sharedName),
+                    builder.exists(ownName));
+        };
+    }
+
+    /**
+     * Makes the wildcards of LIKE literal, so a typed % or _ finds itself.
+     *
+     * @param text text typed by the person
+     * @return the text with its wildcards escaped
+     */
+    private static String escapeLike(String text) {
+        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     /**

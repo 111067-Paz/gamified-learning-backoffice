@@ -83,6 +83,9 @@ class AlertEvaluatorServiceImplTest {
     private AlertThresholdRepository alertThresholdRepository;
 
     @Mock
+    private AlertBreachTracker breachTracker;
+
+    @Mock
     private AlertRepository alertRepository;
 
     @Mock
@@ -122,7 +125,7 @@ class AlertEvaluatorServiceImplTest {
                 reportScopeResolver,
                 tenantContext,
                 modelMapper,
-                new AlertEvaluationEngine(alertRepository),
+                new AlertEvaluationEngine(alertRepository, breachTracker),
                 alertSystemEvaluator,
                 alertNotificationDispatcher
         );

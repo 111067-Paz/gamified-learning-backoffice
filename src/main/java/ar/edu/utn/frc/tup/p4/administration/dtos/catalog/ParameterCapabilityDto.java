@@ -22,6 +22,8 @@ public class ParameterCapabilityDto {
     /** Stores or describes @JsonProperty("parameter_type"). */
     @JsonProperty("parameter_type")
     private String parameterType;
+    /** Ownership scope declared by the capability producer. */
+    private String scope;
     /** Stores or describes @JsonProperty("value_type"). */
     @JsonProperty("value_type")
     private String valueType;

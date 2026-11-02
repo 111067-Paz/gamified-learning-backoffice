@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -26,6 +27,8 @@ public class AlertEvaluationEngine {
 
     /** Repository managing internal alerts. */
     private final AlertRepository alertRepository;
+    /** Persistent timing for thresholds that require sustained breaches. */
+    private final AlertBreachTracker breachTracker;
 
     /**
      * Evaluates a threshold against a metric value, updating or creating alert.
@@ -34,15 +37,28 @@ public class AlertEvaluationEngine {
      * @param metricValue observed metric value
      * @return alert entity if triggered or resolved, empty if within boundaries
      */
+    @Transactional
     public Optional<Alert> evaluate(final AlertThreshold threshold,
                                     final String targetCourseId,
                                     final BigDecimal metricValue) {
         final boolean isBreach = isThresholdBreached(threshold, metricValue);
+        boolean durationReady = true;
+        if (threshold.getDurationMinutes() != null) {
+            if (!isBreach) {
+                breachTracker.clear(threshold.getId(), targetCourseId);
+            } else {
+                durationReady = breachTracker.ready(threshold, targetCourseId);
+            }
+        }
         final Optional<Alert> existingActive = alertRepository
                 .findByThresholdIdAndCourseIdAndStatus(
                         threshold.getId(), targetCourseId, AlertStatus.ACTIVE);
 
         if (isBreach) {
+            // Existing alerts still follow each measurement after a configuration reset.
+            if (!durationReady && existingActive.isEmpty()) {
+                return Optional.empty();
+            }
             return Optional.of(handleBreach(
                     threshold, targetCourseId, metricValue, existingActive));
         }

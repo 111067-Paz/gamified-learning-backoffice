@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResp
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
-import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability;
@@ -16,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
@@ -35,6 +35,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -84,6 +85,9 @@ class GlobalParameterServiceImplTest {
 
     @Mock
     private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;
+
+    @Mock
+    private OrganizationParameterDefinitionRepository organizationParameterDefinitionRepository;
 
     @Mock
     private IdempotencyKeyGuard idempotencyKeyGuard;
@@ -178,6 +182,27 @@ class GlobalParameterServiceImplTest {
         // THEN
         assertEquals(1, result.size());
         assertEquals("PAR-13", result.getFirst().getKey());
+    }
+
+    @Test
+    @DisplayName("findEffectiveByKey resolves PAR-26 without an override as unrestricted")
+    void findEffectiveByKey_par26WithoutOverride_returnsEmptyList() {
+        // GIVEN
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey("PAR-26").name("Institutional email domains").parameterType("SYSTEM")
+                .valueType("ARRAY").defaultValue(List.of())
+                .validationRules(Map.of("min_items", 0, "rule", "email_domains")).status("ACTIVE")
+                .build();
+        when(parameterDefinitionRepository.findById("PAR-26")).thenReturn(Optional.of(definition));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findEffectiveByKey("PAR-26");
+
+        // THEN
+        assertEquals(List.of(), result.getValue());
+        assertEquals(0, result.getVersion());
+        assertEquals(ORGANIZATION_ID, result.getOrganizationId());
+        verify(globalParameterRepository).findByParamKey("PAR-26");
     }
 
     @Test
@@ -293,14 +318,19 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("findAll still hides the catalogue from a person without organization")
-    void findAll_personWithoutOrganization_isNotFound() {
+    @DisplayName("findAll without organization context returns platform defaults")
+    void findAll_withoutOrganization_returnsGlobalCatalog() {
         // GIVEN
         RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest()));
+        when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter));
 
-        // WHEN / THEN
-        assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                () -> globalParameterService.findAll());
+        // WHEN
+        List<ParameterResponseDto> result = globalParameterService.findAll();
+
+        // THEN
+        assertEquals(1, result.size());
+        assertEquals("PAR-13", result.getFirst().getKey());
+        verify(organizationParameterRepository, never()).findAllByOrganizationId(any());
     }
 
     @Test
@@ -561,6 +591,32 @@ class GlobalParameterServiceImplTest {
                 ParameterNotFoundException.class,
                 () -> globalParameterService.update(key, request, "idem-1", "admin"));
         assertEquals("Parameter not found with key: " + key, ex.getMessage());
+    }
+
+    @Test
+    @DisplayName("update rejects an organization override of a platform-owned definition")
+    void update_platformScopedDefinition_isForbiddenAndStoresNothing() {
+        // GIVEN
+        String key = "PAR-24";
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(30)
+                .reason("Not allowed")
+                .build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key).name("Session timeout").parameterType("SYSTEM")
+                .valueType("INTEGER").defaultValue(15).status("ACTIVE").scope("PLATFORM")
+                .build();
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+
+        // WHEN
+        BackofficeException ex = assertThrows(BackofficeException.class,
+                () -> globalParameterService.update(key, request, null, "admin"));
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN, ex.getErrorCode().getHttpStatus());
+        verify(organizationParameterRepository, never()).saveAndFlush(any(OrganizationParameter.class));
+        verify(organizationParameterHistoryRepository, never()).save(any(OrganizationParameterHistory.class));
     }
 
     @Test
@@ -975,7 +1031,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update with name and description leaves the shared parameter and definition untouched")
+    @DisplayName("update with name and description syncs entity and definition metadata")
     void update_withNameAndDescription_doesNotChangeTheSharedCatalogue() {
         // GIVEN
         String key = "PAR-13";
@@ -991,6 +1047,7 @@ class GlobalParameterServiceImplTest {
                 .name("Old name")
                 .description("Old description")
                 .valueType("INTEGER")
+                .scope("ORGANIZATION")
                 .build();
         UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
                 .name("New name")
@@ -1009,11 +1066,11 @@ class GlobalParameterServiceImplTest {
 
         // THEN
         assertNotNull(response);
-        assertEquals("Old name", param.getName());
-        assertEquals("Old description", param.getDescription());
-        assertEquals("Old name", definition.getName());
-        assertEquals("Old description", definition.getDescription());
-        verify(parameterDefinitionRepository, never()).save(any());
+        assertEquals("New name", param.getName());
+        assertEquals("New description", param.getDescription());
+        assertEquals("New name", definition.getName());
+        assertEquals("New description", definition.getDescription());
+        verify(parameterDefinitionRepository).save(definition);
     }
 
     @Test
@@ -1105,25 +1162,59 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("deleteByKey rejects a key that is only global with 409 and changes nothing")
-    void deleteByKey_globalKeyWithoutOverride_isRejectedWithoutChanges() {
+    @DisplayName("deleteByKey without an override answers 409 and never deprecates the shared parameter")
+    void deleteByKey_organizationKeyWithoutOverride_isRejectedWithoutChanges() {
         // GIVEN
         String key = "PAR-13";
         GlobalParameter param = GlobalParameter.builder()
                 .paramKey(key).name("Test param").status("CONFIRMED").value(3).version(1).build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key).name("Test param").parameterType("COURSE").valueType("INTEGER")
+                .defaultValue(3).status("ACTIVE").scope("ORGANIZATION").build();
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
         when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key)).thenReturn(Optional.empty());
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
 
         // WHEN
-        BackofficeException rejection = assertThrows(BackofficeException.class,
+        BackofficeException ex = assertThrows(BackofficeException.class,
                 () -> globalParameterService.deleteByKey(key, "admin-1"));
 
         // THEN
-        assertEquals(HttpStatus.CONFLICT, rejection.getStatusCode());
+        assertEquals(HttpStatus.CONFLICT, ex.getStatusCode());
+        assertEquals(BackofficeErrorCode.CONFLICT, ex.getErrorCode());
+        assertEquals("CONFIRMED", param.getStatus());
+        assertEquals("ACTIVE", definition.getStatus());
+        verify(globalParameterRepository, never()).saveAndFlush(any());
+        verify(parameterDefinitionRepository, never()).save(any());
+        verifyNoInteractions(globalParameterHistoryRepository, parameterChangeRecorder,
+                administrativeAuditPublisher);
+    }
+
+    @Test
+    @DisplayName("deleteByKey of a platform-owned key from an organization answers 403 and changes nothing")
+    void deleteByKey_platformKeyWithoutOverride_isForbiddenWithoutChanges() {
+        // GIVEN
+        String key = "PAR-24";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key).name("Session timeout").status("CONFIRMED").value(15).version(1).build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key).name("Session timeout").parameterType("SYSTEM").valueType("INTEGER")
+                .defaultValue(15).status("ACTIVE").scope("PLATFORM").build();
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(organizationParameterRepository.findForUpdate(ORGANIZATION_ID, key)).thenReturn(Optional.empty());
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+
+        // WHEN
+        BackofficeException ex = assertThrows(BackofficeException.class,
+                () -> globalParameterService.deleteByKey(key, "admin-1"));
+
+        // THEN
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
         assertEquals("CONFIRMED", param.getStatus());
         verify(globalParameterRepository, never()).saveAndFlush(any());
-        verify(organizationParameterRepository, never()).delete(any());
-        verifyNoInteractions(parameterDefinitionRepository, administrativeAuditPublisher, parameterChangeRecorder);
+        verify(parameterDefinitionRepository, never()).save(any());
+        verifyNoInteractions(globalParameterHistoryRepository, parameterChangeRecorder,
+                administrativeAuditPublisher);
     }
 
     @Test
@@ -1141,5 +1232,30 @@ class GlobalParameterServiceImplTest {
         assertEquals("Parameter not found with key: PAR-99", ex.getMessage());
         verify(globalParameterRepository, never()).saveAndFlush(any());
         verifyNoInteractions(administrativeAuditPublisher);
+    }
+
+    @Test
+    @DisplayName("validateOrganizationDomains should accept valid domains without touching the repositories")
+    void validateOrganizationDomains_validDomains_doesNotThrow() {
+        // GIVEN
+        List<String> domains = List.of("frc.utn.edu.ar", "utn.edu.ar");
+
+        // WHEN
+        globalParameterService.validateOrganizationDomains(domains);
+
+        // THEN
+        verifyNoInteractions(organizationParameterRepository, parameterValidationService);
+    }
+
+    @Test
+    @DisplayName("validateOrganizationDomains should reject a domain that breaks the PAR-26 rules")
+    void validateOrganizationDomains_invalidDomain_throwsInvalidParameterValueException() {
+        // GIVEN
+        List<String> domains = List.of("Not A Domain");
+
+        // WHEN / THEN
+        assertThrows(InvalidParameterValueException.class,
+                () -> globalParameterService.validateOrganizationDomains(domains));
+        verifyNoInteractions(organizationParameterRepository, parameterValidationService);
     }
 }

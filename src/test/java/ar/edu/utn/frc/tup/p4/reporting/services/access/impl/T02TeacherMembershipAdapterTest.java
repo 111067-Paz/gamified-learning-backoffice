@@ -139,6 +139,40 @@ class T02TeacherMembershipAdapterTest {
     }
 
     @Test
+    @DisplayName("T02 is always asked within the organization of the request, as organization_id")
+    void isMember_asksT02WithTheOrganizationOfTheRequest() {
+        // GIVEN
+        stubMembership(body("PROFESSOR", true));
+
+        // WHEN
+        newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
+
+        // THEN: the course registration of the report access relies on this scoping
+        gateway.verify(1, getRequestedFor(urlPathEqualTo(membershipUrl(COURSE_ID)))
+                .withQueryParam("organization_id", equalTo(ORGANIZATION)));
+    }
+
+    @Test
+    @DisplayName("A cohort T02 does not find within the organization asked is not a member")
+    void isMember_t02ScopesByOrganization_anotherOrganizationIsNotMember() {
+        // GIVEN: T02 answers only inside the organization that owns the cohort, and 404 for any other
+        // (its teachingMembershipScopesServicePrincipalsByOrganization test)
+        gateway.stubFor(get(urlPathEqualTo(membershipUrl(COURSE_ID)))
+                .withQueryParam("organization_id", equalTo(ORGANIZATION))
+                .willReturn(aResponse().withStatus(HttpStatus.OK.value()).withHeader("Content-Type", JSON)
+                        .withBody(body("PROFESSOR", true))));
+        String otherOrganization = TestOrganizations.OTHER_ORGANIZATION_ID.toString();
+
+        // WHEN
+        boolean ownOrganization = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
+        boolean anotherOrganization = newAdapter().isMember(COURSE_ID, TEACHER_ID, otherOrganization);
+
+        // THEN: the same professor of the same cohort is a member only in the owning organization
+        assertTrue(ownOrganization, "the organization that owns the cohort confirms the membership");
+        assertFalse(anotherOrganization, "another organization gets T02's 404, which is a plain no");
+    }
+
+    @Test
     @DisplayName("A read-only professor is a member")
     void isMember_readOnlyProfessor_returnsTrue() {
         // GIVEN

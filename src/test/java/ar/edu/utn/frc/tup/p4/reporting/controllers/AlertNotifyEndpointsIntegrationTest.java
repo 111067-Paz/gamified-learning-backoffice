@@ -3,8 +3,11 @@ package ar.edu.utn.frc.tup.p4.reporting.controllers;
 import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.alerts.AlertResponseDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.AlertThreshold;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.AlertThresholdRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.AlertEvaluatorService;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.AlertBreachTracker;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterEach;
@@ -13,7 +16,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -50,6 +55,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.startsWith;
@@ -63,6 +69,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -106,17 +113,23 @@ class AlertNotifyEndpointsIntegrationTest {
     private final JdbcTemplate jdbcTemplate;
     private final AlertEvaluatorService alertEvaluatorService;
     private final TransactionTemplate writeTransaction;
+    private final AlertBreachTracker alertBreachTracker;
+    private final AlertThresholdRepository alertThresholdRepository;
 
     private MockMvc mockMvc;
 
     AlertNotifyEndpointsIntegrationTest(final WebApplicationContext webApplicationContext,
                                         final JdbcTemplate jdbcTemplate,
                                         final AlertEvaluatorService alertEvaluatorService,
-                                        final PlatformTransactionManager transactionManager) {
+                                        final PlatformTransactionManager transactionManager,
+                                        final AlertBreachTracker alertBreachTracker,
+                                        final AlertThresholdRepository alertThresholdRepository) {
         this.webApplicationContext = webApplicationContext;
         this.jdbcTemplate = jdbcTemplate;
         this.alertEvaluatorService = alertEvaluatorService;
         this.writeTransaction = new TransactionTemplate(transactionManager);
+        this.alertBreachTracker = alertBreachTracker;
+        this.alertThresholdRepository = alertThresholdRepository;
     }
 
     @DynamicPropertySource
@@ -188,6 +201,13 @@ class AlertNotifyEndpointsIntegrationTest {
         mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
                 .andExpect(status().isOk());
 
+        // The first breach starts the window; a later evaluation must wait for its duration.
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert", Integer.class));
+        jdbcTemplate.update("UPDATE reporting.alert_breach SET breach_since = now() - interval '45 minutes' "
+                + "WHERE threshold_id = ?::uuid", thresholdId);
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+
         // WHEN
         final ResultActions result = mockMvc.perform(asUser(get("/api/backoffice/reports/alerts"), "ADMIN", ADMIN_ID)
                 .param("courseId", COURSE)
@@ -199,6 +219,120 @@ class AlertNotifyEndpointsIntegrationTest {
                 .andExpect(jsonPath("$[0].threshold_id").value(thresholdId))
                 .andExpect(jsonPath("$[0].duration_minutes").value(45))
                 .andExpect(jsonPath("$[0].notified_at").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("H-10: recovery clears the persisted window before another breach")
+    void evaluate_recoveryThenNewBreach_restartsPersistedWindow() throws Exception {
+        // GIVEN
+        mockMvc.perform(asUser(post(THRESHOLDS_URL), "ADMIN", ADMIN_ID).content(thresholdBody(15)))
+                .andExpect(status().isCreated());
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        jdbcTemplate.update("UPDATE reporting.alert_breach SET breach_since = now() - interval '30 minutes'");
+        jdbcTemplate.update("UPDATE reporting.student_activity_summary SET challenges_failed = 0, "
+                + "challenges_passed = 4 WHERE course_id = ?", COURSE);
+        // WHEN
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        // THEN
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        jdbcTemplate.update("UPDATE reporting.student_activity_summary SET challenges_failed = 3, "
+                + "challenges_passed = 1 WHERE course_id = ?", COURSE);
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert", Integer.class));
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+    }
+
+    @Test
+    @DisplayName("H-10: changing a global duration clears every course window")
+    void updateThreshold_changedDuration_clearsAllCourseWindows() throws Exception {
+        // GIVEN
+        final String globalBody = thresholdBody(15)
+                .replace("\"course_id\": \"" + COURSE + "\"", "\"course_id\": null");
+        final MvcResult created = mockMvc.perform(asUser(post(THRESHOLDS_URL), "ADMIN", ADMIN_ID)
+                        .content(globalBody))
+                .andExpect(status().isCreated()).andReturn();
+        final String thresholdId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+        mockMvc.perform(asUser(post("/api/backoffice/reports/alerts/evaluate"), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk());
+        assertEquals(2, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        // WHEN
+        mockMvc.perform(asUser(put(THRESHOLDS_URL + "/" + thresholdId), "ADMIN", ADMIN_ID)
+                        .content(globalBody.replace("\"duration_minutes\": 15", "\"duration_minutes\": 30")))
+                .andExpect(status().isOk());
+        // THEN
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert_breach", Integer.class));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM reporting.alert", Integer.class));
+    }
+
+    @Test
+    @DisplayName("H-10: a platform window (null course) is resumed, measured and cleared")
+    void breachTracker_platformWindow_resumesMeasuresAndClears() {
+        // GIVEN a 30-minute threshold without course
+        final AlertThreshold threshold = alertThresholdRepository.findById(insertThreshold(null, "FAILURE_RATE"))
+                .orElseThrow();
+
+        // WHEN the first breach opens the window, a second one resumes it and a third one finds it elapsed
+        final Boolean first = writeTransaction.execute(status -> alertBreachTracker.ready(threshold, null));
+        final Boolean resumed = writeTransaction.execute(status -> alertBreachTracker.ready(threshold, null));
+        jdbcTemplate.update("UPDATE reporting.alert_breach SET breach_since = now() - interval '30 minutes' "
+                + "WHERE threshold_id = ? AND course_id IS NULL", threshold.getId());
+        final Boolean elapsed = writeTransaction.execute(status -> alertBreachTracker.ready(threshold, null));
+        final Integer windowsBeforeClear = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.alert_breach WHERE threshold_id = ? AND course_id IS NULL",
+                Integer.class, threshold.getId());
+        writeTransaction.executeWithoutResult(status -> alertBreachTracker.clear(threshold.getId(), null));
+
+        // THEN
+        assertEquals(Boolean.FALSE, first);
+        assertEquals(Boolean.FALSE, resumed);
+        assertEquals(Boolean.TRUE, elapsed);
+        assertEquals(1, windowsBeforeClear);
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.alert_breach WHERE threshold_id = ?", Integer.class, threshold.getId()));
+    }
+
+    @ParameterizedTest(name = "{0}: the stored 45 minutes become {2}")
+    @MethodSource("durationUpdates")
+    @DisplayName("H-10: PUT keeps the duration when the field is absent, clears it on null and applies a value")
+    void updateThreshold_durationFieldPresence_appliesOnlyWhatTheBodyCarries(final String scenario,
+                                                                            final String durationField,
+                                                                            final Integer expected)
+            throws Exception {
+        // GIVEN
+        final MvcResult created = mockMvc.perform(asUser(post(THRESHOLDS_URL), "ADMIN", ADMIN_ID)
+                        .content(thresholdBody(45)))
+                .andExpect(status().isCreated()).andReturn();
+        final String thresholdId = JsonPath.read(created.getResponse().getContentAsString(), "$.id");
+        final String body = "{\"indicator\": \"FAILURE_RATE\", \"course_id\": \"" + COURSE + "\", "
+                + "\"min_value\": 0.00, \"max_value\": 20.00, \"enabled\": true" + durationField + "}";
+
+        // WHEN
+        mockMvc.perform(asUser(put(THRESHOLDS_URL + "/" + thresholdId), "ADMIN", ADMIN_ID).content(body))
+                .andExpect(status().isOk());
+
+        // THEN: a later read returns what was stored, and the other fields were applied
+        final MvcResult read = mockMvc.perform(asUser(get(THRESHOLDS_URL + "/" + thresholdId), "ADMIN", ADMIN_ID))
+                .andExpect(status().isOk()).andReturn();
+        final Map<String, Object> threshold = JsonPath.read(read.getResponse().getContentAsString(), "$");
+        assertEquals(expected, threshold.get("duration_minutes"));
+        assertEquals(expected, jdbcTemplate.queryForObject(
+                "SELECT duration_minutes FROM reporting.alert_threshold WHERE id = ?::uuid",
+                Integer.class, thresholdId));
+        assertEquals(0, new BigDecimal("20").compareTo(jdbcTemplate.queryForObject(
+                "SELECT max_value FROM reporting.alert_threshold WHERE id = ?::uuid",
+                BigDecimal.class, thresholdId)));
+    }
+
+    static Stream<Arguments> durationUpdates() {
+        return Stream.of(
+                Arguments.of("absent field", "", 45),
+                Arguments.of("presence flag without the field", ", \"durationMinutesPresent\": true", 45),
+                Arguments.of("explicit null", ", \"duration_minutes\": null", null),
+                Arguments.of("valid duration", ", \"duration_minutes\": 60", 60));
     }
 
     @ParameterizedTest(name = "duration_minutes = {0} is rejected with 400")

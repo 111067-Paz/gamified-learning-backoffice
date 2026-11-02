@@ -90,6 +90,7 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
             ParameterCapability capability = ParameterCapability.builder()
                     .ownerMicroservice(owner).paramKey(entry.getParamKey()).name(entry.getName())
                     .description(entry.getDescription()).parameterType(entry.getParameterType())
+                    .scope(scopeOf(entry))
                     .valueType(entry.getValueType()).defaultValue(entry.getDefaultValue())
                     .validationRules(entry.getValidationRules()).readiness(entry.getReadiness())
                     .status("OFFERED").drift(drift).catalogVersion(version).build();
@@ -109,6 +110,7 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
                 .map(capability -> ParameterCapabilityDto.builder().paramKey(capability.getParamKey())
                         .name(capability.getName()).description(capability.getDescription())
                         .parameterType(capability.getParameterType()).valueType(capability.getValueType())
+                        .scope(capability.getScope())
                         .defaultValue(capability.getDefaultValue()).validationRules(capability.getValidationRules())
                         .readiness(capability.getReadiness()).status(capability.getStatus()).drift(capability.isDrift())
                         .build()).toList();
@@ -132,5 +134,15 @@ public class ParameterCatalogServiceImpl implements ParameterCatalogService {
                                 : String.valueOf(value.get("paramKey")))
                         .code(String.valueOf(value.get("code"))).build())
                 .toList();
+    }
+
+    /**
+     * Scope a producer declares; an absent one is ORGANIZATION.
+     *
+     * @param entry declared catalog entry
+     * @return PLATFORM or ORGANIZATION
+     */
+    private static String scopeOf(ParameterCatalogEventDto.Entry entry) {
+        return entry.getScope() == null ? "ORGANIZATION" : entry.getScope();
     }
 }

@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistor
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +70,9 @@ class AdministrativeAuditQueryServiceImplTest {
 
     @Mock
     private GlobalParameterRepository parameterRepository;
+
+    @Mock
+    private OrganizationParameterDefinitionRepository organizationDefinitionRepository;
 
     @Spy
     private AuditEntryMapper auditEntryMapper = new AuditEntryMapper();
@@ -297,7 +301,8 @@ class AdministrativeAuditQueryServiceImplTest {
     @DisplayName("findAuditEvents points next_offset to the following page while rows remain")
     void findAuditEvents_moreRowsThanThePage_returnsNextOffset() {
         // GIVEN
-        givenHistory(List.of(row(), row(), row()), 5);
+        // The database already pages: it hands over the two rows of the window, not the rows before it
+        givenHistory(List.of(row(), row()), 5);
         AuditQueryDto query = AuditQueryDto.builder().limit(2).offset(1).build();
 
         // WHEN
@@ -324,14 +329,30 @@ class AdministrativeAuditQueryServiceImplTest {
         assertThat(sort.getOrderFor("id")).isEqualTo(Sort.Order.desc("id"));
     }
 
-    @ParameterizedTest(name = "limit={0}, offset={1} reads a window of {2} rows from {3}")
+    @Test
+    @DisplayName("findAuditEvents orders by the requested field, with the newest change as tie-break")
+    void findAuditEvents_sortGiven_ordersByItBeforeTheTieBreak() {
+        // GIVEN
+        givenHistory(List.of(), 0);
+
+        // WHEN
+        service.findAuditEvents(AuditQueryDto.builder().sort("entity_key,asc").build());
+
+        // THEN
+        Sort sort = capturedPageable().getSort();
+        assertThat(sort.stream().map(Sort.Order::getProperty).toList())
+                .containsExactly("paramKey", "updatedAt", "version", "id");
+        assertThat(sort.getOrderFor("paramKey")).isEqualTo(Sort.Order.asc("paramKey"));
+    }
+
+    @ParameterizedTest(name = "limit={0}, offset={1} reads {2} rows from {3}")
     @CsvSource(nullValues = "null", value = {
             "null, null, 50, 0",
             "0, -5, 50, 0",
-            "1, 7, 8, 0",
-            "100, 40, 140, 0",
+            "1, 7, 1, 7",
+            "100, 40, 100, 40",
             "250, 0, 100, 0"})
-    @DisplayName("findAuditEvents normalizes limit and offset like the T01 client did")
+    @DisplayName("findAuditEvents asks the database for the requested page, with limit and offset normalized")
     void findAuditEvents_limitAndOffset_areNormalized(Integer limit, Integer offset, int pageSize, long start) {
         // GIVEN
         givenHistory(List.of(), 0);

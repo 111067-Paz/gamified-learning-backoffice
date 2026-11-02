@@ -131,11 +131,11 @@ tienen default en el código.
 
 | Variable | Default | Efecto |
 |---|---|---|
-| `INGESTION_T08_ENABLED` | `false` | `accounting.events` |
-| `INGESTION_T07_ENABLED` | `false` | `llm.events` |
-| `INGESTION_T10_ENABLED` | `false` | `roadmap.events` |
-| `INGESTION_T05_ENABLED` | `false` | Eventos de T05 por `challenges.events` |
-| `INGESTION_T05_EVENT_TYPES` | vacío | Lista blanca de T05 |
+| `INGESTION_T08_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `accounting.events` |
+| `INGESTION_T07_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `llm.events` |
+| `INGESTION_T10_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `roadmap.events` (contrato `roadmap-events-v1` de tpi-roadmap#360) |
+| `INGESTION_T05_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | Eventos de T05 por `challenges.events` (tpi-practical-challenge#337) |
+| `INGESTION_T05_EVENT_TYPES` | vacío (en el perfil `prod`: `ATTEMPT_FINALIZED,CHALLENGE_CORRECTED,PRACTICAL_CONTENT_PERSISTED`) | Lista blanca de T05; `CHALLENGE_GRADE_RECTIFIED` queda afuera |
 | `INGESTION_T02_SURVEY_ENABLED` | `false` | `SURVEY_SUBMITTED` de T02 |
 | `REPORTING_PROJECTION_ENABLED` | `true` | Job de proyección al read model |
 | `REPORTING_ORGANIZATION_ATTESTATION_ENABLED` | `true` | Registro de la organización atestiguada por el Gateway (`07-seguridad.md`) |
@@ -144,6 +144,8 @@ tienen default en el código.
 | `REPORTING_RISK_REFRESH_MS` | `3600000` | Refresco periódico de riesgo |
 | `PARAMETERS_CATALOG_CONSUMER_ENABLED` | `false` (aplicación); `true` en `.tpi/platform/docker-compose.yml` | Consumidor de `PARAMETER_CATALOG_DECLARED`; con la plataforma los topics ya están provisionados, fuera de ella habilitar explícitamente desde el entorno |
 | `PARAMETERS_CATALOG_TOPICS` | Lista de topics de dominio | Topics en los que se reciben declaraciones de catálogo; se puede acotar por entorno |
+
+**Desde dónde consume la ingesta:** los listeners de `reporting` no fijan `auto.offset.reset`, así que rige el default de Kafka (`latest`). Un consumer group que nunca leyó un topic arranca en el final de la partición y no consume el backlog: solo entran los eventos publicados después de la suscripción. Un grupo que ya tenía offset confirmado en ese topic retoma desde ahí. El estado previo no se pierde: las vidas se siembran por REST (`REPORTING_T08_LIVES_ENABLED`) y cada evento posterior pisa esa fila con el saldo que manda T08; los demás paneles muestran lo que llega desde que la fuente está prendida.
 
 ### Acceso a reportes e integraciones
 

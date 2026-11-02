@@ -62,6 +62,11 @@ public class ParameterDefinition {
     @Column(name = "owner_microservice", nullable = false, length = KEY_LENGTH)
     private String ownerMicroservice;
 
+    /** Ownership scope; existing platform definitions remain PLATFORM. */
+    @Column(name = "scope", nullable = false, length = CODE_LENGTH)
+    @Builder.Default
+    private String scope = "PLATFORM";
+
     /**
      * Parameter classification: COURSE (overridable per cohort) or SYSTEM (global).
      */
