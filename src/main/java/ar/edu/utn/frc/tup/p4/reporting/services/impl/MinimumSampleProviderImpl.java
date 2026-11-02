@@ -8,6 +8,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.UUID;
+import java.util.function.Supplier;
+
 /**
  * Resolves the minimum CSAT sample size from PAR-18 (HU14 / D-08).
  * Falls back to 5 if missing or non-positive.
@@ -31,8 +34,21 @@ public class MinimumSampleProviderImpl implements MinimumSampleProvider {
      */
     @Override
     public int getMinimumSample() {
+        return resolve(() -> globalParameterService.findByKey(MINIMUM_SAMPLE_PARAMETER_KEY));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public int getMinimumSample(final UUID organizationId) {
+        return resolve(() -> globalParameterService.findByKeyForOrganization(
+                MINIMUM_SAMPLE_PARAMETER_KEY, organizationId));
+    }
+
+    private int resolve(final Supplier<ParameterResponseDto> reader) {
         try {
-            final ParameterResponseDto parameter = globalParameterService.findByKey(MINIMUM_SAMPLE_PARAMETER_KEY);
+            final ParameterResponseDto parameter = reader.get();
             final Object value = parameter != null ? parameter.getValue() : null;
             final Integer parsed = parseSampleValue(value);
             if (parsed != null) {

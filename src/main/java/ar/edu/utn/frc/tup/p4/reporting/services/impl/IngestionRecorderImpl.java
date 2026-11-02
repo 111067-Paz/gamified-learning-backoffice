@@ -129,8 +129,21 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         if (envelope == null) {
             throw new IllegalArgumentException("A processed event needs its envelope");
         }
-        OffsetDateTime receivedAt = OffsetDateTime.now(ZoneOffset.UTC);
+        final OffsetDateTime receivedAt = OffsetDateTime.now(ZoneOffset.UTC);
+        final String eventId = envelope.eventId().toString();
+        // The history is append-only and unique per event, and the registry lets an event
+        // through once: one already stored is a replay that must be processed again. Its
+        // row and its count are already there; the failures it recovers still are not.
+        if (!ingestedEventRepository.existsByOrganizationIdAndTopicAndEventId(
+                envelope.organizationId(), topic, eventId)) {
+            store(sourceTeam, topic, envelope, receivedAt);
+        }
+        ingestionFailureRepository.markRecovered(sourceTeam, eventId, envelope.organizationId(), receivedAt,
+                IngestionFailureStatus.RECOVERED);
+    }
 
+    private void store(String sourceTeam, String topic, EventEnvelope<JsonNode> envelope,
+                       OffsetDateTime receivedAt) {
         IngestedEvent ingestedEvent = new IngestedEvent();
         ingestedEvent.setEventId(envelope.eventId().toString());
         ingestedEvent.setOrganizationId(envelope.organizationId());
@@ -144,8 +157,6 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         ingestedEventRepository.save(ingestedEvent);
 
         ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
-        ingestionFailureRepository.markRecovered(sourceTeam, ingestedEvent.getEventId(),
-                ingestedEvent.getOrganizationId(), receivedAt, IngestionFailureStatus.RECOVERED);
     }
 
     // An invalid timestamp never gets here: the envelope parse fails and the

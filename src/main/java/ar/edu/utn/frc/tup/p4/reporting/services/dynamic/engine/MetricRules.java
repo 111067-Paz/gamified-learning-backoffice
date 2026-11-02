@@ -31,7 +31,8 @@ public final class MetricRules {
     private static final String ASSIGNMENTS_TEAM = "T05";
 
     /** Families the engine has a strategy for; the rest never runs. */
-    private static final Set<Family> FAMILIES_WITH_STRATEGY = Collections.unmodifiableSet(EnumSet.of(Family.ACTIVITY));
+    private static final Set<Family> FAMILIES_WITH_STRATEGY =
+            Collections.unmodifiableSet(EnumSet.of(Family.ACTIVITY, Family.SURVEY));
 
     /** Rule of every metric of the allow-list. */
     private static final Map<ReportMetric, Rule> RULES = buildRules();
@@ -102,7 +103,8 @@ public final class MetricRules {
                 ReportDimension.RISK_LEVEL, ReportDimension.COURSE);
 
         Rule challengeActivity = new Rule(Family.ACTIVITY, CHALLENGES_TEAM, every, none, true);
-        Rule survey = new Rule(Family.SURVEY, COURSES_TEAM, onlyCourse, none, false);
+        // T02 delivers the closed survey summary of each cohort (SURVEY_SUMMARY_CLOSED).
+        Rule survey = new Rule(Family.SURVEY, COURSES_TEAM, onlyCourse, none, true);
         Rule roadmap = new Rule(Family.ROADMAP, ROADMAP_TEAM, onlyCourse, none, false);
 
         Map<ReportMetric, Rule> rules = new EnumMap<>(ReportMetric.class);

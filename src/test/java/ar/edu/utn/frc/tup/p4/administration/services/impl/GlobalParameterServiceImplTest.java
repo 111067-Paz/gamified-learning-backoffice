@@ -376,6 +376,46 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("findByKeyForOrganization reads the override of the organization with no request at all")
+    void findByKeyForOrganization_nonRequestThread_returnsTheOrganizationOverride() {
+        // GIVEN: an asynchronous job thread, which has no request and so no organization header
+        RequestContextHolder.resetRequestAttributes();
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+        OrganizationParameter override = OrganizationParameter.builder()
+                .organizationId(ORGANIZATION_ID)
+                .paramKey("PAR-13")
+                .value(9)
+                .version(4)
+                .updatedAt(LocalDateTime.now())
+                .build();
+        when(organizationParameterRepository.findByOrganizationIdAndParamKey(ORGANIZATION_ID, "PAR-13"))
+                .thenReturn(Optional.of(override));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKeyForOrganization("PAR-13", ORGANIZATION_ID);
+
+        // THEN: findByKey would have read the platform default here
+        assertEquals(9, result.getValue());
+        assertEquals(4, result.getVersion());
+        assertEquals(ORGANIZATION_ID, result.getOrganizationId());
+    }
+
+    @Test
+    @DisplayName("findByKeyForOrganization without an organization reads the platform default")
+    void findByKeyForOrganization_nullOrganization_returnsTheGlobalValue() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        when(globalParameterRepository.findByParamKey("PAR-13")).thenReturn(Optional.of(sampleParameter));
+
+        // WHEN
+        ParameterResponseDto result = globalParameterService.findByKeyForOrganization("PAR-13", null);
+
+        // THEN
+        assertEquals(3, result.getValue());
+        verify(organizationParameterRepository, never()).findByOrganizationIdAndParamKey(any(), anyString());
+    }
+
+    @Test
     @DisplayName("findAll without organization context returns platform defaults")
     void findAll_withoutOrganization_returnsGlobalCatalog() {
         // GIVEN

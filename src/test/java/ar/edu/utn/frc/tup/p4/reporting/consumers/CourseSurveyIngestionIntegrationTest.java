@@ -241,20 +241,52 @@ class CourseSurveyIngestionIntegrationTest {
     }
 
     @Test
-    @DisplayName("With the T02 flag off an answer is acknowledged but stores nothing")
-    void onCourseEvent_flagOff_storesNothing() {
+    @DisplayName("With the T02 flag off an answer stores nothing and is not marked processed, so a replay counts it")
+    void onCourseEvent_flagOff_storesNothingAndAcceptsTheReplay() {
         // GIVEN
         doReturn(false).when(surveyIngestionProperties).isT02SurveyEnabled();
         String course = newCourse();
         String eventId = UUID.randomUUID().toString();
+        String value = envelope(eventId, answer(course, "5"));
+
+        // WHEN: it arrives with the flag off
+        consume(course, value);
+
+        // THEN
+        assertThat(summaryOf(course)).isEmpty();
+        assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isFalse();
+        assertThat(counterRepository.findAll()).isEmpty();
+        verify(deadLetterPublisher, never()).publish(anyString(), anyString(), anyString(), anyString());
+
+        // WHEN: the same event is replayed once the flag is on
+        doReturn(true).when(surveyIngestionProperties).isT02SurveyEnabled();
+        consume(course, value);
+
+        // THEN
+        assertThat(summaryOf(course).orElseThrow().getFiveStars()).isEqualTo(1);
+        assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isTrue();
+        assertThat(counter().getEventsProcessed()).isEqualTo(1L);
+    }
+
+    @Test
+    @DisplayName("An event already in the ingestion history is processed again when it is not marked processed")
+    void onCourseEvent_eventAlreadyInTheHistory_isProcessedWithoutDuplicatingTheHistory() {
+        // GIVEN: it arrived while the flag was off and the old code stored it; the registry was then cleaned
+        String course = newCourse();
+        String eventId = UUID.randomUUID().toString();
+        jdbcTemplate.update("INSERT INTO reporting.ingested_event (event_id, organization_id, source_team, topic, "
+                + "event_type, producer, occurred_at) VALUES (?, ?, ?, ?, ?, ?, now())",
+                eventId, TestOrganizations.ORGANIZATION_ID, SOURCE_TEAM, TOPIC, EVENT_TYPE, PRODUCER);
 
         // WHEN
         consume(course, envelope(eventId, answer(course, "5")));
 
-        // THEN
-        assertThat(summaryOf(course)).isEmpty();
+        // THEN: the answer is counted, the history keeps its single row and the monitor does not count it again
+        assertThat(summaryOf(course).orElseThrow().getFiveStars()).isEqualTo(1);
         assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isTrue();
-        verify(deadLetterPublisher, never()).publish(anyString(), anyString(), anyString(), anyString());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.ingested_event WHERE event_id = ?", Long.class, eventId)).isEqualTo(1L);
+        assertThat(counter().getEventsProcessed()).isZero();
     }
 
     @Test

@@ -192,7 +192,17 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Override
     @Transactional(readOnly = true)
     public ParameterResponseDto findByKey(String key) {
-        Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
+        return resolveByKey(key, OrganizationContext.organizationOrGlobalForService());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public ParameterResponseDto findByKeyForOrganization(String key, UUID organizationId) {
+        return resolveByKey(key, Optional.ofNullable(organizationId));
+    }
+
+    private ParameterResponseDto resolveByKey(String key, Optional<UUID> organizationId) {
         if (organizationId.isPresent()) {
             UUID id = organizationId.get();
             Optional<OrganizationParameterDefinition> organizationDefinition =
