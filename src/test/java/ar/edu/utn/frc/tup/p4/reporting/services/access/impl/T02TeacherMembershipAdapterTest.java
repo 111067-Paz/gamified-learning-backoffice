@@ -186,30 +186,30 @@ class T02TeacherMembershipAdapterTest {
     }
 
     @Test
-    @DisplayName("The cohort GESTOR role is not a teacher role by default")
-    void isMember_gestorRoleNotConfigured_returnsFalse() {
-        // GIVEN
+    @DisplayName("The cohort GESTOR role is a teacher role by default (audit BO-006)")
+    void isMember_activeGestorWithDefaultRoles_returnsTrue() {
+        // GIVEN the default teacher roles and an active GESTOR of the cohort
         stubMembership(body("GESTOR", true));
 
         // WHEN
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
-        assertFalse(member, "GESTOR is not in the default teacher roles");
+        assertTrue(member, "GESTOR is one of the three staff roles of T02");
     }
 
     @Test
-    @DisplayName("The cohort GESTOR role is a member when it is added to the teacher roles")
-    void isMember_gestorRoleConfigured_returnsTrue() {
+    @DisplayName("The cohort GESTOR role is not a member when it is removed from the teacher roles")
+    void isMember_gestorRoleRemovedFromTeacherRoles_returnsFalse() {
         // GIVEN
-        properties.setTeacherRoles(List.of("PROFESSOR", "GESTOR"));
+        properties.setTeacherRoles(List.of("PROFESSOR", "PROFESSOR_READ_ONLY"));
         stubMembership(body("GESTOR", true));
 
         // WHEN
         boolean member = newAdapter().isMember(COURSE_ID, TEACHER_ID, ORGANIZATION);
 
         // THEN
-        assertTrue(member, "the teacher roles are configurable");
+        assertFalse(member, "the teacher roles are configurable");
     }
 
     @Test
