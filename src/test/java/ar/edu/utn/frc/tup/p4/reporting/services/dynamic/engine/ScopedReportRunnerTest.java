@@ -31,6 +31,8 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class ScopedReportRunnerTest {
 
+    private static final int MINIMUM_SAMPLE = 5;
+
     private static final ReportPlan PLAN = new ReportPlan(List.of(ReportMetric.ACTIVE_STUDENTS), List.of(),
             List.of(), new ReportPlan.Period(LocalDate.of(2026, 9, 1), LocalDate.of(2026, 9, 30),
             Instant.parse("2026-09-01T03:00:00Z"), Instant.parse("2026-10-01T03:00:00Z"), ZoneOffset.UTC));
@@ -39,7 +41,7 @@ class ScopedReportRunnerTest {
     private ReportScopeGuard scopeGuard;
 
     @Mock
-    private ActivityQueryStrategy activityStrategy;
+    private DynamicReportExecutor executor;
 
     @InjectMocks
     private ScopedReportRunner runner;
@@ -51,16 +53,16 @@ class ScopedReportRunnerTest {
         ReportScope scope = ReportScope.ofCourse("c-101");
         List<ReportRowDto> rows = List.of(new ReportRowDto());
         when(scopeGuard.resolve("c-101")).thenReturn(scope);
-        when(activityStrategy.execute(PLAN, scope)).thenReturn(rows);
+        when(executor.execute(PLAN, scope, MINIMUM_SAMPLE)).thenReturn(rows);
 
         // WHEN
-        List<ReportRowDto> result = runner.run(PLAN, "c-101");
+        List<ReportRowDto> result = runner.run(PLAN, "c-101", MINIMUM_SAMPLE);
 
         // THEN
         assertSame(rows, result);
-        InOrder order = inOrder(scopeGuard, activityStrategy);
+        InOrder order = inOrder(scopeGuard, executor);
         order.verify(scopeGuard).resolve("c-101");
-        order.verify(activityStrategy).execute(PLAN, scope);
+        order.verify(executor).execute(PLAN, scope, MINIMUM_SAMPLE);
     }
 
     @Test
@@ -70,8 +72,8 @@ class ScopedReportRunnerTest {
         when(scopeGuard.resolve("c-999")).thenThrow(new AccessDeniedException("denied"));
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> runner.run(PLAN, "c-999"));
-        verifyNoInteractions(activityStrategy);
+        assertThrows(AccessDeniedException.class, () -> runner.run(PLAN, "c-999", MINIMUM_SAMPLE));
+        verifyNoInteractions(executor);
     }
 
     @Test
@@ -79,7 +81,7 @@ class ScopedReportRunnerTest {
     void run_declaration_isReadOnlyTransaction() throws NoSuchMethodException {
         // GIVEN / WHEN
         Transactional transactional = ScopedReportRunner.class
-                .getMethod("run", ReportPlan.class, String.class).getAnnotation(Transactional.class);
+                .getMethod("run", ReportPlan.class, String.class, int.class).getAnnotation(Transactional.class);
 
         // THEN
         assertNotNull(transactional);

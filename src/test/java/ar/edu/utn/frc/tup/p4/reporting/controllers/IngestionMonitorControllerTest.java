@@ -33,7 +33,9 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -107,7 +109,10 @@ class IngestionMonitorControllerTest {
         // WHEN / THEN
         mockMvc.perform(get("/api/reports/ingestion/failures")
                         .param("sourceTeam", "T03").param("status", "FAILED").param("stage", "PAYLOAD")
-                        .param("eventType", "CHALLENGE_COMPLETED").param("q", "evt").param("size", "20"))
+                        .param("eventType", "CHALLENGE_COMPLETED").param("q", "evt").param("size", "20")
+                        .param("searchSourceTeams", "T03", "T05").param("searchEventTypes", "COURSE_CREATED")
+                        .param("searchReasons", "MALFORMED_ENVELOPE").param("all", "true")
+                        .param("sort", "reasonCode").param("order", "ASC"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].source_team").value("T03"))
                 .andExpect(jsonPath("$.content[0].reason_code").value("INVALID_PAYLOAD"))
@@ -121,6 +126,21 @@ class IngestionMonitorControllerTest {
         assertEquals(IngestionFailureStage.PAYLOAD, query.getValue().getStage());
         assertEquals("CHALLENGE_COMPLETED", query.getValue().getEventType());
         assertEquals("evt", query.getValue().getQ());
+        assertEquals(List.of("T03", "T05"), query.getValue().getSearchSourceTeams());
+        assertEquals(List.of("COURSE_CREATED"), query.getValue().getSearchEventTypes());
+        assertEquals(List.of(IngestionFailureReason.MALFORMED_ENVELOPE), query.getValue().getSearchReasons());
+        assertTrue(query.getValue().isAll());
+        assertEquals("reasonCode", query.getValue().getSort());
+        assertEquals(Sort.Direction.ASC, query.getValue().getOrder());
+    }
+
+    @Test
+    @DisplayName("GET /ingestion/failures rejects a sort column the list does not have")
+    void failures_unknownSortColumn_isBadRequest() throws Exception {
+        // WHEN / THEN: an identifier is never a sort key either
+        mockMvc.perform(get("/api/reports/ingestion/failures").param("sort", "eventId"))
+                .andExpect(status().isBadRequest());
+        verify(ingestionMonitorQuery, never()).failures(any());
     }
 
     @Test
@@ -131,7 +151,7 @@ class IngestionMonitorControllerTest {
 
         // WHEN / THEN
         mockMvc.perform(get("/api/reports/ingestion/history")
-                        .param("order", "ASC").param("page", "3").param("size", "10"))
+                        .param("order", "ASC").param("page", "3").param("size", "10").param("all", "true"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isArray())
                 .andExpect(jsonPath("$.page").value(3));
@@ -140,6 +160,7 @@ class IngestionMonitorControllerTest {
         assertEquals(Sort.Direction.ASC, query.getValue().getOrder());
         assertEquals(3, query.getValue().getPage());
         assertEquals(10, query.getValue().getSize());
+        assertTrue(query.getValue().isAll());
     }
 
     @Test

@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessConflictException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.modelmapper.ModelMapper;
+import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -168,12 +169,15 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     @Override
     @Transactional
     public AlertResponseDto resolveAlert(final UUID alertId) {
+        final UUID organizationId = OrganizationContext.requireOrganizationId();
         applyAdminScope();
         if (alertId == null) {
             throw new IllegalArgumentException("Alert ID must not be null");
         }
 
+        // A write transaction may run without RLS, so the organization is also checked here.
         final Alert alert = alertRepository.findById(alertId)
+                .filter(candidate -> organizationId.equals(candidate.getOrganizationId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));
 
         final Alert resolved = alertEvaluationEngine.resolveManually(alert);
@@ -198,6 +202,7 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
      * Periodic scheduled evaluation of active alert thresholds against read models.
      */
     @Scheduled(cron = "${app.reports.alert-evaluator-cron:0 */15 * * * *}")
+    @SchedulerLock(name = "alertEvaluator", lockAtMostFor = "PT10M", lockAtLeastFor = "PT1M")
     public void scheduledEvaluation() {
         log.debug("Starting periodic alert threshold evaluation");
         final List<AlertResponseDto> results = evaluateAll();

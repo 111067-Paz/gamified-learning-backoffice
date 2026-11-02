@@ -35,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -95,6 +96,28 @@ class IngestionRecorderImplTest {
         assertEquals(OffsetDateTime.ofInstant(TIMESTAMP, ZoneOffset.UTC), event.getOccurredAt());
         assertEquals("{\"courseId\":\"cur-2026-2w2\"}", event.getPayload());
         verify(ingestionCounterRepository).incrementProcessed(TEAM, event.getReceivedAt());
+    }
+
+    @Test
+    @DisplayName("A processed event already in the history is not stored nor counted again, but recovers its failures")
+    void record_processedEventAlreadyStored_keepsTheHistoryAndRecoversItsFailures() {
+        // GIVEN
+        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
+        when(ingestedEventRepository.existsByOrganizationIdAndTopicAndEventId(
+                TestOrganizations.ORGANIZATION_ID, TOPIC, EVENT_ID.toString())).thenReturn(true);
+        EventEnvelope<JsonNode> stored = envelope(TIMESTAMP, "tema-03-desafios", payload())
+                .withOrganizationId(TestOrganizations.ORGANIZATION_ID);
+
+        // WHEN
+        ingestionRecorder.record(TEAM, TOPIC, stored, IngestionOutcome.PROCESSED);
+
+        // THEN
+        verify(ingestedEventRepository, never()).save(any());
+        verify(ingestionCounterRepository, never()).incrementProcessed(anyString(), any());
+        // the replay may be the one that finally processes an event that had failed before
+        verify(ingestionFailureRepository).markRecovered(eq(TEAM), eq(EVENT_ID.toString()),
+                eq(TestOrganizations.ORGANIZATION_ID), any(OffsetDateTime.class),
+                eq(IngestionFailureStatus.RECOVERED));
     }
 
     @Test

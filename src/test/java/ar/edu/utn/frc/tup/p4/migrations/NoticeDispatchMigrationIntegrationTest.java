@@ -34,6 +34,12 @@ class NoticeDispatchMigrationIntegrationTest {
 
     private static final String UNIQUE_VIOLATION = "23505";
 
+    private static final String NOT_NULL_VIOLATION = "23502";
+
+    private static final UUID ORGANIZATION = UUID.fromString("5a1e0c2d-7b3f-4c8e-9d41-0f6a2b7c8d90");
+
+    private static final UUID OTHER_ORGANIZATION = UUID.fromString("b7d3e9f1-2a4c-4b6d-8e0f-1c3a5e7f9b2d");
+
     @Container
     private static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
@@ -74,22 +80,22 @@ class NoticeDispatchMigrationIntegrationTest {
 
         // THEN
         assertEquals(List.of("id", "idempotency_key", "course_id", "student_id", "reason",
-                "requested_by", "created_at"), names);
+                "requested_by", "created_at", "organization_id"), names);
         assertEquals(200, idempotencyKeyLength);
     }
 
     @Test
-    @DisplayName("V38 enforces unique constraint on idempotency_key")
+    @DisplayName("V164 enforces unique constraint on organization and idempotency_key")
     void insert_duplicateIdempotencyKey_violatesUniqueConstraint() throws SQLException {
         // GIVEN
         String key = "unique-key-" + UUID.randomUUID();
         String insert1 = "INSERT INTO reporting.notice_dispatch "
-                + "(id, idempotency_key, course_id, student_id, reason, requested_by, created_at) "
-                + "VALUES ('" + UUID.randomUUID() + "', '" + key + "', 'COH-1', '"
+                + "(id, organization_id, idempotency_key, course_id, student_id, reason, requested_by, created_at) "
+                + "VALUES ('" + UUID.randomUUID() + "', '" + ORGANIZATION + "', '" + key + "', 'COH-1', '"
                 + UUID.randomUUID() + "', 'Reason 1', 'user-1', NOW())";
         String insert2 = "INSERT INTO reporting.notice_dispatch "
-                + "(id, idempotency_key, course_id, student_id, reason, requested_by, created_at) "
-                + "VALUES ('" + UUID.randomUUID() + "', '" + key + "', 'COH-1', '"
+                + "(id, organization_id, idempotency_key, course_id, student_id, reason, requested_by, created_at) "
+                + "VALUES ('" + UUID.randomUUID() + "', '" + ORGANIZATION + "', '" + key + "', 'COH-1', '"
                 + UUID.randomUUID() + "', 'Reason 2', 'user-1', NOW())";
 
         // WHEN
@@ -109,15 +115,63 @@ class NoticeDispatchMigrationIntegrationTest {
     }
 
     @Test
+    @DisplayName("V164 lets two organizations use the same idempotency key")
+    void insert_sameKeyInAnotherOrganization_isAccepted() throws SQLException {
+        // GIVEN
+        String key = "tenant-key-" + UUID.randomUUID();
+        String sql = "INSERT INTO reporting.notice_dispatch "
+                + "(id, organization_id, idempotency_key, course_id, student_id, reason, requested_by, created_at) "
+                + "VALUES (?, ?, ?, 'COH-1', ?, 'Reason', 'user-1', NOW())";
+
+        // WHEN
+        int inserted = 0;
+        try (Connection connection = openConnection()) {
+            for (UUID organization : List.of(ORGANIZATION, OTHER_ORGANIZATION)) {
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    statement.setObject(1, UUID.randomUUID());
+                    statement.setObject(2, organization);
+                    statement.setString(3, key);
+                    statement.setObject(4, UUID.randomUUID());
+                    inserted += statement.executeUpdate();
+                }
+            }
+        }
+
+        // THEN
+        assertEquals(2, inserted);
+    }
+
+    @Test
+    @DisplayName("V164 refuses a notice without organization, there is no default")
+    void insert_withoutOrganization_violatesNotNull() {
+        // GIVEN
+        String sql = "INSERT INTO reporting.notice_dispatch "
+                + "(id, idempotency_key, course_id, student_id, reason, requested_by, created_at) "
+                + "VALUES ('" + UUID.randomUUID() + "', 'no-org-" + UUID.randomUUID() + "', 'COH-1', '"
+                + UUID.randomUUID() + "', 'Reason', 'user-1', NOW())";
+
+        // WHEN
+        SQLException sqlException = assertThrows(SQLException.class, () -> {
+            try (Connection connection = openConnection();
+                 Statement statement = connection.createStatement()) {
+                statement.execute(sql);
+            }
+        });
+
+        // THEN
+        assertEquals(NOT_NULL_VIOLATION, sqlException.getSQLState());
+    }
+
+    @Test
     @DisplayName("V38 ON CONFLICT DO NOTHING returns 0 on duplicate key without aborting transaction")
     void insert_whenConflictDoNothing_returnsZeroAndKeepsTransactionValid() throws SQLException {
         // GIVEN
         String key = "conflict-key-" + UUID.randomUUID();
         UUID initialId = UUID.randomUUID();
         String upsertSql = "INSERT INTO reporting.notice_dispatch "
-                + "(id, idempotency_key, course_id, student_id, reason, requested_by, created_at) "
-                + "VALUES (?, ?, 'COH-1', ?, 'Initial Reason', 'user-1', NOW()) "
-                + "ON CONFLICT (idempotency_key) DO NOTHING";
+                + "(id, organization_id, idempotency_key, course_id, student_id, reason, requested_by, created_at) "
+                + "VALUES (?, ?, ?, 'COH-1', ?, 'Initial Reason', 'user-1', NOW()) "
+                + "ON CONFLICT (organization_id, idempotency_key) DO NOTHING";
 
         // WHEN
         int firstResult;
@@ -127,21 +181,24 @@ class NoticeDispatchMigrationIntegrationTest {
             connection.setAutoCommit(false);
             try (PreparedStatement ps1 = connection.prepareStatement(upsertSql)) {
                 ps1.setObject(1, initialId);
-                ps1.setString(2, key);
-                ps1.setObject(3, UUID.randomUUID());
+                ps1.setObject(2, ORGANIZATION);
+                ps1.setString(3, key);
+                ps1.setObject(4, UUID.randomUUID());
                 firstResult = ps1.executeUpdate();
             }
 
             try (PreparedStatement ps2 = connection.prepareStatement(upsertSql)) {
                 ps2.setObject(1, UUID.randomUUID());
-                ps2.setString(2, key);
-                ps2.setObject(3, UUID.randomUUID());
+                ps2.setObject(2, ORGANIZATION);
+                ps2.setString(3, key);
+                ps2.setObject(4, UUID.randomUUID());
                 secondResult = ps2.executeUpdate();
             }
 
             try (PreparedStatement psSelect = connection.prepareStatement(
-                    "SELECT reason FROM reporting.notice_dispatch WHERE idempotency_key = ?")) {
-                psSelect.setString(1, key);
+                    "SELECT reason FROM reporting.notice_dispatch WHERE organization_id = ? AND idempotency_key = ?")) {
+                psSelect.setObject(1, ORGANIZATION);
+                psSelect.setString(2, key);
                 try (ResultSet rs = psSelect.executeQuery()) {
                     if (rs.next()) {
                         readReason = rs.getString(1);

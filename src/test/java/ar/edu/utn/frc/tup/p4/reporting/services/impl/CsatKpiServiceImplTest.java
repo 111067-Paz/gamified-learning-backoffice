@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.p4.reporting.mappers.CsatKpiMapper;
 import ar.edu.utn.frc.tup.p4.reporting.services.DataFreshnessProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.SurveySummaryQuery;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.CourseSurveyCounts;
+import ar.edu.utn.frc.tup.p4.reporting.services.kpi.NpsCounts;
 import ar.edu.utn.frc.tup.p4.reporting.services.kpi.SurveyCounts;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -29,6 +30,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -99,7 +101,7 @@ class CsatKpiServiceImplTest {
     @DisplayName("A closed survey with enough answers returns the values and the freshness of T02")
     void getCourseKpis_closedSurveyEnoughAnswers_returnsTheValues() {
         // GIVEN: 10 answers, 1 detractor, 9 satisfied
-        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(counts(1, 4, 5, 2, true)));
+        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(new CourseSurveyCounts(COURSE_ID, counts(1, 4, 5, 2, true))));
         givenMinimum(5);
         givenFreshness();
 
@@ -121,7 +123,7 @@ class CsatKpiServiceImplTest {
     @DisplayName("Fewer answers than PAR-18 hide every value but the count, abstentions included")
     void getCourseKpis_fewAnswers_returnsInsufficientSampleWithoutValues() {
         // GIVEN: 3 answers and the survey closed
-        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(counts(0, 1, 2, 7, true)));
+        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(new CourseSurveyCounts(COURSE_ID, counts(0, 1, 2, 7, true))));
         givenMinimum(5);
         givenFreshness();
 
@@ -141,7 +143,7 @@ class CsatKpiServiceImplTest {
     @DisplayName("A survey that has not closed hides the values and says so, whatever the role")
     void getCourseKpis_openSurvey_returnsAvailableAfterCourseClose() {
         // GIVEN: enough answers but the survey is still open
-        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(counts(0, 5, 5, 0, false)));
+        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(new CourseSurveyCounts(COURSE_ID, counts(0, 5, 5, 0, false))));
         givenMinimum(5);
         givenFreshness();
 
@@ -181,7 +183,7 @@ class CsatKpiServiceImplTest {
     @DisplayName("PAR-18 moves the threshold: 3 answers are enough when PAR-18 is 3")
     void getCourseKpis_customMinimum_usesPar18() {
         // GIVEN
-        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(counts(0, 1, 2, 0, true)));
+        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(new CourseSurveyCounts(COURSE_ID, counts(0, 1, 2, 0, true))));
         givenMinimum(3);
         givenFreshness();
 
@@ -197,7 +199,7 @@ class CsatKpiServiceImplTest {
     @DisplayName("A missing PAR-18 falls back to the default minimum of 5")
     void getCourseKpis_missingParameter_usesTheDefaultMinimum() {
         // GIVEN: 4 answers
-        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(counts(0, 2, 2, 0, true)));
+        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(new CourseSurveyCounts(COURSE_ID, counts(0, 2, 2, 0, true))));
         when(globalParameterService.findByKey("PAR-18")).thenThrow(new ParameterNotFoundException("PAR-18"));
         givenFreshness();
 
@@ -213,7 +215,7 @@ class CsatKpiServiceImplTest {
     @DisplayName("A PAR-18 that is not a positive number falls back to the default minimum of 5")
     void getCourseKpis_invalidParameter_usesTheDefaultMinimum(Object invalid) {
         // GIVEN: 4 answers, which a minimum of 0 or less would wrongly show
-        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(counts(0, 2, 2, 0, true)));
+        when(surveySummaryQuery.findCourseCounts(COURSE_ID)).thenReturn(Optional.of(new CourseSurveyCounts(COURSE_ID, counts(0, 2, 2, 0, true))));
         givenMinimum(invalid);
         givenFreshness();
 
@@ -373,4 +375,32 @@ class CsatKpiServiceImplTest {
         assertThrows(AccessDeniedException.class, requesting);
         verifyNoInteractions(globalParameterService, dataFreshnessProvider);
     }
+
+    @Test
+    @DisplayName("getCourseKpis includes NPS and participation when available")
+    void getCourseKpis_withNpsAndParticipation_returnsThemInDto() {
+        // GIVEN
+        SurveyCounts surveyCounts = new SurveyCounts(1, 2, 5, 12, 8, 3, true, 40, 31);
+        NpsCounts npsCounts = new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7);
+        when(surveySummaryQuery.findCourseCounts(COURSE_ID))
+                .thenReturn(Optional.of(new CourseSurveyCounts(COURSE_ID, surveyCounts, npsCounts)));
+        givenMinimum(5);
+        givenFreshness();
+
+        // WHEN
+        CsatKpiDto dto = service.getCourseKpis(COURSE_ID);
+
+        // THEN
+        assertEquals("AVAILABLE", dto.getStatus());
+        assertNotNull(dto.getParticipation());
+        assertEquals(40, dto.getParticipation().getEligible());
+        assertEquals(31, dto.getParticipation().getSubmissions());
+        assertEquals(new BigDecimal("77.5"), dto.getParticipation().getRatePct());
+
+        assertNotNull(dto.getNps());
+        assertEquals(new BigDecimal("29.0"), dto.getNps().getScore());
+        assertEquals(new BigDecimal("48.4"), dto.getNps().getPromotersPct());
+        assertEquals(31, dto.getNps().getResponses());
+    }
+
 }

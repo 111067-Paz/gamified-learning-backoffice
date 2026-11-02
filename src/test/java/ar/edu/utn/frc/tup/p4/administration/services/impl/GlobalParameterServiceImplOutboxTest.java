@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundExceptio
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.ParameterCapabilityRepository;
@@ -54,6 +55,9 @@ class GlobalParameterServiceImplOutboxTest {
 
     @Mock
     private OrganizationParameterRepository organizationParameterRepository;
+
+    @Mock
+    private OrganizationParameterDefinitionRepository organizationParameterDefinitionRepository;
 
     @Mock
     private OrganizationParameterHistoryRepository organizationParameterHistoryRepository;

@@ -27,16 +27,17 @@ public final class EmailDomainRules {
     }
 
     /**
-     * Requires a non-empty list of distinct, lowercase email domains.
+     * Requires a list of distinct, lowercase email domains; an empty list means
+     * unrestricted.
      *
      * @param key parameter key
      * @param value new value
      * @throws InvalidParameterValueException if the value breaks the rule
      */
     public static void validate(String key, Object value) {
-        if (!(value instanceof List<?> domains) || domains.isEmpty()) {
+        if (!(value instanceof List<?> domains)) {
             throw new InvalidParameterValueException(
-                    ValueRulesSupport.VALUE_FOR + key + " must be a non-empty list of email domains");
+                    ValueRulesSupport.VALUE_FOR + key + " must be a list of email domains");
         }
         Set<String> seen = new HashSet<>();
         for (Object domain : domains) {

@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseD
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationSystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.entities.SystemSetting;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
-import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationSystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.SystemSettingRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditPublisher;
@@ -199,19 +198,19 @@ class SystemSettingServiceImplTest {
     }
 
     @Test
-    @DisplayName("findAll falls back to the stored SYS-06 row when PAR-26 does not exist")
-    void findAll_sys06WithoutPar26_returnsStoredRow() {
-        // GIVEN
+    @DisplayName("findAll uses unrestricted domains when PAR-26 has no organization override")
+    void findAll_sys06WithoutPar26Override_returnsEmptyDomains() {
+        // GIVEN the effective PAR-26 value is empty when no organization override exists
         when(repository.findAllByOrderBySettingKeyAsc()).thenReturn(List.of(
                 setting("SYS-06", "[\"institucion.edu\"]", SystemSetting.TYPE_JSON)));
-        when(globalParameterService.findByKey("PAR-26")).thenThrow(new ParameterNotFoundException("PAR-26"));
+        when(globalParameterService.findByKey("PAR-26")).thenReturn(par26(List.of(), 0));
 
         // WHEN
         List<SystemSettingResponseDto> settings = service.findAll();
 
         // THEN
-        assertEquals(List.of("institucion.edu"), settings.get(0).getValue());
-        assertEquals(1, settings.get(0).getVersion());
+        assertEquals(List.of(), settings.get(0).getValue());
+        assertEquals(0, settings.get(0).getVersion());
     }
 
     @Test
@@ -330,15 +329,20 @@ class SystemSettingServiceImplTest {
     }
 
     @Test
-    @DisplayName("update of SYS-06 answers 404 when PAR-26 does not exist")
-    void update_sys06WithoutPar26_throwsNotFound() {
-        // GIVEN
-        when(globalParameterService.findByKey("PAR-26")).thenThrow(new ParameterNotFoundException("PAR-26"));
+    @DisplayName("update of SYS-06 creates an organization override from the unrestricted value")
+    void update_sys06WithoutPar26Override_createsOrganizationDomains() {
+        // GIVEN the no-override PAR-26 value is unrestricted
+        when(globalParameterService.findByKey("PAR-26")).thenReturn(par26(List.of(), 0));
+        when(globalParameterService.update(eq("PAR-26"), any(UpdateParameterRequestDto.class), isNull(), eq(ADMIN_ID)))
+                .thenReturn(par26(List.of("frc.utn.edu.ar"), 1));
 
-        // WHEN / THEN
-        assertThrows(ParameterNotFoundException.class,
-                () -> service.update("SYS-06", List.of("frc.utn.edu.ar"), ADMIN_ID));
-        verify(globalParameterService, never()).update(any(), any(), any(), any());
+        // WHEN
+        SystemSettingResponseDto result = service.update("SYS-06", List.of("frc.utn.edu.ar"), ADMIN_ID);
+
+        // THEN
+        assertEquals(List.of("frc.utn.edu.ar"), result.getValue());
+        assertEquals(1, result.getVersion());
+        verify(globalParameterService).update(eq("PAR-26"), any(UpdateParameterRequestDto.class), isNull(), eq(ADMIN_ID));
     }
 
     @Test
@@ -424,7 +428,7 @@ class SystemSettingServiceImplTest {
                 () -> service.update("SYS-01", "fr", ADMIN_ID));
 
         // THEN
-        assertEquals("Value for SYS-01 must be es or en", ex.getMessage());
+        assertEquals("Value for SYS-01 must be es, en or pt", ex.getMessage());
         assertEquals("es", current.getValue());
         verify(repository, never()).saveAndFlush(any());
         verifyNoInteractions(auditPublisher);

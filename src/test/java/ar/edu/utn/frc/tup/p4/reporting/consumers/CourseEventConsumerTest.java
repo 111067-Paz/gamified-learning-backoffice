@@ -11,6 +11,10 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySummaryClosed;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySummaryClosedParser;
+import ar.edu.utn.frc.tup.p4.reporting.services.kpi.NpsCounts;
+import ar.edu.utn.frc.tup.p4.reporting.services.kpi.SurveyCsatCounts;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -32,6 +36,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.lenient;
@@ -48,6 +53,13 @@ class CourseEventConsumerTest {
             + "\"event_id\":\"29d0e1f2-a3b4-4567-89cd-012345678901\",\"event_type\":\"ROSTER_UPDATED\","
             + "\"event_version\":1,\"timestamp\":\"2026-09-19T15:25:00Z\",\"producer\":\"tema-02-cursos\","
             + "\"payload\":{\"course_id\":\"cur-2026-2w2\",\"action\":\"ENROLL\",\"student_id\":\"alu-9843\"}}";
+    private static final String SURVEY_SUMMARY_CLOSED_ENVELOPE = "{"
+            + "\"event_id\":\"5c2d3e4f-b5a6-4789-91ef-234567890123\",\"event_type\":\"SURVEY_SUMMARY_CLOSED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-12-01T03:00:00Z\",\"producer\":\"tema-02-cursos\","
+            + "\"organization_id\":\"00000000-0000-0000-0000-000000000001\","
+            + "\"payload\":{\"course_id\":\"cur-2026-2w2\",\"eligible_students\":40,\"submissions\":31,"
+            + "\"csat\":{\"distribution\":{\"1\":1,\"2\":2,\"3\":5,\"4\":12,\"5\":8},\"abstentions\":3},"
+            + "\"nps\":{\"distribution\":{\"1\":0,\"2\":0,\"3\":1,\"4\":0,\"5\":1,\"6\":4,\"7\":4,\"8\":6,\"9\":8,\"10\":7}}}}";
     private static final String SURVEY_SUBMITTED_ENVELOPE = "{"
             + "\"event_id\":\"3ae1f2a3-b4c5-4678-90de-123456789012\",\"event_type\":\"SURVEY_SUBMITTED\","
             + "\"event_version\":1,\"timestamp\":\"2026-09-19T15:30:00Z\",\"producer\":\"tema-02-cursos\","
@@ -79,6 +91,10 @@ class CourseEventConsumerTest {
     private SurveySubmittedParser surveyParser;
 
     @Mock
+    private SurveySummaryClosedParser surveySummaryClosedParser;
+
+
+    @Mock
     private SurveyIngestionService surveyIngestion;
 
     @Mock
@@ -93,7 +109,7 @@ class CourseEventConsumerTest {
         lenient().when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenReturn(true);
         courseEventConsumer = new CourseEventConsumer(
                 OBJECT_MAPPER, organizationResolver, courseOrganizationGuard, processedEventRegistry,
-                deadLetterPublisher, ingestionRecorder, surveyParser, surveyIngestion, surveyIngestionProperties);
+                deadLetterPublisher, ingestionRecorder, surveyParser, surveySummaryClosedParser, surveyIngestion, surveyIngestionProperties);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -121,7 +137,8 @@ class CourseEventConsumerTest {
         // GIVEN
         when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(true);
-        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        when(surveyParser.parse(any())).thenReturn(Optional.empty());
         ConsumerRecord<String, String> eventRecord = record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE);
 
         // WHEN / THEN
@@ -306,19 +323,16 @@ class CourseEventConsumerTest {
     }
 
     @Test
-    @DisplayName("SURVEY_SUBMITTED with feature disabled does not parse nor ingest survey")
+    @DisplayName("SURVEY_SUBMITTED with feature disabled is not parsed, not ingested, not registered and not counted")
     void onCourseEvent_surveySubmitted_whenDisabled_ignoresSurvey() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
-                .thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE));
 
         // THEN
-        verifyNoInteractions(surveyParser);
-        verifyNoInteractions(surveyIngestion);
+        verifyNoInteractions(surveyParser, surveyIngestion, processedEventRegistry, ingestionRecorder);
     }
 
     @Test
@@ -424,4 +438,152 @@ class CourseEventConsumerTest {
         verifyNoInteractions(processedEventRegistry);
     }
 
+    @Test
+    @DisplayName("SURVEY_SUMMARY_CLOSED with valid payload parses and records closed survey (contract §7.1)")
+    void onCourseEvent_surveySummaryClosed_whenValid_recordsClosed() {
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        SurveySummaryClosed closed = new SurveySummaryClosed(
+                "cur-2026-2w2", TestOrganizations.ORGANIZATION_ID, 40, 31,
+                new SurveyCsatCounts(1, 2, 5, 12, 8, 3),
+                new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7));
+        when(surveySummaryClosedParser.parse(any())).thenReturn(Optional.of(closed));
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE));
+
+        // THEN
+        verify(surveySummaryClosedParser).parse(any());
+        verify(surveyIngestion).recordClosed(closed);
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUMMARY_CLOSED with privacy violation or unparseable payload routes to DLT (rule A7)")
+    void onCourseEvent_surveySummaryClosed_whenPrivacyViolationOrUnparseable_routesToDlt() {
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        when(surveySummaryClosedParser.parse(any())).thenReturn(Optional.empty());
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE));
+
+        // THEN
+        verify(surveySummaryClosedParser).parse(any());
+        verifyNoInteractions(surveyIngestion);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUMMARY_CLOSED_ENVELOPE), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUMMARY_CLOSED whose payload names another course than the record key routes to DLT")
+    void onCourseEvent_surveySummaryClosed_whenPayloadCourseDiffersFromKey_routesToDlt() {
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        // GIVEN a closed survey for a course the record key (the one checked against the organization) is not
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        SurveySummaryClosed foreign = new SurveySummaryClosed(
+                "cur-of-another-organization", TestOrganizations.ORGANIZATION_ID, 40, 31,
+                new SurveyCsatCounts(1, 2, 5, 12, 8, 3),
+                new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7));
+        when(surveySummaryClosedParser.parse(any())).thenReturn(Optional.of(foreign));
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE));
+
+        // THEN nothing is ingested and the event goes to the DLT
+        verifyNoInteractions(surveyIngestion);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUMMARY_CLOSED_ENVELOPE), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH && report.organizationId() == null));
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUMMARY_CLOSED is ignored while reporting.ingestion.t02-survey-enabled is off")
+    void onCourseEvent_surveySummaryClosed_whenFlagOff_isIgnored() {
+        // GIVEN
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE));
+
+        // THEN
+        verifyNoInteractions(surveySummaryClosedParser, surveyIngestion, deadLetterPublisher, ingestionRecorder);
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUMMARY_CLOSED ignored with the flag off is not registered nor counted, so its replay is accepted")
+    void onCourseEvent_surveySummaryClosed_flagOffThenOn_theReplayIsIngested() {
+        // GIVEN: the same event arrives twice, first with the flag off and then with it on
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false, true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        SurveySummaryClosed closed = new SurveySummaryClosed(
+                "cur-2026-2w2", TestOrganizations.ORGANIZATION_ID, 40, 31,
+                new SurveyCsatCounts(1, 2, 5, 12, 8, 3), null);
+        when(surveySummaryClosedParser.parse(any())).thenReturn(Optional.of(closed));
+        ConsumerRecord<String, String> eventRecord = record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(eventRecord);
+        courseEventConsumer.onCourseEvent(eventRecord);
+
+        // THEN: only the second delivery reached the registry, the ingestion and the monitor
+        verify(processedEventRegistry, times(1))
+                .shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString());
+        verify(surveyIngestion, times(1)).recordClosed(any());
+        verify(ingestionRecorder, times(1)).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A course event that is not a survey goes through the registry whatever the survey flag says")
+    void onCourseEvent_rosterUpdated_withTheSurveyFlagOff_stillGoesThroughTheRegistry() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString());
+        verifyNoInteractions(surveyIngestionProperties);
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUMMARY_CLOSED with duplicate eventId is discarded (rule A12)")
+    void onCourseEvent_surveySummaryClosed_duplicateEventId_discards() {
+        // GIVEN: the ingestion is on, so the event reaches the registry
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE));
+
+        // THEN
+        verifyNoInteractions(surveySummaryClosedParser);
+        verifyNoInteractions(surveyIngestion);
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUMMARY_CLOSED without Kafka key routes to DLT (rule A11)")
+    void onCourseEvent_surveySummaryClosed_withoutKey_routesToDlt() {
+        // GIVEN
+        ConsumerRecord<String, String> consumerRecord = record(null, SURVEY_SUMMARY_CLOSED_ENVELOPE);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(consumerRecord);
+
+        // THEN
+        verify(deadLetterPublisher).publish(eq(TOPIC), isNull(), eq(SURVEY_SUMMARY_CLOSED_ENVELOPE), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH));
+    }
 }

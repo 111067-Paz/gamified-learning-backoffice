@@ -57,6 +57,9 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
     /** Validator for threshold requests. */
     private final AlertThresholdValidator alertThresholdValidator;
 
+    /** Invalidates pending observations on threshold changes. */
+    private final AlertBreachTracker breachTracker;
+
     /**
      * {@inheritDoc}
      */
@@ -128,9 +131,11 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
 
         threshold.setMinValue(request.getMinValue());
         threshold.setMaxValue(request.getMaxValue());
-        if (request.getDurationMinutes() != null) {
+        // An absent field keeps the duration: only an explicit null clears it.
+        if (request.isDurationMinutesPresent()) {
             threshold.setDurationMinutes(request.getDurationMinutes());
         }
+        breachTracker.reset(threshold.getId());
 
         if (request.getEnabled() != null) {
             final boolean wasEnabled = threshold.isEnabled();
@@ -163,6 +168,7 @@ public class AlertThresholdServiceImpl implements AlertThresholdService {
                         "Alert threshold not found with ID: " + id));
 
         threshold.setEnabled(false);
+        breachTracker.reset(threshold.getId());
         threshold.setDeletedAt(OffsetDateTime.now(ZoneOffset.UTC));
         alertThresholdRepository.save(threshold);
         resolveActiveAlerts(threshold.getId(), "Resolved because threshold was deactivated");

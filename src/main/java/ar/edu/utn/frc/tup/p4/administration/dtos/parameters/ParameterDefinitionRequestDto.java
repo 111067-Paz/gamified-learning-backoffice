@@ -65,7 +65,6 @@ public class ParameterDefinitionRequestDto {
     /**
      * Owning or target microservice.
      */
-    @NotBlank(message = "owner_microservice cannot be blank")
     @Size(max = OWNER_MAX_LENGTH, message = "owner_microservice must not exceed 50 characters")
     @Pattern(regexp = "^(T01_USERS|T02_COURSES|T03_CHALLENGES|T05_PRACTICES|T07_LLM|T08_ACCOUNTING|T09_MARKET|T10_ROADMAP|T12_BACKOFFICE)$",
             message = "owner_microservice must be a supported microservice")

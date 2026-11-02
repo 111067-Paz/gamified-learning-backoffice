@@ -35,6 +35,7 @@ class ReadModelProjectionJobTest {
     private static final CohortStudentId KNOWN_STUDENT = new CohortStudentId("c-1", "u-2");
     private static final ProjectionBatchResult FULL = new ProjectionBatchResult(10, Map.of(NEW_STUDENT, true), true);
     private static final ProjectionBatchResult LAST = new ProjectionBatchResult(4, Map.of(KNOWN_STUDENT, false), false);
+    private static final ProjectionBatchResult NOTHING_PENDING = new ProjectionBatchResult(0, Map.of(), false);
     private static final RuntimeException DB_DOWN = new IllegalStateException("db down");
 
     @Mock
@@ -284,6 +285,7 @@ class ReadModelProjectionJobTest {
     @DisplayName("The periodic refresh recomputes the risk of every course, one failing course does not stop the rest")
     void refreshRisk_caughtUp_recomputesEveryCourse() {
         // GIVEN
+        when(readModelProjector.projectChallengeBatch(any(), anyInt())).thenReturn(NOTHING_PENDING);
         when(readModelProjector.coursesWithReadModel()).thenReturn(List.of("c-1", "c-2"));
         lenient().doThrow(DB_DOWN).when(readModelProjector).recomputeCourseRisk(eq("c-1"), any());
 
@@ -334,6 +336,7 @@ class ReadModelProjectionJobTest {
     @DisplayName("The periodic refresh survives a failure listing the courses")
     void refreshRisk_listingFails_doesNotPropagate() {
         // GIVEN
+        when(readModelProjector.projectChallengeBatch(any(), anyInt())).thenReturn(NOTHING_PENDING);
         when(readModelProjector.coursesWithReadModel()).thenThrow(DB_DOWN);
 
         // WHEN / THEN
@@ -359,12 +362,47 @@ class ReadModelProjectionJobTest {
     @DisplayName("The periodic refresh with no courses in the read model does nothing")
     void refreshRisk_noCourses_doesNothing() {
         // GIVEN
+        when(readModelProjector.projectChallengeBatch(any(), anyInt())).thenReturn(NOTHING_PENDING);
         when(readModelProjector.coursesWithReadModel()).thenReturn(List.of());
 
         // WHEN
         job.refreshRisk();
 
         // THEN
+        verify(readModelProjector, never()).recomputeCourseRisk(any(), any());
+    }
+
+    @Test
+    @DisplayName("Replica B refreshes risk only after catching up the backlog replica A left in the database")
+    void refreshRisk_otherReplicaLeftBacklog_catchesUpBeforeRefreshing() {
+        // GIVEN: replica A hits its batch limit; replica B has never run the projection
+        ReadModelProjectionJob replicaB = new ReadModelProjectionJob(readModelProjector, properties);
+        when(readModelProjector.projectChallengeBatch(any(), anyInt())).thenReturn(FULL, FULL, FULL, LAST);
+        when(readModelProjector.coursesWithReadModel()).thenReturn(List.of("c-1"));
+        job.run();
+
+        // WHEN
+        replicaB.refreshRisk();
+
+        // THEN: B projects the remaining batch first, then evaluates and refreshes
+        InOrder order = inOrder(readModelProjector);
+        order.verify(readModelProjector, times(4)).projectChallengeBatch(any(), anyInt());
+        order.verify(readModelProjector).recomputeStudentRisk(eq(KNOWN_STUDENT), eq(false), any());
+        order.verify(readModelProjector).recomputeCourseRisk(eq("c-1"), any());
+    }
+
+    @Test
+    @DisplayName("Replica B skips the risk refresh while the backlog in the database is still beyond its batch limit")
+    void refreshRisk_backlogInTheDatabase_skipsOnAReplicaThatNeverProjected() {
+        // GIVEN: a fresh replica, whose memory says nothing about the backlog
+        ReadModelProjectionJob replicaB = new ReadModelProjectionJob(readModelProjector, properties);
+        when(readModelProjector.projectChallengeBatch(any(), anyInt())).thenReturn(FULL);
+
+        // WHEN
+        replicaB.refreshRisk();
+
+        // THEN
+        verify(readModelProjector, never()).coursesWithReadModel();
         verify(readModelProjector, never()).recomputeCourseRisk(any(), any());
     }
 }

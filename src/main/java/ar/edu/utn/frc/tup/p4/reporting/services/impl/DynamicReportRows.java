@@ -10,7 +10,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ExecutableMetrics;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ActivityAggregator;
-import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ActivityQueryStrategy;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.DynamicReportExecutor;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPlan;
 import lombok.RequiredArgsConstructor;
@@ -69,8 +69,8 @@ public class DynamicReportRows {
     /** Label of the attempts whose event does not say which challenge they belong to. */
     private static final String CHALLENGE_UNKNOWN = "Desafío sin identificar";
 
-    /** Strategy of the activity family, the only one the engine can execute. */
-    private final ActivityQueryStrategy activityStrategy;
+    /** Runs the metrics of every family the engine can compute. */
+    private final DynamicReportExecutor executor;
 
     /** Time zone the days of the definition are read in. */
     private final ReportEngineProperties engineProperties;
@@ -82,19 +82,19 @@ public class DynamicReportRows {
     private final ExportNameResolver nameResolver;
 
     /**
-     * Runs the report and shapes its rows. It needs the read-only transaction
-     * the scope was applied to: the engine joins it and refuses to run without.
-     *
+     * Runs the report and shapes its rows; it joins the read-only transaction
+     * of the scope and refuses to run without one.
      * @param definition definition stored by the export, with its period resolved
      * @param scope data the job may read, already applied to the transaction
+     * @param minimumSample PAR-18, read by the job before its transaction
      * @return the headers, the rows and the columns that hold numbers
      */
-    public ExportTable build(final ReportConfigDto definition, final ReportScope scope) {
+    public ExportTable build(final ReportConfigDto definition, final ReportScope scope, final int minimumSample) {
         final List<ReportMetric> metrics = executableMetrics.of(definition.getMetrics());
         final List<ReportDimension> dimensions = definition.getGroupBy();
         final ReportPlan plan = new ReportPlan(metrics, dimensions, definition.getRiskLevels(),
                 periodOf(definition));
-        final List<ReportRowDto> engineRows = activityStrategy.execute(plan, scope);
+        final List<ReportRowDto> engineRows = executor.execute(plan, scope, minimumSample);
 
         final Map<String, String> courses = courseLabels(dimensions, engineRows, scope);
         final Map<String, String> challenges = challengeLabels(dimensions, engineRows);

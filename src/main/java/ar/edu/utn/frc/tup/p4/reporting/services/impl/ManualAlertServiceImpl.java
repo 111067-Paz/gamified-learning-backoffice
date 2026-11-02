@@ -93,7 +93,7 @@ public class ManualAlertServiceImpl implements ManualAlertService {
                     .reason(alert.getMessage())
                     .build();
             manualNoticeService.notify(notice, NOTICE_KEY_PREFIX + alert.getId() + NOTICE_KEY_STUDENT + studentId,
-                    alert.getCreatedBy());
+                    alert.getCreatedBy(), organizationId);
         }
         return toResponse(alert, false);
     }

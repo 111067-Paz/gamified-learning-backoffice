@@ -7,11 +7,22 @@ import java.util.Objects;
  *
  * @param courseId course the aggregate belongs to
  * @param counts the survey aggregate
+ * @param npsCounts the NPS aggregate, or null if not applicable
  */
-public record CourseSurveyCounts(String courseId, SurveyCounts counts) {
+public record CourseSurveyCounts(String courseId, SurveyCounts counts, NpsCounts npsCounts) {
 
     /**
-     * Requires both components: the platform view sorts and filters on them.
+     * Backward-compatible constructor before NPS was introduced.
+     *
+     * @param courseId course the aggregate belongs to
+     * @param counts the survey aggregate
+     */
+    public CourseSurveyCounts(String pCourseId, SurveyCounts pCounts) {
+        this(pCourseId, pCounts, null);
+    }
+
+    /**
+     * Requires the mandatory components: courseId and counts.
      *
      * @throws NullPointerException if the course id or the counts are null
      */

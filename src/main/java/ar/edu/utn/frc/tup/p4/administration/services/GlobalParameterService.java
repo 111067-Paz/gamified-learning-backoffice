@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Use case port for the global parameters registry (HU01).
@@ -31,6 +32,43 @@ public interface GlobalParameterService {
      * @throws java.util.NoSuchElementException if the key is not in the registry
      */
     ParameterResponseDto findByKey(String key);
+
+    /**
+     * Returns the current value of one parameter for an explicit organization,
+     * for a thread that has no request to say which one (an asynchronous job).
+     *
+     * @param key parameter identifier, e.g. "PAR-18"
+     * @param organizationId organization whose value is read; null: the default
+     * @return the override of the organization, or the platform default
+     */
+    ParameterResponseDto findByKeyForOrganization(String key, UUID organizationId);
+
+    /**
+     * Resolves the organization override or platform default for the required
+     * organization context.
+     *
+     * @param key parameter identifier, e.g. "PAR-01"
+     * @return the effective parameter for the organization
+     */
+    ParameterResponseDto findEffectiveByKey(String key);
+
+    /**
+     * Idempotently initializes PAR-26 from ORGANIZATION_CREATED, including an
+     * empty domain list.
+     *
+     * @param organizationId organization that owns the domain list
+     * @param domains allowed email domains; an empty list means unrestricted
+     */
+    void initializeOrganizationDomains(UUID organizationId, List<String> domains);
+
+    /**
+     * Checks a PAR-26 domain list without touching any transaction, so a caller
+     * inside its own transaction can reject the list without rolling it back.
+     *
+     * @param domains allowed email domains; an empty list means unrestricted
+     * @throws InvalidParameterValueException if the list breaks the PAR-26 rules
+     */
+    void validateOrganizationDomains(List<String> domains);
 
     // Throws ParameterNotFoundException for an unknown key and
     // InvalidParameterValueException when the value breaks its rule. Replaying

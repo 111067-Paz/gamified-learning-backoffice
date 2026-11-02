@@ -219,15 +219,16 @@ class ReportExportRlsIntegrationTest {
 
     @Test
     @DisplayName("A platform ADMIN without organization context cannot export organizational metrics")
-    void requestExport_platformAdminWithoutOrganization_returnsNotFound() throws Exception {
+    void requestExport_platformAdminWithoutOrganization_returnsForbidden() throws Exception {
         // GIVEN
         String body = "{\"export_type\":\"DYNAMIC_METRICS\"}";
 
         // WHEN
         ResultActions response = mockMvc.perform(asWithoutOrganization(exportRequest(body), ADMIN, "ADMIN"));
 
-        // THEN
-        response.andExpect(status().isNotFound());
+        // THEN: the tenant route answers 403 organization-required, never a platform default
+        response.andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ORGANIZATION_REQUIRED"));
         assertThat(exportJobs()).isZero();
     }
 

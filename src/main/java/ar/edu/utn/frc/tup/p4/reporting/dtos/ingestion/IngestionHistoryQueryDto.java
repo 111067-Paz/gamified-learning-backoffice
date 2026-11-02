@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -13,6 +14,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Filters, order and page of the accepted events, as query parameters
@@ -31,6 +34,9 @@ public class IngestionHistoryQueryDto {
     /** Page size when omitted. */
     public static final int DEFAULT_SIZE = 20;
 
+    /** Columns the list can be sorted by. */
+    public static final String SORT_COLUMNS = "receivedAt|sourceTeam|eventType";
+
     /** Team to filter by; every team when omitted. */
     @JsonProperty("source_team")
     @Schema(description = "Tema a filtrar", example = "T02")
@@ -41,23 +47,46 @@ public class IngestionHistoryQueryDto {
     @Schema(description = "eventType exacto", example = "COURSE_CREATED")
     private String eventType;
 
-    /** Text searched in the eventId and the producer, ignoring case. */
-    @Schema(description = "Texto a buscar en eventId y producer")
+    // Never searched in an identifier or a key (eventId, producer): the admin
+    // searches what the list shows.
+    /** Text searched in the eventType, ignoring case; enables search*. */
+    @Schema(description = "Texto a buscar en el tipo de evento; habilita las listas search*")
     private String q;
+
+    /** Teams whose visible name matched q, as the client resolved it. */
+    @JsonProperty("search_source_teams")
+    @Builder.Default
+    @Schema(description = "Temas cuyo nombre visible coincide con q")
+    private List<String> searchSourceTeams = new ArrayList<>();
+
+    /** Event types whose visible name matched q, as the client resolved it. */
+    @JsonProperty("search_event_types")
+    @Builder.Default
+    @Schema(description = "Tipos de evento cuyo nombre visible coincide con q")
+    private List<String> searchEventTypes = new ArrayList<>();
 
     /** Start of the period, inclusive; to minus 24 hours when omitted. */
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Schema(description = "Inicio del periodo, inclusive (ISO-8601)")
     private OffsetDateTime from;
 
+    /** Whole history: from and the 31-day limit are ignored. */
+    @Schema(description = "true para todo el historial, sin limite de 31 dias", defaultValue = "false")
+    private boolean all;
+
     /** End of the period, exclusive; now when omitted. */
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)
     @Schema(description = "Fin del periodo, exclusivo (ISO-8601)")
     private OffsetDateTime to;
 
-    /** Order by reception instant; newest first when omitted. */
+    /** Column the list is sorted by; the reception instant when omitted. */
+    @Pattern(regexp = SORT_COLUMNS)
+    @Schema(description = "receivedAt, sourceTeam o eventType", defaultValue = "receivedAt")
+    private String sort;
+
+    /** Direction of the sort; newest or last first when omitted. */
     @Builder.Default
-    @Schema(description = "ASC o DESC por fecha de recepcion", defaultValue = "DESC")
+    @Schema(description = "ASC o DESC", defaultValue = "DESC")
     private Sort.Direction order = Sort.Direction.DESC;
 
     /** Zero-based page index. */

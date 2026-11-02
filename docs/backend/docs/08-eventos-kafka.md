@@ -6,8 +6,8 @@
 
 ## Sobre canónico
 
-Todos los eventos viajan como JSON en el **value** del registro, con el sobre de seis campos
-acordado con T11:
+Todos los eventos viajan como JSON en el **value** del registro, con el sobre común acordado con
+T11. Los eventos de configuración incluyen además `organization_id`:
 
 ```json
 {
@@ -16,11 +16,14 @@ acordado con T11:
   "event_version": 1,
   "timestamp": "2026-10-23T16:20:00Z",
   "producer": "tema-12-backoffice-service",
+  "organization_id": null,
   "payload": {}
 }
 ```
 
 - `event_version` es siempre `1` (versión del esquema, no del dato).
+- `organization_id` es nullable en `GLOBAL_CONFIGURATION_CHANGED`: UUID para cambios tenant,
+  `null` para cambios de plataforma.
 - Las claves de todos los niveles van en `snake_case`.
 - La **key** del registro es la clave de partición; define el orden.
 - `traceparent` y `X-Request-Id` viajan como **headers** del registro, no en el cuerpo.
@@ -59,6 +62,10 @@ header `organization_id`. Los consumers de reporting lo exigen:
 | `notifications.events` | `EXPORT_READY` | `course_id` (o `export_id` si no hay curso) | Exportación terminada |
 | `notifications.events` | `STUDENT_AT_HIGH_RISK` | `course_id` | Transición de un alumno a RED |
 | `notifications.events` | `MANUAL_STUDENT_NOTICE_REQUESTED` | `student_id` | Aviso manual a un alumno |
+
+`GLOBAL_CONFIGURATION_CHANGED` lleva `organization_id: null` para cambios de plataforma y el UUID
+de la organización en el envelope para cambios tenant, incluyendo claves `org.*`. Se conserva
+`param_key` como partition key.
 
 > `PARAMETER_DEFINITION_CREATED` se publica en `administration.events` (no en el topic de
 > auditoría), pero también se puede consultar por `GET /audit`.
@@ -109,9 +116,10 @@ header `organization_id`. Los consumers de reporting lo exigen:
 |---|---|---|---|
 | `ChallengeEventConsumer` | `challenges.events` | `tema-12-backoffice-group` | Guarda intentos/resultados de desafíos |
 | `CourseEventConsumer` | `courses.events` | `tema-12-backoffice-group` | Padrón y encuestas (C3) |
-| `EconomyTransactionConsumer` | `accounting.events` | `tema-12-backoffice-group` | Eventos de T08; `LIFE_CREDITED` / `LIFE_DEBITED` actualizan vidas |
-| `RoadmapEventConsumer` | `roadmap.events` | `tema-12-backoffice-group` | Progreso, promoción y abandono |
+| `EconomyTransactionConsumer` | `accounting.events` | `tema-12-backoffice-group` | Transacciones de T08; `LIFE_CREDITED` / `LIFE_DEBITED` además actualizan las vidas |
+| `RoadmapEventConsumer` | `roadmap.events` | `tema-12-backoffice-group` | `NODE_COMPLETED`, `NODE_UNLOCKED`, `BADGE_AWARDED` y `ROADMAP_MANDATORY_AVAILABILITY_CHANGED` (contrato `roadmap-events-v1`, tpi-roadmap#360). No hay eventos de nivel, promoción ni abandono |
 | `LlmEventConsumer` | `llm.events` | `tema-12-backoffice-group` | Solo `SCORE_CALCULATED` y `SCORE_DEFERRED` |
+| `OrganizationLifecycleConsumer` | `users.events` | `backoffice-organization-status-v1` | Actualiza estado y crea idempotentemente el override PAR-26 al recibir `ORGANIZATION_CREATED` |
 | `ReferenceConfigConsumer` | `administration.events` | `tema-12-backoffice-group` | Refresca la configuración de referencia local al cambiar un parámetro |
 | `ParameterCatalogConsumer` | `users.events`, `courses.events`, `challenges.events`, `llm.events`, `accounting.events`, `market.events`, `roadmap.events` | `tema-12-backoffice-catalog-group` | Procesa `PARAMETER_CATALOG_DECLARED` (contratos-kafka v11) |
 
@@ -119,6 +127,20 @@ header `organization_id`. Los consumers de reporting lo exigen:
 > `roadmap.events`: V27 corrigió el registro de `reporting.source_contract` que V14 había
 > sembrado con `sandbox.events` por error. Ver `RoadmapEventConsumer` y
 > `V27__reporting_source_contract_roadmap_topic.sql`.
+
+`OrganizationLifecycleConsumer` acepta el envelope de Users (`producer=tema-01-users-service`,
+`event_version=1`, `organization_id`), compara organización de envelope, payload, key y header, y
+envía registros malformados al DLT de `users.events`. El estado de la organización se aplica
+siempre, antes de mirar los dominios: una organización nueva queda `ACTIVE` aunque sus dominios
+falten o estén mal, así su ingesta no se rechaza. Para `ORGANIZATION_CREATED`, el payload puede
+incluir `allowedEmailDomains` (también se acepta `allowed_email_domains`) como array de strings;
+`[]` es válido. Sin el campo no se crea override (PAR-26 queda sin restricción); si no es un array
+de dominios válidos, el registro va al DLT y el estado igual queda aplicado. El consumidor inserta
+un único override PAR-26 por organización, con versión mayor a la de plataforma, y su historial;
+una reentrega no reemplaza valores posteriores administrados por esa organización.
+
+Los eventos `PARAMETER_CATALOG_DECLARED` pueden incluir `scope` en cada parámetro: si se omite,
+Backoffice persiste `ORGANIZATION`; `PLATFORM` impide crear una definición tenant asociada.
 
 Los topics y grupos se configuran por propiedades:
 
@@ -144,7 +166,7 @@ parameters.catalog.topics=users.events,courses.events,challenges.events,llm.even
 | `ingestion.sources.t05.enabled` | `false` | Habilita eventos de T05 que llegan por `challenges.events` |
 | `ingestion.sources.t05.event-types` | vacío | Lista blanca de eventos de T05 a guardar |
 | `reporting.projection.t02-roster-enabled` | `false` | Usa padrón de T02 en vez de derivarlo de T03 |
-| `reporting.ingestion.t02-survey-enabled` | `false` | Habilita `SURVEY_SUBMITTED` de T02 |
+| `reporting.ingestion.t02-survey-enabled` | `false` (`true` en el perfil `prod`) | Habilita `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` de T02. Apagada, esos eventos se ignoran sin registrarlos ni contarlos (reingesta en `09-despliegue.md`) |
 | `parameters.catalog.consumer.enabled` | `false` | Habilita el catálogo declarado |
 
 Los flags de consumidores controlan su registro; T05 comparte el consumidor de desafíos y se

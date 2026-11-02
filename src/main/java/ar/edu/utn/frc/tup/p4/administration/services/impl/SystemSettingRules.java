@@ -73,7 +73,7 @@ final class SystemSettingRules {
     private static final String VALUE_FOR = "Value for ";
 
     /** Languages the front ships dictionaries for. */
-    private static final Set<String> LANGUAGES = Set.of("es", "en");
+    private static final Set<String> LANGUAGES = Set.of("es", "en", "pt");
 
     /** Longest date and time pattern accepted. */
     private static final int MAX_PATTERN_LENGTH = 40;
@@ -293,7 +293,7 @@ final class SystemSettingRules {
     private static String checkLanguage(String key, Object value) {
         String text = requireText(key, value);
         if (!LANGUAGES.contains(text)) {
-            throw new InvalidParameterValueException(VALUE_FOR + key + " must be es or en");
+            throw new InvalidParameterValueException(VALUE_FOR + key + " must be es, en or pt");
         }
         return text;
     }
@@ -353,6 +353,9 @@ final class SystemSettingRules {
 
     private static String checkInstitutionalDomain(String key, Object value) {
         List<String> rawDomains = extractDomainStrings(key, value);
+        if (rawDomains.isEmpty()) {
+            return "[]";
+        }
         List<String> normalizedDomains = new ArrayList<>();
         for (String raw : rawDomains) {
             if (raw == null || raw.isBlank()) {
@@ -368,10 +371,6 @@ final class SystemSettingRules {
             if (!normalizedDomains.contains(domain)) {
                 normalizedDomains.add(domain);
             }
-        }
-        if (normalizedDomains.isEmpty()) {
-            throw new InvalidParameterValueException(VALUE_FOR + key
-                    + " must contain at least one valid domain name");
         }
         return normalizedDomains.stream()
                 .map(d -> "\"" + d + "\"")

@@ -14,27 +14,27 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Anonymity guard of the survey metrics in the dynamic report engine
  * (US-15, 15-T5). Survey answers may only be shown aggregated, with at least
- * PAR-18 answers and once the survey closed (D-07, RF-ENC-13). The engine has
- * no survey strategy, so today those metrics are never computed. These tests
- * fail the day that changes, so whoever enables them also applies PAR-18.
+ * PAR-18 people and once the survey closed (D-07, RF-ENC-13). SurveyQueryStrategy
+ * applies both rules with CsatKpiCalculator (see SurveyQueryStrategyTest); these
+ * tests keep the family exactly the four survey metrics, grouped only by course,
+ * so a metric filed elsewhere or a smaller group cannot skip that strategy.
  */
 @Tag("unit")
-@DisplayName("Survey metrics stay out of the engine until PAR-18 is applied to them (15-T5)")
+@DisplayName("Survey metrics only run through the strategy that applies PAR-18 (15-T5)")
 class SurveyMetricsAnonymityGuardTest {
 
     /** The survey metrics of the allow-list; a new one must be added here on purpose. */
     private static final Set<ReportMetric> SURVEY_METRICS = EnumSet.of(ReportMetric.CSAT_SATISFIED_PCT,
             ReportMetric.CSAT_DETRACTOR_PCT, ReportMetric.SURVEY_RESPONSES, ReportMetric.SURVEY_ABSTENTIONS);
 
-    /** What the failure tells whoever enables a survey strategy. */
-    private static final String ENABLING_SURVEYS = "A survey metric became executable. Before enabling it, "
-            + "apply PAR-18 (MinimumSampleProvider) and the closed survey rule with CsatKpiCalculator, "
-            + "test both in the engine and then update this guard.";
+    /** What the failure tells whoever changes how a survey metric runs. */
+    private static final String SURVEY_STRATEGY = "A survey metric must run only in SurveyQueryStrategy, which applies PAR-18 "
+            + "and the closed survey rule with CsatKpiCalculator; see SurveyQueryStrategyTest.";
 
     @Test
     @DisplayName("The survey family holds exactly the four survey metrics, all from the courses theme (T02)")
@@ -55,8 +55,8 @@ class SurveyMetricsAnonymityGuardTest {
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = ReportMetric.class,
             names = {"CSAT_SATISFIED_PCT", "CSAT_DETRACTOR_PCT", "SURVEY_RESPONSES", "SURVEY_ABSTENTIONS"})
-    @DisplayName("No survey metric is executable while the engine does not apply PAR-18")
-    void ruleOf_surveyMetric_isNotExecutable(ReportMetric metric) {
+    @DisplayName("A survey metric is executable, and its family is the survey one that applies PAR-18")
+    void ruleOf_surveyMetric_isExecutableOnlyAsSurvey(ReportMetric metric) {
         // GIVEN
         MetricRules.Rule rule = MetricRules.ruleOf(metric);
 
@@ -64,7 +64,8 @@ class SurveyMetricsAnonymityGuardTest {
         boolean executable = rule.executable();
 
         // THEN
-        assertFalse(executable, ENABLING_SURVEYS);
+        assertTrue(executable, SURVEY_STRATEGY);
+        assertEquals(MetricRules.Family.SURVEY, rule.family(), SURVEY_STRATEGY);
     }
 
     @ParameterizedTest(name = "{0}")

@@ -25,6 +25,9 @@ public class OutboxPublisherProperties {
     /** Maximum wait for the broker acknowledgement, in ms. */
     private long sendTimeoutMs;
 
+    /** Longest wait of send() for metadata, in ms (max.block.ms). */
+    private long sendBlockMs;
+
     /** Maximum number of attempts (including the first one) before the DLT. */
     private int maxRetries;
 

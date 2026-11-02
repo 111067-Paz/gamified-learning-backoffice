@@ -41,6 +41,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -65,6 +66,9 @@ class AlertThresholdServiceImplTest {
 
     @Mock
     private AlertThresholdRepository alertThresholdRepository;
+
+    @Mock
+    private AlertBreachTracker breachTracker;
 
     @Mock
     private AlertRepository alertRepository;
@@ -93,7 +97,8 @@ class AlertThresholdServiceImplTest {
                 courseOrganizationRepository,
                 reportScopeResolver,
                 modelMapper,
-                new AlertThresholdValidator()
+                new AlertThresholdValidator(),
+                breachTracker
         );
     }
 
@@ -307,7 +312,7 @@ class AlertThresholdServiceImplTest {
     }
 
     @Test
-    @DisplayName("updateThreshold: valid update modifies boundaries and returns DTO")
+    @DisplayName("updateThreshold: valid update modifies boundaries, keeps the duration it did not receive and returns DTO")
     void updateThreshold_validPayload_updatesAndReturnsDto() {
         // GIVEN
         final UUID id = UUID.randomUUID();
@@ -315,6 +320,8 @@ class AlertThresholdServiceImplTest {
                 id, AlertIndicator.FAILURE_RATE, COURSE_ID,
                 BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
                 OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+
+        existing.setDurationMinutes(15);
 
         final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
                 .indicator(AlertIndicator.FAILURE_RATE)
@@ -334,8 +341,64 @@ class AlertThresholdServiceImplTest {
         assertNotNull(response);
         assertEquals(BigDecimal.valueOf(15), existing.getMinValue());
         assertEquals(BigDecimal.valueOf(35), existing.getMaxValue());
+        assertEquals(15, existing.getDurationMinutes());
+        verify(breachTracker).reset(id);
         verify(reportScopeResolver).resolve(null);
         verify(alertThresholdRepository).save(existing);
+    }
+
+    @Test
+    @DisplayName("updateThreshold: an explicit null duration clears the stored one")
+    void updateThreshold_explicitNullDuration_clearsTheDuration() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
+                BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        existing.setDurationMinutes(45);
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
+                .maxValue(BigDecimal.valueOf(30))
+                .build();
+        request.setDurationMinutes(null);
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.save(existing)).thenReturn(existing);
+
+        // WHEN
+        alertThresholdService.updateThreshold(id, request);
+
+        // THEN
+        assertNull(existing.getDurationMinutes());
+        verify(breachTracker).reset(id);
+    }
+
+    @Test
+    @DisplayName("updateThreshold: a new duration replaces the stored one")
+    void updateThreshold_newDuration_replacesTheDuration() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold existing = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID,
+                BigDecimal.valueOf(10), BigDecimal.valueOf(30), true,
+                OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        existing.setDurationMinutes(45);
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
+                .maxValue(BigDecimal.valueOf(30))
+                .durationMinutes(60)
+                .build();
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(existing));
+        when(alertThresholdRepository.save(existing)).thenReturn(existing);
+
+        // WHEN
+        alertThresholdService.updateThreshold(id, request);
+
+        // THEN
+        assertEquals(60, existing.getDurationMinutes());
+        verify(breachTracker).reset(id);
     }
 
     @Test
@@ -451,6 +514,7 @@ class AlertThresholdServiceImplTest {
         assertFalse(existing.isEnabled());
         assertEquals(AlertStatus.RESOLVED, activeAlert.getStatus());
         verify(alertRepository).save(activeAlert);
+        verify(breachTracker).reset(id);
     }
 
     @Test
@@ -488,7 +552,7 @@ class AlertThresholdServiceImplTest {
     }
 
     @Test
-    @DisplayName("deleteThreshold: soft-deletes and resolves active alerts")
+    @DisplayName("deleteThreshold: soft-deletes, clears its sustained windows and resolves active alerts")
     void deleteThreshold_existingThreshold_performsSoftDelete() {
         // GIVEN
         final UUID id = UUID.randomUUID();
@@ -515,6 +579,8 @@ class AlertThresholdServiceImplTest {
         verify(reportScopeResolver).resolve(null);
         verify(alertThresholdRepository).save(existing);
         verify(alertRepository).save(activeAlert);
+        // The soft delete does not fire ON DELETE CASCADE, so the windows are removed here.
+        verify(breachTracker).reset(id);
     }
 
     @Test
