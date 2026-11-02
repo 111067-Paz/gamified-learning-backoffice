@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @Tag("unit")
@@ -64,19 +65,38 @@ class DynamicReportExecutorTest {
     }
 
     @Test
-    @DisplayName("execute - no survey metric ran: the activity rows go out as the strategy gave them")
-    void execute_noSurveyRows_returnsTheActivityRowsUntouched() {
+    @DisplayName("execute - no survey metric in the plan: the activity rows go out as the strategy gave them")
+    void execute_noSurveyMetricInThePlan_returnsTheActivityRowsUntouched() {
         // GIVEN
         ReportPlan plan = plan(List.of(ACTIVE_STUDENTS), List.of(ReportDimension.COURSE));
         List<ReportRowDto> activityRows = List.of(row("C-1", Map.of(ACTIVE_STUDENTS, BigDecimal.TEN)));
         when(activityStrategy.execute(plan, SCOPE)).thenReturn(activityRows);
+
+        // WHEN
+        List<ReportRowDto> rows = executor.execute(plan, SCOPE, MINIMUM);
+
+        // THEN: the survey strategy is not even asked
+        assertSame(activityRows, rows);
+        verifyNoInteractions(surveyStrategy);
+    }
+
+    @Test
+    @DisplayName("execute - a survey metric but no survey stored: the rows still carry its empty cell")
+    void execute_surveyMetricWithoutAnySurvey_keepsAnEmptyCellPerMetric() {
+        // GIVEN: C-1 has activity and the scope has no survey summary at all
+        ReportPlan plan = plan(List.of(ACTIVE_STUDENTS, CSAT_SATISFIED_PCT), List.of(ReportDimension.COURSE));
+        when(activityStrategy.execute(plan, SCOPE)).thenReturn(List.of(
+                row("C-1", Map.of(ACTIVE_STUDENTS, BigDecimal.TEN))));
         when(surveyStrategy.execute(plan, SCOPE, MINIMUM)).thenReturn(List.of());
 
         // WHEN
         List<ReportRowDto> rows = executor.execute(plan, SCOPE, MINIMUM);
 
-        // THEN
-        assertSame(activityRows, rows);
+        // THEN: the same shape as when at least one survey exists, a cell per metric of the plan
+        assertEquals(1, rows.size());
+        assertEquals(List.of(ACTIVE_STUDENTS, CSAT_SATISFIED_PCT), List.copyOf(rows.get(0).getValues().keySet()));
+        assertEquals(BigDecimal.TEN, rows.get(0).getValues().get(ACTIVE_STUDENTS));
+        assertNull(rows.get(0).getValues().get(CSAT_SATISFIED_PCT));
     }
 
     @Test

@@ -138,7 +138,7 @@ override de cohorte en su propio mecanismo. Las capacidades declaradas por micro
 | V166 | Definiciones de parámetros por organización; el default global de PAR-26 pasa a `[]` (versión nueva) |
 | V167 | Clasifica el alcance: PAR-10/11/23/24/27 quedan `PLATFORM`, el resto de los PAR `ORGANIZATION` |
 | V168 | Ventanas persistentes de infracción para la duración sostenida de alertas, por organización (H-10) |
-| V169 | Contrato de Cursos (T02) acordado en eporting.source_contract (AGREED, 1): habilita las métricas de encuesta del constructor dinámico |
+| V170 | Contrato de Cursos (T02) acordado en `reporting.source_contract` (AGREED, `v1`): habilita las métricas de encuesta del constructor dinámico |
 
 `reporting.alert_breach` (V168, H-10 / Taiga #13202) conserva la primera observación
 fuera del rango por `threshold_id` y `course_id`. `breach_since` y

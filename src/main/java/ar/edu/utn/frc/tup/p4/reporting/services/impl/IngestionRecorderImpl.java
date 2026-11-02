@@ -129,15 +129,21 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         if (envelope == null) {
             throw new IllegalArgumentException("A processed event needs its envelope");
         }
-        // The history is append-only and unique per event. The registry only lets an event
-        // through once, so one already stored was kept out of it (a replay that must
-        // be processed again): its fact and its count are already in the history.
-        if (ingestedEventRepository.existsByOrganizationIdAndTopicAndEventId(
-                envelope.organizationId(), topic, envelope.eventId().toString())) {
-            return;
+        final OffsetDateTime receivedAt = OffsetDateTime.now(ZoneOffset.UTC);
+        final String eventId = envelope.eventId().toString();
+        // The history is append-only and unique per event, and the registry lets an event
+        // through once: one already stored is a replay that must be processed again. Its
+        // row and its count are already there; the failures it recovers still are not.
+        if (!ingestedEventRepository.existsByOrganizationIdAndTopicAndEventId(
+                envelope.organizationId(), topic, eventId)) {
+            store(sourceTeam, topic, envelope, receivedAt);
         }
-        OffsetDateTime receivedAt = OffsetDateTime.now(ZoneOffset.UTC);
+        ingestionFailureRepository.markRecovered(sourceTeam, eventId, envelope.organizationId(), receivedAt,
+                IngestionFailureStatus.RECOVERED);
+    }
 
+    private void store(String sourceTeam, String topic, EventEnvelope<JsonNode> envelope,
+                       OffsetDateTime receivedAt) {
         IngestedEvent ingestedEvent = new IngestedEvent();
         ingestedEvent.setEventId(envelope.eventId().toString());
         ingestedEvent.setOrganizationId(envelope.organizationId());
@@ -151,8 +157,6 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         ingestedEventRepository.save(ingestedEvent);
 
         ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
-        ingestionFailureRepository.markRecovered(sourceTeam, ingestedEvent.getEventId(),
-                ingestedEvent.getOrganizationId(), receivedAt, IngestionFailureStatus.RECOVERED);
     }
 
     // An invalid timestamp never gets here: the envelope parse fails and the

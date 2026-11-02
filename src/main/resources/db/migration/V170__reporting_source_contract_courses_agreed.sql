@@ -1,4 +1,4 @@
--- V169: the contract with Courses (T02) for the survey summaries is agreed.
+-- V170: the contract with Courses (T02) for the survey summaries is agreed.
 --
 -- Courses publishes SURVEY_SUMMARY_CLOSED on courses.events when the survey of a cohort closes and
 -- answered the open points of tpi-course#277: the course_id is the cohort, the producer is

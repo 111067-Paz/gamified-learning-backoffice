@@ -226,7 +226,7 @@ Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDE
 
 **Métricas de encuesta** (`CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
 `SURVEY_ABSTENTIONS`): vienen del resumen de encuesta cerrada que publica Cursos
-(`SURVEY_SUMMARY_CLOSED`, contrato acordado en V169; hace falta `INGESTION_T02_SURVEY_ENABLED` para que haya datos).
+(`SURVEY_SUMMARY_CLOSED`, contrato acordado en V170; hace falta `INGESTION_T02_SURVEY_ENABLED` para que haya datos).
 Se calculan con las mismas reglas de anonimato que los KPI de CSAT (`CsatKpiCalculator`):
 
 - Solo agregados, y solo si la encuesta cerró y la cantidad de **personas** que la entregaron llega al mínimo

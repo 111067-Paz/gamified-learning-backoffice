@@ -77,6 +77,15 @@ public class SurveyQueryStrategy {
         return List.of(rowOf(metrics, Map.of(), overall));
     }
 
+    /**
+     * Tells whether the plan asks for a metric of the survey family.
+     * @param plan validated plan
+     * @return true when this strategy runs at least one metric of the plan
+     */
+    public static boolean runsAny(ReportPlan plan) {
+        return plan.metrics().stream().anyMatch(SurveyQueryStrategy::isRunnable);
+    }
+
     private static boolean isRunnable(ReportMetric metric) {
         MetricRules.Rule rule = MetricRules.ruleOf(metric);
         return rule.executable() && rule.family() == MetricRules.Family.SURVEY;

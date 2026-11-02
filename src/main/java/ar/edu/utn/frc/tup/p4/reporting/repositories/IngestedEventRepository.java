@@ -48,7 +48,7 @@ public interface IngestedEventRepository
     /**
      * Whether an event was already stored: the same event is one fact, not two.
      *
-     * @param organizationId owner organization, null for a platform event
+     * @param organizationId organization that owns the event
      * @param topic topic the event was read from
      * @param eventId identifier carried by the envelope
      * @return true when the history already holds the event

@@ -150,6 +150,8 @@ class ReportExportCsvIntegrationTest {
         jdbcTemplate.update("DELETE FROM reporting.cohort_roster");
         jdbcTemplate.update("DELETE FROM reporting.survey_nps_summary");
         jdbcTemplate.update("DELETE FROM reporting.survey_summary");
+        jdbcTemplate.update("DELETE FROM administration.organization_parameter "
+                + "WHERE organization_id = ? AND param_key = 'PAR-18'", TestOrganizations.ORGANIZATION_ID);
         jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason LIKE ?",
                 HISTORY_MARKER + "%");
     }
@@ -344,6 +346,41 @@ class ReportExportCsvIntegrationTest {
                 "Curso,CSAT: satisfechos (%),Respuestas de encuesta,Período",
                 "Curso sin nombre,,," + PERIOD_CELL);
     }
+
+    @Test
+    @DisplayName("A dynamic export uses the PAR-18 of the organization, as the screen does, not the platform one")
+    void dynamicExport_surveyBelowTheMinimumOfTheOrganization_hasEmptyCells() throws Exception {
+        // GIVEN an organization that asks for 10 people (the platform default is 5) and a survey of 6
+        insertMinimumOverride(10);
+        insertSurvey(new int[] {0, 0, 1, 2, 3}, 0, 6, true);
+
+        // WHEN the worker, which has no request to say the organization, reads PAR-18
+        MockHttpServletResponse download = exportBodyAndDownload(dynamicExportBody(courseId,
+                "\"CSAT_SATISFIED_PCT\",\"SURVEY_RESPONSES\"", "\"COURSE\""));
+
+        // THEN the cells are empty: with the platform default the file would show what the screen hides
+        assertThat(linesOf(download)).containsExactly(
+                "Curso,CSAT: satisfechos (%),Respuestas de encuesta,Período",
+                "Curso sin nombre,,," + PERIOD_CELL);
+    }
+
+    @Test
+    @DisplayName("A dynamic export shows a small survey when the PAR-18 of the organization is lower")
+    void dynamicExport_surveyAboveTheMinimumOfTheOrganization_hasTheValues() throws Exception {
+        // GIVEN an organization that asks for 3 people (the platform default is 5) and a survey of 4
+        insertMinimumOverride(3);
+        insertSurvey(new int[] {0, 0, 0, 1, 2}, 0, 4, true);
+
+        // WHEN
+        MockHttpServletResponse download = exportBodyAndDownload(dynamicExportBody(courseId,
+                "\"CSAT_SATISFIED_PCT\",\"SURVEY_RESPONSES\"", "\"COURSE\""));
+
+        // THEN the file follows the organization in both directions
+        assertThat(linesOf(download)).containsExactly(
+                "Curso,CSAT: satisfechos (%),Respuestas de encuesta,Período",
+                "Curso sin nombre,100.0,3," + PERIOD_CELL);
+    }
+
     @Test
     @DisplayName("A dynamic export without a definition is refused with 400 and saves nothing")
     void dynamicExport_withoutDefinition_answers400AndSavesNothing() throws Exception {
@@ -486,6 +523,14 @@ class ReportExportCsvIntegrationTest {
                         + "VALUES (?, 'COURSE', '11111111-1111-4111-8111-111111111111', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 courseId, stars[0], stars[1], stars[2], stars[3], stars[4], abstentions, closed,
                 submissions + 2, submissions);
+    }
+
+    /** PAR-18 of the organization of the test, as its override of the platform default. */
+    private void insertMinimumOverride(int people) {
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter "
+                + "(organization_id, param_key, value, version) VALUES (?, 'PAR-18', CAST(? AS jsonb), 2) "
+                + "ON CONFLICT (organization_id, param_key) DO UPDATE SET value = EXCLUDED.value",
+                TestOrganizations.ORGANIZATION_ID, String.valueOf(people));
     }
 
     private void insertStudent(String studentId, String riskLevel) {

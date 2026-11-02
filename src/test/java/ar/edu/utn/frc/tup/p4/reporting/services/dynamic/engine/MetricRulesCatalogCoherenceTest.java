@@ -125,7 +125,7 @@ class MetricRulesCatalogCoherenceTest {
     @Test
     @DisplayName("only T03 and T02 agreed, as in the seed - the catalog offers exactly what the engine computes")
     void availability_onlyChallengesAgreed_matchesTheEngineExactly() {
-        // GIVEN: V14 seeds T03 as AGREED and V169 agrees T02; T05 and T10 are still open
+        // GIVEN: V14 seeds T03 as AGREED and V170 agrees T02; T05 and T10 are still open
         Map<String, ContractStatus> contracts = Map.of("T03", ContractStatus.AGREED, "T02", ContractStatus.AGREED);
 
         // WHEN

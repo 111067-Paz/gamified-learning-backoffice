@@ -46,12 +46,15 @@ public class DynamicReportExecutor {
     @Transactional(propagation = Propagation.MANDATORY)
     public List<ReportRowDto> execute(ReportPlan plan, ReportScope scope, int minimumSample) {
         List<ReportRowDto> activityRows = activityStrategy.execute(plan, scope);
-        List<ReportRowDto> surveyRows = surveyStrategy.execute(plan, scope, minimumSample);
-        return surveyRows.isEmpty() ? activityRows : join(plan, activityRows, surveyRows);
+        if (!SurveyQueryStrategy.runsAny(plan)) {
+            return activityRows;
+        }
+        return join(plan, activityRows, surveyStrategy.execute(plan, scope, minimumSample));
     }
 
     // A survey metric is only grouped by course, so a group is a course or the
-    // whole scope. A group one family does not have keeps its cells empty.
+    // whole scope. A group one family does not have keeps its cells empty, even
+    // when no survey exists at all: a cell per metric of the plan, always.
     private static List<ReportRowDto> join(ReportPlan plan, List<ReportRowDto> activityRows,
                                            List<ReportRowDto> surveyRows) {
         Map<Map<ReportDimension, String>, Map<ReportMetric, BigDecimal>> groups = new HashMap<>();

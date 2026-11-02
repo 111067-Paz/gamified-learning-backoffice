@@ -149,7 +149,9 @@ class AsyncReportExportProcessorImplTest {
                 definitionCodec,
                 minimumSampleProvider
         );
-        lenient().when(minimumSampleProvider.getMinimumSample()).thenReturn(MINIMUM_SAMPLE);
+        // The worker has no request: PAR-18 is the one of the organization of the job.
+        lenient().when(minimumSampleProvider.getMinimumSample(TestOrganizations.ORGANIZATION_ID))
+                .thenReturn(MINIMUM_SAMPLE);
     }
 
     private static ExportNotificationProperties notificationProperties() {
@@ -682,6 +684,33 @@ class AsyncReportExportProcessorImplTest {
         verify(tenantContext).apply(dynamicScope());
         verify(datasetFormatter, never()).getRows(any(), any(), any(), any(), any());
         assertTrue(job.getFileName().startsWith("export_dynamic_metrics_programacion-iv_"), job.getFileName());
+    }
+
+    @Test
+    @DisplayName("processExportAsync for a dynamic export reads the PAR-18 of the organization of the job")
+    void processExportAsync_dynamicJob_readsTheMinimumOfTheOrganizationOfTheJob() {
+        // GIVEN a job of an organization whose PAR-18 is higher than the one of the others
+        UUID jobId = UUID.randomUUID();
+        UUID otherOrganization = UUID.fromString("22222222-2222-4222-8222-222222222222");
+        ExportJob job = dynamicJob(jobId, ExportFormat.CSV);
+        job.setOrganizationId(otherOrganization);
+        ReportScope scope = ReportScope.forCourse(COURSE_ID, otherOrganization);
+        ReportConfigDto definition = dynamicDefinition();
+        when(minimumSampleProvider.getMinimumSample(otherOrganization)).thenReturn(12);
+        when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
+        when(datasetFormatter.getDynamicTable(definition, scope, 12))
+                .thenReturn(ExportTable.of(List.of("Período"), List.of()));
+        when(datasetFormatter.getCourseFileLabel(COURSE_ID)).thenReturn("programacion-iv");
+        when(csvStreamGenerator.generateCsvBytes(List.of("Período"), List.of())).thenReturn(new byte[] {1});
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN: the worker has no request, so the value is asked for with the organization of the job
+        assertEquals(ExportStatus.COMPLETED, job.getStatus());
+        verify(minimumSampleProvider).getMinimumSample(otherOrganization);
+        verify(minimumSampleProvider, never()).getMinimumSample();
+        verify(datasetFormatter).getDynamicTable(definition, scope, 12);
     }
 
     @Test
