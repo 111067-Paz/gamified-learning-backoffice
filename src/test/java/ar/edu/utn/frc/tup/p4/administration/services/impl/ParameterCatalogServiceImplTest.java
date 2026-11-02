@@ -158,6 +158,118 @@ class ParameterCatalogServiceImplTest {
         assertEquals(List.of(), response.getParameters());
     }
 
+    @Test
+    @DisplayName("receive throws IllegalArgumentException when owner does not match kafka key")
+    void receive_ownerNotMatchingKafkaKey_throwsIllegalArgumentException() {
+        // GIVEN
+        ParameterCatalogEventDto event = event(4L, entry("t10.limit", 10));
+        when(producerRepository.existsByOwnerMicroserviceAndProducer("T10_ROADMAP", "tema-10-roadmap-service"))
+                .thenReturn(true);
+        when(entryValidator.isOwnerAllowed("T10_ROADMAP")).thenReturn(true);
+
+        // WHEN / THEN
+        assertThrows(IllegalArgumentException.class, () -> service.receive(event, "DIFFERENT_KEY", "roadmap.events"));
+    }
+
+    @Test
+    @DisplayName("receive updates existing capabilities to DEPRECATED and detects drift")
+    void receive_existingCapabilitiesAndDrift_deprecatesOldAndMarksDrift() {
+        // GIVEN
+        ParameterCatalogEventDto event = event(5L, entry("t10.limit", 10));
+        when(producerRepository.existsByOwnerMicroserviceAndProducer("T10_ROADMAP", "tema-10-roadmap-service"))
+                .thenReturn(true);
+        when(entryValidator.isOwnerAllowed("T10_ROADMAP")).thenReturn(true);
+        when(entryValidator.isTopicOfOwner("T10_ROADMAP", "roadmap.events")).thenReturn(true);
+        when(snapshotRepository.findById("T10_ROADMAP")).thenReturn(Optional.empty());
+
+        ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability existingCap = ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability.builder()
+                .paramKey("t10.old").status("OFFERED").build();
+        when(capabilityRepository.findByOwnerMicroserviceOrderByParamKeyAsc("T10_ROADMAP"))
+                .thenReturn(List.of(existingCap));
+
+        ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition existingDef = ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition.builder()
+                .paramKey("t10.limit").valueType("STRING").validationRules(Map.of("min", 5)).build();
+        when(definitionRepository.findById("t10.limit")).thenReturn(Optional.of(existingDef));
+        when(entryValidator.validate(any(), any(), any())).thenReturn(null);
+
+        // WHEN
+        service.receive(event, "T10_ROADMAP", "roadmap.events");
+
+        // THEN
+        assertEquals("DEPRECATED", existingCap.getStatus());
+        assertEquals(5L, existingCap.getCatalogVersion());
+        verify(capabilityRepository).save(any());
+        verify(snapshotRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("receive accumulates rejected entries when validator fails entry")
+    void receive_validatorRejection_addsToRejectedList() {
+        // GIVEN
+        ParameterCatalogEventDto event = event(6L, entry("t10.invalid", 10));
+        when(producerRepository.existsByOwnerMicroserviceAndProducer("T10_ROADMAP", "tema-10-roadmap-service"))
+                .thenReturn(true);
+        when(entryValidator.isOwnerAllowed("T10_ROADMAP")).thenReturn(true);
+        when(entryValidator.isTopicOfOwner("T10_ROADMAP", "roadmap.events")).thenReturn(true);
+        when(snapshotRepository.findById("T10_ROADMAP")).thenReturn(Optional.empty());
+        when(capabilityRepository.findByOwnerMicroserviceOrderByParamKeyAsc("T10_ROADMAP")).thenReturn(List.of());
+        when(entryValidator.validate(any(), any(), any())).thenReturn("INVALID_DEFAULT_VALUE");
+
+        // WHEN
+        service.receive(event, "T10_ROADMAP", "roadmap.events");
+
+        // THEN
+        verify(capabilityRepository, never()).save(any());
+        verify(snapshotRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("findCapabilities maps capabilities and rejected entries from snapshot")
+    void findCapabilities_withParametersAndRejectedEntries_returnsMappedDtos() {
+        // GIVEN
+        ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability capability = ar.edu.utn.frc.tup.p4.administration.entities.ParameterCapability.builder()
+                .paramKey("t10.limit").name("Limit").description("Desc")
+                .parameterType("SYSTEM").valueType("INTEGER").scope("ORGANIZATION")
+                .defaultValue(10).validationRules(Map.of()).readiness("READY")
+                .status("OFFERED").drift(false).build();
+        when(capabilityRepository.findByOwnerMicroserviceOrderByParamKeyAsc("T10_ROADMAP"))
+                .thenReturn(List.of(capability));
+
+        List<Map<String, Object>> rejectedList = List.of(
+                Map.of("paramKey", "t10.bad1", "code", "BAD_CODE_1"),
+                Map.of("param_key", "t10.bad2", "code", "BAD_CODE_2")
+        );
+        ParameterCatalogSnapshot snapshot = ParameterCatalogSnapshot.builder()
+                .ownerMicroservice("T10_ROADMAP").catalogVersion(8L).rejected(rejectedList).build();
+        when(snapshotRepository.findById("T10_ROADMAP")).thenReturn(Optional.of(snapshot));
+
+        // WHEN
+        ParameterCatalogResponseDto response = service.findCapabilities("T10_ROADMAP");
+
+        // THEN
+        assertNotNull(response);
+        assertEquals(1, response.getParameters().size());
+        assertEquals("t10.limit", response.getParameters().get(0).getParamKey());
+        assertEquals(2, response.getRejected().size());
+        assertEquals("t10.bad1", response.getRejected().get(0).getParamKey());
+        assertEquals("t10.bad2", response.getRejected().get(1).getParamKey());
+    }
+
+    @Test
+    @DisplayName("findCapabilities returns empty rejected list when snapshot is null")
+    void findCapabilities_nullSnapshot_returnsEmptyRejectedList() {
+        // GIVEN
+        when(snapshotRepository.findById("T10_ROADMAP")).thenReturn(Optional.empty());
+        when(capabilityRepository.findByOwnerMicroserviceOrderByParamKeyAsc("T10_ROADMAP")).thenReturn(List.of());
+
+        // WHEN
+        ParameterCatalogResponseDto response = service.findCapabilities("T10_ROADMAP");
+
+        // THEN
+        assertNotNull(response);
+        assertEquals(List.of(), response.getRejected());
+    }
+
     private ParameterCatalogEventDto event(long version, ParameterCatalogEventDto.Entry... entries) {
         ParameterCatalogEventDto event = new ParameterCatalogEventDto();
         event.setEventId("evt-1");
