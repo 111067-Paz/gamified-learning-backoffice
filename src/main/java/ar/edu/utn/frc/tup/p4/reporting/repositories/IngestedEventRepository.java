@@ -116,6 +116,40 @@ public interface IngestedEventRepository
             """)
     List<SourceEventCount> countBySourceTeamReceivedSince(@Param("since") OffsetDateTime since);
 
+    // Backed by idx_ingested_event_org_received_at (V150). Teams without events
+    // in the organization are absent.
+    /**
+     * Accepted events and the latest reception per source team of one organization.
+     *
+     * @param organizationId organization that owns the events
+     * @return one row per team with events in the organization, empty when none
+     */
+    @Query("""
+            select e.sourceTeam as sourceTeam, count(e) as events, max(e.receivedAt) as lastReceivedAt
+              from IngestedEvent e
+             where e.organizationId = :organizationId
+             group by e.sourceTeam
+            """)
+    List<SourceEventTotals> summarizeBySourceTeamForOrganization(@Param("organizationId") UUID organizationId);
+
+    // Backed by idx_ingested_event_org_received_at (V150). Teams without events
+    // in the window are absent.
+    /**
+     * Accepted events per source team of one organization received at or after an instant.
+     *
+     * @param organizationId organization that owns the events
+     * @param since start of the window, inclusive
+     * @return one row per team with events in the window, empty when none
+     */
+    @Query("""
+            select e.sourceTeam as sourceTeam, count(e) as events
+              from IngestedEvent e
+             where e.organizationId = :organizationId and e.receivedAt >= :since
+             group by e.sourceTeam
+            """)
+    List<SourceEventCount> countBySourceTeamReceivedSinceForOrganization(
+            @Param("organizationId") UUID organizationId, @Param("since") OffsetDateTime since);
+
     // Keyset over (receivedAt, id) instead of an offset: the projector resumes
     // right after its checkpoint, and the upper bound leaves out the events
     // whose consumer transaction may still be committing. The receivedAt >=
