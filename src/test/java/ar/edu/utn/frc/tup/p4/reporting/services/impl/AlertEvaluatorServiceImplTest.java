@@ -523,12 +523,48 @@ class AlertEvaluatorServiceImplTest {
     }
 
     @Test
+    @DisplayName("resolveAlert: an alert of another organization is not found and stays active")
+    void resolveAlert_otherOrganization_throwsNotFoundWithoutResolving() {
+        // GIVEN
+        final UUID alertId = UUID.randomUUID();
+        final Alert alert = new Alert();
+        alert.setId(alertId);
+        alert.setOrganizationId(TestOrganizations.OTHER_ORGANIZATION_ID);
+        alert.setStatus(AlertStatus.ACTIVE);
+        alert.setCourseId(COURSE_ID);
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.resolveAlert(alertId);
+
+        // THEN
+        assertThrows(ResourceNotFoundException.class, action);
+        assertEquals(AlertStatus.ACTIVE, alert.getStatus());
+        verify(alertRepository, never()).save(any(Alert.class));
+    }
+
+    @Test
+    @DisplayName("resolveAlert: missing organization is rejected before reading an alert")
+    void resolveAlert_withoutOrganizationContext_failsBeforeReadingAlert() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+
+        // WHEN
+        final Executable action = () -> alertEvaluatorService.resolveAlert(UUID.randomUUID());
+
+        // THEN
+        assertThrows(ResponseStatusException.class, action);
+        verify(alertRepository, never()).findById(any(UUID.class));
+    }
+
+    @Test
     @DisplayName("resolveAlert: applies admin scope before querying repository")
     void resolveAlert_existingAlert_appliesScopeBeforeRepository() {
         // GIVEN
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
         alert.setId(alertId);
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setStatus(AlertStatus.RESOLVED);
         alert.setCourseId(COURSE_ID);
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
@@ -549,6 +585,7 @@ class AlertEvaluatorServiceImplTest {
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
         alert.setId(alertId);
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setStatus(AlertStatus.RESOLVED);
         alert.setCourseId(COURSE_ID);
         when(alertRepository.findById(alertId)).thenReturn(Optional.of(alert));
@@ -569,6 +606,7 @@ class AlertEvaluatorServiceImplTest {
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
         alert.setId(alertId);
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setStatus(AlertStatus.ACTIVE);
         alert.setCourseId(COURSE_ID);
         alert.setDetails("Breach detected on failure rate");
@@ -840,6 +878,7 @@ class AlertEvaluatorServiceImplTest {
         final UUID alertId = UUID.randomUUID();
         final Alert alert = new Alert();
         alert.setId(alertId);
+        alert.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
         alert.setStatus(AlertStatus.ACTIVE);
         alert.setCourseId(COURSE_ID);
         alert.setDetails(null);
