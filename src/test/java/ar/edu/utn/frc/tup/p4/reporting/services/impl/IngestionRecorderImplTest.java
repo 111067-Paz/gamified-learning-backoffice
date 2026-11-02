@@ -98,6 +98,25 @@ class IngestionRecorderImplTest {
     }
 
     @Test
+    @DisplayName("A processed event already in the history is not stored nor counted again")
+    void record_processedEventAlreadyStored_keepsTheHistoryAsItWas() {
+        // GIVEN
+        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
+        when(ingestedEventRepository.existsByOrganizationIdAndTopicAndEventId(
+                TestOrganizations.ORGANIZATION_ID, TOPIC, EVENT_ID.toString())).thenReturn(true);
+        EventEnvelope<JsonNode> stored = envelope(TIMESTAMP, "tema-03-desafios", payload())
+                .withOrganizationId(TestOrganizations.ORGANIZATION_ID);
+
+        // WHEN
+        ingestionRecorder.record(TEAM, TOPIC, stored, IngestionOutcome.PROCESSED);
+
+        // THEN
+        verify(ingestedEventRepository, never()).save(any());
+        verify(ingestionCounterRepository, never()).incrementProcessed(anyString(), any());
+        verify(ingestionFailureRepository, never()).markRecovered(anyString(), anyString(), any(), any(), any());
+    }
+
+    @Test
     @DisplayName("The first time a team appears its counter is created at zero")
     void record_firstEventOfTeam_createsEmptyCounter() {
         // GIVEN

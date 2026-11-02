@@ -269,6 +269,27 @@ class CourseSurveyIngestionIntegrationTest {
     }
 
     @Test
+    @DisplayName("An event already in the ingestion history is processed again when it is not marked processed")
+    void onCourseEvent_eventAlreadyInTheHistory_isProcessedWithoutDuplicatingTheHistory() {
+        // GIVEN: it arrived while the flag was off and the old code stored it; the registry was then cleaned
+        String course = newCourse();
+        String eventId = UUID.randomUUID().toString();
+        jdbcTemplate.update("INSERT INTO reporting.ingested_event (event_id, organization_id, source_team, topic, "
+                + "event_type, producer, occurred_at) VALUES (?, ?, ?, ?, ?, ?, now())",
+                eventId, TestOrganizations.ORGANIZATION_ID, SOURCE_TEAM, TOPIC, EVENT_TYPE, PRODUCER);
+
+        // WHEN
+        consume(course, envelope(eventId, answer(course, "5")));
+
+        // THEN: the answer is counted, the history keeps its single row and the monitor does not count it again
+        assertThat(summaryOf(course).orElseThrow().getFiveStars()).isEqualTo(1);
+        assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM reporting.ingested_event WHERE event_id = ?", Long.class, eventId)).isEqualTo(1L);
+        assertThat(counter().getEventsProcessed()).isZero();
+    }
+
+    @Test
     @DisplayName("An answer for a closed survey changes no count, is marked processed and is not dead-lettered")
     void onCourseEvent_closedSurvey_keepsTheCountsAndAcknowledges() {
         // GIVEN: the survey of the course already ended with two 5-star answers

@@ -129,6 +129,13 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         if (envelope == null) {
             throw new IllegalArgumentException("A processed event needs its envelope");
         }
+        // The history is append-only and unique per event. The registry only lets an event
+        // through once, so one already stored was kept out of it (a replay that must
+        // be processed again): its fact and its count are already in the history.
+        if (ingestedEventRepository.existsByOrganizationIdAndTopicAndEventId(
+                envelope.organizationId(), topic, envelope.eventId().toString())) {
+            return;
+        }
         OffsetDateTime receivedAt = OffsetDateTime.now(ZoneOffset.UTC);
 
         IngestedEvent ingestedEvent = new IngestedEvent();
