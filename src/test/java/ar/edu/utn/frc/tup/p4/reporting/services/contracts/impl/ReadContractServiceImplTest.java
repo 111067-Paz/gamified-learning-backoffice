@@ -184,6 +184,23 @@ class ReadContractServiceImplTest {
     }
 
     @Test
+    @DisplayName("A REST only theme publishes no event, so it is NOT_APPLICABLE instead of NO_EVENTS")
+    void findAll_restOnlyThemeWithoutEvents_isNotApplicable() {
+        // GIVEN
+        when(sourceContractRepository.findAllByOrderBySourceTeamAsc())
+                .thenReturn(List.of(contract("T04", ContractMechanism.REST, null)));
+        when(ingestionStatsQuery.findAllSourceStats()).thenReturn(List.of());
+
+        // WHEN
+        ReadContractResponseDto contract = service.findAll().get(0);
+
+        // THEN
+        assertEquals(FreshnessStatus.NOT_APPLICABLE, contract.getFreshness());
+        assertEquals(ContractMechanism.REST, contract.getMechanism());
+        assertTrue(contract.getEventTypes().isEmpty());
+    }
+
+    @Test
     @DisplayName("The stored event types are returned as a trimmed list")
     void findAll_commaSeparatedEventTypes_returnsTrimmedList() {
         // GIVEN

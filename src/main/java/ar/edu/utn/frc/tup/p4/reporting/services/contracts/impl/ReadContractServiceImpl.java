@@ -86,6 +86,8 @@ public class ReadContractServiceImpl implements ReadContractService {
 
     // S7 marks a theme that never published as stale; the card tells the two
     // cases apart so the admin sees "no events yet" instead of "out of date".
+    // Freshness is measured on ingested events: a theme without events (NONE, or
+    // REST only, like T04 since V171) never gets one, so it does not apply.
     /**
      * Freshness badge of a theme.
      *
@@ -94,7 +96,7 @@ public class ReadContractServiceImpl implements ReadContractService {
      * @return the badge
      */
     static FreshnessStatus freshnessOf(ContractMechanism mechanism, SourceIngestionStatsDto stats) {
-        if (mechanism == ContractMechanism.NONE) {
+        if (mechanism == ContractMechanism.NONE || mechanism == ContractMechanism.REST) {
             return FreshnessStatus.NOT_APPLICABLE;
         }
         if (stats == null || stats.getLastEventAt() == null) {

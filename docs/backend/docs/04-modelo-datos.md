@@ -140,6 +140,7 @@ override de cohorte en su propio mecanismo. Las capacidades declaradas por micro
 | V168 | Ventanas persistentes de infracción para la duración sostenida de alertas, por organización (H-10) |
 | V169 | `administration.shedlock`: lock de ShedLock de las tareas programadas (outbox, proyección, alertas, exportaciones). Tabla de servicio, sin organización ni RLS |
 | V170 | Contrato de Cursos (T02) acordado en `reporting.source_contract` (AGREED, `v1`): habilita las métricas de encuesta del constructor dinámico |
+| V171 | Contrato de Teóricos (T04) acordado en `reporting.source_contract` (REST, AGREED, `v1`): resumen por cohorte que lee el front; sin eventos ni métricas del constructor |
 
 `reporting.alert_breach` (V168, H-10 / Taiga #13202) conserva la primera observación
 fuera del rango por `threshold_id` y `course_id`. `breach_since` y

@@ -12,6 +12,6 @@ public enum FreshnessStatus {
     /** The theme has a data mechanism but no event arrived yet. */
     NO_EVENTS,
 
-    /** The theme sends no data, freshness does not apply. */
+    /** The theme sends no event (NONE or REST), freshness does not apply. */
     NOT_APPLICABLE
 }
