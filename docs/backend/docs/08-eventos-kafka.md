@@ -215,13 +215,16 @@ publisher a la vez. Los detalles y sus límites están en
 |---|---|---|---|
 | T02 Cursos | `courses.events` | KAFKA | `AGREED` v1 (V170) |
 | T03 Desafíos | `challenges.events` | KAFKA | `AGREED` v1 |
-| T04 Teóricos | — | NONE | `NO_CONTRACT` |
+| T04 Teóricos | — | REST | `AGREED` v1 (V171) |
 | T05 Prácticos | `challenges.events` | KAFKA | `PENDING` |
 | T07 Evaluación LLM | `llm.events` | KAFKA | `IN_PROGRESS` |
 | T08 Banco | `accounting.events` | KAFKA_REST | `AGREED` v1 |
 | T10 Roadmap | `roadmap.events` | KAFKA | `IN_PROGRESS` |
 
 `GET /reports/contracts` cruza esta tabla con `ingestion_counter` para mostrar frescura y estado.
+T04 es REST: el front lee `GET /api/theoretical-challenge/courses/{course_cohort_id}/summary`
+([tpi-theoristcal-challenge#169](https://github.com/platform-org/platform-service/issues/169))
+y no llegan eventos al Backoffice, así que su frescura es `NOT_APPLICABLE`, igual que un tema `NONE`.
 
 ## Frescura
 
