@@ -73,7 +73,7 @@ class SourceContractMigrationIntegrationTest {
 
         // THEN
         assertEquals(List.of(
-                "T02:KAFKA:REQUEST_READY",
+                "T02:KAFKA:AGREED",
                 "T03:KAFKA:AGREED",
                 "T04:NONE:NO_CONTRACT",
                 "T05:KAFKA:PENDING",

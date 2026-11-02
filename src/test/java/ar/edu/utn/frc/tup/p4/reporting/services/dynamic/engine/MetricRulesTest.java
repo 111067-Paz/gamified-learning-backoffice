@@ -39,10 +39,10 @@ class MetricRulesTest {
         "XP_EARNED,           ACTIVITY,    T03, WEEK+CHALLENGE+RISK_LEVEL+COURSE,           , true",
         "AI_TUTOR_USAGE,      ACTIVITY,    T03, WEEK+CHALLENGE+RISK_LEVEL+COURSE,           , false",
         "RISK_DISTRIBUTION,   ACTIVITY,    T03, RISK_LEVEL+COURSE,                RISK_LEVEL, true",
-        "CSAT_SATISFIED_PCT,  SURVEY,      T02, COURSE,                                     , false",
-        "CSAT_DETRACTOR_PCT,  SURVEY,      T02, COURSE,                                     , false",
-        "SURVEY_RESPONSES,    SURVEY,      T02, COURSE,                                     , false",
-        "SURVEY_ABSTENTIONS,  SURVEY,      T02, COURSE,                                     , false",
+        "CSAT_SATISFIED_PCT,  SURVEY,      T02, COURSE,                                     , true",
+        "CSAT_DETRACTOR_PCT,  SURVEY,      T02, COURSE,                                     , true",
+        "SURVEY_RESPONSES,    SURVEY,      T02, COURSE,                                     , true",
+        "SURVEY_ABSTENTIONS,  SURVEY,      T02, COURSE,                                     , true",
         "PROMOTION_RATE,      ROADMAP,     T10, COURSE,                                     , false",
         "DROPOUT_RATE,        ROADMAP,     T10, COURSE,                                     , false",
         "LATE_SUBMISSIONS,    ASSIGNMENTS, T05, WEEK+COURSE,                                , false"
@@ -66,7 +66,7 @@ class MetricRulesTest {
     @CsvSource({
         "ACTIVITY,    true,  true",
         "ACTIVITY,    false, false",
-        "SURVEY,      true,  false",
+        "SURVEY,      true,  true",
         "ROADMAP,     true,  false",
         "ASSIGNMENTS, true,  false",
         "SURVEY,      false, false"

@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.ExportJobRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.CsvStreamGenerator;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExcelStreamGenerator;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportFileWriters;
+import ar.edu.utn.frc.tup.p4.reporting.services.MinimumSampleProvider;
 import ar.edu.utn.frc.tup.p4.reporting.services.PdfStreamGenerator;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -58,11 +59,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -75,6 +78,7 @@ class AsyncReportExportProcessorImplTest {
 
     private static final String COURSE_ID = "CS-101";
     private static final String TOPIC = "notifications.test";
+    private static final int MINIMUM_SAMPLE = 7;
 
     @Mock
     private ExportJobRepository exportJobRepository;
@@ -102,6 +106,9 @@ class AsyncReportExportProcessorImplTest {
 
     @Mock
     private DynamicExportDefinitionCodec definitionCodec;
+
+    @Mock
+    private MinimumSampleProvider minimumSampleProvider;
 
     private AsyncReportExportProcessorImpl asyncProcessor;
 
@@ -139,8 +146,10 @@ class AsyncReportExportProcessorImplTest {
                 notificationProperties(),
                 new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule())),
                 permissionEvaluator,
-                definitionCodec
+                definitionCodec,
+                minimumSampleProvider
         );
+        lenient().when(minimumSampleProvider.getMinimumSample()).thenReturn(MINIMUM_SAMPLE);
     }
 
     private static ExportNotificationProperties notificationProperties() {
@@ -658,7 +667,7 @@ class AsyncReportExportProcessorImplTest {
         ExportJob job = dynamicJob(jobId, ExportFormat.CSV);
         ReportConfigDto definition = dynamicDefinition();
         when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
-        when(datasetFormatter.getDynamicTable(definition, dynamicScope()))
+        when(datasetFormatter.getDynamicTable(definition, dynamicScope(), MINIMUM_SAMPLE))
                 .thenReturn(ExportTable.of(List.of("Tasa de aprobación (%)", "Período"),
                         List.of(List.of("42.50", "01/10/2026 - 28/10/2026"))));
         when(datasetFormatter.getCourseFileLabel(COURSE_ID)).thenReturn("programacion-iv");
@@ -686,7 +695,7 @@ class AsyncReportExportProcessorImplTest {
                 List.of(List.of("3", "01/10/2026 - 28/10/2026")), Set.of(0));
         byte[] fakeXlsx = "PK...fake-excel".getBytes(StandardCharsets.UTF_8);
         when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
-        when(datasetFormatter.getDynamicTable(definition, dynamicScope())).thenReturn(table);
+        when(datasetFormatter.getDynamicTable(definition, dynamicScope(), MINIMUM_SAMPLE)).thenReturn(table);
         when(excelStreamGenerator.generateExcelBytes(table.headers(), table.rows(), Set.of(0))).thenReturn(fakeXlsx);
 
         // WHEN
@@ -714,7 +723,7 @@ class AsyncReportExportProcessorImplTest {
         // THEN
         assertEquals(ExportStatus.FAILED, job.getStatus());
         assertEquals("Export failed", job.getErrorMessage());
-        verify(datasetFormatter, never()).getDynamicTable(any(), any());
+        verify(datasetFormatter, never()).getDynamicTable(any(), any(), anyInt());
         verify(domainEventOutbox, never()).append(any());
     }
 
@@ -727,7 +736,7 @@ class AsyncReportExportProcessorImplTest {
         ReportConfigDto definition = dynamicDefinition();
         String message = "The report covers more than 20000 attempts; narrow its period or its course";
         when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
-        when(datasetFormatter.getDynamicTable(definition, dynamicScope()))
+        when(datasetFormatter.getDynamicTable(definition, dynamicScope(), MINIMUM_SAMPLE))
                 .thenThrow(new BusinessRuleViolationException(BackofficeErrorCode.BACKOFFICE_REPORT_TOO_LARGE,
                         Map.of("limit", 20000, "matched", 20001), message));
 
@@ -748,7 +757,7 @@ class AsyncReportExportProcessorImplTest {
         ExportJob job = dynamicJob(jobId, ExportFormat.CSV);
         ReportConfigDto definition = dynamicDefinition();
         when(definitionCodec.toDefinition(job.getReportDefinition())).thenReturn(definition);
-        when(datasetFormatter.getDynamicTable(definition, dynamicScope()))
+        when(datasetFormatter.getDynamicTable(definition, dynamicScope(), MINIMUM_SAMPLE))
                 .thenThrow(new BusinessRuleViolationException("x".repeat(2000)));
 
         // WHEN

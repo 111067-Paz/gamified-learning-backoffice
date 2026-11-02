@@ -1,0 +1,90 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine;
+
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportDimension;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportRowDto;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+// Shared by the run of a report and by the export job, which has no caller:
+// both hand over the scope already applied to their transaction.
+/**
+ * Executes a dynamic report plan with the strategy of each metric family
+ * (US-15) and puts their rows together: the activity metrics and the survey
+ * metrics of one report come out in the same rows, joined by their group.
+ */
+@Service
+@RequiredArgsConstructor
+public class DynamicReportExecutor {
+
+    /** Strategy of the activity family. */
+    private final ActivityQueryStrategy activityStrategy;
+
+    /** Strategy of the survey family. */
+    private final SurveyQueryStrategy surveyStrategy;
+
+    /**
+     * Runs every executable metric of the plan in the transaction of its scope.
+     *
+     * @param plan validated plan with the executable metrics
+     * @param scope data the caller may read, already resolved
+     * @param minimumSample minimum people to show a survey (PAR-18)
+     * @return the rows of the report, ordered by its dimensions
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<ReportRowDto> execute(ReportPlan plan, ReportScope scope, int minimumSample) {
+        List<ReportRowDto> activityRows = activityStrategy.execute(plan, scope);
+        List<ReportRowDto> surveyRows = surveyStrategy.execute(plan, scope, minimumSample);
+        return surveyRows.isEmpty() ? activityRows : join(plan, activityRows, surveyRows);
+    }
+
+    // A survey metric is only grouped by course, so a group is a course or the
+    // whole scope. A group one family does not have keeps its cells empty.
+    private static List<ReportRowDto> join(ReportPlan plan, List<ReportRowDto> activityRows,
+                                           List<ReportRowDto> surveyRows) {
+        Map<Map<ReportDimension, String>, Map<ReportMetric, BigDecimal>> groups = new HashMap<>();
+        Stream.concat(activityRows.stream(), surveyRows.stream()).forEach(row ->
+                groups.computeIfAbsent(row.getDimensions(), key -> new HashMap<>()).putAll(row.getValues()));
+        return groups.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey(groupOrder(plan.groupBy())))
+                .map(group -> rowOf(plan, group.getKey(), group.getValue()))
+                .toList();
+    }
+
+    // The order of the dimensions of the plan, text by text: courses and weeks
+    // sort by their value, as the activity rows already do.
+    private static Comparator<Map<ReportDimension, String>> groupOrder(List<ReportDimension> groupBy) {
+        return (left, right) -> {
+            int order = 0;
+            for (int i = 0; i < groupBy.size() && order == 0; i++) {
+                order = left.get(groupBy.get(i)).compareTo(right.get(groupBy.get(i)));
+            }
+            return order;
+        };
+    }
+
+    // Every metric of the plan has its cell, in the column order of the plan.
+    private static ReportRowDto rowOf(ReportPlan plan, Map<ReportDimension, String> dimensions,
+                                      Map<ReportMetric, BigDecimal> known) {
+        Map<ReportMetric, BigDecimal> values = new LinkedHashMap<>();
+        for (ReportMetric metric : plan.metrics()) {
+            values.put(metric, known.get(metric));
+        }
+        return ReportRowDto.builder()
+                .dimensions(dimensions)
+                .values(Collections.unmodifiableMap(values))
+                .build();
+    }
+}

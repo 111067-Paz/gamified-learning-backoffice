@@ -89,7 +89,8 @@ public final class ReportMetricCatalog {
      * @return the warning about aggregation and the minimum sample
      */
     private static String surveyNote() {
-        return "Aggregated only: shown with at least PAR-18 answers and once the survey closed.";
+        return "Aggregated only: shown with at least PAR-18 answers and once the survey closed. "
+                + "The period of the report does not apply: the survey is the closed one of each course.";
     }
 
     /**

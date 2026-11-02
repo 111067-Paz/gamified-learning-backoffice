@@ -9,7 +9,7 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.RiskLevel;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.ExecutableMetrics;
-import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ActivityQueryStrategy;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.DynamicReportExecutor;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPlan;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,10 +50,11 @@ class DynamicReportRowsTest {
             Instant.parse("2026-10-01T03:00:00Z"), Instant.parse("2026-10-29T03:00:00Z"),
             ZoneId.of("America/Argentina/Cordoba"));
     private static final ReportScope COURSE_SCOPE = ReportScope.ofCourse("C-1");
+    private static final int MINIMUM_SAMPLE = 5;
     private static final String UUID_TEXT = "3f2b8c1e-9d4a-4e6b-8a7c-1b2d3e4f5a6b";
 
     @Mock
-    private ActivityQueryStrategy activityStrategy;
+    private DynamicReportExecutor executor;
 
     @Mock
     private ExecutableMetrics executableMetrics;
@@ -68,7 +69,7 @@ class DynamicReportRowsTest {
     @BeforeEach
     void setUp() {
         engineProperties = new ReportEngineProperties();
-        dynamicReportRows = new DynamicReportRows(activityStrategy, engineProperties, executableMetrics, nameResolver);
+        dynamicReportRows = new DynamicReportRows(executor, engineProperties, executableMetrics, nameResolver);
     }
 
     private static ReportConfigDto definition(final List<ReportMetric> metrics,
@@ -86,8 +87,8 @@ class DynamicReportRowsTest {
     private void stubEngine(final ReportConfigDto definition, final List<ReportMetric> executable,
                             final ReportScope scope, final List<ReportRowDto> rows) {
         when(executableMetrics.of(definition.getMetrics())).thenReturn(executable);
-        when(activityStrategy.execute(new ReportPlan(executable, definition.getGroupBy(),
-                definition.getRiskLevels(), PERIOD), scope)).thenReturn(rows);
+        when(executor.execute(new ReportPlan(executable, definition.getGroupBy(),
+                definition.getRiskLevels(), PERIOD), scope, MINIMUM_SAMPLE)).thenReturn(rows);
     }
 
     @Test
@@ -106,7 +107,7 @@ class DynamicReportRowsTest {
                                 ReportMetric.ACTIVE_STUDENTS, BigDecimal.valueOf(12)))));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.headers()).containsExactly("Semana", "Nivel de riesgo", "Tasa de aprobación (%)",
@@ -130,7 +131,7 @@ class DynamicReportRowsTest {
                 List.of(row(Map.of(ReportDimension.RISK_LEVEL, "YELLOW"), values)));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.rows()).containsExactly(List.of("Riesgo medio", "", "0", PERIOD_CELL));
@@ -147,7 +148,7 @@ class DynamicReportRowsTest {
                 List.of(row(Map.of(), Map.of(ReportMetric.APPROVAL_RATE, new BigDecimal("75.00")))));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.headers()).containsExactly("Tasa de aprobación (%)", "Período");
@@ -164,7 +165,7 @@ class DynamicReportRowsTest {
         stubEngine(definition, metrics, COURSE_SCOPE, List.of());
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.headers()).containsExactly("Curso", "Alumnos activos", "Período");
@@ -186,7 +187,7 @@ class DynamicReportRowsTest {
         when(nameResolver.courseNames(anyCollection())).thenReturn(Map.of("c-1", "Programación IV", "c-3", UUID_TEXT));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, platform);
+        ExportTable table = dynamicReportRows.build(definition, platform, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.rows()).containsExactly(
@@ -206,7 +207,7 @@ class DynamicReportRowsTest {
         when(nameResolver.courseNames(anyCollection())).thenReturn(Map.of());
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.rows()).containsExactly(List.of("Curso sin nombre", "10", PERIOD_CELL));
@@ -223,7 +224,7 @@ class DynamicReportRowsTest {
         when(nameResolver.courseNames(anyCollection())).thenReturn(null);
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.rows()).containsExactly(List.of("Curso sin nombre", "1", PERIOD_CELL));
@@ -241,7 +242,7 @@ class DynamicReportRowsTest {
                 row(Map.of(ReportDimension.CHALLENGE, "UNKNOWN"), Map.of(ReportMetric.WEEKLY_ACTIVITY, BigDecimal.TWO))));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.rows()).containsExactly(
@@ -262,7 +263,7 @@ class DynamicReportRowsTest {
                         ReportMetric.XP_EARNED, new BigDecimal("1200.00")))));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.headers()).containsExactly("Alumnos activos", "XP ganada", "Período");
@@ -279,7 +280,7 @@ class DynamicReportRowsTest {
         stubEngine(definition, metrics, COURSE_SCOPE, List.of(row(Map.of(), Map.of())));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.headers()).hasSize(ReportMetric.values().length + 1)
@@ -298,11 +299,11 @@ class DynamicReportRowsTest {
         ReportPlan.Period utcPeriod = new ReportPlan.Period(FIRST_DAY, LAST_DAY,
                 Instant.parse("2026-10-01T00:00:00Z"), Instant.parse("2026-10-29T00:00:00Z"), ZoneOffset.UTC);
         when(executableMetrics.of(definition.getMetrics())).thenReturn(metrics);
-        when(activityStrategy.execute(new ReportPlan(metrics, List.of(), List.of(), utcPeriod), COURSE_SCOPE))
+        when(executor.execute(new ReportPlan(metrics, List.of(), List.of(), utcPeriod), COURSE_SCOPE, MINIMUM_SAMPLE))
                 .thenReturn(List.of(row(Map.of(), Map.of(ReportMetric.ACTIVE_STUDENTS, BigDecimal.TEN))));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.rows()).containsExactly(List.of("10", PERIOD_CELL));
@@ -323,7 +324,7 @@ class DynamicReportRowsTest {
                         Map.of(ReportMetric.RISK_DISTRIBUTION, BigDecimal.TEN))));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.rows()).extracting(cells -> cells.get(0))
@@ -340,7 +341,7 @@ class DynamicReportRowsTest {
                 row(Map.of(ReportDimension.WEEK, "next monday"), Map.of(ReportMetric.ACTIVE_STUDENTS, BigDecimal.TEN))));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.rows()).containsExactly(List.of("", "10", PERIOD_CELL));
@@ -357,7 +358,7 @@ class DynamicReportRowsTest {
                 row(Map.of(ReportDimension.RISK_LEVEL, "RED"), Map.of(ReportMetric.RISK_DISTRIBUTION, BigDecimal.TWO))));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.rows()).containsExactly(
@@ -380,7 +381,7 @@ class DynamicReportRowsTest {
                 List.of(row(withoutValues, Map.of(ReportMetric.ACTIVE_STUDENTS, BigDecimal.TEN))));
 
         // WHEN
-        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE);
+        ExportTable table = dynamicReportRows.build(definition, COURSE_SCOPE, MINIMUM_SAMPLE);
 
         // THEN
         assertThat(table.rows()).containsExactly(List.of("", "", "", "", "10", PERIOD_CELL));

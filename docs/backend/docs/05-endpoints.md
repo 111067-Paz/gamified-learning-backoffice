@@ -224,6 +224,19 @@ Catálogo cerrado de métricas: `ACTIVE_STUDENTS`, `WEEKLY_ACTIVITY`, `RESOLUTIO
 `SURVEY_ABSTENTIONS`, `PROMOTION_RATE`, `DROPOUT_RATE`, `LATE_SUBMISSIONS`.
 Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDED`.
 
+**Métricas de encuesta** (`CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
+`SURVEY_ABSTENTIONS`): vienen del resumen de encuesta cerrada que publica Cursos
+(`SURVEY_SUMMARY_CLOSED`, contrato acordado en V169; hace falta `INGESTION_T02_SURVEY_ENABLED` para que haya datos).
+Se calculan con las mismas reglas de anonimato que los KPI de CSAT (`CsatKpiCalculator`):
+
+- Solo agregados, y solo si la encuesta cerró y la cantidad de **personas** que la entregaron llega al mínimo
+  de PAR-18. Si no, **todas** las celdas del curso quedan vacías, también el conteo.
+- Se agrupan solo por `COURSE` (o sin agrupar: suma solo los cursos que muestran sus valores). Con
+  `risk_levels` se rechazan (400).
+- **El período del reporte no se aplica**: la encuesta es la que cerró en cada curso.
+- Mezcladas con métricas de actividad en un mismo reporte, comparten la fila del curso; el curso que una
+  familia no tiene queda con la celda vacía. Aplican igual en el export `DYNAMIC_METRICS`: PAR-18 se lee
+  antes de que el trabajo abra su transacción con el rol de RLS, que no puede leer los parámetros.
 ## Exportaciones
 
 | Método | Path | Rol | Request | Response | Éxito |
