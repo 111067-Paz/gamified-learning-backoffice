@@ -27,8 +27,9 @@ import java.util.UUID;
 // non-retryable exception gives up on the first one.
 /**
  * Last step of the Kafka error handler (ingestion monitor, V155): a reporting
- * record whose retries ran out is skipped as before, but now it leaves a
- * PROCESSING_ERROR row in ingestion_failure instead of only a log line.
+ * record whose retries ran out leaves a PROCESSING_ERROR row in
+ * ingestion_failure instead of only a log line. KafkaConsumerConfig calls it
+ * once the record is on its DLT.
  */
 @Slf4j
 @Component
@@ -94,6 +95,9 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
     @Override
     public void failedDelivery(ConsumerRecord<?, ?> record, Exception ex, int deliveryAttempt) {
         attempts.put(keyOf(record), deliveryAttempt);
+        log.warn("Delivery {} of {} record partition={} offset={} failed: {}", deliveryAttempt,
+                record.topic(), record.partition(), record.offset(),
+                IngestionFailureDiagnostics.describe(rootCause(ex)));
     }
 
     // The failure is logged in any case, as the default recoverer did. A
@@ -109,11 +113,39 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
      */
     @Override
     public void accept(ConsumerRecord<?, ?> record, Exception exception) {
+        record(record, exception, false);
+    }
+
+    /**
+     * Logs the record its retries sent to the DLT and records it as a
+     * processing failure, marked as dead-lettered.
+     *
+     * @param record the record whose retries ran out, already on its DLT
+     * @param exception the last exception it threw
+     */
+    public void recordDeadLettered(ConsumerRecord<?, ?> record, Exception exception) {
+        record(record, exception, true);
+    }
+
+    /**
+     * Tells whether the record belongs to a source filtered by event type,
+     * whose records must not be copied to the DLT of a shared topic.
+     *
+     * @param record the failed record
+     * @return true for T07 and T05 records, false for any other record
+     */
+    public boolean isTypeFiltered(ConsumerRecord<?, ?> record) {
+        return catalog.sourceOf(record.topic(), text(envelopeOf(record.value()), "producer"))
+                .map(IngestionSource::typeFiltered)
+                .orElse(false);
+    }
+
+    private void record(ConsumerRecord<?, ?> record, Exception exception, boolean deadLettered) {
         int deliveries = Optional.ofNullable(attempts.remove(keyOf(record))).orElse(1);
         Throwable cause = rootCause(exception);
-        log.error("Skipped {} record partition={} offset={} after {} deliveries: {}",
-                record.topic(), record.partition(), record.offset(), deliveries,
-                IngestionFailureDiagnostics.describe(cause));
+        log.error("{} {} record partition={} offset={} after {} deliveries: {}",
+                deadLettered ? "Dead-lettered" : "Skipped", record.topic(), record.partition(),
+                record.offset(), deliveries, IngestionFailureDiagnostics.describe(cause));
         if (!ingestionGroupId.equals(KafkaUtils.getConsumerGroupId())) {
             return;
         }
@@ -127,7 +159,8 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
                 source.get().consumer(), record.topic(), record.partition(), record.offset(),
                 record.key() == null ? null : record.key().toString(), text(envelope, "event_id"),
                 text(envelope, "event_type"), producer, organizationOf(record),
-                IngestionFailureReason.PROCESSING_ERROR, IngestionFailureDiagnostics.describe(cause), false, deliveries);
+                IngestionFailureReason.PROCESSING_ERROR, IngestionFailureDiagnostics.describe(cause), deadLettered,
+                deliveries);
         try {
             ingestionRecorder.recordFailure(report);
         } catch (RuntimeException e) {
