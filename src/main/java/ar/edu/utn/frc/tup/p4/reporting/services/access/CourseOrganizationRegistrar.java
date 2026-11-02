@@ -9,14 +9,11 @@ import java.util.UUID;
 public interface CourseOrganizationRegistrar {
 
     /**
-     * Stores the first owner of a course and tells whether it is the given one.
-     * It runs in its own transaction, so a caller inside a read-only
-     * transaction (the report requests) can still register a course.
+     * Stores the first owner of a course, in its own transaction.
      *
      * @param courseId course identifier
      * @param organizationId organization that owns the course
-     * @return true when the course now belongs to that organization; false when
-     *         another organization already owns it or the arguments are unusable
+     * @return true when the course now belongs to that organization
      */
     boolean register(String courseId, UUID organizationId);
 }

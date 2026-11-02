@@ -112,10 +112,7 @@ public class ReportScopeResolverImpl implements ReportScopeResolver {
     }
 
     /**
-     * Scope of a professor: a course they teach in the caller's organization.
-     * A course the Courses events have not announced yet is registered here
-     * when T02 confirms the caller teaches it, since that confirmation is asked
-     * within the caller's organization. Otherwise it stays a missing course.
+     * Scope of a professor; an unannounced course is registered if T02 confirms.
      * @param caller the authenticated caller
      * @param courseId requested course
      * @param orgId trusted organization scope
