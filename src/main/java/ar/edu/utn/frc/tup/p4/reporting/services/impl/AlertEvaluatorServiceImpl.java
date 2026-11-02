@@ -169,12 +169,15 @@ public class AlertEvaluatorServiceImpl implements AlertEvaluatorService {
     @Override
     @Transactional
     public AlertResponseDto resolveAlert(final UUID alertId) {
+        final UUID organizationId = OrganizationContext.requireOrganizationId();
         applyAdminScope();
         if (alertId == null) {
             throw new IllegalArgumentException("Alert ID must not be null");
         }
 
+        // A write transaction may run without RLS, so the organization is also checked here.
         final Alert alert = alertRepository.findById(alertId)
+                .filter(candidate -> organizationId.equals(candidate.getOrganizationId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Alert not found with ID: " + alertId));
 
         final Alert resolved = alertEvaluationEngine.resolveManually(alert);
