@@ -231,8 +231,10 @@ Se calculan con las mismas reglas de anonimato que los KPI de CSAT (`CsatKpiCalc
 
 - Solo agregados, y solo si la encuesta cerró y la cantidad de **personas** que la entregaron llega al mínimo
   de PAR-18. Si no, **todas** las celdas del curso quedan vacías, también el conteo.
-- Se agrupan solo por `COURSE` (o sin agrupar: suma solo los cursos que muestran sus valores). Con
-  `risk_levels` se rechazan (400).
+- Se agrupan solo por `COURSE` o sin agrupar. Sin agrupar, el total suma **solo los cursos que muestran sus
+  valores**: los de encuesta abierta o por debajo del mínimo de PAR-18 no participan, así que no es el total
+  de todas las cohortes (la nota de cada métrica en `GET /reports/metrics` lo dice). Con `risk_levels` se
+  rechazan (400).
 - **El período del reporte no se aplica**: la encuesta es la que cerró en cada curso.
 - Mezcladas con métricas de actividad en un mismo reporte, comparten la fila del curso; el curso que una
   familia no tiene queda con la celda vacía. Aplican igual en el export `DYNAMIC_METRICS`: PAR-18 se lee
