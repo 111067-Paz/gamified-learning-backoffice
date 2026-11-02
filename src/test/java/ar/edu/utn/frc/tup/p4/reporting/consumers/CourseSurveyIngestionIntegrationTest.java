@@ -241,20 +241,31 @@ class CourseSurveyIngestionIntegrationTest {
     }
 
     @Test
-    @DisplayName("With the T02 flag off an answer is acknowledged but stores nothing")
-    void onCourseEvent_flagOff_storesNothing() {
+    @DisplayName("With the T02 flag off an answer stores nothing and is not marked processed, so a replay counts it")
+    void onCourseEvent_flagOff_storesNothingAndAcceptsTheReplay() {
         // GIVEN
         doReturn(false).when(surveyIngestionProperties).isT02SurveyEnabled();
         String course = newCourse();
         String eventId = UUID.randomUUID().toString();
+        String value = envelope(eventId, answer(course, "5"));
 
-        // WHEN
-        consume(course, envelope(eventId, answer(course, "5")));
+        // WHEN: it arrives with the flag off
+        consume(course, value);
 
         // THEN
         assertThat(summaryOf(course)).isEmpty();
-        assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isTrue();
+        assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isFalse();
+        assertThat(counterRepository.findAll()).isEmpty();
         verify(deadLetterPublisher, never()).publish(anyString(), anyString(), anyString(), anyString());
+
+        // WHEN: the same event is replayed once the flag is on
+        doReturn(true).when(surveyIngestionProperties).isT02SurveyEnabled();
+        consume(course, value);
+
+        // THEN
+        assertThat(summaryOf(course).orElseThrow().getFiveStars()).isEqualTo(1);
+        assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isTrue();
+        assertThat(counter().getEventsProcessed()).isEqualTo(1L);
     }
 
     @Test

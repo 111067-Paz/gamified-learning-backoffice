@@ -158,6 +158,13 @@ public class CourseEventConsumer {
             return;
         }
 
+        if (isSurveyEvent(eventType) && !surveyIngestionProperties.isT02SurveyEnabled()) {
+            // Nothing is stored while the flag is off, so the event is neither registered nor
+            // counted: both stores are unique per event_id and would reject its replay.
+            log.debug("{} ignored: reporting.ingestion.t02-survey-enabled is off", eventType);
+            return;
+        }
+
         if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, eventType,
                 record.topic(), CONSUMER_NAME)) {
             log.debug("Discarded duplicate courses.events eventId={}", eventId);
@@ -178,7 +185,7 @@ public class CourseEventConsumer {
     }
 
     /**
-     * Ingests survey submission payload if enabled.
+     * Ingests the survey submission payload; the caller already checked the flag.
      * @param record Kafka consumer record
      * @param envelope parsed envelope
      * @param eventId the event identifier for tracing
@@ -186,11 +193,6 @@ public class CourseEventConsumer {
     private void handleSurvey(ConsumerRecord<String, String> record,
                               EventEnvelope<JsonNode> envelope,
                               String eventId) {
-        if (!surveyIngestionProperties.isT02SurveyEnabled()) {
-            log.debug("SURVEY_SUBMITTED ignored: reporting.ingestion.t02-survey-enabled is off");
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
-            return;
-        }
         Optional<SurveyAnswered> parsed = surveyParser.parse(envelope.payload());
         if (parsed.isPresent() && !parsed.get().courseId().equals(record.key())) {
             // Only the record key was checked against the organization:
@@ -217,7 +219,7 @@ public class CourseEventConsumer {
     }
 
     /**
-     * Ingests survey summary closed payload upon cohort survey close.
+     * Ingests the closed survey summary; the caller already checked the flag.
      *
      * @param record Kafka consumer record
      * @param envelope parsed envelope
@@ -226,11 +228,6 @@ public class CourseEventConsumer {
     private void handleSurveySummaryClosed(ConsumerRecord<String, String> record,
                                           EventEnvelope<JsonNode> envelope,
                                           String eventId) {
-        if (!surveyIngestionProperties.isT02SurveyEnabled()) {
-            log.debug("SURVEY_SUMMARY_CLOSED ignored: reporting.ingestion.t02-survey-enabled is off");
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
-            return;
-        }
         Optional<SurveySummaryClosed> parsed = surveySummaryClosedParser.parse(envelope.payload());
         if (parsed.isPresent() && !parsed.get().courseId().equals(record.key())) {
             // Only the record key was checked against the organization:
@@ -256,5 +253,9 @@ public class CourseEventConsumer {
                     IngestionFailureReason.INVALID_PAYLOAD,
                     "unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload"));
         }
+    }
+
+    private static boolean isSurveyEvent(String eventType) {
+        return SURVEY_SUBMITTED_EVENT_TYPE.equals(eventType) || SURVEY_SUMMARY_CLOSED_EVENT_TYPE.equals(eventType);
     }
 }

@@ -36,6 +36,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.lenient;
@@ -136,7 +137,8 @@ class CourseEventConsumerTest {
         // GIVEN
         when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(true);
-        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        when(surveyParser.parse(any())).thenReturn(Optional.empty());
         ConsumerRecord<String, String> eventRecord = record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE);
 
         // WHEN / THEN
@@ -321,19 +323,16 @@ class CourseEventConsumerTest {
     }
 
     @Test
-    @DisplayName("SURVEY_SUBMITTED with feature disabled does not parse nor ingest survey")
+    @DisplayName("SURVEY_SUBMITTED with feature disabled is not parsed, not ingested, not registered and not counted")
     void onCourseEvent_surveySubmitted_whenDisabled_ignoresSurvey() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
-                .thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE));
 
         // THEN
-        verifyNoInteractions(surveyParser);
-        verifyNoInteractions(surveyIngestion);
+        verifyNoInteractions(surveyParser, surveyIngestion, processedEventRegistry, ingestionRecorder);
     }
 
     @Test
@@ -508,22 +507,59 @@ class CourseEventConsumerTest {
     @DisplayName("SURVEY_SUMMARY_CLOSED is ignored while reporting.ingestion.t02-survey-enabled is off")
     void onCourseEvent_surveySummaryClosed_whenFlagOff_isIgnored() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
-                .thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false);
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE));
 
         // THEN
-        verifyNoInteractions(surveySummaryClosedParser, surveyIngestion, deadLetterPublisher);
-        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+        verifyNoInteractions(surveySummaryClosedParser, surveyIngestion, deadLetterPublisher, ingestionRecorder);
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUMMARY_CLOSED ignored with the flag off is not registered nor counted, so its replay is accepted")
+    void onCourseEvent_surveySummaryClosed_flagOffThenOn_theReplayIsIngested() {
+        // GIVEN: the same event arrives twice, first with the flag off and then with it on
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(false, true);
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        SurveySummaryClosed closed = new SurveySummaryClosed(
+                "cur-2026-2w2", TestOrganizations.ORGANIZATION_ID, 40, 31,
+                new SurveyCsatCounts(1, 2, 5, 12, 8, 3), null);
+        when(surveySummaryClosedParser.parse(any())).thenReturn(Optional.of(closed));
+        ConsumerRecord<String, String> eventRecord = record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(eventRecord);
+        courseEventConsumer.onCourseEvent(eventRecord);
+
+        // THEN: only the second delivery reached the registry, the ingestion and the monitor
+        verify(processedEventRegistry, times(1))
+                .shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString());
+        verify(surveyIngestion, times(1)).recordClosed(any());
+        verify(ingestionRecorder, times(1)).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("A course event that is not a survey goes through the registry whatever the survey flag says")
+    void onCourseEvent_rosterUpdated_withTheSurveyFlagOff_stillGoesThroughTheRegistry() {
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", ROSTER_UPDATED_ENVELOPE));
+
+        // THEN
+        verify(processedEventRegistry).shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString());
+        verifyNoInteractions(surveyIngestionProperties);
     }
 
     @Test
     @DisplayName("SURVEY_SUMMARY_CLOSED with duplicate eventId is discarded (rule A12)")
     void onCourseEvent_surveySummaryClosed_duplicateEventId_discards() {
-        // GIVEN
+        // GIVEN: the ingestion is on, so the event reaches the registry
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
         when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(false);
 
