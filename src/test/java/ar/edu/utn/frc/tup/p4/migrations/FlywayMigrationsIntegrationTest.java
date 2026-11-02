@@ -46,6 +46,77 @@ class FlywayMigrationsIntegrationTest {
     /** Result of migrating the empty database once for the whole class. */
     private static MigrateResult migrateResult;
 
+    @Test
+    @DisplayName("V168 isolates sustained observations by organization and course")
+    void migrate_v168_enforcesWindowUniquenessAndOrganizationRls() throws SQLException {
+        // GIVEN
+        final UUID thresholdId = UUID.randomUUID();
+        final UUID organizationId = UUID.randomUUID();
+        final UUID otherOrganizationId = UUID.randomUUID();
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement()) {
+            statement.executeUpdate("INSERT INTO reporting.alert_threshold "
+                    + "(id, organization_id, indicator, min_value, enabled, created_at, updated_at) VALUES ('"
+                    + thresholdId + "', '" + organizationId + "', 'FAILURE_RATE', 10, true, now(), now())");
+            final String insert = "INSERT INTO reporting.alert_breach "
+                    + "(id, organization_id, threshold_id, course_id, breach_since, threshold_updated_at) "
+                    + "VALUES (gen_random_uuid(), '"
+                    + organizationId + "', '" + thresholdId + "', ";
+            statement.executeUpdate(insert + "NULL, now(), now())");
+            statement.executeUpdate(insert + "'WINDOW-A', now(), now())");
+            statement.executeUpdate(insert + "'WINDOW-B', now(), now())");
+
+            // WHEN
+            final SQLException duplicate = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(insert + "NULL, now(), now())"));
+            final SQLException withoutOrganization = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("INSERT INTO reporting.alert_breach "
+                            + "(id, threshold_id, course_id, breach_since, threshold_updated_at) "
+                            + "VALUES (gen_random_uuid(), '" + thresholdId + "', 'WINDOW-C', now(), now())"));
+            final SQLException withoutConfigurationVersion = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("INSERT INTO reporting.alert_breach "
+                            + "(id, organization_id, threshold_id, course_id, breach_since) "
+                            + "VALUES (gen_random_uuid(), '" + organizationId + "', '" + thresholdId
+                            + "', 'WINDOW-C', now())"));
+            statement.execute("SET ROLE backoffice_rls");
+            statement.execute("SET app.current_organization = '" + organizationId + "'");
+            statement.execute("SET app.current_course = 'WINDOW-A'");
+            final List<String> visible = new ArrayList<>();
+            try (ResultSet rows = statement.executeQuery(
+                    "SELECT coalesce(course_id, 'PLATFORM') FROM reporting.alert_breach ORDER BY 1")) {
+                while (rows.next()) {
+                    visible.add(rows.getString(1));
+                }
+            }
+            // The read role only gets SELECT: even rows it can see are not writable.
+            final SQLException deniedInsert = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate(insert + "'WINDOW-D', now(), now())"));
+            final SQLException deniedUpdate = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("UPDATE reporting.alert_breach SET breach_since = now()"));
+            final SQLException deniedDelete = assertThrows(SQLException.class,
+                    () -> statement.executeUpdate("DELETE FROM reporting.alert_breach"));
+            statement.execute("SET app.current_organization = '" + otherOrganizationId + "'");
+            statement.execute("SET app.current_course = 'ALL'");
+            final boolean otherOrganizationSeesRows;
+            try (ResultSet rows = statement.executeQuery("SELECT 1 FROM reporting.alert_breach")) {
+                otherOrganizationSeesRows = rows.next();
+            }
+            statement.execute("RESET ROLE");
+            statement.executeUpdate("DELETE FROM reporting.alert_threshold WHERE id = '" + thresholdId + "'");
+
+            // THEN
+            assertEquals("23505", duplicate.getSQLState());
+            assertEquals("23502", withoutOrganization.getSQLState());
+            assertEquals("23502", withoutConfigurationVersion.getSQLState());
+            assertEquals(List.of("PLATFORM", "WINDOW-A"), visible);
+            for (final SQLException denied : List.of(deniedInsert, deniedUpdate, deniedDelete)) {
+                assertEquals("42501", denied.getSQLState());
+                assertTrue(denied.getMessage().contains("permission denied"), denied.getMessage());
+            }
+            assertFalse(otherOrganizationSeesRows);
+        }
+    }
+
     /**
      * Applies every migration with the same schemas as the application configuration.
      */
@@ -61,15 +132,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V167")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV167() {
+    @DisplayName("Every migration applies on an empty database, up to V168")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV168() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("167", migrateResult.targetSchemaVersion);
+        assertEquals("168", migrateResult.targetSchemaVersion);
     }
 
     @Test

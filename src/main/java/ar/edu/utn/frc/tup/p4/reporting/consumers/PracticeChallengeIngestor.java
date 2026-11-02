@@ -21,9 +21,9 @@ import java.util.stream.Collectors;
 /**
  * Ingestion of the practical challenge events (T05) found on
  * {@code challenges.events}, 08-T1. Off unless
- * {@code ingestion.sources.t05.enabled=true}: the contract (C5) is not
- * signed yet. While off, the T05 records are dropped instead of being
- * counted as challenge engine (T03) events, and each drop is counted in
+ * {@code ingestion.sources.t05.enabled=true}, which the prod profile sets.
+ * While off, the T05 records are dropped instead of being counted as
+ * challenge engine (T03) events, and each drop is counted in
  * {@value #DROPPED_METRIC}.
  */
 @Slf4j
@@ -57,7 +57,7 @@ public class PracticeChallengeIngestor {
     /** Whether the T05 records are stored. */
     private final boolean enabled;
 
-    /** T05 event types that are stored; empty until C5 agrees them. */
+    /** T05 event types that are stored; empty stores nothing. */
     private final Set<String> acceptedEventTypes;
 
     /** Records dropped while the flag is off. */
@@ -75,7 +75,7 @@ public class PracticeChallengeIngestor {
     // practice-service publishes the students' submissions, so a T05 payload
     // may carry their code. Like llm.events, only the agreed event types are
     // ever stored: with the list empty, turning the flag on stores nothing.
-    // The list holds the types agreed in C5 and stays empty until then.
+    // The prod profile lists the types agreed in tpi-practical-challenge#337.
     /**
      * Creates the T05 ingestion.
      *

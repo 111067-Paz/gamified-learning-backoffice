@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionEvaluator;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.access.CourseOrganizationRegistrar;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.ReportScope;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TenantContext;
@@ -69,6 +70,9 @@ class ReportScopeResolverImplTest {
     private CourseOrganizationRepository courseOrganizationRepository;
 
     @Mock
+    private CourseOrganizationRegistrar courseOrganizationRegistrar;
+
+    @Mock
     private PermissionEvaluator permissionEvaluator;
 
     private final AuthzProperties authzProperties = new AuthzProperties();
@@ -82,7 +86,7 @@ class ReportScopeResolverImplTest {
         authzProperties.getHeaders().setOrganizationId(OrganizationContext.ORGANIZATION_HEADER);
         authzProperties.getHeaders().setRoles("X-User-Roles");
         resolver = new ReportScopeResolverImpl(teacherMembershipPort, tenantContext, courseOrganizationRepository,
-                permissionEvaluator, authzProperties);
+                courseOrganizationRegistrar, permissionEvaluator, authzProperties);
         SecurityContextHolder.clearContext();
         setOrganizationContext(null);
     }
@@ -224,6 +228,77 @@ class ReportScopeResolverImplTest {
         // WHEN / THEN
         assertThrows(AccessDeniedException.class, () -> resolver.resolve("CURS-2W3"));
         verify(tenantContext, never()).apply(any());
+        verifyNoInteractions(courseOrganizationRegistrar);
+    }
+
+    @Test
+    @DisplayName("A professor of a course the Backoffice has not learned yet registers it and gets its scope")
+    void resolve_professorOfUnregisteredCourse_registersTheCourseAndReturnsIt() {
+        // GIVEN: no Courses event announced the course, but T02 confirms the teaching membership
+        denyOrganizationReports();
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.empty());
+        signIn(TEACHER, "PROFESSOR");
+        when(teacherMembershipPort.isMember(COURSE_A, TEACHER, ORGANIZATION_A.toString())).thenReturn(true);
+        when(courseOrganizationRegistrar.register(COURSE_A, ORGANIZATION_A)).thenReturn(true);
+
+        // WHEN
+        ReportScope scope = resolver.resolve(COURSE_A);
+
+        // THEN
+        assertEquals(ReportScope.forCourse(COURSE_A, ORGANIZATION_A), scope);
+        verify(courseOrganizationRegistrar).register(COURSE_A, ORGANIZATION_A);
+        verify(tenantContext).apply(ReportScope.forCourse(COURSE_A, ORGANIZATION_A));
+    }
+
+    @Test
+    @DisplayName("A professor T02 does not confirm gets 404 for an unregistered course and registers nothing")
+    void resolve_professorNotMemberOfUnregisteredCourse_throwsNotFoundWithoutRegistering() {
+        // GIVEN
+        denyOrganizationReports();
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.empty());
+        signIn(TEACHER, "PROFESSOR");
+        when(teacherMembershipPort.isMember(COURSE_A, TEACHER, ORGANIZATION_A.toString())).thenReturn(false);
+
+        // WHEN / THEN: as before, a course the Backoffice does not know is a missing course
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> resolver.resolve(COURSE_A));
+        assertEquals(404, exception.getStatusCode().value());
+        verifyNoInteractions(courseOrganizationRegistrar, tenantContext);
+    }
+
+    @Test
+    @DisplayName("An unregistered course another organization claimed in the meantime is a 404, with no scope")
+    void resolve_unregisteredCourseTakenByAnotherOrganization_throwsNotFound() {
+        // GIVEN: T02 confirms, but the registrar finds the course already owned by someone else
+        denyOrganizationReports();
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.empty());
+        signIn(TEACHER, "PROFESSOR");
+        when(teacherMembershipPort.isMember(COURSE_A, TEACHER, ORGANIZATION_A.toString())).thenReturn(true);
+        when(courseOrganizationRegistrar.register(COURSE_A, ORGANIZATION_A)).thenReturn(false);
+
+        // WHEN / THEN
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> resolver.resolve(COURSE_A));
+        assertEquals(404, exception.getStatusCode().value());
+        verify(tenantContext, never()).apply(any());
+    }
+
+    @Test
+    @DisplayName("An organization ADMIN does not register courses: an unknown course stays a 404")
+    void resolve_adminUnregisteredCourse_throwsNotFoundWithoutRegistering() {
+        // GIVEN
+        signIn("admin-1", "ADMIN");
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.empty());
+
+        // WHEN / THEN
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> resolver.resolve(COURSE_A));
+        assertEquals(404, exception.getStatusCode().value());
+        verifyNoInteractions(courseOrganizationRegistrar, teacherMembershipPort);
     }
 
     @Test

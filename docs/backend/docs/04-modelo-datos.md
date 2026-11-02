@@ -134,8 +134,21 @@ override de cohorte en su propio mecanismo. Las capacidades declaradas por micro
 | V43–V48 | PAR-27, SYS-07, formatos/tipos de exportación, alertas manuales, capacidades de catálogo y filtros de exportación |
 | V156 | `export_job.report_definition`: definición (con el período resuelto) de un export `DYNAMIC_METRICS` |
 | V157 | Integración Git por organización; archivo legacy y clave compuesta de idempotencia |
+| V162 | Encuestas: participación (`eligible_students`, `submissions`) en `survey_summary` y `survey_nps_summary` por curso y organización, solo conteos (HU13) |
 | V166 | Definiciones de parámetros por organización; el default global de PAR-26 pasa a `[]` (versión nueva) |
 | V167 | Clasifica el alcance: PAR-10/11/23/24/27 quedan `PLATFORM`, el resto de los PAR `ORGANIZATION` |
+| V168 | Ventanas persistentes de infracción para la duración sostenida de alertas, por organización (H-10) |
+
+`reporting.alert_breach` (V168, H-10 / Taiga #13202) conserva la primera observación
+fuera del rango por `threshold_id` y `course_id`. `breach_since` y
+`threshold_updated_at` son instantes UTC. La restricción única incluye el curso nulo
+(plataforma) y la FK elimina ventanas de umbrales eliminados físicamente; el borrado
+lógico las elimina desde el servicio. Cada ventana lleva el `organization_id` de su
+umbral, sin default ni backfill, y la tabla usa RLS forzada con la misma política de
+organización y curso/`ALL` que las alertas. El evaluador escribe con el usuario de la
+aplicación; `backoffice_rls` solo tiene `SELECT`, como el resto de `reporting`. No
+contiene respuestas individuales ni identifica alumnos. Un cambio de configuración o
+una recuperación del indicador elimina la ventana; no se recalcula tiempo histórico.
 
 ## Reglas de datos que no se negocian
 
