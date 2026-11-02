@@ -196,7 +196,8 @@ public class T07LlmAdminClient implements LlmAdminClient {
 
     /**
      * Picks the lowest candidate slot no model takes: T07 archives the model
-     * of a taken slot, so the facade never deploys over one.
+     * of a taken slot, so the facade never deploys over one. The choice is not
+     * atomic: two concurrent deploys may pick the same slot.
      *
      * @return the free slot
      */
