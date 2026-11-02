@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -93,6 +94,33 @@ class IngestionFreshnessHealthIntegrationTest {
             jdbcTemplate.update("UPDATE administration.global_parameter SET value = ?::jsonb WHERE param_key = ?",
                     originalPar23, PAR_23);
         }
+    }
+
+    @Test
+    @DisplayName("Tenant isolation: an organization without activity does not see the counters of another one")
+    void getFreshness_organizationWithoutActivity_doesNotSeeOtherOrganizations() throws Exception {
+        // GIVEN platform counters and events that belong to the first organization only
+        insertCounter("T02", 182, 5, 311, 2);
+        insertEvents("T02", 3, 2);
+
+        // WHEN / THEN the second organization sees every source with zero and no last event
+        mockMvc.perform(asOrganization(get(FRESHNESS_URL), TestOrganizations.OTHER_ORGANIZATION_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].source_team").value("T02"))
+                .andExpect(jsonPath("$[0].events_processed").value(0))
+                .andExpect(jsonPath("$[0].dead_lettered").value(0))
+                .andExpect(jsonPath("$[0].duplicates_discarded").value(0))
+                .andExpect(jsonPath("$[0].events_last_hour").value(0))
+                .andExpect(jsonPath("$[0].last_event_at").doesNotExist())
+                .andExpect(jsonPath("$[0].minutes_since_last_event").doesNotExist());
+
+        // AND the organization that owns the events sees only them, not the platform totals
+        mockMvc.perform(asOrganization(get(FRESHNESS_URL), TestOrganizations.ORGANIZATION_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].events_processed").value(3))
+                .andExpect(jsonPath("$[0].events_last_hour").value(3))
+                .andExpect(jsonPath("$[0].dead_lettered").value(0));
     }
 
     @Test
@@ -274,12 +302,17 @@ class IngestionFreshnessHealthIntegrationTest {
                 .andExpect(jsonPath("$[0].source_team").doesNotExist());
     }
 
+    /** A platform caller: no organization header, so it reads the platform-wide counters. */
     private static MockHttpServletRequestBuilder asUser(MockHttpServletRequestBuilder request, String role) {
         return request
                 .header("X-Principal-Type", "user")
                 .header("X-User-Id", ADMIN_ID)
-                .header(OrganizationContext.ORGANIZATION_HEADER, TestOrganizations.ORGANIZATION_ID.toString())
                 .header("X-User-Roles", role);
+    }
+
+    private static MockHttpServletRequestBuilder asOrganization(MockHttpServletRequestBuilder request, UUID organizationId) {
+        return asUser(request, "ADMIN")
+                .header(OrganizationContext.ORGANIZATION_HEADER, organizationId.toString());
     }
 
     /**

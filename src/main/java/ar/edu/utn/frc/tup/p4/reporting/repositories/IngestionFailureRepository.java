@@ -126,4 +126,20 @@ public interface IngestionFailureRepository
              group by f.sourceTeam
             """)
     List<SourceDeadLetterCount> countDeadLetteredBySourceTeam();
+
+    // Failures without an organization belong to no organization, so they never match.
+    /**
+     * Failures per team that went to the DLT in one organization, over its whole history.
+     *
+     * @param organizationId organization that owns the failures
+     * @return one row per team with DLT failures in the organization
+     */
+    @Query("""
+            select f.sourceTeam as sourceTeam, count(f) as failures
+              from IngestionFailure f
+             where f.deadLettered = true and f.organizationId = :organizationId
+             group by f.sourceTeam
+            """)
+    List<SourceDeadLetterCount> countDeadLetteredBySourceTeamForOrganization(
+            @Param("organizationId") UUID organizationId);
 }
