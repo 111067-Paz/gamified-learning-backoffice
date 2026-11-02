@@ -1,7 +1,8 @@
 # 01 — Overview del BackOffice
 
-> Este documento describe **lo que está implementado y mergeado en `develop`** al 23/10/2026
-> (`b59b61eb`). No es la propuesta original: si algo se diseñó y no se construyó, no aparece acá.
+> Este documento describe **lo que está implementado y mergeado en `develop`** al 02/11/2026
+> (`cc5c1dfb`). No es la propuesta original: el corte histórico del 27/10 (`303c837a`) y los
+> pendientes se identifican en [`14-avances-y-pendientes.md`](14-avances-y-pendientes.md).
 
 ## Qué es
 
@@ -11,7 +12,7 @@ con **dos esquemas lógicos** en la misma base PostgreSQL:
 
 | Esquema | Responsabilidad |
 |---|---|
-| `administration` | Parámetros globales (PAR-01..27), definiciones dinámicas, parámetros de sistema (SYS-01..07), gobernanza de LLM, integración Git por organización, outbox e idempotencia |
+| `administration` | Parámetros globales (PAR-01..27) y overrides por organización, definiciones dinámicas, parámetros de sistema (SYS-01..08), gobernanza de LLM, integración Git por organización, outbox e idempotencia |
 | `reporting` | Ingesta de eventos de otros temas, read model por cohorte, riesgo, reportes dinámicos, plantillas, exportaciones, alertas, CSAT y frescura |
 
 ## Alcance implementado
@@ -26,8 +27,11 @@ con **dos esquemas lógicos** en la misma base PostgreSQL:
   microservicio declara qué parámetros puede leer; el Backoffice valida y publica el catálogo.
 - **Defaults por curso**: valores sugeridos por parámetro para el panel de curso, con validación
   previa (`POST /parameters/{key}/validate`).
-- **Parámetros de sistema** (`SYS-01..07`): idioma, zona horaria, formato de fecha/hora, locale
-  numérico, límites de reportes y logotipo institucional.
+- **Parámetros de sistema** (`SYS-01..08`): idioma, zona horaria, formato de fecha/hora, locale
+  numérico, límites de reportes, dominios, logotipo y favicon institucional (`SYS-08`).
+- `PAR-26` se administra desde `SYS-06` y ya no aparece en `GET /parameters`; sigue disponible
+  por clave, con escritura, historial y evento. PAR-09 admite 1..10 niveles consecutivos, con
+  el primer nivel en 0 XP.
 
 ### 2. Gobernanza de LLM (fachada ADMIN sobre T07)
 
@@ -52,7 +56,10 @@ con **dos esquemas lógicos** en la misma base PostgreSQL:
 
 - **Read model por cohorte** (`cohort_roster`, `student_activity_summary`) con semáforo de riesgo
   RED/YELLOW/GREEN y RLS por curso.
-- **Panel docente**: `GET /reports/courses/{courseId}/teacher`.
+- **Panel docente**: `GET /reports/courses/{courseId}/teacher`, con `current_lives` nullable por
+  alumno desde T08 (eventos y siembra REST en segundo plano, habilitados por separado).
+- **Resumen global**: `GET /reports/platform/overview`, solo ADMIN; agrega riesgo, actividad,
+  aprobación y alertas, con estados de disponibilidad y supresión por muestra mínima.
 - **Reportes dinámicos**: catálogo cerrado de métricas, ejecución con filtros y paginación,
   plantillas guardadas y favoritos.
 - **Exportaciones asíncronas** (`COHORT_SUMMARY`, `TEACHER_PANEL`, `DYNAMIC_METRICS`,
@@ -60,7 +67,10 @@ con **dos esquemas lógicos** en la misma base PostgreSQL:
   notificación `EXPORT_READY` y descarga con vencimiento.
 - **Alertas**: umbrales configurables (`FAILURE_RATE`, `INACTIVITY_DAYS`, `HIGH_RISK_STUDENTS_RATE`,
   `DROPOUT_RATE`, `CSAT_SATISFACTION`, `CSAT_DETRACTORS`), evaluación programada cada 15 minutos,
-  resolución, notificación a alumnos y **alertas manuales** por curso.
+  resolución, notificación a alumnos y **alertas manuales** por curso. Incluye paginación en
+  servidor y baja lógica de alertas de monitoreo con V56. `duration_minutes` aplica una espera
+  sostenida con una ventana persistente de infracción (#303, V168); la issue #282 sigue abierta
+  en GitHub.
 - **KPIs CSAT**: por curso y de plataforma, con muestra mínima y distribución; exportables.
 
 ### 5. Auditoría administrativa
@@ -83,7 +93,7 @@ con LLM. Esos dominios pertenecen a otros temas:
 | T03 Desafíos | Consume resultados de desafíos |
 | T05 Prácticos | Consume eventos de prácticas (detrás de flag) |
 | T07 Evaluación LLM | Fachada ADMIN; T07 ejecuta y decide la calibración |
-| T08 Banco | Consume transacciones económicas (detrás de flag) |
+| T08 Accounting | Consume eventos económicos y de vidas; siembra vidas por REST (flags independientes) |
 | T10 Roadmap | Consume progreso/promoción/abandono |
 | T11 Notificaciones/Kafka | Provee el clúster y los topics; recibe `notifications.events` |
 
@@ -95,7 +105,7 @@ Los roles llegan desde el Gateway de T01 y el Backoffice **autoriza localmente**
 |---|---|
 | `ADMIN` | Parámetros, definiciones, sistema, LLM, Git de su organización, auditoría, umbrales, reportes y exportaciones |
 | `PROFESSOR` | Lectura de parámetros y reportes, panel docente, alertas propias del curso, exportaciones |
-| `GESTOR`, `STUDENT` | Reconocidos por el filtro, sin endpoints habilitados en este servicio |
+| `GESTOR`, `STUDENT` | Lectura de settings de sistema (`isAuthenticated()`); sin acceso a gestión ni reportes |
 | `MS` | Token de servicio; accede a parámetros con scope y al repositorio Git de una organización con scope |
 
 ## Stack real
@@ -115,6 +125,14 @@ Los roles llegan desde el Gateway de T01 y el Backoffice **autoriza localmente**
 | Exportación | OpenPDF (PDF) y Apache POI (XLSX), CSV nativo |
 | Tests | JUnit 5, Mockito, Spring Boot Test, Testcontainers (PostgreSQL y Kafka), WireMock |
 | Calidad | Checkstyle, PMD 3.26.0, JaCoCo (umbral 90 %) |
+
+## Integración Git por organización
+
+Cada organización tiene su propia integración (V157; antes era una sola global). La instalación
+se verifica contra Prácticos con el scope
+`practical-challenge.github.installation.verify`. El callback compartido reconoce los estados
+propios y reenvía los ajenos a Cursos si se configura `GIT_COURSE_CALLBACK_URL`. La verificación
+M2M y la redirección del navegador son mecanismos distintos; ver `05-endpoints.md`.
 
 ## Documentos relacionados
 

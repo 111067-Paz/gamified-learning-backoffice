@@ -119,3 +119,26 @@ respuesta. Es para KPIs acotados, no para el dataset completo.
 - [ ] Sin PII innecesaria ni IDs técnicos en el archivo.
 - [ ] CSAT suprimido si `N < 5`.
 - [ ] `EXPORT_READY` no lleva datos de alumnos, solo metadatos del archivo.
+
+## Comportamiento vigente y pendientes (02/11/2026)
+
+- El período se toma de SYS-05 en cada request; no fijar 7/30/180 como límites invariables.
+  Son el respaldo de settings; `reporting.dynamic.*` se usa si el servicio no existe o falla.
+- `PARAMETERS_AUDIT` persiste los filtros del pedido en `export_job.filters` (V48).
+- El resolver conectado sigue siendo `NoOpExportNameResolver`: usa etiquetas neutras como
+  «Alumno N» y «Curso sin nombre». El adaptador real de nombres está pendiente (#254) y su IT
+  sigue deshabilitado; no confundirlo con cobertura ejecutada.
+- El panel por curso agrega `current_lives` desde V51; no asumir que ese enriquecimiento se
+  ejecuta para cualquier exportación.
+- El resumen global agregado `/reports/platform/overview` está integrado (#260), solo ADMIN.
+  El panel docente de toda la organización (`/reports/platform/teacher`, #290) también está
+  integrado y exige `backoffice.org-reports.read`. La #243 se cerró sin mergear, pero
+  `CsatKpiDto` ya trae `status`, `nps` y `participation` desde la #307 (V162).
+- Toda lectura y exportación de reporting queda acotada a la organización activa y al curso por
+  RLS (`app.current_organization`, `app.current_course`); `export_job.organization_id` es
+  obligatorio (V150).
+- Un export `DYNAMIC_METRICS` guarda su definición, con el período ya resuelto, en
+  `export_job.report_definition` (V156, #297) y usa los datos reales de la corrida.
+- El export `PARAMETERS_AUDIT` lee `organization_parameter_history`; el rol de base necesita el
+  `SELECT` de V153 o el job termina `FAILED`.
+- El monitor de ingesta por período (`/reports/ingestion/*`, #294, V155) no usa exportaciones.

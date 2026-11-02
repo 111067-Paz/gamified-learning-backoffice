@@ -31,6 +31,7 @@ Cliente → API Gateway (T01)
 | `X-User-Roles` | Roles de persona separados por coma | Autoridades `ROLE_*` |
 | `X-Service-Id` | ID del microservicio llamador | Principal del servicio |
 | `X-Service-Scopes` | Roles y scopes del servicio | `ROLE_MS` + authorities de scope |
+| `X-Organization-Id` | UUID de la organización activa, verificado por el Gateway | Tenant de una persona (`OrganizationContext`); un servicio lo afirma con el query `organization_id` |
 | `traceparent` | Traza W3C | MDC `traceparent` |
 | `X-Request-Id` | Correlación | MDC `requestId`, outbox y llamadas salientes |
 
@@ -115,11 +116,41 @@ no son un error, simplemente no aplican acá.
 |---|---|
 | `ADMIN` | `hasRole('ADMIN')` |
 | `ADMIN_OR_PROFESSOR` | `hasAnyRole('ADMIN','PROFESSOR')` |
-| `PARAMETER_READERS` | ADMIN/PROFESSOR, o `MS` con `backoffice.parameters.read` o `SCOPE_READ_PARAMS` |
+| `PARAMETER_READERS` | ADMIN/PROFESSOR, o `MS` con `backoffice.parameters.read` o `SCOPE_READ_PARAMS`. La constante se conserva, pero las lecturas usan `@parameterReadAuthorization.allowed()` (ver abajo) |
 | `GIT_ORGANIZATION_REPOSITORY_READER` | `MS` con `backoffice.git.organization-repository.read` |
+| `PERSONS_ONLY` | `ADMIN`, `GESTOR`, `PROFESSOR` o `STUDENT`: personas, sin tokens de servicio |
+
+`SystemSettingController.SETTINGS_READERS` es la única regla local: `isAuthenticated()`.
 
 No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega a
 `SecurityExpressions`.
+
+## Organización y permisos
+
+El `develop` actual ya adopta el modelo multi-organización de Identity (PR #292; la #232 original
+se cerró sin mergear y su alcance se integró por otras vías):
+
+- **Tenant.** `OrganizationContext` lee `X-Organization-Id`, que inyecta el Gateway. Una persona
+  nunca elige la organización por query. Un servicio (`MS`) la afirma con `organization_id`; si el
+  header y el query no coinciden, o falta el dato, responde `404` genérico.
+- **Permisos.** Los endpoints adoptados llevan `@RequirePermission` (del `authz-starter`, versionado
+  en `.mvn/tpi-libs`) con códigos `backoffice.*` declarados en `BackofficePermissions`, y un
+  `legacyRoles` que conserva el rol anterior mientras dura la migración. Los 18 códigos cubren
+  reportes, alertas, CSAT, contratos, ingesta, auditoría, parámetros, settings, LLM y Git. 27 de los
+  30 controllers lo usan; quedan afuera `PingController`, `GitIntegrationCallbackController`
+  (público, autorizado por `state`) y `CourseParameterController`.
+- **Modo de autorización.** `authz.mode` (`AUTHZ_MODE`) vale `off` por defecto: decide solo el rol
+  legacy. En `shadow` se calculan los permisos y cada diferencia con el rol se loguea
+  (`authz.shadow.diff`); en `on` deciden los permisos. El despliegue sube `off` → `shadow` → `on`, y
+  los roles de las tablas de este capítulo describen la decisión legacy.
+- **Lectura de parámetros.** `ParameterReadAuthorization` (`@parameterReadAuthorization.allowed()`)
+  exige `backoffice.parameter.read` a una persona (o `ADMIN`/`PROFESSOR` en modo legacy) y, a un
+  servicio, `ROLE_MS` con `backoffice.parameters.read` o el legacy `SCOPE_READ_PARAMS`.
+- **Aislamiento de datos.** Reporting filtra por organización y curso mediante RLS (ver más abajo);
+  los overrides de parámetros y settings viven en tablas `organization_*`, y el catálogo compartido
+  no se escribe desde un contexto de organización.
+- **Alcance de esta doc.** Describe código integrado. No certifica que los permisos estén
+  otorgados en un entorno ni que el despliegue los use: eso se comprueba en cada entorno.
 
 ## Matriz de acceso
 
@@ -128,7 +159,7 @@ No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega 
 | Parámetros (lectura, definiciones, capabilities, defaults, validate) | ✅ | ✅ | ✅ (`parameters.read`) |
 | Parámetros (escritura, historial) | ✅ | ❌ | ❌ |
 | Definiciones de parámetros (alta) | ✅ | ❌ | ❌ |
-| System settings (lectura) | ✅ | ✅ | ✅ |
+| System settings (lectura) | ✅ | ✅ | ✅ (sin scope específico) |
 | System settings (escritura) | ✅ | ❌ | ❌ |
 | Git por organización (gestión) | ✅ con contexto de organización | ❌ | ❌ |
 | Git por organización (`/resolved`) | ❌ | ❌ | ✅ (`git.organization-repository.read`) + `organization_id` |
@@ -136,16 +167,24 @@ No se usan reglas ad-hoc en los controllers: si hace falta una nueva, se agrega 
 | LLM (todo) | ✅ | ❌ | ❌ |
 | Contratos, frescura, ingesta | ✅ | ❌ | ❌ |
 | Reportes, plantillas, panel, CSAT, exportaciones | ✅ | ✅ | ❌ |
+| `GET /reports/platform/overview` | ✅ | ❌ | ❌ |
+| Baja lógica de alertas de monitoreo | ✅ | ❌ | ❌ |
 | `GET /reports/platform` y su export | ✅ | ❌ | ❌ |
 | Alertas (consulta, notificar, manuales) | ✅ | ✅ | ❌ |
 | Umbrales de alerta | ✅ | ❌ | ❌ |
 
+`SystemSettingController.SETTINGS_READERS` usa `isAuthenticated()`: GESTOR y STUDENT también
+pueden leer los settings para inicializar la interfaz. Esa excepción no habilita gestión,
+reportes ni la lectura de parámetros.
+
 ## RLS para reportes
 
 - `reporting` aplica **Row Level Security** con `ENABLE` + `FORCE` en las tablas de reportes.
-- El alcance se resuelve en el servidor: ADMIN ⇒ `ALL`; PROFESSOR ⇒ los cursos donde T02 confirma
-  pertenencia docente.
-- El parámetro de sesión `app.current_course` se fija por transacción; no viaja en headers.
+- El alcance se resuelve en el servidor, en dos niveles: la organización (`app.current_organization`,
+  el UUID del contexto validado o `SYSTEM` para procesos de plataforma) y el curso
+  (`app.current_course`). ADMIN ⇒ `ALL` dentro de su organización; PROFESSOR ⇒ los cursos donde T02
+  confirma pertenencia docente.
+- Ambos parámetros de sesión se fijan por transacción; no viajan en headers.
 - Si la verificación de pertenencia está habilitada y T02 falla, la respuesta es **403**, no una
   lectura sin filtro.
 - La app debe usar un rol de base **sin `SUPERUSER` ni `BYPASSRLS`** (`backoffice_rls` por defecto).
@@ -217,3 +256,18 @@ operaciones.
 - `csrf` deshabilitado y sesiones `STATELESS`: no hay cookies de sesión en este servicio.
 - CORS no se configura acá: el navegador habla con el Gateway/Frontend, no directo con el
   Backoffice.
+
+## Integraciones recientes y límite de alcance
+
+- La siembra de vidas usa el Gateway y `accounting.account.read`, audiencia
+  `accounting-service`. Está declarada en `tpi-integration.yml`; hay que comprobar el grant
+  efectivo del despliegue antes de encender `REPORTING_T08_LIVES_ENABLED`.
+- La integración Git verifica la instalación por Prácticos con
+  `practical-challenge.github.installation.verify`. Ese verificador no devuelve el tenant de
+  AulaQuest (ver el límite P1 más arriba). Reenviar callbacks ajenos a Cursos
+  (`GIT_COURSE_CALLBACK_URL`) es un `302` del navegador, no una llamada M2M ni un scope nuevo. Solo
+  Cursos consume y valida su propio `state`.
+- El aislamiento de reporting es por organización y curso: el tenant proviene del contexto
+  validado o del evento y la fila persistida. Los endpoints adoptados usan `@RequirePermission`;
+  las reglas M2M se verifican aparte. `GESTOR` tampoco habilita el resumen global. Esto no
+  certifica despliegues ni grants vivos.

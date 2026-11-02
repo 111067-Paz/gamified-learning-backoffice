@@ -1,6 +1,6 @@
 # 09 — Despliegue, empaquetado y entornos
 
-> Estado al 23/10/2026 (`develop`). Un solo microservicio, un solo artefacto y tres formas de
+> Estado al 02/11/2026 (`develop`, `cc5c1dfb`). Un solo microservicio, un solo artefacto y tres formas de
 > correrlo: IDE con perfil `dev`, `.compose` (infra local) y `.tpi/platform` (red de la
 > plataforma).
 
@@ -123,7 +123,7 @@ tienen default en el código.
 | `APP_INSTANCE_ID` | `backoffice-service:<port>` | `eureka.instance.instance-id` |
 | `GATEWAY_URL` | `http://localhost:8080` | Base del Gateway para llamadas salientes |
 | `GATEWAY_SHARED_SECRET` | vacío | Activa el chequeo de origen del Gateway |
-| `DB_POOL_MAX_SIZE` | `30` | Pool de Hikari |
+| `DB_POOL_MAX_SIZE` | `32` | Pool de Hikari |
 | `SCHEDULING_POOL_SIZE` | `5` | Hilos de tareas programadas |
 | `ACCESS_LOG_ENABLED` | `true` (prod) | Access log de Tomcat |
 
@@ -173,12 +173,21 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 | `REPORTING_RLS_ENABLED` | `true` | Aplica RLS por curso en cada transacción de reportes |
 | `REPORTING_RLS_ROLE` | `backoffice_rls` | Rol usado por la RLS |
 | `REPORTING_T02_MEMBERSHIP_ENABLED` | `false` | Pertenencia docente contra T02 (exige secreto de servicio) |
+| `REPORTING_T08_LIVES_ENABLED` | `false` | Siembra REST de vidas; independiente de `INGESTION_T08_ENABLED` |
+| `REPORTING_T08_LIVES_MAX_SEEDS` | `10` | Máximo de alumnos consultados a T08 por ejecución |
+| `REPORTING_T08_LIVES_RESEED_AFTER` | `6h` | Reconsulta de siembras o alumnos rechazados |
+| `REPORTING_T08_LIVES_NO_ACCOUNT_RETRY_AFTER` | `10m` | Reconsulta de alumnos sin cuenta |
+| `REPORTING_T08_LIVES_FAILURE_BACKOFF` | `5m` | Pausa del curso ante falla de T08 |
 | `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | PAR-12 efectivo por cohorte desde T02 |
 | `SERVICE_CLIENT_ID` / `APP_CLIENT_ID` | `backoffice-service` | Client credentials |
 | `SERVICE_CLIENT_SECRET` / `APP_CLIENT_SECRET` | vacío | Secreto de servicio (Vault) |
 | `T07_CLIENT_ENABLED` | `false` | Cliente real de T07 en vez de stubs |
 | `GIT_APP_SLUG`, `GIT_FRONTEND_RETURN_URL` | vacío | GitHub App de la integración; `GIT_FRONTEND_RETURN_URL` es un origen desnudo (esquema, host y puerto opcional), nunca una ruta |
 | `GIT_COURSE_CALLBACK_URL` | vacío | Callback de Cursos al que se reenvía (`302`) un `state` que no es de Backoffice. Vacío conserva el comportamiento previo; sin scopes nuevos, es un redirect del navegador |
+| `AUTHZ_MODE` | `off` | Permisos de persona del `authz-starter`: `off` decide el rol legacy, `shadow` calcula permisos y loguea las diferencias (`authz.shadow.diff`), `on` decide por permisos. Se sube `off` → `shadow` → `on` |
+| `USERS_AUTHZ_BASE_URL` | vacío | Ruta del Gateway hacia Users para `users.authz.read`; la inyecta el compose y se deja vacía con el modo `off` |
+| `AUTHZ_CACHE_TTL` / `AUTHZ_CACHE_STALE_GRACE` | `PT60S` / `PT5M` | Vigencia y gracia de la caché de permisos |
+| `AUTHZ_KAFKA_ENABLED` | `false` | Invalidación de la caché por `users.events`; queda apagada hasta aprovisionar el group id único por réplica |
 
 > **Cuidado con las variables vacías.** Para Spring, una variable **presente pero vacía** no es
 > "ausente": tapa el fallback `${APP_CLIENT_SECRET:}`. Por eso `SERVICE_CLIENT_SECRET` se declara
@@ -187,8 +196,9 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 ## Flyway
 
 - `spring.flyway.schemas=administration,reporting`, `default-schema=administration`.
-- `locations=classpath:db/migration`, migraciones `V1..V48` con huecos (no hay V-sin-uso
-  renumeradas; ver `04-modelo-datos.md`).
+- `locations=classpath:db/migration`, 63 migraciones hasta `V170` en `develop` (`cc5c1dfb`): hay
+  huecos `V9..V13`, `V16`, `V49`, `V152`, `V158..V161`, `V163` y `V165`, y un salto de `V56` a
+  `V150`. Ver `04-modelo-datos.md`.
 - La historia de migraciones debe ser **la misma en todos los entornos**. Por eso `prod` prohíbe
   `out-of-order`: una migración con versión menor a la última aplicada **falla el arranque** en
   vez de colarse.
@@ -254,7 +264,14 @@ backoffice-service:
   - llm.golden-set.manage
   - llm.institutional-calibration.manage
   - course.teaching-membership.read
+  - accounting.account.read
 ```
+
+La siembra de vidas consulta por Gateway `/api/accounting/courses/{courseId}/accounts/{studentId}/lives-availability`,
+audiencia `accounting-service`, scope `accounting.account.read`, timeouts de conexión/lectura de
+1000/1500 ms y un intento por defecto (`T08_*` en `application.properties`). Verificar grant y
+conectividad en el entorno antes de activar el flag: que el scope figure en `needs` no prueba
+que ya esté concedido.
 
 ## Build y calidad
 
@@ -297,9 +314,10 @@ Reglas de nombre de rama:
   refresco de riesgo, limpieza de exports, evaluador de alertas).
 - **Shutdown ordenado**: `spring.task.scheduling.shutdown.await-termination=true` con 30 s; el
   contenedor debe dar más margen (`stop_grace_period: 40s`).
-- **Pool de conexiones**: la regla es `pool >= tareas programadas + workers de export + listeners
-  + 10` (hoy 5 + 8 + 5 + 10 = 28, con `DB_POOL_MAX_SIZE=30`). Al agregar una tarea o un
-  consumidor hay que subirlo.
+- **Pool de conexiones**: la regla es `pool >= tareas programadas + workers de export + siembra
+  de vidas + listeners + 10` (5 + 8 + 2 + 7 + 10 = 32, con `DB_POOL_MAX_SIZE=32`). El pool
+  de siembra tiene 2 hilos y cola de 20 trabajos; al agregar consumidores o workers hay que
+  revisar el presupuesto.
 - **Vault**: `spring.config.import=optional:file:/run/secrets/app.env[.properties]` permite correr
   sin Vault en local y tomar los secretos renderizados por el Agent en la plataforma.
 
@@ -345,3 +363,57 @@ Reglas de nombre de rama:
   deduplican por `event_id`. Reprocesar lo que quedó en la DLT es manual.
 - El compose local corre el perfil `prod` con Flyway permisivo; no es un compose de producción.
 - Los secretos de `.compose/.env` son de desarrollo.
+
+## Despliegue de los cambios del 24–27/10
+
+- Aplicar V51..V56 junto con el código que las usa. V56 reconstruye el índice de alertas
+  activas para excluir filas eliminadas; requiere considerar el lock según el volumen.
+  Volver a código sin la restricción de borrado vuelve a mostrar esas filas.
+- El catálogo viene encendido en la plantilla `.tpi/platform` (#285), pero el default de la
+  aplicación sigue apagado. Comprobar valor efectivo, topics, offsets y DLT en cada entorno.
+- Para el callback compartido de la GitHub App, configurar `GIT_COURSE_CALLBACK_URL` con el
+  callback público de Cursos. La instalación propia se verifica por Prácticos; confirmar el
+  grant `practical-challenge.github.installation.verify` en plataforma.
+- `release/2.1.0` (#289) se integró en `main` el 29/10. Este relevamiento de `develop` no
+  acredita publicación de imagen ni despliegue de la versión.
+
+## Despliegue de los cambios del 28–31/10 (organizaciones)
+
+- **Orden de migraciones.** `V150` agrega `organization_id NOT NULL` sin backfill a nueve tablas
+  de reporting: una base con datos de reporting no migra sin un mapping de organización aprobado y
+  un procedimiento de backfill. No se edita la migración histórica ni se inventan organizaciones.
+  `V154` hace lo mismo con `manual_alert`. El smoke de la #305 cubre solo reporting vacío; ver
+  [alcance y verificación](../../Revision/port-release-2.1.0-to-develop.md).
+- **`V157` archiva la integración Git previa** en tablas `*_legacy` sin atribuirle un tenant. Una
+  organización nace sin integración: un operador puede migrar una instalación aprobada
+  explícitamente con el runbook, porque Flyway nunca atribuye filas legacy a una organización. El
+  primer registro de un `installation_id` gana.
+- **Rol de base.** `V153` otorga a `backoffice_rls` `SELECT` sobre
+  `organization_parameter_history`. Con un rol propio (`reporting.access.rls-role`) hay que aplicar
+  el grant a mano o el export `PARAMETERS_AUDIT` queda `FAILED`.
+- **Permisos.** Subir `AUTHZ_MODE` de a un paso y revisar `authz.shadow.diff` antes de pasar a
+  `on`. El grant efectivo de los permisos `backoffice.*` en Identity se comprueba en el entorno; el
+  código no lo acredita.
+
+## Despliegue de los cambios del 31/10–02/11
+
+- **Migraciones nuevas: `V162`, `V164` y `V166`..`V170`.** `prod` no admite `out-of-order`, así que
+  se aplican en orden y junto con el código que las usa.
+- **`V164` agrega `notice_dispatch.organization_id NOT NULL`, sin default ni backfill** (#301): una
+  base que ya tenga avisos manuales debe recrearse, como dice la propia migración.
+- **`V166` deja el valor global de PAR-26 en `[]`** (si tenía otro valor, con una versión nueva y su
+  historial) y crea las definiciones de parámetros por organización; `V167` clasifica el alcance de
+  cada parámetro (#311).
+- **`V169` crea `administration.shedlock`** (#302). `V168` crea `reporting.alert_breach`, con RLS, para
+  la duración sostenida de las alertas (#303).
+- **Ingesta encendida en `prod`.** El perfil `prod` enciende T07, T08, T10, T05 (con los tipos
+  acordados) y las encuestas de T02 aunque el despliegue no pase la variable; se apagan con
+  `INGESTION_T07_ENABLED=false` y sus equivalentes (tabla de variables más arriba). `V170` deja el
+  contrato de T02 en `AGREED`: las cuatro métricas de encuesta del constructor existen, pero
+  necesitan `INGESTION_T02_SURVEY_ENABLED` para tener datos.
+- **Sin evidencia de despliegue.** Nada de esto acredita que las migraciones estén aplicadas ni que
+  las variables tengan ese valor en un entorno: se comprueba en el historial Flyway y en la
+  configuración efectiva de cada uno.
+- **Pendiente en `develop`.** Al 02/11 solo queda abierta la #323 (límites del período SYS-05), que
+  no agrega migraciones. La próxima versión libre es `V171`; si otra PR la reserva, recalcular
+  después de cada merge.

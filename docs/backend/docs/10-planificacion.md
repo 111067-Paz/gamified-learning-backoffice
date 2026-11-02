@@ -1,6 +1,6 @@
 # 10 — Planificación, sprints y estado del backlog
 
-> Estado al 23/10/2026. La planificación **viva** no está en este archivo: está en `docs/Task/`
+> Estado al 27/10/2026 (`303c837a`), con la deuda actualizada al 31/10. La planificación **viva** no está en este archivo: está en `docs/Task/`
 > (Sprint 1), `docs/sprint02/` (Sprint 2) y `docs/sprint03/` (Sprint 3), más las tarjetas de
 > Taiga. Acá queda el mapa: qué se planificó, qué se entregó y dónde está el detalle.
 
@@ -85,15 +85,22 @@ Taiga). Cada slice tiene tareas `SL-xx.Tn` con criterios de aceptación y DoD pr
 | Slice | Responsable | Alcance | Migración |
 |---|---|---|---|
 | SL-01 | Luciano Paz | Rutas docentes, shell de navegación y permisos | — |
-| SL-02 | Team Member 05 | Motor dinámico de parámetros (catálogo, creación, validación) | `V34` |
-| SL-03 | Team Member 02 | Parámetros de sistema `SYS-01..07` y `core/format` | `V35` |
+| SL-02 | Team Member 05 | Motor dinámico de parámetros (catálogo, creación, validación) | `V35` |
+| SL-03 | Team Member 02 | Parámetros de sistema `SYS-01..08` y `core/format` | `V36`, `V41–V44`, `V53` |
 | SL-04 | Team Member 01 | Auditoría de negocio con diff antes/después | — |
 | SL-05 | Team Member 07 | Monitoreo de ingesta y dashboard de sistemas | — |
 | SL-06 | Team Member 03 | Dashboard de cursos, fechas default y exportación | — |
-| SL-07 | Team Member 06 | Alertas configurables y acción "Notificar" | `V36` |
-| SL-08 | Team Member 04 | Panel docente (vidas, XP, riesgo), CSAT y avisos manuales | `V37` |
+| SL-07 | Team Member 06 | Alertas configurables y acción "Notificar" | `V37`, `V56` |
+| SL-08 | Team Member 04 | Panel docente (vidas y riesgo), CSAT y avisos manuales; XP desde su tema dueño | `V38`, `V46`, `V51` |
 
-Todas las migraciones `V34..V37` y las posteriores hasta `V48` están aplicadas en `develop`.
+La tabla cita versiones reales del repositorio, que difieren de las reservas del plan original.
+Hay 63 archivos de migración hasta V170 en `develop` (`cc5c1dfb`, con huecos). La aplicación de
+cada migración se verifica por entorno, no se deduce de su merge.
+
+Desde la actualización general #261 (24/10) se integraron **22 PRs**: 76 commits y 189 archivos
+cambiados hasta `303c837a`. Son medidas del cambio, no un porcentaje de cumplimiento del backlog.
+El detalle funcional y los pendientes están en
+[`14-avances-y-pendientes.md`](14-avances-y-pendientes.md).
 
 ## Capacidad y estimación
 
@@ -127,7 +134,26 @@ En la práctica, todo lo marcado Must del S1/S2 está entregado; las historias C
 ## Deuda y límites conocidos
 
 - El detalle de deriva de modelos (US-07) no está en este repo: el Backoffice no evalúa LLMs.
-- Varias fuentes de ingesta siguen detrás de flags apagados hasta que cierren sus contratos
-  (T05, T07, T08, T10 y el padrón de T02). Ver `08-eventos-kafka.md`.
+- Las fuentes de ingesta T05, T07, T08, T10 y las encuestas de T02 vienen encendidas solo en el perfil
+  `prod` (el default de la aplicación es apagado) y cada una se apaga con su variable. La proyección
+  del padrón de T02 y la validación de pertenencia docente siguen apagadas por defecto. Ver
+  `08-eventos-kafka.md` y `09-despliegue.md`.
 - La verificación automática (`verify.yml`) no corre en PRs a `develop`; ver `09-despliegue.md`.
 - Los riesgos técnicos abiertos y el análisis del read model están en `12-riesgo-read-model.md`.
+- Duración sostenida de alertas: la #303 (H-10) se integró el 01/11 con la ventana persistente de
+  infracción (`reporting.alert_breach`, V168). La issue #282 sigue abierta en GitHub al 02/11.
+- Resolver de nombres en exportaciones: sigue `NoOpExportNameResolver` y un IT deshabilitado (#254).
+- Integrado después del corte del 27/10: edición integral y baja lógica de parámetros (#288),
+  panel docente de plataforma (#290) y permisos y organizaciones (#292). La #232 y la #243 se
+  cerraron sin mergear; los estados de KPIs, NPS y participación de encuestas llegaron después por
+  la #307.
+- Integrado entre el 31/10 y el 02/11: aviso por organización (#301), reintentos, DLT y lock por
+  réplica (#302), duración sostenida de umbrales (#303), parámetros por organización (#311),
+  roadmap.events de T10 (#312), búsqueda y orden en el monitor de ingesta (#315) y en la auditoría
+  (#317), prácticos de T05 en prod (#321) y métricas de encuesta del constructor (#324). La lista
+  completa está en el capítulo 14.
+- Cola abierta al 02/11: solo la #323 (límites del período SYS-05), sin migraciones. Si otra PR
+  reserva una versión, recalcular después de cada merge.
+- No usar una issue abierta como prueba única de falta de implementación: #252 ya tiene fix
+  integrado; #253 ya tiene normalización por tipo en producción, aunque su IT sigue deshabilitado.
+  Ver el registro de evidencias en el capítulo 14.
