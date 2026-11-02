@@ -26,6 +26,7 @@
         <jacoco-maven-plugin.version>0.8.13</jacoco-maven-plugin.version>
         <testcontainers.version>2.0.5</testcontainers.version>
         <wiremock.version>3.13.2</wiremock.version>
+        <shedlock.version>7.10.1</shedlock.version>
         <openpdf.version>2.4.0</openpdf.version>
         <poi.version>5.5.1</poi.version>
     </properties>
@@ -170,6 +171,18 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-kafka</artifactId>
+        </dependency>
+
+        <!--    ShedLock: one replica at a time runs each @Scheduled task (lock row in administration.shedlock)    -->
+        <dependency>
+            <groupId>net.javacrumbs.shedlock</groupId>
+            <artifactId>shedlock-spring</artifactId>
+            <version>${shedlock.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>net.javacrumbs.shedlock</groupId>
+            <artifactId>shedlock-provider-jdbc-template</artifactId>
+            <version>${shedlock.version}</version>
         </dependency>
 
         <!--    Flyway (migraciones sobre 1 datasource / 2 esquemas: administration + reporting)    -->
