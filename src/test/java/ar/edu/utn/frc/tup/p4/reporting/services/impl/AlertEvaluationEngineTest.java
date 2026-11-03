@@ -536,4 +536,28 @@ class AlertEvaluationEngineTest {
         assertEquals(1, result.getTotalElements());
         verify(alertRepository).findByStatusOrderByTriggeredAtDesc(AlertStatus.ACTIVE, pageable);
     }
+
+    @Test
+    @DisplayName("resolveManually: clears breach tracker window when alert has a threshold")
+    void resolveManually_withThreshold_clearsBreachTracker() {
+        // GIVEN
+        final UUID thresholdId = UUID.randomUUID();
+        final AlertThreshold threshold = new AlertThreshold();
+        threshold.setId(thresholdId);
+
+        final Alert alert = new Alert();
+        alert.setStatus(AlertStatus.ACTIVE);
+        alert.setThreshold(threshold);
+        alert.setCourseId("course-42");
+
+        when(alertRepository.save(any(Alert.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // WHEN
+        final Alert result = engine.resolveManually(alert);
+
+        // THEN
+        assertEquals(AlertStatus.RESOLVED, result.getStatus());
+        verify(breachTracker).clear(thresholdId, "course-42");
+        verify(alertRepository).save(alert);
+    }
 }

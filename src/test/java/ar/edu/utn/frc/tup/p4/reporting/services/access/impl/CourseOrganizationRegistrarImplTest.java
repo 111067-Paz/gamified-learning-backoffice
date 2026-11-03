@@ -106,6 +106,23 @@ class CourseOrganizationRegistrarImplTest {
         verifyNoInteractions(courseOrganizationRepository);
     }
 
+    @Test
+    @DisplayName("A course identifier with surrounding whitespace is sanitized and stored trimmed")
+    void register_whitespaceSurroundedCourse_trimsAndRegisters() {
+        // GIVEN
+        final String rawCourse = "  " + COURSE + "  ";
+        when(courseOrganizationRepository.insertIfAbsent(COURSE, ORGANIZATION_A)).thenReturn(1);
+        when(courseOrganizationRepository.findById(COURSE)).thenReturn(Optional.of(owned(ORGANIZATION_A)));
+
+        // WHEN
+        boolean registered = registrar.register(rawCourse, ORGANIZATION_A);
+
+        // THEN
+        assertTrue(registered);
+        verify(courseOrganizationRepository).insertIfAbsent(COURSE, ORGANIZATION_A);
+        verify(courseOrganizationRepository).findById(COURSE);
+    }
+
     private static CourseOrganization owned(UUID organizationId) {
         CourseOrganization course = new CourseOrganization();
         course.setCourseId(COURSE);

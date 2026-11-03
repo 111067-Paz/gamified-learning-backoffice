@@ -54,6 +54,19 @@ class AlertThresholdRequestDtoTest {
     }
 
     @Test
+    @DisplayName("read: an explicit false enabled is deserialized as false")
+    void read_explicitFalseEnabled_isFalse() {
+        // GIVEN
+        final String body = BODY_PREFIX + ", \"enabled\": false}";
+
+        // WHEN
+        final AlertThresholdRequestDto request = mapper.readValue(body, AlertThresholdRequestDto.class);
+
+        // THEN
+        assertFalse(request.getEnabled());
+    }
+
+    @Test
     @DisplayName("read: a duration value is present")
     void read_durationValue_isPresent() {
         // GIVEN

@@ -35,6 +35,10 @@ public class DynamicReportExecutor {
     /** Strategy of the survey family. */
     private final SurveyQueryStrategy surveyStrategy;
 
+    /** Null-safe comparator for dimension string values. */
+    private static final Comparator<String> NULL_SAFE_DIMENSION_COMPARATOR =
+            Comparator.nullsFirst(Comparator.naturalOrder());
+
     /**
      * Runs every executable metric of the plan in the transaction of its scope.
      *
@@ -72,7 +76,8 @@ public class DynamicReportExecutor {
         return (left, right) -> {
             int order = 0;
             for (int i = 0; i < groupBy.size() && order == 0; i++) {
-                order = left.get(groupBy.get(i)).compareTo(right.get(groupBy.get(i)));
+                ReportDimension dim = groupBy.get(i);
+                order = NULL_SAFE_DIMENSION_COMPARATOR.compare(left.get(dim), right.get(dim));
             }
             return order;
         };

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository
 import ar.edu.utn.frc.tup.p4.configs.OutboxPublisherProperties;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.Header;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -79,6 +80,11 @@ class OutboxPublisherServiceImplTest {
     private OutboxPublisherProperties properties;
 
     private OutboxPublisherServiceImpl outboxPublisherService;
+
+    @AfterEach
+    void clearInterrupt() {
+        Thread.interrupted();
+    }
 
     @BeforeEach
     void setUp() {
@@ -281,8 +287,10 @@ class OutboxPublisherServiceImplTest {
         when(outboxMessageRepository.findReadyToPublish(
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
-        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(new CompletableFuture<>());
-        Thread.currentThread().interrupt();
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenAnswer(inv -> {
+            Thread.currentThread().interrupt();
+            return new CompletableFuture<>();
+        });
 
         // WHEN
         outboxPublisherService.publishPendingMessages();
@@ -532,8 +540,10 @@ class OutboxPublisherServiceImplTest {
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
         when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(rejected());
-        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenReturn(new CompletableFuture<>());
-        Thread.currentThread().interrupt();
+        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenAnswer(inv -> {
+            Thread.currentThread().interrupt();
+            return new CompletableFuture<>();
+        });
 
         // WHEN
         outboxPublisherService.publishPendingMessages();
@@ -634,5 +644,24 @@ class OutboxPublisherServiceImplTest {
         assertThatThrownBy(outboxPublisherService::checkLeaseFitsOneRow)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("outbox.publisher.send-timeout-ms=140000");
+    }
+
+    @Test
+    @DisplayName("An interrupted thread stops batch processing immediately without attempting remaining messages")
+    void publishPendingMessages_interruptedThread_abortsBatchImmediately() {
+        // GIVEN
+        OutboxMessage message1 = pendingMessage("KEY-1");
+        OutboxMessage message2 = pendingMessage("KEY-2");
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message1, message2));
+        Thread.currentThread().interrupt();
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        assertThat(Thread.interrupted()).isTrue();
+        verifyNoInteractions(kafkaTemplate);
     }
 }

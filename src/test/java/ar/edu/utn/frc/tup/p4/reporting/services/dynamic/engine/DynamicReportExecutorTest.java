@@ -177,4 +177,29 @@ class DynamicReportExecutorTest {
         assertNotNull(transactional);
         assertEquals(Propagation.MANDATORY, transactional.propagation());
     }
+
+    @Test
+    @DisplayName("execute - dimension value is null: rows are joined and sorted safely without NullPointerException")
+    void execute_nullDimensionValue_sortsSafelyWithoutNpe() {
+        // GIVEN
+        ReportPlan plan = plan(List.of(ACTIVE_STUDENTS, CSAT_SATISFIED_PCT), List.of(ReportDimension.COURSE));
+        Map<ReportDimension, String> nullDim = new LinkedHashMap<>();
+        nullDim.put(ReportDimension.COURSE, null);
+        ReportRowDto rowWithNullCourse = ReportRowDto.builder()
+                .dimensions(nullDim)
+                .values(Map.of(ACTIVE_STUDENTS, BigDecimal.ONE))
+                .build();
+        ReportRowDto rowWithCourse = row("C-1", Map.of(CSAT_SATISFIED_PCT, BigDecimal.TEN));
+
+        when(activityStrategy.execute(plan, SCOPE)).thenReturn(List.of(rowWithNullCourse));
+        when(surveyStrategy.execute(plan, SCOPE, MINIMUM)).thenReturn(List.of(rowWithCourse));
+
+        // WHEN
+        List<ReportRowDto> rows = executor.execute(plan, SCOPE, MINIMUM);
+
+        // THEN
+        assertEquals(2, rows.size());
+        assertNull(rows.get(0).getDimensions().get(ReportDimension.COURSE));
+        assertEquals("C-1", rows.get(1).getDimensions().get(ReportDimension.COURSE));
+    }
 }

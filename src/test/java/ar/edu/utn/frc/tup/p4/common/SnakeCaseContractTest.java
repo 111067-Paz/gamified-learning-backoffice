@@ -33,6 +33,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -149,6 +150,12 @@ class SnakeCaseContractTest {
         assertEquals("C-1", read.getCourseId());
         assertEquals(0, new BigDecimal("1.5").compareTo(read.getMinValue()));
         assertEquals(0, new BigDecimal("9").compareTo(read.getMaxValue()));
+        assertNull(read.getEnabled());
+
+        String withExplicitFalse = """
+                {"indicator": "FAILURE_RATE", "course_id": "C-1", "enabled": false}""";
+        AlertThresholdRequestDto readDisabled = mapper.readValue(withExplicitFalse, AlertThresholdRequestDto.class);
+        assertFalse(readDisabled.getEnabled());
     }
 
     @Test

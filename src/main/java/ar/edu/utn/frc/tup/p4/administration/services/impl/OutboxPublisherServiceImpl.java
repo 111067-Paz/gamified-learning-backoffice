@@ -113,6 +113,10 @@ public class OutboxPublisherServiceImpl implements OutboxPublisherService {
                 OutboxStatus.PENDING, OffsetDateTime.now(ZoneOffset.UTC), batch);
         Set<String> blockedKeys = new HashSet<>();
         for (int index = 0; index < pendingMessages.size(); index++) {
+            if (Thread.currentThread().isInterrupted()) {
+                log.info("Outbox batch publishing cancelled due to thread interruption");
+                return;
+            }
             OutboxMessage pendingMessage = pendingMessages.get(index);
             if (blockedKeys.contains(pendingMessage.getParamKey())) {
                 continue;

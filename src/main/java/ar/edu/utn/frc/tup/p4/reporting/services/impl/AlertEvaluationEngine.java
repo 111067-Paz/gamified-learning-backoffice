@@ -201,6 +201,9 @@ public class AlertEvaluationEngine {
                 ? "Alert resolved manually by administrator"
                 : orig + " | Alert resolved manually by administrator");
         final Alert saved = alertRepository.save(alert);
+        if (alert.getThreshold() != null) {
+            breachTracker.clear(alert.getThreshold().getId(), alert.getCourseId());
+        }
         log.info("Manually resolved alert id={}", saved.getId());
         return saved;
     }
