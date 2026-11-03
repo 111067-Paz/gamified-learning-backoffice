@@ -13,6 +13,8 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +27,7 @@ import java.time.ZoneOffset;
  * {@code reporting.ingestion_counter} and, since V155, one row per failed
  * record in {@code reporting.ingestion_failure}.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class IngestionRecorderImpl implements IngestionRecorder {
@@ -121,7 +124,11 @@ public class IngestionRecorderImpl implements IngestionRecorder {
      */
     private void ensureCounter(String sourceTeam) {
         if (!ingestionCounterRepository.existsById(sourceTeam)) {
-            ingestionCounterRepository.saveAndFlush(IngestionCounter.emptyFor(sourceTeam));
+            try {
+                ingestionCounterRepository.saveAndFlush(IngestionCounter.emptyFor(sourceTeam));
+            } catch (DataIntegrityViolationException ex) {
+                log.debug("Ingestion counter for team {} was initialized concurrently: {}", sourceTeam, ex.getMessage());
+            }
         }
     }
 

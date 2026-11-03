@@ -75,6 +75,21 @@ public class IngestionSourceCatalog {
     // ChallengeEventConsumer. An unreadable record has no producer, so it is
     // the engine's (T03), the team the consumer counts it for.
     /**
+     * Tells whether a topic is shared between multiple ingestion sources.
+     *
+     * @param topic topic name
+     * @return true if more than one known source reads from this topic
+     */
+    public boolean isSharedTopic(String topic) {
+        if (topic == null) {
+            return false;
+        }
+        return knownSources.stream()
+                .filter(source -> topic.equals(source.topic()))
+                .count() > 1;
+    }
+
+    /**
      * Source of a record read from a topic.
      *
      * @param topic topic the record was read from

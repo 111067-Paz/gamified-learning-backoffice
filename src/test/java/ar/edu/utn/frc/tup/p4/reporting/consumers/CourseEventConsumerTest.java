@@ -355,11 +355,9 @@ class CourseEventConsumerTest {
     }
 
     @Test
-    @DisplayName("SURVEY_SUBMITTED whose payload names another course than the record key routes to DLT")
+    @DisplayName("SURVEY_SUBMITTED whose payload names another course than the record key routes to DLT without registering idempotency")
     void onCourseEvent_surveySubmitted_whenPayloadCourseDiffersFromKey_routesToDlt() {
         // GIVEN a survey that names a course the record key (the one checked against the organization) is not
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
-                .thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
         SurveyAnswered foreign = new SurveyAnswered("cur-of-another-organization", SurveyDimension.COURSE, 5, false);
         when(surveyParser.parse(any())).thenReturn(Optional.of(foreign));
@@ -367,19 +365,17 @@ class CourseEventConsumerTest {
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE));
 
-        // THEN nothing is ingested and the event goes to the DLT
-        verifyNoInteractions(surveyIngestion);
+        // THEN nothing is ingested and the event goes to the DLT without calling idempotency registry
+        verifyNoInteractions(surveyIngestion, processedEventRegistry);
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUBMITTED_ENVELOPE), anyString());
         verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
                 && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH && report.organizationId() == null));
     }
 
     @Test
-    @DisplayName("SURVEY_SUBMITTED with feature enabled but invalid payload routes to DLT")
+    @DisplayName("SURVEY_SUBMITTED with feature enabled but invalid payload routes to DLT without registering idempotency")
     void onCourseEvent_surveySubmitted_whenEnabledAndInvalid_routesToDlt() {
         // GIVEN
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
-                .thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
         when(surveyParser.parse(any())).thenReturn(Optional.empty());
 
@@ -388,11 +384,31 @@ class CourseEventConsumerTest {
 
         // THEN
         verify(surveyParser).parse(any());
-        verifyNoInteractions(surveyIngestion);
+        verifyNoInteractions(surveyIngestion, processedEventRegistry);
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUBMITTED_ENVELOPE), anyString());
         verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
                 && TOPIC.equals(report.topic()) && report.deadLettered()
                 && report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUBMITTED with valid payload but duplicate eventId records duplicate and skips ingestion")
+    void onCourseEvent_surveySubmitted_whenDuplicate_recordsDuplicate() {
+        // GIVEN
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        SurveyAnswered answered = new SurveyAnswered("cur-2026-2w2", SurveyDimension.COURSE, 5, false);
+        when(surveyParser.parse(any())).thenReturn(Optional.of(answered));
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE));
+
+        // THEN
+        verify(surveyParser).parse(any());
+        verifyNoInteractions(surveyIngestion);
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
     }
 
     @Test
@@ -461,12 +477,10 @@ class CourseEventConsumerTest {
     }
 
     @Test
-    @DisplayName("SURVEY_SUMMARY_CLOSED with privacy violation or unparseable payload routes to DLT (rule A7)")
+    @DisplayName("SURVEY_SUMMARY_CLOSED with privacy violation or unparseable payload routes to DLT without registering idempotency (rule A7)")
     void onCourseEvent_surveySummaryClosed_whenPrivacyViolationOrUnparseable_routesToDlt() {
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
         // GIVEN
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
-                .thenReturn(true);
         when(surveySummaryClosedParser.parse(any())).thenReturn(Optional.empty());
 
         // WHEN
@@ -474,19 +488,17 @@ class CourseEventConsumerTest {
 
         // THEN
         verify(surveySummaryClosedParser).parse(any());
-        verifyNoInteractions(surveyIngestion);
+        verifyNoInteractions(surveyIngestion, processedEventRegistry);
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUMMARY_CLOSED_ENVELOPE), anyString());
         verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
                 && report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
     }
 
     @Test
-    @DisplayName("SURVEY_SUMMARY_CLOSED whose payload names another course than the record key routes to DLT")
+    @DisplayName("SURVEY_SUMMARY_CLOSED whose payload names another course than the record key routes to DLT without registering idempotency")
     void onCourseEvent_surveySummaryClosed_whenPayloadCourseDiffersFromKey_routesToDlt() {
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
         // GIVEN a closed survey for a course the record key (the one checked against the organization) is not
-        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
-                .thenReturn(true);
         SurveySummaryClosed foreign = new SurveySummaryClosed(
                 "cur-of-another-organization", TestOrganizations.ORGANIZATION_ID, 40, 31,
                 new SurveyCsatCounts(1, 2, 5, 12, 8, 3),
@@ -496,11 +508,34 @@ class CourseEventConsumerTest {
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE));
 
-        // THEN nothing is ingested and the event goes to the DLT
-        verifyNoInteractions(surveyIngestion);
+        // THEN nothing is ingested and the event goes to the DLT without calling idempotency registry
+        verifyNoInteractions(surveyIngestion, processedEventRegistry);
         verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(SURVEY_SUMMARY_CLOSED_ENVELOPE), anyString());
         verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
                 && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH && report.organizationId() == null));
+    }
+
+    @Test
+    @DisplayName("SURVEY_SUMMARY_CLOSED with valid payload but duplicate eventId records duplicate and skips ingestion")
+    void onCourseEvent_surveySummaryClosed_whenDuplicate_recordsDuplicate() {
+        when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
+        // GIVEN
+        SurveySummaryClosed closed = new SurveySummaryClosed(
+                "cur-2026-2w2", TestOrganizations.ORGANIZATION_ID, 40, 31,
+                new SurveyCsatCounts(1, 2, 5, 12, 8, 3),
+                new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7));
+        when(surveySummaryClosedParser.parse(any())).thenReturn(Optional.of(closed));
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE));
+
+        // THEN
+        verify(surveySummaryClosedParser).parse(any());
+        verifyNoInteractions(surveyIngestion);
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
     }
 
     @Test

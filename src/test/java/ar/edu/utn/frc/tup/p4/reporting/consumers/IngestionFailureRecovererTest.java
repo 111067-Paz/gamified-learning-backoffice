@@ -234,6 +234,17 @@ class IngestionFailureRecovererTest {
     }
 
     @Test
+    @DisplayName("A record on a shared topic without an identifiable producer is treated as type-filtered to protect sensitive data")
+    void isTypeFiltered_unidentifiableProducerOnSharedTopic_isTrue() {
+        // GIVEN
+        ConsumerRecord<String, String> unparseable = new ConsumerRecord<>(TOPIC, 0, 10L, "k", "{ broken json }");
+        when(catalog.isSharedTopic(TOPIC)).thenReturn(true);
+
+        // WHEN / THEN
+        assertTrue(recoverer.isTypeFiltered(unparseable));
+    }
+
+    @Test
     @DisplayName("A record of a source that keeps every type, or of an unknown topic, is not flagged")
     void isTypeFiltered_unfilteredSourceOrUnknownTopic_isFalse() {
         // GIVEN

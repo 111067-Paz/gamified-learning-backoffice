@@ -28,6 +28,9 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+import org.springframework.dao.DataIntegrityViolationException;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -315,5 +318,18 @@ class IngestionRecorderImplTest {
         assertEquals(IngestionRecorderImpl.ENVELOPE_FIELD_LENGTH, failure.getProducer().length());
         assertEquals(IngestionFailure.DETAIL_LENGTH, failure.getDetail().length());
         assertEquals(1, failure.getAttempts());
+    }
+    @Test
+    @DisplayName("Concurrent creation of empty counter catching DataIntegrityViolationException does not fail record")
+    void record_concurrentCounterCreation_ignoresDataIntegrityViolation() {
+        // GIVEN
+        EventEnvelope<JsonNode> envelope = envelope(TIMESTAMP, "tema-03-desafios", payload());
+        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(false);
+        when(ingestionCounterRepository.saveAndFlush(any(IngestionCounter.class)))
+                .thenThrow(new DataIntegrityViolationException("duplicate key"));
+
+        // WHEN / THEN
+        assertDoesNotThrow(() -> ingestionRecorder.record(TEAM, TOPIC, envelope, IngestionOutcome.PROCESSED));
+        verify(ingestionCounterRepository).incrementProcessed(eq(TEAM), any(OffsetDateTime.class));
     }
 }
