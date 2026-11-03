@@ -186,4 +186,26 @@ class OutboxMessageRepositoryTest {
         // THEN
         assertThat(ready).isEmpty();
     }
+
+    @Test
+    @DisplayName("An older row in backoff of one organization does not block a row of the same key for another organization")
+    void findReadyToPublish_olderInBackoffForDifferentOrganization_doesNotBlockOtherOrganization() {
+        // GIVEN
+        UUID orgA = UUID.randomUUID();
+        UUID orgB = UUID.randomUUID();
+        OutboxMessage olderOrgA = row(KEY_A, OutboxStatus.PENDING, 1);
+        olderOrgA.setOrganizationId(orgA);
+        olderOrgA.setNextAttemptAt(BASE.plusHours(2));
+        repository.saveAndFlush(olderOrgA);
+
+        OutboxMessage newerOrgB = row(KEY_A, OutboxStatus.PENDING, 2);
+        newerOrgB.setOrganizationId(orgB);
+        repository.saveAndFlush(newerOrgB);
+
+        // WHEN
+        List<UUID> ready = readyIds(BASE.plusHours(1));
+
+        // THEN
+        assertThat(ready).containsExactly(newerOrgB.getId());
+    }
 }

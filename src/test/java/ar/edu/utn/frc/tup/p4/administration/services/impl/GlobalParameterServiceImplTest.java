@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResp
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
+import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
@@ -1129,7 +1130,7 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
-    @DisplayName("update with name and description syncs entity and definition metadata")
+    @DisplayName("update with name and description does not change the shared catalogue when called in organization context")
     void update_withNameAndDescription_doesNotChangeTheSharedCatalogue() {
         // GIVEN
         String key = "PAR-13";
@@ -1154,6 +1155,7 @@ class GlobalParameterServiceImplTest {
                 .reason("Updating metadata")
                 .build();
 
+        when(globalParameterRepository.findDefinitionForUpdate(key)).thenReturn(Optional.of(param));
         when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
         when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
         when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
@@ -1164,11 +1166,142 @@ class GlobalParameterServiceImplTest {
 
         // THEN
         assertNotNull(response);
+        assertEquals("Old name", param.getName());
+        assertEquals("Old description", param.getDescription());
+        assertEquals("Old name", definition.getName());
+        assertEquals("Old description", definition.getDescription());
+        verify(parameterDefinitionRepository, never()).save(any());
+        verify(globalParameterRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("update without organization context syncs entity and definition metadata for platform")
+    void update_platformWithoutOrganization_syncsSharedCatalogueMetadata() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "PAR-13";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key)
+                .name("Old name")
+                .description("Old description")
+                .value(3)
+                .version(1)
+                .build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key)
+                .name("Old name")
+                .description("Old description")
+                .valueType("INTEGER")
+                .scope("PLATFORM")
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .name("New name")
+                .description("New description")
+                .value(5)
+                .reason("Updating metadata")
+                .build();
+
+        when(globalParameterRepository.findDefinitionForUpdate(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+
+        // WHEN
+        ParameterResponseDto response = globalParameterService.update(key, request, "idem-platform-meta", "admin-1");
+
+        // THEN
+        assertNotNull(response);
         assertEquals("New name", param.getName());
         assertEquals("New description", param.getDescription());
         assertEquals("New name", definition.getName());
         assertEquals("New description", definition.getDescription());
         verify(parameterDefinitionRepository).save(definition);
+        verify(globalParameterRepository).saveAndFlush(param);
+        verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
+    }
+
+    @Test
+    @DisplayName("update of platform-scoped parameter without organization context succeeds")
+    void update_platformParameterWithoutOrganization_allowsPlatformScopeUpdate() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "SYS-01";
+        GlobalParameter param = GlobalParameter.builder()
+                .paramKey(key)
+                .name("System Timeout")
+                .description("Platform system timeout")
+                .value(30)
+                .version(2)
+                .build();
+        ParameterDefinition definition = ParameterDefinition.builder()
+                .paramKey(key)
+                .name("System Timeout")
+                .description("Platform system timeout")
+                .valueType("INTEGER")
+                .scope("PLATFORM")
+                .build();
+        UpdateParameterRequestDto request = UpdateParameterRequestDto.builder()
+                .value(60)
+                .reason("Bumping timeout for load")
+                .build();
+
+        when(globalParameterRepository.findDefinitionForUpdate(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(param));
+        when(globalParameterRepository.saveAndFlush(any(GlobalParameter.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(parameterDefinitionRepository.findById(key)).thenReturn(Optional.of(definition));
+
+        // WHEN
+        ParameterResponseDto response = globalParameterService.update(key, request, null, "platform-admin");
+
+        // THEN
+        assertNotNull(response);
+        assertEquals(60, response.getValue());
+        assertEquals(3, response.getVersion());
+        assertEquals("platform-admin", param.getUpdatedBy());
+        verify(globalParameterRepository).saveAndFlush(param);
+        verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
+        verify(parameterChangeRecorder).record(param, 30, null);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey without organization context retrieves platform history from GlobalParameterHistoryRepository")
+    void findHistoryByKey_platformContext_returnsGlobalHistory() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "PAR-01";
+        GlobalParameterHistory h1 = GlobalParameterHistory.builder()
+                .paramKey(key)
+                .version(1)
+                .value(10)
+                .reason("Initial")
+                .updatedBy("seed")
+                .updatedAt(LocalDateTime.now().minusDays(2))
+                .build();
+        GlobalParameterHistory h2 = GlobalParameterHistory.builder()
+                .paramKey(key)
+                .version(2)
+                .value(20)
+                .reason("Bumped")
+                .updatedBy("admin")
+                .updatedAt(LocalDateTime.now().minusDays(1))
+                .build();
+
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionAsc(key))
+                .thenReturn(List.of(h1, h2));
+
+        // WHEN
+        List<ParameterHistoryResponseDto> history = globalParameterService.findHistoryByKey(key);
+
+        // THEN
+        assertNotNull(history);
+        assertEquals(2, history.size());
+        assertEquals(2, history.get(0).getVersion());
+        assertEquals(1, history.get(1).getVersion());
+        verify(globalParameterHistoryRepository).findByParamKeyOrderByVersionAsc(key);
+        verifyNoInteractions(organizationParameterHistoryRepository);
     }
 
     @Test

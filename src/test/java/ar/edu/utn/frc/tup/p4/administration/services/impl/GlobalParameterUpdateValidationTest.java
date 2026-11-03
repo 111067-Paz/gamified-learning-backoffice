@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.administration.entities.ParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.mappers.GlobalParameterMapper;
+import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
@@ -97,6 +98,9 @@ class GlobalParameterUpdateValidationTest {
     @Mock
     private ParameterCapabilityRepository parameterCapabilityRepository;
 
+    @Mock
+    private GlobalParameterHistoryRepository globalParameterHistoryRepository;
+
     private GlobalParameterServiceImpl service;
 
     @BeforeEach
@@ -117,7 +121,7 @@ class GlobalParameterUpdateValidationTest {
                 organizationParameterHistoryRepository,
                 organizationParameterDefinitionRepository, new GlobalParameterMapper(), idempotencyKeyGuard, parameterChangeRecorder,
                 administrativeAuditPublisher, validation,
-                parameterDefinitionRepository, parameterCapabilityRepository);
+                parameterDefinitionRepository, parameterCapabilityRepository, globalParameterHistoryRepository);
         org.mockito.Mockito.lenient().when(idempotencyKeyGuard.findCached(org.mockito.ArgumentMatchers.anyString(),
                 org.mockito.ArgumentMatchers.eq(ORGANIZATION_ID))).thenReturn(Optional.empty());
         lenient().when(organizationParameterRepository.saveAndFlush(any(OrganizationParameter.class)))
