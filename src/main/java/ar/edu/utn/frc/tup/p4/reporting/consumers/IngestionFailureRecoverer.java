@@ -135,7 +135,8 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
      * @return true for T07 and T05 records, false for any other record
      */
     public boolean isTypeFiltered(ConsumerRecord<?, ?> record) {
-        return catalog.sourceOf(record.topic(), text(envelopeOf(record.value()), "producer"))
+        String producer = text(envelopeOf(record.value()), "producer");
+        return catalog.sourceOf(record.topic(), producer)
                 .map(IngestionSource::typeFiltered)
                 .orElse(false);
     }

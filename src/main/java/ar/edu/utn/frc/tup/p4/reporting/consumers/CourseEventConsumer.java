@@ -165,6 +165,15 @@ public class CourseEventConsumer {
             return;
         }
 
+        if (SURVEY_SUMMARY_CLOSED_EVENT_TYPE.equals(eventType)) {
+            handleSurveySummaryClosed(record, envelope, eventId);
+            return;
+        }
+        if (SURVEY_SUBMITTED_EVENT_TYPE.equals(eventType)) {
+            handleSurvey(record, envelope, eventId);
+            return;
+        }
+
         if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, eventType,
                 record.topic(), CONSUMER_NAME)) {
             log.debug("Discarded duplicate courses.events eventId={}", eventId);
@@ -174,18 +183,15 @@ public class CourseEventConsumer {
 
         log.info("Received courses.events eventType={} eventId={} eventVersion={}",
                 eventType, eventId, envelope.eventVersion());
-
-        if (SURVEY_SUMMARY_CLOSED_EVENT_TYPE.equals(eventType)) {
-            handleSurveySummaryClosed(record, envelope, eventId);
-        } else if (SURVEY_SUBMITTED_EVENT_TYPE.equals(eventType)) {
-            handleSurvey(record, envelope, eventId);
-        } else {
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
-        }
+        ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
     }
 
     /**
      * Ingests the survey submission payload; the caller already checked the flag.
+     * Note on Dead-Lettering: If payload parsing or course matching fails, the event
+     * is forwarded to the DLT without reserving its eventId in processedEventRegistry.
+     * Consequently, redeliveries of malformed payloads are not deduplicated, ensuring
+     * each failure is traceable and that corrected events can be reprocessed.
      * @param record Kafka consumer record
      * @param envelope parsed envelope
      * @param eventId the event identifier for tracing
@@ -194,7 +200,17 @@ public class CourseEventConsumer {
                               EventEnvelope<JsonNode> envelope,
                               String eventId) {
         Optional<SurveyAnswered> parsed = surveyParser.parse(envelope.payload());
-        if (parsed.isPresent() && !parsed.get().courseId().equals(record.key())) {
+        if (parsed.isEmpty()) {
+            log.warn("Discarded unparseable SURVEY_SUBMITTED payload for eventId={}", eventId);
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "unparseable SURVEY_SUBMITTED payload");
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
+                    IngestionFailureReason.INVALID_PAYLOAD, "unparseable SURVEY_SUBMITTED payload"));
+            return;
+        }
+
+        if (!parsed.get().courseId().equals(record.key())) {
             // Only the record key was checked against the organization:
             // a payload naming another course would write into a course
             // this organization does not own.
@@ -205,21 +221,28 @@ public class CourseEventConsumer {
             ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
                     SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
                     IngestionFailureReason.ORGANIZATION_MISMATCH, "SURVEY_SUBMITTED course does not match the record key"));
-        } else if (parsed.isPresent()) {
-            surveyIngestion.record(parsed.get().withOrganizationId(envelope.organizationId()));
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
-        } else {
-            log.warn("Discarded unparseable SURVEY_SUBMITTED payload for eventId={}", eventId);
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "unparseable SURVEY_SUBMITTED payload");
-            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
-                    IngestionFailureReason.INVALID_PAYLOAD, "unparseable SURVEY_SUBMITTED payload"));
+            return;
         }
+
+        if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, envelope.eventType(),
+                record.topic(), CONSUMER_NAME)) {
+            log.debug("Discarded duplicate courses.events eventId={}", eventId);
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
+            return;
+        }
+
+        log.info("Received courses.events eventType={} eventId={} eventVersion={}",
+                envelope.eventType(), eventId, envelope.eventVersion());
+        surveyIngestion.record(parsed.get().withOrganizationId(envelope.organizationId()));
+        ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
     }
 
     /**
      * Ingests the closed survey summary; the caller already checked the flag.
+     * Note on Dead-Lettering: If payload parsing or course matching fails, the event
+     * is forwarded to the DLT without reserving its eventId in processedEventRegistry.
+     * Consequently, redeliveries of malformed payloads are not deduplicated, ensuring
+     * each failure is traceable and that corrected events can be reprocessed.
      *
      * @param record Kafka consumer record
      * @param envelope parsed envelope
@@ -229,7 +252,18 @@ public class CourseEventConsumer {
                                           EventEnvelope<JsonNode> envelope,
                                           String eventId) {
         Optional<SurveySummaryClosed> parsed = surveySummaryClosedParser.parse(envelope.payload());
-        if (parsed.isPresent() && !parsed.get().courseId().equals(record.key())) {
+        if (parsed.isEmpty()) {
+            log.warn("Discarded unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload for eventId={}", eventId);
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
+                    "unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload");
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
+                    IngestionFailureReason.INVALID_PAYLOAD,
+                    "unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload"));
+            return;
+        }
+
+        if (!parsed.get().courseId().equals(record.key())) {
             // Only the record key was checked against the organization:
             // a payload naming another course would overwrite a summary
             // this organization does not own.
@@ -241,18 +275,20 @@ public class CourseEventConsumer {
                     SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
                     IngestionFailureReason.ORGANIZATION_MISMATCH,
                     "SURVEY_SUMMARY_CLOSED course does not match the record key"));
-        } else if (parsed.isPresent()) {
-            surveyIngestion.recordClosed(parsed.get().withOrganizationId(envelope.organizationId()));
-            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
-        } else {
-            log.warn("Discarded unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload for eventId={}", eventId);
-            deadLetterPublisher.publish(record.topic(), record.key(), record.value(),
-                    "unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload");
-            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
-                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
-                    IngestionFailureReason.INVALID_PAYLOAD,
-                    "unparseable or privacy-violating SURVEY_SUMMARY_CLOSED payload"));
+            return;
         }
+
+        if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, envelope.eventType(),
+                record.topic(), CONSUMER_NAME)) {
+            log.debug("Discarded duplicate courses.events eventId={}", eventId);
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
+            return;
+        }
+
+        log.info("Received courses.events eventType={} eventId={} eventVersion={}",
+                envelope.eventType(), eventId, envelope.eventVersion());
+        surveyIngestion.recordClosed(parsed.get().withOrganizationId(envelope.organizationId()));
+        ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
     }
 
     private static boolean isSurveyEvent(String eventType) {

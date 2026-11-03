@@ -71,9 +71,6 @@ public class IngestionSourceCatalog {
         return knownSources;
     }
 
-    // challenges.events carries T03 and T05: the producer decides, as in
-    // ChallengeEventConsumer. An unreadable record has no producer, so it is
-    // the engine's (T03), the team the consumer counts it for.
     /**
      * Source of a record read from a topic.
      *

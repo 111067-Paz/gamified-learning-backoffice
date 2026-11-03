@@ -175,7 +175,7 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     @Transactional(readOnly = true)
     public List<IngestedEventDto> findLatestEvents(String sourceTeam, int limit) {
         if (limit < 1 || limit > MAX_EVENTS_LIMIT) {
-            throw new IllegalArgumentException("limit debe estar entre 1 y " + MAX_EVENTS_LIMIT);
+            throw new IllegalArgumentException("Limit must be between 1 and " + MAX_EVENTS_LIMIT);
         }
         PageRequest page = PageRequest.of(0, limit);
         String team = sourceTeam == null || sourceTeam.isBlank() ? null : sourceTeam.trim();

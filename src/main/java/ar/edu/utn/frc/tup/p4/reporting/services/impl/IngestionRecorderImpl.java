@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
-import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionFailure;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
@@ -44,6 +43,9 @@ public class IngestionRecorderImpl implements IngestionRecorder {
     /** Per-team running totals. */
     private final IngestionCounterRepository ingestionCounterRepository;
 
+    /** Safe isolated initializer for absent team counter rows. */
+    private final IngestionCounterInitializer ingestionCounterInitializer;
+
     /** Records that could not be ingested. */
     private final IngestionFailureRepository ingestionFailureRepository;
 
@@ -59,11 +61,10 @@ public class IngestionRecorderImpl implements IngestionRecorder {
     @Transactional
     public void record(String sourceTeam, String topic, EventEnvelope<JsonNode> envelope,
                        IngestionOutcome outcome) {
-        ensureCounter(sourceTeam);
         switch (outcome) {
             case PROCESSED -> recordProcessed(sourceTeam, topic, envelope);
-            case DUPLICATE -> ingestionCounterRepository.incrementDuplicates(sourceTeam);
-            case DEAD_LETTERED -> ingestionCounterRepository.incrementDeadLettered(sourceTeam);
+            case DUPLICATE -> incrementDuplicates(sourceTeam);
+            case DEAD_LETTERED -> incrementDeadLettered(sourceTeam);
             default -> throw new IllegalArgumentException("Unsupported ingestion outcome: " + outcome);
         }
     }
@@ -80,9 +81,8 @@ public class IngestionRecorderImpl implements IngestionRecorder {
     @Override
     @Transactional
     public void recordFailure(IngestionFailureReport report) {
-        ensureCounter(report.sourceTeam());
         if (report.deadLettered()) {
-            ingestionCounterRepository.incrementDeadLettered(report.sourceTeam());
+            incrementDeadLettered(report.sourceTeam());
         }
         IngestionFailure failure = new IngestionFailure();
         failure.setSourceTeam(report.sourceTeam());
@@ -112,17 +112,6 @@ public class IngestionRecorderImpl implements IngestionRecorder {
             return value;
         }
         return value.substring(0, maxLength);
-    }
-
-    /**
-     * Creates the empty counter the first time a team shows up.
-     *
-     * @param sourceTeam team that published the event
-     */
-    private void ensureCounter(String sourceTeam) {
-        if (!ingestionCounterRepository.existsById(sourceTeam)) {
-            ingestionCounterRepository.saveAndFlush(IngestionCounter.emptyFor(sourceTeam));
-        }
     }
 
     private void recordProcessed(String sourceTeam, String topic, EventEnvelope<JsonNode> envelope) {
@@ -156,7 +145,31 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         ingestedEvent.setPayload(envelope.payload() == null ? null : envelope.payload().toString());
         ingestedEventRepository.save(ingestedEvent);
 
-        ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
+        incrementProcessed(sourceTeam, receivedAt);
+    }
+
+    private void incrementDuplicates(String sourceTeam) {
+        int updated = ingestionCounterRepository.incrementDuplicates(sourceTeam);
+        if (updated == 0) {
+            ingestionCounterInitializer.ensureCounterExists(sourceTeam);
+            ingestionCounterRepository.incrementDuplicates(sourceTeam);
+        }
+    }
+
+    private void incrementDeadLettered(String sourceTeam) {
+        int updated = ingestionCounterRepository.incrementDeadLettered(sourceTeam);
+        if (updated == 0) {
+            ingestionCounterInitializer.ensureCounterExists(sourceTeam);
+            ingestionCounterRepository.incrementDeadLettered(sourceTeam);
+        }
+    }
+
+    private void incrementProcessed(String sourceTeam, OffsetDateTime receivedAt) {
+        int updated = ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
+        if (updated == 0) {
+            ingestionCounterInitializer.ensureCounterExists(sourceTeam);
+            ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
+        }
     }
 
     // An invalid timestamp never gets here: the envelope parse fails and the
