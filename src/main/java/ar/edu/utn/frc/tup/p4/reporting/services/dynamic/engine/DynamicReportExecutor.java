@@ -35,6 +35,10 @@ public class DynamicReportExecutor {
     /** Strategy of the survey family. */
     private final SurveyQueryStrategy surveyStrategy;
 
+    /** Null-safe comparator for dimension string values. */
+    private static final Comparator<String> NULL_SAFE_DIMENSION_COMPARATOR =
+            Comparator.nullsFirst(Comparator.naturalOrder());
+
     /**
      * Runs every executable metric of the plan in the transaction of its scope.
      *
@@ -65,10 +69,6 @@ public class DynamicReportExecutor {
                 .map(group -> rowOf(plan, group.getKey(), group.getValue()))
                 .toList();
     }
-
-    /** Null-safe comparator for dimension string values. */
-    private static final Comparator<String> NULL_SAFE_DIMENSION_COMPARATOR =
-            Comparator.nullsFirst(Comparator.naturalOrder());
 
     // The order of the dimensions of the plan, text by text: courses and weeks
     // sort by their value, as the activity rows already do.

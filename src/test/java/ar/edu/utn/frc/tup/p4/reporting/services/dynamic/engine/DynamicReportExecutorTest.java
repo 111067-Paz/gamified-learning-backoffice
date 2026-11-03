@@ -194,5 +194,7 @@ class DynamicReportExecutorTest {
 
         // THEN
         assertEquals(2, rows.size());
+        assertNull(rows.get(0).getDimensions().get(ReportDimension.COURSE));
+        assertEquals("C-1", rows.get(1).getDimensions().get(ReportDimension.COURSE));
     }
 }

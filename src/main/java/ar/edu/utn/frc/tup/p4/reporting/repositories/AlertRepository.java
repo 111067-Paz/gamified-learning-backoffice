@@ -44,7 +44,7 @@ public interface AlertRepository extends JpaRepository<Alert, UUID>, JpaSpecific
      * @return optional active alert
      */
     @Query("select a from Alert a where a.threshold.id = :thresholdId "
-            + "and (:courseId is null and a.courseId is null or a.courseId = :courseId) "
+            + "and ((:courseId is null and a.courseId is null) or a.courseId = :courseId) "
             + "and a.status = :status")
     Optional<Alert> findByThresholdIdAndCourseIdAndStatus(
             @Param("thresholdId") UUID thresholdId,

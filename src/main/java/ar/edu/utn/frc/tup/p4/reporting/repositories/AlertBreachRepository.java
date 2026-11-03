@@ -42,7 +42,7 @@ public interface AlertBreachRepository extends JpaRepository<AlertBreach, UUID> 
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from AlertBreach b where b.thresholdId = :thresholdId "
-            + "and (:courseId is null and b.courseId is null or b.courseId = :courseId)")
+            + "and ((:courseId is null and b.courseId is null) or b.courseId = :courseId)")
     Optional<AlertBreach> findByThresholdIdAndCourseId(
             @Param("thresholdId") UUID thresholdId,
             @Param("courseId") String courseId);
@@ -54,7 +54,7 @@ public interface AlertBreachRepository extends JpaRepository<AlertBreach, UUID> 
      */
     @Modifying
     @Query("delete from AlertBreach b where b.thresholdId = :thresholdId "
-            + "and (:courseId is null and b.courseId is null or b.courseId = :courseId)")
+            + "and ((:courseId is null and b.courseId is null) or b.courseId = :courseId)")
     void deleteByThresholdIdAndCourseId(
             @Param("thresholdId") UUID thresholdId,
             @Param("courseId") String courseId);

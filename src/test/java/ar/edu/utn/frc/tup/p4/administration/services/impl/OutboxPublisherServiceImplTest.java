@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.administration.repositories.OutboxMessageRepository
 import ar.edu.utn.frc.tup.p4.configs.OutboxPublisherProperties;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.Header;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -79,6 +80,11 @@ class OutboxPublisherServiceImplTest {
     private OutboxPublisherProperties properties;
 
     private OutboxPublisherServiceImpl outboxPublisherService;
+
+    @AfterEach
+    void clearInterrupt() {
+        Thread.interrupted();
+    }
 
     @BeforeEach
     void setUp() {

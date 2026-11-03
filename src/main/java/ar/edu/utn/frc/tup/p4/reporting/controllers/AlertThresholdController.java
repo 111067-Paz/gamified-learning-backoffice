@@ -145,7 +145,8 @@ public class AlertThresholdController {
      */
     @Operation(summary = "Update alert threshold",
             description = "Updates an alert threshold. An absent duration_minutes keeps the current "
-                    + "duration and an explicit null clears it. Role: ADMIN only.")
+                    + "duration and an explicit null clears it. An absent enabled keeps the current "
+                    + "state and an explicit boolean value applies it. Role: ADMIN only.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = STATUS_OK, description = "Threshold successfully updated",
                     content = @Content(schema = @Schema(implementation = AlertThresholdResponseDto.class))),

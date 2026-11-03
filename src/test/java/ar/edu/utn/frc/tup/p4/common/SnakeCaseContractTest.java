@@ -154,6 +154,12 @@ class SnakeCaseContractTest {
         assertEquals("C-1", read.getCourseId());
         assertEquals(0, new BigDecimal("1.5").compareTo(read.getMinValue()));
         assertEquals(0, new BigDecimal("9").compareTo(read.getMaxValue()));
+        assertNull(read.getEnabled());
+
+        String withExplicitFalse = """
+                {"indicator": "FAILURE_RATE", "course_id": "C-1", "enabled": false}""";
+        AlertThresholdRequestDto readDisabled = mapper.readValue(withExplicitFalse, AlertThresholdRequestDto.class);
+        assertFalse(readDisabled.getEnabled());
     }
 
     @Test
