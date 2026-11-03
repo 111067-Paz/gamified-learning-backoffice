@@ -144,7 +144,7 @@ class AsyncReportExportProcessorImplTest {
                 transactionManager,
                 tenantContext,
                 notificationProperties(),
-                new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule()), null),
+                new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule())),
                 permissionEvaluator,
                 definitionCodec,
                 minimumSampleProvider

@@ -9,12 +9,8 @@ import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
-import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
-import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
-import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
-import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
-import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,19 +26,16 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collection;
@@ -52,9 +45,8 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -81,12 +73,6 @@ class AdministrativeAuditQueryServiceImplTest {
 
     @Mock
     private OrganizationParameterDefinitionRepository organizationDefinitionRepository;
-
-    @Mock
-    private SystemSettingService systemSettingService;
-
-    @Mock
-    private ObjectProvider<SystemSettingService> settingsProvider;
 
     @Spy
     private AuditEntryMapper auditEntryMapper = new AuditEntryMapper();
@@ -431,45 +417,5 @@ class AdministrativeAuditQueryServiceImplTest {
 
     static Stream<List<String>> emptyEventTypeFilters() {
         return Stream.of(null, List.of(), Arrays.asList(" ", null, ""));
-    }
-
-    @Test
-    @DisplayName("findAuditEvents rejects an inverted period with 400 Bad Request")
-    void findAuditEvents_invertedPeriod_throws400() {
-        // GIVEN
-        AuditQueryDto query = AuditQueryDto.builder()
-                .from(Instant.parse("2026-10-10T00:00:00Z"))
-                .to(Instant.parse("2026-10-01T00:00:00Z"))
-                .build();
-
-        // WHEN
-        ResponseStatusException error = assertThrows(
-                ResponseStatusException.class,
-                () -> service.findAuditEvents(query));
-
-        // THEN
-        assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
-        verifyNoInteractions(organizationHistoryRepository);
-    }
-
-    @Test
-    @DisplayName("findAuditEvents rejects a period longer than SYS-05 max_days with BACKOFFICE_REPORT_PERIOD_TOO_LONG")
-    void findAuditEvents_periodLongerThanMaxDays_throwsPeriodTooLong() {
-        // GIVEN
-        when(settingsProvider.getIfAvailable()).thenReturn(systemSettingService);
-        when(systemSettingService.findReportLimits()).thenReturn(new ReportLimits(7, 30, 60));
-        AuditQueryDto query = AuditQueryDto.builder()
-                .from(Instant.parse("2026-01-01T00:00:00Z"))
-                .to(Instant.parse("2026-04-01T23:59:59Z"))
-                .build();
-
-        // WHEN
-        BusinessRuleViolationException error = assertThrows(
-                BusinessRuleViolationException.class,
-                () -> service.findAuditEvents(query));
-
-        // THEN
-        assertEquals(BackofficeErrorCode.BACKOFFICE_REPORT_PERIOD_TOO_LONG, error.getErrorCode());
-        verifyNoInteractions(organizationHistoryRepository);
     }
 }

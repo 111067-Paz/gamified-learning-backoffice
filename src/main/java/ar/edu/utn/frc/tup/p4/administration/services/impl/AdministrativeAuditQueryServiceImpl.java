@@ -5,32 +5,22 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditPageDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.identity.AuditQueryDto;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameter;
 import ar.edu.utn.frc.tup.p4.administration.entities.GlobalParameterHistory;
-import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
+import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterDefinition;
 import ar.edu.utn.frc.tup.p4.administration.mappers.AuditEntryMapper;
 import ar.edu.utn.frc.tup.p4.administration.repositories.GlobalParameterRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OffsetLimitRequest;
-import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterHistoryRepository;
+import ar.edu.utn.frc.tup.p4.administration.repositories.OrganizationParameterDefinitionRepository;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
-import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
-import ar.edu.utn.frc.tup.p4.administration.services.SystemSettingService;
-import ar.edu.utn.frc.tup.p4.administration.services.ReportLimits;
-import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
-import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.administration.services.AuditHistoryFilter;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -58,16 +48,11 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     /** Current parameters, read for their names. */
     private final GlobalParameterRepository parameterRepository;
 
-    /**
-     * Tenant-owned definition metadata for audit rows without a global catalog.
-     */
+    /** Tenant-owned definition metadata for audit rows without a global catalog entry. */
     private final OrganizationParameterDefinitionRepository organizationDefinitionRepository;
 
     /** Maps each history row to its audit entry. */
     private final AuditEntryMapper auditEntryMapper;
-
-    /** Supplies SYS-05 report period limits when available. */
-    private final ObjectProvider<SystemSettingService> settingsProvider;
 
     /**
      * Reads one page of the administrative audit, newest first.
@@ -79,7 +64,6 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
     @Transactional(readOnly = true)
     public AuditPageDto findAuditEvents(AuditQueryDto query) {
         AuditQueryDto effectiveQuery = query == null ? AuditQueryDto.builder().build() : query;
-        validatePeriod(effectiveQuery.getFrom(), effectiveQuery.getTo());
         AuditHistoryFilter filter = AuditHistoryFilter.of(effectiveQuery.getResource(),
                 effectiveQuery.getActorId(), effectiveQuery.getEventType(),
                 effectiveQuery.getFrom(), effectiveQuery.getTo());
@@ -112,35 +96,6 @@ public class AdministrativeAuditQueryServiceImpl implements AdministrativeAuditQ
                 .total(total)
                 .nextOffset(nextOffset < total ? (int) nextOffset : null)
                 .build();
-    }
-
-    /**
-     * Rejects an inverted audit period or one longer than SYS-05 max_days.
-     *
-     * @param from start instant, or null
-     * @param to end instant, or null
-     */
-    private void validatePeriod(Instant from, Instant to) {
-        if (from == null || to == null) {
-            return;
-        }
-        if (from.isAfter(to)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "from must not be after to");
-        }
-        SystemSettingService settings = settingsProvider != null ? settingsProvider.getIfAvailable() : null;
-        if (settings == null) {
-            return;
-        }
-        ReportLimits limits = settings.findReportLimits();
-        long days = ChronoUnit.DAYS.between(
-                from.atZone(ZoneOffset.UTC).toLocalDate(),
-                to.atZone(ZoneOffset.UTC).toLocalDate()) + 1;
-        if (days > limits.maxDays()) {
-            throw new BusinessRuleViolationException(
-                    BackofficeErrorCode.BACKOFFICE_REPORT_PERIOD_TOO_LONG,
-                    Map.of("days", days, "max", limits.maxDays()),
-                    "The period covers %d days and the maximum is %d".formatted(days, limits.maxDays()));
-        }
     }
 
     /**
