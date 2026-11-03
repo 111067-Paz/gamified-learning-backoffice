@@ -83,6 +83,9 @@ public class ManualAlertServiceImpl implements ManualAlertService {
             // Hidden by the scope: the same author used the key in another course.
             final ManualAlert stored = manualAlertRepository.findByCreatedByAndIdempotencyKey(actor, key)
                     .orElseThrow(() -> new BusinessConflictException(KEY_REUSED_MESSAGE));
+            if (!organizationId.equals(stored.getOrganizationId())) {
+                throw new BusinessConflictException(KEY_REUSED_MESSAGE);
+            }
             return replay(stored, requestHash);
         }
 
