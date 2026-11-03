@@ -126,4 +126,51 @@ class IngestionCounterRepositoryTest {
         assertEquals(0, updated);
         assertEquals(0, repository.count());
     }
+
+    @Test
+    @DisplayName("Upsert processed creates counter if absent and increments if present")
+    void upsertProcessed_createsWhenAbsentAndIncrementsWhenPresent() {
+        // GIVEN
+        OffsetDateTime t1 = OffsetDateTime.of(2026, 9, 26, 12, 0, 0, 0, ZoneOffset.UTC);
+
+        // WHEN (insert)
+        repository.upsertProcessed("T03", t1);
+
+        // THEN
+        IngestionCounter c1 = repository.findById("T03").orElseThrow();
+        assertEquals(1, c1.getEventsProcessed());
+        assertEquals(0, c1.getDuplicatesDiscarded());
+        assertEquals(0, c1.getDeadLettered());
+        assertTrue(t1.isEqual(c1.getLastEventAt()));
+
+        // WHEN (update)
+        OffsetDateTime t2 = t1.plusMinutes(5);
+        repository.upsertProcessed("T03", t2);
+
+        // THEN
+        IngestionCounter c2 = repository.findById("T03").orElseThrow();
+        assertEquals(2, c2.getEventsProcessed());
+        assertTrue(t2.isEqual(c2.getLastEventAt()));
+    }
+
+    @Test
+    @DisplayName("Upsert duplicates and dead letter atomically creates row or increments count")
+    void upsertDuplicatesAndDeadLettered_createsOrIncrements() {
+        // WHEN (insert via duplicates)
+        repository.upsertDuplicates("T02");
+
+        // THEN
+        IngestionCounter c1 = repository.findById("T02").orElseThrow();
+        assertEquals(0, c1.getEventsProcessed());
+        assertEquals(1, c1.getDuplicatesDiscarded());
+        assertEquals(0, c1.getDeadLettered());
+
+        // WHEN (update via dead letter)
+        repository.upsertDeadLettered("T02");
+
+        // THEN
+        IngestionCounter c2 = repository.findById("T02").orElseThrow();
+        assertEquals(1, c2.getDuplicatesDiscarded());
+        assertEquals(1, c2.getDeadLettered());
+    }
 }

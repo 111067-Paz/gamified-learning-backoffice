@@ -188,6 +188,10 @@ public class CourseEventConsumer {
 
     /**
      * Ingests the survey submission payload; the caller already checked the flag.
+     * Note on Dead-Lettering: If payload parsing or course matching fails, the event
+     * is forwarded to the DLT without reserving its eventId in processedEventRegistry.
+     * Consequently, redeliveries of malformed payloads are not deduplicated, ensuring
+     * each failure is traceable and that corrected events can be reprocessed.
      * @param record Kafka consumer record
      * @param envelope parsed envelope
      * @param eventId the event identifier for tracing
@@ -235,6 +239,10 @@ public class CourseEventConsumer {
 
     /**
      * Ingests the closed survey summary; the caller already checked the flag.
+     * Note on Dead-Lettering: If payload parsing or course matching fails, the event
+     * is forwarded to the DLT without reserving its eventId in processedEventRegistry.
+     * Consequently, redeliveries of malformed payloads are not deduplicated, ensuring
+     * each failure is traceable and that corrected events can be reprocessed.
      *
      * @param record Kafka consumer record
      * @param envelope parsed envelope

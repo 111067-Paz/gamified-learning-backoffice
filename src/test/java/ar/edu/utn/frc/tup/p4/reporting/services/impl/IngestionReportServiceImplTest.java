@@ -646,7 +646,7 @@ class IngestionReportServiceImplTest {
     @DisplayName("Limit out of 1..200 range is rejected without querying repository")
     void findLatestEvents_limitOutOfRange_throwsIllegalArgument() {
         // WHEN / THEN
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> service.findLatestEvents(null, 0));
+        final IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> service.findLatestEvents(null, 0));
         assertEquals("Limit must be between 1 and " + IngestionReportServiceImpl.MAX_EVENTS_LIMIT, ex.getMessage());
         assertThrows(IllegalArgumentException.class,
                 () -> service.findLatestEvents(null, IngestionReportServiceImpl.MAX_EVENTS_LIMIT + 1));

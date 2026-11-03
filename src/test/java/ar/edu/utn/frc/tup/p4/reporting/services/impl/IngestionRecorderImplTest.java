@@ -74,7 +74,6 @@ class IngestionRecorderImplTest {
     }
 
     private IngestedEvent recordProcessedAndCaptureEvent(EventEnvelope<JsonNode> envelope) {
-        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
         ingestionRecorder.record(TEAM, TOPIC, envelope, IngestionOutcome.PROCESSED);
         ArgumentCaptor<IngestedEvent> saved = ArgumentCaptor.forClass(IngestedEvent.class);
         verify(ingestedEventRepository).save(saved.capture());
@@ -98,14 +97,13 @@ class IngestionRecorderImplTest {
         assertEquals("tema-03-desafios", event.getProducer());
         assertEquals(OffsetDateTime.ofInstant(TIMESTAMP, ZoneOffset.UTC), event.getOccurredAt());
         assertEquals("{\"courseId\":\"cur-2026-2w2\"}", event.getPayload());
-        verify(ingestionCounterRepository).incrementProcessed(TEAM, event.getReceivedAt());
+        verify(ingestionCounterRepository).upsertProcessed(TEAM, event.getReceivedAt());
     }
 
     @Test
     @DisplayName("A processed event already in the history is not stored nor counted again, but recovers its failures")
     void record_processedEventAlreadyStored_keepsTheHistoryAndRecoversItsFailures() {
         // GIVEN
-        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
         when(ingestedEventRepository.existsByOrganizationIdAndTopicAndEventId(
                 TestOrganizations.ORGANIZATION_ID, TOPIC, EVENT_ID.toString())).thenReturn(true);
         EventEnvelope<JsonNode> stored = envelope(TIMESTAMP, "tema-03-desafios", payload())
@@ -116,7 +114,7 @@ class IngestionRecorderImplTest {
 
         // THEN
         verify(ingestedEventRepository, never()).save(any());
-        verify(ingestionCounterRepository, never()).incrementProcessed(anyString(), any());
+        verify(ingestionCounterRepository, never()).upsertProcessed(anyString(), any());
         // the replay may be the one that finally processes an event that had failed before
         verify(ingestionFailureRepository).markRecovered(eq(TEAM), eq(EVENT_ID.toString()),
                 eq(TestOrganizations.ORGANIZATION_ID), any(OffsetDateTime.class),
@@ -124,31 +122,13 @@ class IngestionRecorderImplTest {
     }
 
     @Test
-    @DisplayName("The first time a team appears its counter is created at zero")
-    void record_firstEventOfTeam_createsEmptyCounter() {
-        // GIVEN
-        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(false);
-
+    @DisplayName("Recording dead-lettered event invokes upsertDeadLettered directly without checking existence")
+    void record_firstEventOfTeam_upsertsDeadLettered() {
         // WHEN
         ingestionRecorder.record(TEAM, TOPIC, null, IngestionOutcome.DEAD_LETTERED);
 
         // THEN
-        ArgumentCaptor<IngestionCounter> created = ArgumentCaptor.forClass(IngestionCounter.class);
-        verify(ingestionCounterRepository).saveAndFlush(created.capture());
-        assertEquals(TEAM, created.getValue().getSourceTeam());
-        assertEquals(0, created.getValue().getEventsProcessed());
-    }
-
-    @Test
-    @DisplayName("A team that already has a counter is not created again")
-    void record_knownTeam_doesNotCreateCounter() {
-        // GIVEN
-        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
-
-        // WHEN
-        ingestionRecorder.record(TEAM, TOPIC, null, IngestionOutcome.DEAD_LETTERED);
-
-        // THEN
+        verify(ingestionCounterRepository).upsertDeadLettered(TEAM);
         verify(ingestionCounterRepository, never()).saveAndFlush(any());
     }
 
@@ -156,29 +136,27 @@ class IngestionRecorderImplTest {
     @DisplayName("A duplicate only adds to duplicates: the event is not stored")
     void record_duplicate_incrementsDuplicatesOnly() {
         // GIVEN
-        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
 
         // WHEN
         ingestionRecorder.record(TEAM, TOPIC, envelope(TIMESTAMP, "tema-03-desafios", payload()),
                 IngestionOutcome.DUPLICATE);
 
         // THEN
-        verify(ingestionCounterRepository).incrementDuplicates(TEAM);
+        verify(ingestionCounterRepository).upsertDuplicates(TEAM);
         verify(ingestedEventRepository, never()).save(any());
-        verify(ingestionCounterRepository, never()).incrementProcessed(anyString(), any());
+        verify(ingestionCounterRepository, never()).upsertProcessed(anyString(), any());
     }
 
     @Test
     @DisplayName("A dead-lettered event only adds to dead letters, even without an envelope")
     void record_deadLetteredWithoutEnvelope_incrementsDeadLetteredOnly() {
         // GIVEN
-        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
 
         // WHEN
         ingestionRecorder.record(TEAM, TOPIC, null, IngestionOutcome.DEAD_LETTERED);
 
         // THEN
-        verify(ingestionCounterRepository).incrementDeadLettered(TEAM);
+        verify(ingestionCounterRepository).upsertDeadLettered(TEAM);
         verify(ingestedEventRepository, never()).save(any());
     }
 
@@ -186,7 +164,6 @@ class IngestionRecorderImplTest {
 @DisplayName("A processed event without an envelope is a programming error")
     void record_processedWithoutEnvelope_throwsIllegalArgument() {
         // GIVEN
-        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
 
         // WHEN / THEN
         assertThrows(IllegalArgumentException.class,
@@ -243,7 +220,6 @@ class IngestionRecorderImplTest {
     @DisplayName("A dead-lettered failure is stored with its reason and stage, and adds to dead letters")
     void recordFailure_deadLettered_storesRowAndIncrementsDeadLettered() {
         // GIVEN
-        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
         IngestionFailureReport report = new IngestionFailureReport(TEAM, "challenges-results-consumer", TOPIC, 2, 41L,
                 "user-7", EVENT_ID.toString(), "CHALLENGE_COMPLETED", "tema-03-desafios", TestOrganizations.ORGANIZATION_ID,
                 IngestionFailureReason.INVALID_PAYLOAD, "MismatchedInputException at course_id", true, 1);
@@ -273,14 +249,13 @@ class IngestionRecorderImplTest {
         assertEquals(IngestionFailureStatus.FAILED, failure.getStatus());
         assertNotNull(failure.getFailedAt());
         assertNull(failure.getRecoveredAt());
-        verify(ingestionCounterRepository).incrementDeadLettered(TEAM);
+        verify(ingestionCounterRepository).upsertDeadLettered(TEAM);
     }
 
     @Test
     @DisplayName("A processing failure is stored but never counted as dead-lettered: it did not reach the DLT")
     void recordFailure_processingError_doesNotIncrementDeadLettered() {
         // GIVEN
-        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(false);
         IngestionFailureReport report = new IngestionFailureReport(TEAM, "challenges-results-consumer", TOPIC, 0, 7L,
                 null, null, null, null, null, IngestionFailureReason.PROCESSING_ERROR, "SQLException (SQLState 08006)", false, 10);
 
@@ -292,15 +267,13 @@ class IngestionRecorderImplTest {
         verify(ingestionFailureRepository).save(saved.capture());
         assertEquals(IngestionFailureStage.PROCESSING, saved.getValue().getStage());
         assertEquals(10, saved.getValue().getAttempts());
-        verify(ingestionCounterRepository).saveAndFlush(any());
-        verify(ingestionCounterRepository, never()).incrementDeadLettered(anyString());
+        verify(ingestionCounterRepository, never()).upsertDeadLettered(anyString());
     }
 
     @Test
     @DisplayName("Values longer than their columns are cut instead of failing the insert")
     void recordFailure_tooLongValues_areCutToTheirColumns() {
         // GIVEN
-        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(true);
         String longText = "x".repeat(800);
         IngestionFailureReport report = new IngestionFailureReport(TEAM, "consumer", TOPIC, 0, 0L, longText,
                 longText, longText, longText, null, IngestionFailureReason.MALFORMED_ENVELOPE, longText, true, 0);
@@ -320,16 +293,13 @@ class IngestionRecorderImplTest {
         assertEquals(1, failure.getAttempts());
     }
     @Test
-    @DisplayName("Concurrent creation of empty counter catching DataIntegrityViolationException does not fail record")
-    void record_concurrentCounterCreation_ignoresDataIntegrityViolation() {
+    @DisplayName("Atomic upsert processed increments counter directly without existence check")
+    void record_atomicUpsert_incrementsProcessedDirectly() {
         // GIVEN
         EventEnvelope<JsonNode> envelope = envelope(TIMESTAMP, "tema-03-desafios", payload());
-        when(ingestionCounterRepository.existsById(TEAM)).thenReturn(false);
-        when(ingestionCounterRepository.saveAndFlush(any(IngestionCounter.class)))
-                .thenThrow(new DataIntegrityViolationException("duplicate key"));
 
         // WHEN / THEN
         assertDoesNotThrow(() -> ingestionRecorder.record(TEAM, TOPIC, envelope, IngestionOutcome.PROCESSED));
-        verify(ingestionCounterRepository).incrementProcessed(eq(TEAM), any(OffsetDateTime.class));
+        verify(ingestionCounterRepository).upsertProcessed(eq(TEAM), any(OffsetDateTime.class));
     }
 }

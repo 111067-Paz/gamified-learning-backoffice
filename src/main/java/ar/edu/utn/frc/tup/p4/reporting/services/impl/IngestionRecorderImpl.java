@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.events.EventEnvelope;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
-import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionFailure;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
@@ -13,8 +12,6 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,7 +24,6 @@ import java.time.ZoneOffset;
  * {@code reporting.ingestion_counter} and, since V155, one row per failed
  * record in {@code reporting.ingestion_failure}.
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
 public class IngestionRecorderImpl implements IngestionRecorder {
@@ -62,11 +58,10 @@ public class IngestionRecorderImpl implements IngestionRecorder {
     @Transactional
     public void record(String sourceTeam, String topic, EventEnvelope<JsonNode> envelope,
                        IngestionOutcome outcome) {
-        ensureCounter(sourceTeam);
         switch (outcome) {
             case PROCESSED -> recordProcessed(sourceTeam, topic, envelope);
-            case DUPLICATE -> ingestionCounterRepository.incrementDuplicates(sourceTeam);
-            case DEAD_LETTERED -> ingestionCounterRepository.incrementDeadLettered(sourceTeam);
+            case DUPLICATE -> ingestionCounterRepository.upsertDuplicates(sourceTeam);
+            case DEAD_LETTERED -> ingestionCounterRepository.upsertDeadLettered(sourceTeam);
             default -> throw new IllegalArgumentException("Unsupported ingestion outcome: " + outcome);
         }
     }
@@ -83,9 +78,8 @@ public class IngestionRecorderImpl implements IngestionRecorder {
     @Override
     @Transactional
     public void recordFailure(IngestionFailureReport report) {
-        ensureCounter(report.sourceTeam());
         if (report.deadLettered()) {
-            ingestionCounterRepository.incrementDeadLettered(report.sourceTeam());
+            ingestionCounterRepository.upsertDeadLettered(report.sourceTeam());
         }
         IngestionFailure failure = new IngestionFailure();
         failure.setSourceTeam(report.sourceTeam());
@@ -115,21 +109,6 @@ public class IngestionRecorderImpl implements IngestionRecorder {
             return value;
         }
         return value.substring(0, maxLength);
-    }
-
-    /**
-     * Creates the empty counter the first time a team shows up.
-     *
-     * @param sourceTeam team that published the event
-     */
-    private void ensureCounter(String sourceTeam) {
-        if (!ingestionCounterRepository.existsById(sourceTeam)) {
-            try {
-                ingestionCounterRepository.saveAndFlush(IngestionCounter.emptyFor(sourceTeam));
-            } catch (DataIntegrityViolationException ex) {
-                log.debug("Ingestion counter for team {} was initialized concurrently: {}", sourceTeam, ex.getMessage());
-            }
-        }
     }
 
     private void recordProcessed(String sourceTeam, String topic, EventEnvelope<JsonNode> envelope) {
@@ -163,7 +142,7 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         ingestedEvent.setPayload(envelope.payload() == null ? null : envelope.payload().toString());
         ingestedEventRepository.save(ingestedEvent);
 
-        ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
+        ingestionCounterRepository.upsertProcessed(sourceTeam, receivedAt);
     }
 
     // An invalid timestamp never gets here: the envelope parse fails and the
