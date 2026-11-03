@@ -522,6 +522,21 @@ class T07LlmProviderClientTest {
     }
 
     @Test
+    @DisplayName("A null entry in the discovered models is skipped instead of failing the mapping")
+    void discoverProviderModels_pageWithNullEntry_skipsTheNull() {
+        // GIVEN T07 answers a ModelPage with a null entry
+        gateway.stubFor(post(urlEqualTo(DISCOVER_MODELS_URL))
+                .willReturn(okJson("{\"items\": [null, " + T07_MODEL_JSON + "]}")));
+
+        // WHEN
+        List<DiscoveredModelDto> models = client.discoverProviderModels(CREDENTIAL_ID);
+
+        // THEN
+        assertEquals(1, models.size());
+        assertEquals("gpt-4o", models.get(0).getModelId());
+    }
+
+    @Test
     @DisplayName("Discovering models with bare array fallback maps the T07 descriptors")
     void discoverProviderModels_bareArray_listIsMapped() {
         // GIVEN T07 answers the descriptors without the page

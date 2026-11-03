@@ -29,21 +29,21 @@ public class ProviderCredentialSummaryDto {
      * Unique identifier of the credential.
      */
     @JsonProperty("credential_id")
-    @JsonAlias({"credentialId", "credential_id", "id"})
+    @JsonAlias({"credentialId", "id"})
     private UUID credentialId;
 
     /**
      * Provider key to which this credential belongs.
      */
     @JsonProperty("provider_key")
-    @JsonAlias({"providerKey", "provider_key"})
+    @JsonAlias("providerKey")
     private String providerKey;
 
     /**
      * Human-readable label for this credential.
      */
     @JsonProperty("display_name")
-    @JsonAlias({"displayName", "display_name"})
+    @JsonAlias("displayName")
     private String displayName;
 
     /**
@@ -56,6 +56,6 @@ public class ProviderCredentialSummaryDto {
      * Timestamp when the credential was created.
      */
     @JsonProperty("created_at")
-    @JsonAlias({"createdAt", "created_at"})
+    @JsonAlias("createdAt")
     private Instant createdAt;
 }

@@ -26,14 +26,14 @@ public class ProviderSummaryDto {
      * Unique key of the provider (e.g., anthropic, openai).
      */
     @JsonProperty("provider_key")
-    @JsonAlias({"providerKey", "provider_key", "key"})
+    @JsonAlias({"providerKey", "key"})
     private String providerKey;
 
     /**
      * Human-readable display name.
      */
     @JsonProperty("display_name")
-    @JsonAlias({"displayName", "display_name"})
+    @JsonAlias("displayName")
     private String displayName;
 
     /**

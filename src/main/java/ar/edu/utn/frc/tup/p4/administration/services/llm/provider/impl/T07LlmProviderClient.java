@@ -171,6 +171,7 @@ public class T07LlmProviderClient implements LlmProviderClient {
                 .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
                 .body(String.class));
         return parseList(rawBody, T07ModelDescriptorDto.class).stream()
+                .filter(Objects::nonNull)
                 .map(T07LlmProviderClient::toDiscoveredModel)
                 .toList();
     }
