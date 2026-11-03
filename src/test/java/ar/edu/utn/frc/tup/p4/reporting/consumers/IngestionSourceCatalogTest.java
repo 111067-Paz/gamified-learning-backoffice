@@ -46,9 +46,6 @@ class IngestionSourceCatalogTest {
         assertEquals(IngestionDisabledReason.FLAG_OFF, sourceOf(catalog, "T10").disabledReason());
         assertEquals("courses.events", sourceOf(catalog, "T02").topic());
         assertEquals("llm-events-consumer", sourceOf(catalog, "T07").consumer());
-        assertTrue(catalog.isSharedTopic("challenges.events"));
-        assertFalse(catalog.isSharedTopic("courses.events"));
-        assertFalse(catalog.isSharedTopic(null));
     }
 
     @Test

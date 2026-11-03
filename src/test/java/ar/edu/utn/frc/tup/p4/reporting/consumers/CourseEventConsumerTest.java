@@ -138,7 +138,8 @@ class CourseEventConsumerTest {
         when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(true);
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
-        when(surveyParser.parse(any())).thenReturn(Optional.empty());
+        SurveyAnswered answered = new SurveyAnswered("cur-2026-2w2", SurveyDimension.COURSE, 5, false);
+        when(surveyParser.parse(any())).thenReturn(Optional.of(answered));
         ConsumerRecord<String, String> eventRecord = record("cur-2026-2w2", SURVEY_SUBMITTED_ENVELOPE);
 
         // WHEN / THEN
@@ -597,12 +598,17 @@ class CourseEventConsumerTest {
         when(surveyIngestionProperties.isT02SurveyEnabled()).thenReturn(true);
         when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(false);
+        SurveySummaryClosed closed = new SurveySummaryClosed(
+                "cur-2026-2w2", TestOrganizations.ORGANIZATION_ID, 40, 31,
+                new SurveyCsatCounts(1, 2, 5, 12, 8, 3),
+                new NpsCounts(0, 0, 1, 0, 1, 4, 4, 6, 8, 7));
+        when(surveySummaryClosedParser.parse(any())).thenReturn(Optional.of(closed));
 
         // WHEN
         courseEventConsumer.onCourseEvent(record("cur-2026-2w2", SURVEY_SUMMARY_CLOSED_ENVELOPE));
 
         // THEN
-        verifyNoInteractions(surveySummaryClosedParser);
+        verify(surveySummaryClosedParser).parse(any());
         verifyNoInteractions(surveyIngestion);
         verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
     }

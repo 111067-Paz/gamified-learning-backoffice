@@ -52,7 +52,7 @@ import static org.mockito.Mockito.when;
 @DataJpaTest
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @Tag("integration")
-@Import({IngestionRecorderImpl.class, IngestionReportServiceImpl.class, EventCourseResolver.class,
+@Import({IngestionRecorderImpl.class, IngestionCounterInitializer.class, IngestionReportServiceImpl.class, EventCourseResolver.class,
         MappersConfig.class})
 @DisplayName("HU10: stale data detection and normalization")
 class IngestionFreshnessScenariosTest {

@@ -6,10 +6,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Every source the reporting consumers can ingest, with the flag that turns
@@ -27,9 +24,6 @@ public class IngestionSourceCatalog {
 
     /** Tells the T05 records apart from T03 ones on challenges.events. */
     private final PracticeChallengeIngestor practiceChallengeIngestor;
-
-    /** Topics shared across multiple ingestion sources. */
-    private final Set<String> sharedTopics;
 
     // Read from the Environment, with the defaults of application.properties,
     // instead of one @Value per property: a test context without them
@@ -62,12 +56,6 @@ public class IngestionSourceCatalog {
                 new IngestionSource(RoadmapEventConsumer.SOURCE_TEAM,
                         environment.getProperty("ingestion.topics.roadmap-events", "roadmap.events"),
                         RoadmapEventConsumer.CONSUMER_NAME, flagReason(flag(environment, "t10"))));
-        Map<String, Long> counts = this.knownSources.stream()
-                .collect(Collectors.groupingBy(IngestionSource::topic, Collectors.counting()));
-        this.sharedTopics = counts.entrySet().stream()
-                .filter(entry -> entry.getValue() > 1)
-                .map(Map.Entry::getKey)
-                .collect(Collectors.toUnmodifiableSet());
     }
 
     private static boolean flag(Environment environment, String source) {
@@ -81,19 +69,6 @@ public class IngestionSourceCatalog {
      */
     public List<IngestionSource> sources() {
         return knownSources;
-    }
-
-    // challenges.events carries T03 and T05: the producer decides, as in
-    // ChallengeEventConsumer. An unreadable record has no producer, so it is
-    // the engine's (T03), the team the consumer counts it for.
-    /**
-     * Tells whether a topic is shared between multiple ingestion sources.
-     *
-     * @param topic topic name
-     * @return true if more than one known source reads from this topic
-     */
-    public boolean isSharedTopic(String topic) {
-        return topic != null && sharedTopics.contains(topic);
     }
 
     /**

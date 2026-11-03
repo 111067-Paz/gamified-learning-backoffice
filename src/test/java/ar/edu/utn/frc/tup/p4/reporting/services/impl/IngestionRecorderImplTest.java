@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureStage;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureStatus;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestedEvent;
-import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionCounter;
 import ar.edu.utn.frc.tup.p4.reporting.entities.IngestionFailure;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
@@ -16,6 +15,7 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -28,8 +28,6 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
-import org.springframework.dao.DataIntegrityViolationException;
-
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -40,9 +38,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import org.junit.jupiter.api.Tag;
 
 @ExtendWith(MockitoExtension.class)
 @Tag("unit")
@@ -60,6 +59,9 @@ class IngestionRecorderImplTest {
     private IngestionCounterRepository ingestionCounterRepository;
 
     @Mock
+    private IngestionCounterInitializer ingestionCounterInitializer;
+
+    @Mock
     private IngestionFailureRepository ingestionFailureRepository;
 
     @InjectMocks
@@ -74,6 +76,7 @@ class IngestionRecorderImplTest {
     }
 
     private IngestedEvent recordProcessedAndCaptureEvent(EventEnvelope<JsonNode> envelope) {
+        when(ingestionCounterRepository.incrementProcessed(eq(TEAM), any(OffsetDateTime.class))).thenReturn(1);
         ingestionRecorder.record(TEAM, TOPIC, envelope, IngestionOutcome.PROCESSED);
         ArgumentCaptor<IngestedEvent> saved = ArgumentCaptor.forClass(IngestedEvent.class);
         verify(ingestedEventRepository).save(saved.capture());
@@ -97,7 +100,7 @@ class IngestionRecorderImplTest {
         assertEquals("tema-03-desafios", event.getProducer());
         assertEquals(OffsetDateTime.ofInstant(TIMESTAMP, ZoneOffset.UTC), event.getOccurredAt());
         assertEquals("{\"courseId\":\"cur-2026-2w2\"}", event.getPayload());
-        verify(ingestionCounterRepository).upsertProcessed(TEAM, event.getReceivedAt());
+        verify(ingestionCounterRepository).incrementProcessed(TEAM, event.getReceivedAt());
     }
 
     @Test
@@ -114,7 +117,7 @@ class IngestionRecorderImplTest {
 
         // THEN
         verify(ingestedEventRepository, never()).save(any());
-        verify(ingestionCounterRepository, never()).upsertProcessed(anyString(), any());
+        verify(ingestionCounterRepository, never()).incrementProcessed(anyString(), any());
         // the replay may be the one that finally processes an event that had failed before
         verify(ingestionFailureRepository).markRecovered(eq(TEAM), eq(EVENT_ID.toString()),
                 eq(TestOrganizations.ORGANIZATION_ID), any(OffsetDateTime.class),
@@ -122,13 +125,16 @@ class IngestionRecorderImplTest {
     }
 
     @Test
-    @DisplayName("Recording dead-lettered event invokes upsertDeadLettered directly without checking existence")
-    void record_firstEventOfTeam_upsertsDeadLettered() {
+    @DisplayName("Recording dead-lettered event increments dead lettered counter")
+    void record_firstEventOfTeam_incrementsDeadLettered() {
+        // GIVEN
+        when(ingestionCounterRepository.incrementDeadLettered(TEAM)).thenReturn(1);
+
         // WHEN
         ingestionRecorder.record(TEAM, TOPIC, null, IngestionOutcome.DEAD_LETTERED);
 
         // THEN
-        verify(ingestionCounterRepository).upsertDeadLettered(TEAM);
+        verify(ingestionCounterRepository).incrementDeadLettered(TEAM);
         verify(ingestionCounterRepository, never()).saveAndFlush(any());
     }
 
@@ -136,43 +142,43 @@ class IngestionRecorderImplTest {
     @DisplayName("A duplicate only adds to duplicates: the event is not stored")
     void record_duplicate_incrementsDuplicatesOnly() {
         // GIVEN
+        when(ingestionCounterRepository.incrementDuplicates(TEAM)).thenReturn(1);
 
         // WHEN
         ingestionRecorder.record(TEAM, TOPIC, envelope(TIMESTAMP, "tema-03-desafios", payload()),
                 IngestionOutcome.DUPLICATE);
 
         // THEN
-        verify(ingestionCounterRepository).upsertDuplicates(TEAM);
+        verify(ingestionCounterRepository).incrementDuplicates(TEAM);
         verify(ingestedEventRepository, never()).save(any());
-        verify(ingestionCounterRepository, never()).upsertProcessed(anyString(), any());
+        verify(ingestionCounterRepository, never()).incrementProcessed(anyString(), any());
     }
 
     @Test
     @DisplayName("A dead-lettered event only adds to dead letters, even without an envelope")
     void record_deadLetteredWithoutEnvelope_incrementsDeadLetteredOnly() {
         // GIVEN
+        when(ingestionCounterRepository.incrementDeadLettered(TEAM)).thenReturn(1);
 
         // WHEN
         ingestionRecorder.record(TEAM, TOPIC, null, IngestionOutcome.DEAD_LETTERED);
 
         // THEN
-        verify(ingestionCounterRepository).upsertDeadLettered(TEAM);
+        verify(ingestionCounterRepository).incrementDeadLettered(TEAM);
         verify(ingestedEventRepository, never()).save(any());
     }
 
     @Test
-@DisplayName("A processed event without an envelope is a programming error")
+    @DisplayName("A processed event without an envelope is a programming error")
     void record_processedWithoutEnvelope_throwsIllegalArgument() {
-        // GIVEN
-
-        // WHEN / THEN
+        // GIVEN / WHEN / THEN
         assertThrows(IllegalArgumentException.class,
                 () -> ingestionRecorder.record(TEAM, TOPIC, null, IngestionOutcome.PROCESSED));
         verify(ingestedEventRepository, never()).save(any());
     }
 
     @Test
-@DisplayName("Without a producer timestamp the reception instant is used")
+    @DisplayName("Without a producer timestamp the reception instant is used")
     void record_processedWithoutTimestamp_usesReceptionInstant() {
         // WHEN
         IngestedEvent event = recordProcessedAndCaptureEvent(envelope(null, "tema-03-desafios", payload()));
@@ -220,6 +226,7 @@ class IngestionRecorderImplTest {
     @DisplayName("A dead-lettered failure is stored with its reason and stage, and adds to dead letters")
     void recordFailure_deadLettered_storesRowAndIncrementsDeadLettered() {
         // GIVEN
+        when(ingestionCounterRepository.incrementDeadLettered(TEAM)).thenReturn(1);
         IngestionFailureReport report = new IngestionFailureReport(TEAM, "challenges-results-consumer", TOPIC, 2, 41L,
                 "user-7", EVENT_ID.toString(), "CHALLENGE_COMPLETED", "tema-03-desafios", TestOrganizations.ORGANIZATION_ID,
                 IngestionFailureReason.INVALID_PAYLOAD, "MismatchedInputException at course_id", true, 1);
@@ -249,7 +256,7 @@ class IngestionRecorderImplTest {
         assertEquals(IngestionFailureStatus.FAILED, failure.getStatus());
         assertNotNull(failure.getFailedAt());
         assertNull(failure.getRecoveredAt());
-        verify(ingestionCounterRepository).upsertDeadLettered(TEAM);
+        verify(ingestionCounterRepository).incrementDeadLettered(TEAM);
     }
 
     @Test
@@ -267,13 +274,14 @@ class IngestionRecorderImplTest {
         verify(ingestionFailureRepository).save(saved.capture());
         assertEquals(IngestionFailureStage.PROCESSING, saved.getValue().getStage());
         assertEquals(10, saved.getValue().getAttempts());
-        verify(ingestionCounterRepository, never()).upsertDeadLettered(anyString());
+        verify(ingestionCounterRepository, never()).incrementDeadLettered(anyString());
     }
 
     @Test
     @DisplayName("Values longer than their columns are cut instead of failing the insert")
     void recordFailure_tooLongValues_areCutToTheirColumns() {
         // GIVEN
+        when(ingestionCounterRepository.incrementDeadLettered(TEAM)).thenReturn(1);
         String longText = "x".repeat(800);
         IngestionFailureReport report = new IngestionFailureReport(TEAM, "consumer", TOPIC, 0, 0L, longText,
                 longText, longText, longText, null, IngestionFailureReason.MALFORMED_ENVELOPE, longText, true, 0);
@@ -292,14 +300,34 @@ class IngestionRecorderImplTest {
         assertEquals(IngestionFailure.DETAIL_LENGTH, failure.getDetail().length());
         assertEquals(1, failure.getAttempts());
     }
+
     @Test
-    @DisplayName("Atomic upsert processed increments counter directly without existence check")
-    void record_atomicUpsert_incrementsProcessedDirectly() {
+    @DisplayName("Increment processed updates counter directly when row exists")
+    void record_incrementProcessed_updatesCounterDirectly() {
         // GIVEN
         EventEnvelope<JsonNode> envelope = envelope(TIMESTAMP, "tema-03-desafios", payload());
+        when(ingestionCounterRepository.incrementProcessed(eq(TEAM), any(OffsetDateTime.class))).thenReturn(1);
 
         // WHEN / THEN
         assertDoesNotThrow(() -> ingestionRecorder.record(TEAM, TOPIC, envelope, IngestionOutcome.PROCESSED));
-        verify(ingestionCounterRepository).upsertProcessed(eq(TEAM), any(OffsetDateTime.class));
+        verify(ingestionCounterRepository).incrementProcessed(eq(TEAM), any(OffsetDateTime.class));
+        verifyNoInteractions(ingestionCounterInitializer);
+    }
+
+    @Test
+    @DisplayName("First event of a new team initializes counter and retries increment")
+    void record_firstEventOfNewTeam_initializesCounterAndRetriesIncrement() {
+        // GIVEN
+        EventEnvelope<JsonNode> envelope = envelope(TIMESTAMP, "tema-03-desafios", payload());
+        when(ingestionCounterRepository.incrementProcessed(eq(TEAM), any(OffsetDateTime.class)))
+                .thenReturn(0)
+                .thenReturn(1);
+
+        // WHEN
+        ingestionRecorder.record(TEAM, TOPIC, envelope, IngestionOutcome.PROCESSED);
+
+        // THEN
+        verify(ingestionCounterInitializer).ensureCounterExists(TEAM);
+        verify(ingestionCounterRepository, times(2)).incrementProcessed(eq(TEAM), any(OffsetDateTime.class));
     }
 }

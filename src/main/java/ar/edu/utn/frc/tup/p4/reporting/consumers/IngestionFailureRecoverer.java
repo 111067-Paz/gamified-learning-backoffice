@@ -136,9 +136,6 @@ public class IngestionFailureRecoverer implements ConsumerRecordRecoverer, Retry
      */
     public boolean isTypeFiltered(ConsumerRecord<?, ?> record) {
         String producer = text(envelopeOf(record.value()), "producer");
-        if (producer == null && catalog.isSharedTopic(record.topic())) {
-            return true;
-        }
         return catalog.sourceOf(record.topic(), producer)
                 .map(IngestionSource::typeFiltered)
                 .orElse(false);

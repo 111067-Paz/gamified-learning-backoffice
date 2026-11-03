@@ -43,6 +43,9 @@ public class IngestionRecorderImpl implements IngestionRecorder {
     /** Per-team running totals. */
     private final IngestionCounterRepository ingestionCounterRepository;
 
+    /** Safe isolated initializer for absent team counter rows. */
+    private final IngestionCounterInitializer ingestionCounterInitializer;
+
     /** Records that could not be ingested. */
     private final IngestionFailureRepository ingestionFailureRepository;
 
@@ -60,8 +63,8 @@ public class IngestionRecorderImpl implements IngestionRecorder {
                        IngestionOutcome outcome) {
         switch (outcome) {
             case PROCESSED -> recordProcessed(sourceTeam, topic, envelope);
-            case DUPLICATE -> ingestionCounterRepository.upsertDuplicates(sourceTeam);
-            case DEAD_LETTERED -> ingestionCounterRepository.upsertDeadLettered(sourceTeam);
+            case DUPLICATE -> incrementDuplicates(sourceTeam);
+            case DEAD_LETTERED -> incrementDeadLettered(sourceTeam);
             default -> throw new IllegalArgumentException("Unsupported ingestion outcome: " + outcome);
         }
     }
@@ -79,7 +82,7 @@ public class IngestionRecorderImpl implements IngestionRecorder {
     @Transactional
     public void recordFailure(IngestionFailureReport report) {
         if (report.deadLettered()) {
-            ingestionCounterRepository.upsertDeadLettered(report.sourceTeam());
+            incrementDeadLettered(report.sourceTeam());
         }
         IngestionFailure failure = new IngestionFailure();
         failure.setSourceTeam(report.sourceTeam());
@@ -142,7 +145,31 @@ public class IngestionRecorderImpl implements IngestionRecorder {
         ingestedEvent.setPayload(envelope.payload() == null ? null : envelope.payload().toString());
         ingestedEventRepository.save(ingestedEvent);
 
-        ingestionCounterRepository.upsertProcessed(sourceTeam, receivedAt);
+        incrementProcessed(sourceTeam, receivedAt);
+    }
+
+    private void incrementDuplicates(String sourceTeam) {
+        int updated = ingestionCounterRepository.incrementDuplicates(sourceTeam);
+        if (updated == 0) {
+            ingestionCounterInitializer.ensureCounterExists(sourceTeam);
+            ingestionCounterRepository.incrementDuplicates(sourceTeam);
+        }
+    }
+
+    private void incrementDeadLettered(String sourceTeam) {
+        int updated = ingestionCounterRepository.incrementDeadLettered(sourceTeam);
+        if (updated == 0) {
+            ingestionCounterInitializer.ensureCounterExists(sourceTeam);
+            ingestionCounterRepository.incrementDeadLettered(sourceTeam);
+        }
+    }
+
+    private void incrementProcessed(String sourceTeam, OffsetDateTime receivedAt) {
+        int updated = ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
+        if (updated == 0) {
+            ingestionCounterInitializer.ensureCounterExists(sourceTeam);
+            ingestionCounterRepository.incrementProcessed(sourceTeam, receivedAt);
+        }
     }
 
     // An invalid timestamp never gets here: the envelope parse fails and the
