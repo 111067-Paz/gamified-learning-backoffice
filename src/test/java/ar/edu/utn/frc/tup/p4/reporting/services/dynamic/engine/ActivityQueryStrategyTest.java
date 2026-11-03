@@ -108,7 +108,7 @@ class ActivityQueryStrategyTest {
     }
 
     private void givenEvents(AttemptEventRow... rows) {
-        when(eventRepository.streamAttempts(any(), any(), any(), any()))
+        when(eventRepository.streamAttempts(any(), any(), any(), any(), any()))
                 .thenReturn(Stream.of(rows).onClose(() -> streamClosed.set(true)));
     }
 
@@ -134,8 +134,8 @@ class ActivityQueryStrategyTest {
         assertTrue(streamClosed.get());
         InOrder order = inOrder(studentRepository, eventRepository);
         order.verify(studentRepository).findByCourseId("c-a");
-        order.verify(eventRepository).streamAttempts(List.of("T03"), AttemptFactParser.EVENT_TYPES,
-                START.atOffset(ZoneOffset.UTC), END.atOffset(ZoneOffset.UTC));
+        order.verify(eventRepository).streamAttempts(eq(scope.getOrganizationId()), eq(List.of("T03")), eq(AttemptFactParser.EVENT_TYPES),
+                eq(START.atOffset(ZoneOffset.UTC)), eq(END.atOffset(ZoneOffset.UTC)));
         verify(studentRepository, never()).findAll();
     }
 
