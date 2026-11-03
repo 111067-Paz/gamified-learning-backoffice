@@ -39,6 +39,8 @@ public interface OutboxMessageRepository extends JpaRepository<OutboxMessage, UU
             + "WHERE m.status = :status AND (m.nextAttemptAt IS NULL OR m.nextAttemptAt <= :now) "
             + "AND NOT EXISTS (SELECT 1 FROM OutboxMessage older "
             + "WHERE older.paramKey = m.paramKey AND older.status = :status "
+            + "AND ((older.organizationId IS NULL AND m.organizationId IS NULL) "
+            + "OR older.organizationId = m.organizationId) "
             + "AND older.nextAttemptAt > :now "
             + "AND (older.createdAt < m.createdAt "
             + "OR (older.createdAt = m.createdAt AND older.id < m.id))) "
