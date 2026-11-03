@@ -74,6 +74,23 @@ public interface IngestedEventRepository
             @Param("to") OffsetDateTime to);
 
     /**
+     * Accepted events of one organization per team and event type in a period.
+     *
+     * @param from start of the period, inclusive
+     * @param to end of the period, exclusive
+     * @param organizationId organization that owns the events
+     * @return one row per team and type with events of the organization in the period
+     */
+    @Query("""
+            select e.sourceTeam as sourceTeam, e.eventType as eventType, count(e) as events
+              from IngestedEvent e
+             where e.organizationId = :organizationId and e.receivedAt >= :from and e.receivedAt < :to
+             group by e.sourceTeam, e.eventType
+            """)
+    List<SourceEventTypeCount> countBySourceTeamAndEventTypeForOrganization(@Param("from") OffsetDateTime from,
+            @Param("to") OffsetDateTime to, @Param("organizationId") UUID organizationId);
+
+    /**
      * Latest events of every source team, newest first.
      *
      * @param limit page holding the maximum number of events to return

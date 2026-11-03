@@ -77,7 +77,9 @@ public class IngestionMonitorController {
                     + "ACTIVE (eventos aceptados) o IDLE (sin eventos). Los conteos del periodo salen de las "
                     + "filas del periodo; los total_* son acumulados. error_rate = fallos / (procesados + "
                     + "fallos) del periodo, null sin registros. Sin from/to: ultimas 24 h; maximo 31 dias. "
-                    + "Los conteos son de toda la plataforma, como los de /health/freshness. "
+                    + "Una cuenta de organizacion solo ve los conteos de su organizacion, como en "
+                    + "/health/freshness (el estado del listener es el de la instancia); sin organizacion "
+                    + "son los de toda la plataforma. "
                     + PERMISSION_NOTE)
     @ApiResponses(value = {
             @ApiResponse(responseCode = OK, description = "Estado del periodo"),

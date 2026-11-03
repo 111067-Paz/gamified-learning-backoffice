@@ -28,6 +28,7 @@ import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestedEventRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionCounterRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.IngestionFailureRepository;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceDeadLetterCount;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventTotals;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceEventTypeCount;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.SourceFailureCount;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionMonitorQuery;
@@ -62,16 +63,17 @@ import java.util.stream.Collectors;
 // Every count of a period comes from the rows of that period (ingested_event
 // by received_at, ingestion_failure by failed_at); the running totals of
 // ingestion_counter are only shown as totals, never mixed into a period figure.
-// The overview is platform-wide, like /health/freshness: it only gives counts.
-// The failures, the history and the event detail are scoped to the organization
-// of an organization account (X-Organization-Id); a failure without organization
-// is only listed to the platform.
+// The overview, the failures, the history and the event detail are scoped to the
+// organization of an organization account (X-Organization-Id), like
+// /health/freshness; without one they are platform-wide. A failure without
+// organization is only listed to the platform.
 /**
  * Read side of the ingestion monitor over an explicit period (V155): the state
  * of every source the catalog knows, the failures and the history.
  */
 @Service
 @RequiredArgsConstructor
+@SuppressWarnings("PMD.GodClass")
 public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
 
     /** Period used when the request names none. */
@@ -124,7 +126,12 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
     public IngestionOverviewDto overview(IngestionPeriodQueryDto query) {
         OffsetDateTime now = OffsetDateTime.now(clock).withOffsetSameInstant(ZoneOffset.UTC);
         Period period = periodOf(query.getFrom(), query.getTo(), query.isAll(), now);
+        return OrganizationContext.currentOrganizationId()
+                .map(organizationId -> organizationOverview(organizationId, period, now))
+                .orElseGet(() -> platformOverview(period, now));
+    }
 
+    private IngestionOverviewDto platformOverview(Period period, OffsetDateTime now) {
         Map<String, IngestionCounter> counters = ingestionCounterRepository.findAll().stream()
                 .collect(Collectors.toMap(IngestionCounter::getSourceTeam, Function.identity()));
         Map<String, List<SourceEventTypeCount>> typeCounts = ingestedEventRepository
@@ -143,6 +150,47 @@ public class IngestionMonitorServiceImpl implements IngestionMonitorQuery {
                         detailedDeadLetters.getOrDefault(source.sourceTeam(), 0L)))
                 .toList();
         return summarize(sources, period, now);
+    }
+
+    // ingestion_counter has no organization, so an organization account never
+    // reads it: its totals are rebuilt from the events and failures that carry
+    // its organization_id. Every source of the catalog is still listed. The
+    // duplicates are only counted platform-wide (a discarded redelivery records
+    // no organization), so an organization reports none.
+    private IngestionOverviewDto organizationOverview(UUID organizationId, Period period, OffsetDateTime now) {
+        Map<String, SourceEventTotals> totals = ingestedEventRepository
+                .summarizeBySourceTeamForOrganization(organizationId).stream()
+                .collect(Collectors.toMap(SourceEventTotals::getSourceTeam, Function.identity()));
+        Map<String, List<SourceEventTypeCount>> typeCounts = ingestedEventRepository
+                .countBySourceTeamAndEventTypeForOrganization(period.from(), period.to(), organizationId).stream()
+                .collect(Collectors.groupingBy(SourceEventTypeCount::getSourceTeam));
+        Map<String, List<SourceFailureCount>> failureCounts = ingestionFailureRepository
+                .countBySourceTeamAndStatusForOrganization(period.from(), period.to(), organizationId).stream()
+                .collect(Collectors.groupingBy(SourceFailureCount::getSourceTeam));
+        Map<String, Long> deadLettered = ingestionFailureRepository
+                .countDeadLetteredBySourceTeamForOrganization(organizationId).stream()
+                .collect(Collectors.toMap(SourceDeadLetterCount::getSourceTeam, SourceDeadLetterCount::getFailures));
+
+        List<IngestionSourceOverviewDto> sources = catalog.sources().stream()
+                .map(source -> sourceOverview(source,
+                        organizationCounter(source.sourceTeam(), totals.get(source.sourceTeam()),
+                                deadLettered.getOrDefault(source.sourceTeam(), 0L)),
+                        typeCounts.getOrDefault(source.sourceTeam(), List.of()),
+                        failureCounts.getOrDefault(source.sourceTeam(), List.of()),
+                        deadLettered.getOrDefault(source.sourceTeam(), 0L)))
+                .toList();
+        return summarize(sources, period, now);
+    }
+
+    private static IngestionCounter organizationCounter(String sourceTeam, SourceEventTotals totals,
+            long deadLettered) {
+        IngestionCounter counter = IngestionCounter.emptyFor(sourceTeam);
+        counter.setDeadLettered(deadLettered);
+        if (totals != null) {
+            counter.setEventsProcessed(totals.getEvents());
+            counter.setLastEventAt(totals.getLastReceivedAt());
+        }
+        return counter;
     }
 
     /**
