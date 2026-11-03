@@ -340,6 +340,55 @@ class ReportScopeResolverImplTest {
         verify(tenantContext, never()).apply(any());
     }
 
+    @Test
+    @DisplayName("A platform GESTOR that T02 lists in the course gets that course only")
+    void resolve_gestorMemberOfCourse_returnsTheCourse() {
+        // GIVEN
+        decideByLegacyRoles("GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
+        signIn("manager-1", "GESTOR");
+        when(teacherMembershipPort.isMember(COURSE_A, "manager-1", ORGANIZATION_A.toString())).thenReturn(true);
+
+        // WHEN
+        ReportScope scope = resolver.resolve(COURSE_A);
+
+        // THEN
+        assertEquals(ReportScope.forCourse(COURSE_A, ORGANIZATION_A), scope);
+        verify(tenantContext).apply(ReportScope.forCourse(COURSE_A, ORGANIZATION_A));
+    }
+
+    @Test
+    @DisplayName("A platform GESTOR that T02 does not list in the course gets 403 and no scope")
+    void resolve_gestorNotMemberOfCourse_throwsAccessDenied() {
+        // GIVEN
+        decideByLegacyRoles("GESTOR");
+        setOrganizationContext(ORGANIZATION_A);
+        when(courseOrganizationRepository.findById(COURSE_A)).thenReturn(Optional.of(course(ORGANIZATION_A)));
+        signIn("manager-1", "GESTOR");
+        when(teacherMembershipPort.isMember(COURSE_A, "manager-1", ORGANIZATION_A.toString())).thenReturn(false);
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> resolver.resolve(COURSE_A));
+        verify(tenantContext, never()).apply(any());
+        verifyNoInteractions(courseOrganizationRegistrar);
+    }
+
+    /**
+     * Makes the evaluator decide like the starter does while it is off: the
+     * caller passes only when the legacy roles of the code include its role.
+     * @param role platform role of the caller
+     */
+    private void decideByLegacyRoles(String role) {
+        doAnswer(invocation -> {
+            String[] legacyRoles = invocation.getArgument(2);
+            if (Arrays.stream(legacyRoles).noneMatch(role::equals)) {
+                throw new PermissionDeniedException();
+            }
+            return null;
+        }).when(permissionEvaluator).require(any(), anyString(), any());
+    }
+
     private void denyOrganizationReports() {
         lenient().doThrow(new PermissionDeniedException()).when(permissionEvaluator)
                 .require(any(), eq(BackofficePermissions.ORGANIZATION_REPORTS_READ), any());

@@ -142,9 +142,7 @@ public enum BackofficeErrorCode {
     /** LLM credentials rejected error code. */
     BACKOFFICE_LLM_CREDENTIALS_REJECTED(HttpStatus.BAD_GATEWAY, "LLM credentials rejected"),
     /** Calibration tolerance unreadable error code. */
-    BACKOFFICE_CALIBRATION_TOLERANCE_UNREADABLE(HttpStatus.INTERNAL_SERVER_ERROR, "Calibration tolerance unreadable"),
-    /** Identity service request rejected error code. */
-    BACKOFFICE_IDENTITY_REJECTED(HttpStatus.BAD_REQUEST, "Identity request rejected");
+    BACKOFFICE_CALIBRATION_TOLERANCE_UNREADABLE(HttpStatus.INTERNAL_SERVER_ERROR, "Calibration tolerance unreadable");
 
     /** Default HTTP status code. */
     private final HttpStatus httpStatus;

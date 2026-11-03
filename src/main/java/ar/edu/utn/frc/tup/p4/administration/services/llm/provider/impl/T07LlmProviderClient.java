@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.CreateProviderCred
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.DiscoveredModelDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderCredentialSummaryDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderSummaryDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.T07ChatResponseDto;
+import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.T07ModelDescriptorDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.provider.LlmProviderException;
@@ -15,7 +17,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
@@ -35,7 +39,9 @@ import org.springframework.web.client.RestClientException;
  * Real {@link LlmProviderClient} communicating with the upstream LLM service
  * (T07) admin endpoints (04-T2): installed providers, provider credentials,
  * model discovery and connectivity testing. Active only when
- * {@code app.integration.t07.enabled=true}.
+ * {@code app.integration.t07.enabled=true}. Lists come in a {@code {items}}
+ * page; discovered models and test answers are read with the T07 DTOs and
+ * mapped to the facade ones.
  */
 @Slf4j
 @Component
@@ -60,6 +66,12 @@ public class T07LlmProviderClient implements LlmProviderClient {
 
     /** Property name of the items list wrapper in ApiPage. */
     private static final String ITEMS_FIELD = "items";
+
+    /** Metadata key where T07 adapters publish the context window. */
+    static final String CONTEXT_WINDOW_METADATA = "context_window_tokens";
+
+    /** Metadata key of an optional model description. */
+    static final String DESCRIPTION_METADATA = "description";
 
     /** RestClient targeted to T07 behind the API Gateway. */
     private final RestClient t07RestClient;
@@ -158,7 +170,10 @@ public class T07LlmProviderClient implements LlmProviderClient {
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
                 .body(String.class));
-        return parseList(rawBody, DiscoveredModelDto.class);
+        return parseList(rawBody, T07ModelDescriptorDto.class).stream()
+                .filter(Objects::nonNull)
+                .map(T07LlmProviderClient::toDiscoveredModel)
+                .toList();
     }
 
     /**
@@ -168,17 +183,43 @@ public class T07LlmProviderClient implements LlmProviderClient {
     public TestModelResponseDto testProviderModel(UUID credentialId, TestModelRequestDto request) {
         log.debug("Testing model connectivity on T07 for credentialId={}, modelId={}",
                 credentialId, request.getModelId());
-        TestModelResponseDto response = execute(() -> t07RestClient.post()
+        long start = System.nanoTime();
+        T07ChatResponseDto answer = execute(() -> t07RestClient.post()
                 .uri(TEST_MODEL_PATH, credentialId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, this::throwUpstreamError)
-                .body(TestModelResponseDto.class));
-        if (response == null) {
+                .body(T07ChatResponseDto.class));
+        long latencyMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+        if (answer == null) {
             throw new LlmProviderException(HttpStatus.BAD_GATEWAY, UNREADABLE_MESSAGE);
         }
-        return response;
+        // T07 answers 200 only when the model replied; a failure is an error status.
+        return TestModelResponseDto.builder()
+                .modelId(request.getModelId())
+                .success(true)
+                .message(answer.getText())
+                .latencyMs(latencyMs)
+                .build();
+    }
+
+    /**
+     * Maps a model discovered by T07 to the facade DTO.
+     *
+     * @param model the model as T07 lists it
+     * @return the discovered model; the name falls back to the model id
+     */
+    private static DiscoveredModelDto toDiscoveredModel(T07ModelDescriptorDto model) {
+        Map<String, Object> metadata = model.getMetadata() == null ? Map.of() : model.getMetadata();
+        Object contextWindow = metadata.get(CONTEXT_WINDOW_METADATA);
+        Object description = metadata.get(DESCRIPTION_METADATA);
+        return DiscoveredModelDto.builder()
+                .modelId(model.getModelId())
+                .name(model.getDisplayName() == null ? model.getModelId() : model.getDisplayName())
+                .description(description instanceof String text ? text : null)
+                .contextWindow(contextWindow instanceof Number tokens ? tokens.intValue() : null)
+                .build();
     }
 
     /**

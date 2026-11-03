@@ -47,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -56,7 +57,9 @@ import static org.mockito.Mockito.when;
  * Tests of the real {@link T07LlmProviderClient} against WireMock
  * (04-T2): provider listing, credentials management, model discovery and
  * connectivity testing, verifying both ApiPage wrapper and bare array
- * shapes, plus snake_case and camelCase wire deserialization.
+ * shapes, plus snake_case and camelCase wire deserialization. The
+ * {@code T07_*} fixtures copy what T07 really answers (audit BO-003,
+ * BO-004, BO-005).
  */
 @Tag("unit")
 class T07LlmProviderClientTest {
@@ -106,39 +109,72 @@ class T07LlmProviderClientTest {
             }
             """;
 
-    private static final String DISCOVERED_MODEL_SNAKE_JSON = """
+    /** ProviderDescriptorResponse of T07: the key travels as "key". */
+    private static final String T07_PROVIDER_JSON = """
+            {
+              "key": "openai-compatible",
+              "display_name": "OpenAI compatible",
+              "adapter_version": "1",
+              "credential_fields": [
+                {"key": "apiKey", "label": "API key", "secret": true, "required": true, "hint": "sk-..."}
+              ],
+              "capabilities": {
+                "model_discovery": true, "streaming": true, "structured_json": true, "seed": true,
+                "temperature": true, "top_p": true, "top_k": false, "provider_fingerprint": false
+              }
+            }
+            """;
+
+    /** CredentialSummaryResponse of T07: the id travels as "id" and the status as "state". */
+    private static final String T07_CREDENTIAL_JSON = """
+            {
+              "id": "9b1e2c3a-0000-4000-8000-000000000020",
+              "provider_key": "openai-compatible",
+              "display_name": "OpenAI plataforma",
+              "configuration": {"baseUrl": "https://api.openai.com/v1"},
+              "mask": "sk-****2345",
+              "state": "ACTIVE",
+              "created_at": "2026-10-30T12:00:00Z",
+              "rotated_at": "2026-10-31T09:00:00Z",
+              "models": [
+                {"id": "9b1e2c3a-0000-4000-8000-000000000010", "model_id": "gpt-4o-mini", "kind": "chat"}
+              ],
+              "usage": [
+                {"function": "EVALUATOR", "role": "principal",
+                 "deployment_id": "9b1e2c3a-0000-4000-8000-000000000010", "model_id": "gpt-4o-mini"}
+              ]
+            }
+            """;
+
+    /** ModelDescriptorResponse of T07, as listed in its ModelPage. */
+    private static final String T07_MODEL_JSON = """
             {
               "model_id": "gpt-4o",
-              "name": "GPT-4o",
-              "description": "High-intelligence flagship model",
-              "context_window": 128000
+              "display_name": "GPT-4o",
+              "revision": "2024-08-06",
+              "capabilities": {
+                "model_discovery": true, "streaming": true, "structured_json": true, "seed": true,
+                "temperature": true, "top_p": true, "top_k": false, "provider_fingerprint": false
+              },
+              "metadata": {"context_window_tokens": 128000}
             }
             """;
 
-    private static final String DISCOVERED_MODEL_CAMEL_JSON = """
+    /** A discovered model without display name nor metadata (Anthropic adapter). */
+    private static final String T07_BARE_MODEL_JSON = """
             {
-              "modelId": "gpt-4o",
-              "name": "GPT-4o",
-              "description": "High-intelligence flagship model",
-              "contextWindow": 128000
+              "model_id": "claude-sonnet-4",
+              "capabilities": {"model_discovery": true, "streaming": true},
+              "metadata": {}
             }
             """;
 
-    private static final String TEST_MODEL_RESPONSE_SNAKE_JSON = """
+    /** ChatResponse of T07 to the connectivity test. */
+    private static final String T07_CHAT_RESPONSE_JSON = """
             {
-              "model_id": "gpt-4o",
-              "success": true,
-              "message": "Connection verified successfully",
-              "latency_ms": 142
-            }
-            """;
-
-    private static final String TEST_MODEL_RESPONSE_CAMEL_JSON = """
-            {
-              "modelId": "gpt-4o",
-              "success": true,
-              "message": "Connection verified successfully",
-              "latencyMs": 142
+              "text": "conexión operativa.",
+              "input_tokens": 12,
+              "output_tokens": 4
             }
             """;
 
@@ -210,6 +246,61 @@ class T07LlmProviderClientTest {
         assertEquals("openai", providers.get(0).getProviderKey());
         assertEquals("OpenAI", providers.get(0).getDisplayName());
         assertEquals("ACTIVE", providers.get(0).getStatus());
+    }
+
+    @Test
+    @DisplayName("Listing installed providers reads the T07 ProviderDescriptorResponse: key becomes provider_key")
+    void listInstalledProviders_t07ProviderDescriptor_keyIsMapped() {
+        // GIVEN T07 answers its ProviderPage
+        gateway.stubFor(get(urlEqualTo(ADMIN + "/providers"))
+                .willReturn(okJson("{\"items\": [" + T07_PROVIDER_JSON + "]}")));
+
+        // WHEN
+        List<ProviderSummaryDto> providers = client.listInstalledProviders();
+
+        // THEN the extra T07 fields are ignored; T07 sends no provider status
+        assertEquals(1, providers.size());
+        assertEquals("openai-compatible", providers.get(0).getProviderKey());
+        assertEquals("OpenAI compatible", providers.get(0).getDisplayName());
+        assertNull(providers.get(0).getStatus());
+    }
+
+    @Test
+    @DisplayName("Listing provider credentials reads the T07 CredentialSummaryResponse: id and state are mapped")
+    void listProviderCredentials_t07CredentialSummary_idAndStateAreMapped() {
+        // GIVEN T07 answers its CredentialPage
+        gateway.stubFor(get(urlEqualTo(CREDENTIALS_URL))
+                .willReturn(okJson("{\"items\": [" + T07_CREDENTIAL_JSON + "]}")));
+
+        // WHEN
+        List<ProviderCredentialSummaryDto> credentials = client.listProviderCredentials();
+
+        // THEN
+        assertEquals(1, credentials.size());
+        assertEquals(CREDENTIAL_ID, credentials.get(0).getCredentialId());
+        assertEquals("openai-compatible", credentials.get(0).getProviderKey());
+        assertEquals("OpenAI plataforma", credentials.get(0).getDisplayName());
+        assertEquals("ACTIVE", credentials.get(0).getStatus());
+        assertEquals(Instant.parse("2026-10-30T12:00:00Z"), credentials.get(0).getCreatedAt());
+    }
+
+    @Test
+    @DisplayName("Creating a credential reads the T07 CredentialSummaryResponse and keeps the facade wire")
+    void createProviderCredential_t07CredentialSummary_facadeWireIsKept() throws Exception {
+        // GIVEN T07 answers the created credential
+        gateway.stubFor(post(urlEqualTo(CREDENTIALS_URL))
+                .willReturn(okJson(T07_CREDENTIAL_JSON)));
+
+        // WHEN
+        ProviderCredentialSummaryDto created = client.createProviderCredential(createCredentialRequest());
+
+        // THEN the facade still answers credential_id and status
+        String serialized = objectMapper.writeValueAsString(created);
+        assertEquals(CREDENTIAL_ID, created.getCredentialId());
+        assertEquals("ACTIVE", created.getStatus());
+        assertTrue(serialized.contains("\"credential_id\":\"" + CREDENTIAL_ID + "\""));
+        assertTrue(serialized.contains("\"status\":\"ACTIVE\""));
+        assertFalse(serialized.contains("\"state\""));
     }
 
     @Test
@@ -413,47 +504,72 @@ class T07LlmProviderClientTest {
     }
 
     @Test
-    @DisplayName("Discovering provider models with ApiPage wrapper returns discovered models")
-    void discoverProviderModels_t07AnswersApiPage_listIsMapped() {
-        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/discover-models"))
-                .willReturn(okJson("{\"items\": [" + DISCOVERED_MODEL_SNAKE_JSON + "]}")));
+    @DisplayName("Discovering models reads the T07 ModelPage: display_name and context_window_tokens reach the DTO")
+    void discoverProviderModels_t07AnswersModelPage_listIsMapped() {
+        // GIVEN T07 answers its ModelPage
+        gateway.stubFor(post(urlEqualTo(DISCOVER_MODELS_URL))
+                .willReturn(okJson("{\"items\": [" + T07_MODEL_JSON + "]}")));
 
+        // WHEN
         List<DiscoveredModelDto> models = client.discoverProviderModels(CREDENTIAL_ID);
 
+        // THEN
         assertEquals(1, models.size());
         assertEquals("gpt-4o", models.get(0).getModelId());
         assertEquals("GPT-4o", models.get(0).getName());
-        assertEquals("High-intelligence flagship model", models.get(0).getDescription());
+        assertNull(models.get(0).getDescription());
         assertEquals(128000, models.get(0).getContextWindow());
     }
 
     @Test
-    @DisplayName("Discovering provider models with bare array fallback returns discovered models")
+    @DisplayName("A null entry in the discovered models is skipped instead of failing the mapping")
+    void discoverProviderModels_pageWithNullEntry_skipsTheNull() {
+        // GIVEN T07 answers a ModelPage with a null entry
+        gateway.stubFor(post(urlEqualTo(DISCOVER_MODELS_URL))
+                .willReturn(okJson("{\"items\": [null, " + T07_MODEL_JSON + "]}")));
+
+        // WHEN
+        List<DiscoveredModelDto> models = client.discoverProviderModels(CREDENTIAL_ID);
+
+        // THEN
+        assertEquals(1, models.size());
+        assertEquals("gpt-4o", models.get(0).getModelId());
+    }
+
+    @Test
+    @DisplayName("Discovering models with bare array fallback maps the T07 descriptors")
     void discoverProviderModels_bareArray_listIsMapped() {
-        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/discover-models"))
-                .willReturn(okJson("[" + DISCOVERED_MODEL_SNAKE_JSON + "]")));
+        // GIVEN T07 answers the descriptors without the page
+        gateway.stubFor(post(urlEqualTo(DISCOVER_MODELS_URL))
+                .willReturn(okJson("[" + T07_MODEL_JSON + "]")));
 
+        // WHEN
         List<DiscoveredModelDto> models = client.discoverProviderModels(CREDENTIAL_ID);
 
+        // THEN
         assertEquals(1, models.size());
-        assertEquals("gpt-4o", models.get(0).getModelId());
         assertEquals("GPT-4o", models.get(0).getName());
-        assertEquals("High-intelligence flagship model", models.get(0).getDescription());
         assertEquals(128000, models.get(0).getContextWindow());
     }
 
     @Test
-    @DisplayName("Discovering provider models with camelCase fields returns discovered models")
-    void discoverProviderModels_camelCase_listIsMapped() {
-        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/discover-models"))
-                .willReturn(okJson("{\"items\": [" + DISCOVERED_MODEL_CAMEL_JSON + "]}")));
+    @DisplayName("A discovered model without display name nor metadata keeps its id as name")
+    void discoverProviderModels_noDisplayNameNorMetadata_nameFallsBackToModelId() {
+        // GIVEN T07 lists a model as the Anthropic adapter does, with a description in another one
+        String described = T07_MODEL_JSON.replace("{\"context_window_tokens\": 128000}",
+                "{\"description\": \"Flagship model\"}");
+        gateway.stubFor(post(urlEqualTo(DISCOVER_MODELS_URL))
+                .willReturn(okJson("{\"items\": [" + T07_BARE_MODEL_JSON + "," + described + "]}")));
 
+        // WHEN
         List<DiscoveredModelDto> models = client.discoverProviderModels(CREDENTIAL_ID);
 
-        assertEquals(1, models.size());
-        assertEquals("gpt-4o", models.get(0).getModelId());
-        assertEquals("GPT-4o", models.get(0).getName());
-        assertEquals(128000, models.get(0).getContextWindow());
+        // THEN
+        assertEquals("claude-sonnet-4", models.get(0).getName());
+        assertNull(models.get(0).getContextWindow());
+        assertNull(models.get(0).getDescription());
+        assertEquals("Flagship model", models.get(1).getDescription());
+        assertNull(models.get(1).getContextWindow());
     }
 
     @Test
@@ -481,39 +597,22 @@ class T07LlmProviderClientTest {
     }
 
     @Test
-    @DisplayName("Testing provider model posts snake_case and returns result")
-    void testProviderModel_t07Accepts_returnsResult() {
-        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/test-model"))
+    @DisplayName("Testing a model sends model_id and turns the T07 ChatResponse into a successful result")
+    void testProviderModel_t07AnswersChatResponse_returnsSuccess() {
+        // GIVEN T07 answers 200 with the reply of the model
+        gateway.stubFor(post(urlEqualTo(TEST_MODEL_URL))
                 .withRequestBody(matchingJsonPath("$.model_id", equalTo("gpt-4o")))
-                .willReturn(okJson(TEST_MODEL_RESPONSE_SNAKE_JSON)));
+                .willReturn(okJson(T07_CHAT_RESPONSE_JSON)));
 
-        TestModelRequestDto request = TestModelRequestDto.builder()
-                .modelId("gpt-4o")
-                .build();
+        // WHEN
+        TestModelResponseDto response = client.testProviderModel(CREDENTIAL_ID, gpt4oTestRequest());
 
-        TestModelResponseDto response = client.testProviderModel(CREDENTIAL_ID, request);
-
+        // THEN the 200 is the success, the reply is the message and the latency is measured here
         assertEquals("gpt-4o", response.getModelId());
         assertTrue(response.isSuccess());
-        assertEquals("Connection verified successfully", response.getMessage());
-        assertEquals(142L, response.getLatencyMs());
-    }
-
-    @Test
-    @DisplayName("Testing provider model parses camelCase response via aliases")
-    void testProviderModel_camelCaseResponse_returnsResult() {
-        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/test-model"))
-                .willReturn(okJson(TEST_MODEL_RESPONSE_CAMEL_JSON)));
-
-        TestModelRequestDto request = TestModelRequestDto.builder()
-                .modelId("gpt-4o")
-                .build();
-
-        TestModelResponseDto response = client.testProviderModel(CREDENTIAL_ID, request);
-
-        assertEquals("gpt-4o", response.getModelId());
-        assertTrue(response.isSuccess());
-        assertEquals(142L, response.getLatencyMs());
+        assertEquals("conexión operativa.", response.getMessage());
+        assertNotNull(response.getLatencyMs());
+        assertTrue(response.getLatencyMs() >= 0);
     }
 
     @Test

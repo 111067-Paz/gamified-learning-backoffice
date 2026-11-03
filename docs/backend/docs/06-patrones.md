@@ -49,7 +49,6 @@ con Criteria API, sin concatenar SQL.
 | `LlmProviderClient` | `T07LlmProviderClient` | `DefaultLlmProviderClient` (stub) |
 | `LlmCalibrationClient` | `T07LlmCalibrationClient` | `DefaultLlmCalibrationClient` (stub) |
 | `StudentLivesLookupPort` | `T08LivesAvailabilityAdapter` | Sin siembra REST si el flag está apagado |
-| `IdentityAuditClient` | `IdentityAuditClientImpl` | — |
 
 El adaptador se elige por configuración (`app.integration.t07.enabled`,
 `reporting.access.t02-membership-enabled`, `reporting.access.t02-course-config-enabled`). Los

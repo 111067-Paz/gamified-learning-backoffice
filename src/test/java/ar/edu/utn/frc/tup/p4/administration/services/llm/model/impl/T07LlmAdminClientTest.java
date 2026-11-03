@@ -8,11 +8,13 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelStatus;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.model.LlmModelException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07ErrorTranslator;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.client.T07RestClientFactory;
+import ar.edu.utn.frc.tup.p4.administration.services.llm.model.EvaluatorDeployLock;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
 import com.github.tomakehurst.wiremock.http.Fault;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,17 +24,26 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.delete;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
-import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.noContent;
-import static com.github.tomakehurst.wiremock.client.WireMock.notMatching;
 import static com.github.tomakehurst.wiremock.client.WireMock.ok;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -42,6 +53,7 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.function.Executable;
@@ -50,8 +62,10 @@ import static org.mockito.Mockito.when;
 
 /**
  * Tests of the real {@link T07LlmAdminClient} against a WireMock Gateway
- * (contract §2.3): the five operations answer what T07 answers and upstream
- * errors map to {@link LlmModelException}.
+ * (contract §2.3): the five operations read the JSON T07 really answers
+ * ({@code DeploymentResponse} in snake_case, listed in a {@code {items}}
+ * page), the deploy sends its {@code CreateDeployment} and upstream errors
+ * map to {@link LlmModelException} (audit BO-001, BO-002).
  */
 @Tag("unit")
 class T07LlmAdminClientTest {
@@ -71,22 +85,91 @@ class T07LlmAdminClientTest {
     /** Deploy endpoint of the credential used in the stubs. */
     private static final String DEPLOY_URL = ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/deployments";
 
-    /** Evaluator model as T07 answers. */
+    /** Models endpoint of T07. */
+    private static final String MODELS_URL = ADMIN + "/evaluator-models";
+
+    /** Evaluator model as T07 answers it (DeploymentResponse), the active one. */
     private static final String MODEL_JSON = """
             {
-              "deploymentId": "9b1e2c3a-0000-4000-8000-000000000010",
-              "provider": "openai",
-              "model": "gpt-4o-mini",
-              "version": "2024-07-18",
-              "function": "EVALUATOR",
-              "status": "ACTIVE",
-              "temperature": 0.2,
-              "maxTokens": 800
+              "id": "9b1e2c3a-0000-4000-8000-000000000010",
+              "credential_id": "9b1e2c3a-0000-4000-8000-000000000020",
+              "provider_key": "openai",
+              "credential_name": "OpenAI plataforma",
+              "model_id": "gpt-4o-mini",
+              "state": "ACTIVE",
+              "created_at": "2026-10-30T12:00:00Z",
+              "candidate_slot": 1,
+              "chat_verified_at": "2026-10-30T12:05:00Z",
+              "capabilities": {"structured_json": "CERTIFIED"}
             }
             """;
 
+    /** A candidate in slot 2 that never answered the admin chat. */
+    private static final String UNVERIFIED_CANDIDATE_JSON = """
+            {
+              "id": "9b1e2c3a-0000-4000-8000-000000000011",
+              "credential_id": "9b1e2c3a-0000-4000-8000-000000000020",
+              "provider_key": "openai",
+              "credential_name": "OpenAI plataforma",
+              "model_id": "gpt-4o",
+              "state": "CANDIDATE",
+              "created_at": "2026-10-30T13:00:00Z",
+              "candidate_slot": 2
+            }
+            """;
+
+    /** A candidate in slot 3 that already answered the admin chat. */
+    private static final String VERIFIED_CANDIDATE_JSON = """
+            {
+              "id": "9b1e2c3a-0000-4000-8000-000000000012",
+              "credential_id": "9b1e2c3a-0000-4000-8000-000000000020",
+              "provider_key": "anthropic",
+              "credential_name": "Anthropic plataforma",
+              "model_id": "claude-sonnet",
+              "state": "CANDIDATE",
+              "created_at": "2026-10-30T14:00:00Z",
+              "candidate_slot": 3,
+              "chat_verified_at": "2026-10-30T14:05:00Z"
+            }
+            """;
+
+    /** The candidate T07 registers on a deploy, in the slot the client chose. */
+    private static final String DEPLOYED_JSON = UNVERIFIED_CANDIDATE_JSON.replace("\"candidate_slot\": 2",
+            "\"candidate_slot\": 1");
+
+    /** WireMock scenario of two concurrent deploys. */
+    private static final String DEPLOY_SCENARIO = "concurrent deploys";
+
+    /** Scenario state once a deploy took slot 1. */
+    private static final String SLOT_1_TAKEN = "slot 1 taken";
+
+    /** Delay of T07 answers, so two unserialized deploys would overlap. */
+    private static final int T07_DELAY_MS = 300;
+
     private WireMockServer gateway;
     private T07LlmAdminClient client;
+
+    /**
+     * In-process stand-in of the PostgreSQL advisory lock: same contract, one
+     * JVM; a deploy that finds the lock taken fails fast with CONFLICT.
+     */
+    private static final class InProcessDeployLock implements EvaluatorDeployLock {
+
+        private final ReentrantLock lock = new ReentrantLock();
+
+        @Override
+        public <T> T runExclusively(Supplier<T> action) {
+            if (!lock.tryLock()) {
+                throw new LlmModelException(HttpStatus.CONFLICT,
+                        PostgresEvaluatorDeployLock.DEPLOY_IN_PROGRESS_MESSAGE);
+            }
+            try {
+                return action.get();
+            } finally {
+                lock.unlock();
+            }
+        }
+    }
 
     @BeforeEach
     void setUp() {
@@ -98,7 +181,8 @@ class T07LlmAdminClientTest {
         properties.setRetryBackoffMs(0);
         RestClient restClient = T07RestClientFactory.create(RestClient.builder(), gateway.baseUrl(),
                 properties, tokenProvider);
-        client = new T07LlmAdminClient(restClient, new T07ErrorTranslator(new ObjectMapper()));
+        client = new T07LlmAdminClient(restClient, new T07ErrorTranslator(new ObjectMapper()),
+                new InProcessDeployLock());
     }
 
     @AfterEach
@@ -109,23 +193,53 @@ class T07LlmAdminClientTest {
     @Test
     @DisplayName("Listing the evaluator models maps the T07 answer to the facade DTO")
     void listEvaluatorModels_t07Answers_listIsMapped() {
-        // GIVEN T07 answers one evaluator model
-        gateway.stubFor(get(urlEqualTo(ADMIN + "/evaluator-models"))
-                .willReturn(okJson("[" + MODEL_JSON + "]")));
+        // GIVEN T07 answers its DeploymentPage with one evaluator model
+        stubCandidates(MODEL_JSON);
+
+        // WHEN
+        List<LlmModelDto> models = client.listEvaluatorModels();
+
+        // THEN the snake_case fields reach the facade; T07 sends no version nor settings
+        assertEquals(1, models.size());
+        assertEquals(MODEL_ID, models.get(0).getId());
+        assertEquals("openai", models.get(0).getProvider());
+        assertEquals("gpt-4o-mini", models.get(0).getModelName());
+        assertNull(models.get(0).getModelVersion());
+        assertEquals(LlmFunction.EVALUATOR, models.get(0).getFunction());
+        assertEquals(LlmModelStatus.ACTIVE, models.get(0).getStatus());
+        assertNull(models.get(0).getTemperature());
+        assertNull(models.get(0).getMaxTokens());
+    }
+
+    @Test
+    @DisplayName("The T07 state of each candidate maps to the facade status")
+    void listEvaluatorModels_candidatesInEveryState_statusIsDerived() {
+        // GIVEN the active model, an unverified candidate, a verified one and a disabled one
+        String disabled = VERIFIED_CANDIDATE_JSON.replace("\"CANDIDATE\"", "\"DISABLED\"");
+        stubCandidates(MODEL_JSON, UNVERIFIED_CANDIDATE_JSON, VERIFIED_CANDIDATE_JSON, disabled);
+
+        // WHEN
+        List<LlmModelDto> models = client.listEvaluatorModels();
+
+        // THEN a candidate is approved only once it answered the admin chat
+        assertThat(models).extracting(LlmModelDto::getStatus).containsExactly(LlmModelStatus.ACTIVE,
+                LlmModelStatus.PENDING_REVIEW, LlmModelStatus.APPROVED, LlmModelStatus.RETIRED);
+        assertThat(models).extracting(LlmModelDto::getFunction).containsOnly(LlmFunction.EVALUATOR);
+        assertEquals("anthropic", models.get(2).getProvider());
+        assertEquals("claude-sonnet", models.get(2).getModelName());
+    }
+
+    @Test
+    @DisplayName("A page without items answers an empty catalog")
+    void listEvaluatorModels_pageWithoutItems_returnsEmptyList() {
+        // GIVEN T07 answers a page whose items are missing
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(okJson("{}")));
 
         // WHEN
         List<LlmModelDto> models = client.listEvaluatorModels();
 
         // THEN
-        assertEquals(1, models.size());
-        assertEquals(MODEL_ID, models.get(0).getId());
-        assertEquals("openai", models.get(0).getProvider());
-        assertEquals("gpt-4o-mini", models.get(0).getModelName());
-        assertEquals("2024-07-18", models.get(0).getModelVersion());
-        assertEquals(LlmFunction.EVALUATOR, models.get(0).getFunction());
-        assertEquals(LlmModelStatus.ACTIVE, models.get(0).getStatus());
-        assertThat(models.get(0).getTemperature()).isEqualByComparingTo("0.2");
-        assertEquals(800, models.get(0).getMaxTokens());
+        assertTrue(models.isEmpty());
     }
 
     @Test
@@ -218,7 +332,7 @@ class T07LlmAdminClientTest {
     @Test
     @DisplayName("An active model with an unknown status maps to a 502, not an NPE")
     void activateModel_unknownStatus_throws502() {
-        // GIVEN T07 activates a model whose status is not in our enum
+        // GIVEN T07 activates a model whose state the client does not know
         String unknownStatus = MODEL_JSON.replace("\"ACTIVE\"", "\"ARCHIVED\"");
         gateway.stubFor(post(urlEqualTo(ADMIN + "/evaluator-models/" + MODEL_ID + "/activate"))
                 .willReturn(okJson(unknownStatus)));
@@ -261,20 +375,16 @@ class T07LlmAdminClientTest {
     }
 
     @Test
-    @DisplayName("Deploying a model posts the T07 deploy payload to the credential deployments endpoint")
+    @DisplayName("Deploying a model posts the T07 CreateDeployment (model_id and slot) and maps the candidate")
     void deployModel_t07Accepts_returnsTheDeployedModel() {
-        // GIVEN T07 accepts the deployment with the T07 wire payload
-        gateway.stubFor(post(urlEqualTo(ADMIN + "/provider-credentials/" + CREDENTIAL_ID + "/deployments"))
-                .withRequestBody(matchingJsonPath("$.model", equalTo("gpt-4o-mini")))
-                .withRequestBody(matchingJsonPath("$.version", equalTo("2024-07-18")))
-                .withRequestBody(matchingJsonPath("$.function", equalTo("EVALUATOR")))
-                .withRequestBody(matchingJsonPath("$.temperature", equalTo("0.2")))
-                .withRequestBody(matchingJsonPath("$.maxTokens", equalTo("800")))
-                .withRequestBody(notMatching(".*credentialId.*"))
-                .willReturn(okJson(MODEL_JSON)));
+        // GIVEN no candidate takes a slot and T07 accepts exactly its CreateDeployment
+        stubCandidates();
+        gateway.stubFor(post(urlEqualTo(DEPLOY_URL))
+                .withRequestBody(equalToJson("{\"model_id\": \"gpt-4o\", \"slot\": 1}"))
+                .willReturn(okJson(DEPLOYED_JSON)));
         DeployModelRequestDto request = DeployModelRequestDto.builder()
                 .credentialId(CREDENTIAL_ID)
-                .modelName("gpt-4o-mini")
+                .modelName("gpt-4o")
                 .modelVersion("2024-07-18")
                 .function(LlmFunction.EVALUATOR)
                 .temperature(new BigDecimal("0.2"))
@@ -284,18 +394,115 @@ class T07LlmAdminClientTest {
         // WHEN the deployment is requested
         LlmModelDto deployed = client.deployModel(request);
 
-        // THEN the deployed model is returned
-        assertEquals(MODEL_ID, deployed.getId());
+        // THEN the registered candidate is returned, pending its chat check
+        assertEquals(UUID.fromString("9b1e2c3a-0000-4000-8000-000000000011"), deployed.getId());
         assertEquals("openai", deployed.getProvider());
+        assertEquals("gpt-4o", deployed.getModelName());
+        assertEquals(LlmFunction.EVALUATOR, deployed.getFunction());
+        assertEquals(LlmModelStatus.PENDING_REVIEW, deployed.getStatus());
+    }
+
+    @Test
+    @DisplayName("Deploying a model takes the lowest free candidate slot, never one in use")
+    void deployModel_firstSlotTaken_sendsTheNextFreeSlot() {
+        // GIVEN slots 1 and 3 are taken
+        stubCandidates(MODEL_JSON, VERIFIED_CANDIDATE_JSON);
+        gateway.stubFor(post(urlEqualTo(DEPLOY_URL))
+                .withRequestBody(equalToJson("{\"model_id\": \"gpt-4o-mini\", \"slot\": 2}"))
+                .willReturn(okJson(UNVERIFIED_CANDIDATE_JSON)));
+
+        // WHEN the deployment is requested
+        LlmModelDto deployed = client.deployModel(deployRequest());
+
+        // THEN slot 2 was sent once
+        assertEquals(UUID.fromString("9b1e2c3a-0000-4000-8000-000000000011"), deployed.getId());
+        gateway.verify(1, postRequestedFor(urlEqualTo(DEPLOY_URL)));
+    }
+
+    @Test
+    @DisplayName("Deploying a model with the three slots taken is a CONFLICT and never reaches T07")
+    void deployModel_everySlotTaken_throwsConflictWithoutDeploying() {
+        // GIVEN the three candidate slots are taken
+        stubCandidates(MODEL_JSON, UNVERIFIED_CANDIDATE_JSON, VERIFIED_CANDIDATE_JSON);
+
+        // WHEN the deployment is requested
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.deployModel(deployRequest()));
+
+        // THEN no candidate was archived by a deploy over its slot
+        assertEquals(HttpStatus.CONFLICT, exception.getStatusCode());
+        gateway.verify(0, postRequestedFor(urlEqualTo(DEPLOY_URL)));
+    }
+
+    @Test
+    @DisplayName("Two concurrent deploys with slots 2 and 3 taken: one takes slot 1, the other gets CONFLICT")
+    void deployModel_twoConcurrentDeploys_onlyOneTakesTheFreeSlot() throws Exception {
+        // GIVEN slots 2 and 3 are taken, and T07 lists slot 1 as taken once a deploy took it
+        // (the second deploy usually meets the lock; if it starts after the first ended, it sees slot 1 taken)
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).inScenario(DEPLOY_SCENARIO)
+                .whenScenarioStateIs(Scenario.STARTED)
+                .willReturn(okJson(page(UNVERIFIED_CANDIDATE_JSON, VERIFIED_CANDIDATE_JSON))
+                        .withFixedDelay(T07_DELAY_MS)));
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).inScenario(DEPLOY_SCENARIO)
+                .whenScenarioStateIs(SLOT_1_TAKEN)
+                .willReturn(okJson(page(DEPLOYED_JSON, UNVERIFIED_CANDIDATE_JSON, VERIFIED_CANDIDATE_JSON))));
+        gateway.stubFor(post(urlEqualTo(DEPLOY_URL)).inScenario(DEPLOY_SCENARIO)
+                .withRequestBody(equalToJson("{\"model_id\": \"gpt-4o-mini\", \"slot\": 1}"))
+                .willReturn(okJson(DEPLOYED_JSON).withFixedDelay(T07_DELAY_MS))
+                .willSetStateTo(SLOT_1_TAKEN));
+        CountDownLatch start = new CountDownLatch(1);
+        Callable<LlmModelDto> deploy = () -> {
+            start.await();
+            return client.deployModel(deployRequest());
+        };
+        List<LlmModelDto> deployed = new ArrayList<>();
+        List<LlmModelException> rejected = new ArrayList<>();
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            // WHEN both deploys are released at once
+            List<Future<LlmModelDto>> results = List.of(pool.submit(deploy), pool.submit(deploy));
+            start.countDown();
+            for (Future<LlmModelDto> result : results) {
+                try {
+                    deployed.add(result.get(10, TimeUnit.SECONDS));
+                } catch (ExecutionException failure) {
+                    rejected.add((LlmModelException) failure.getCause());
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // THEN one deploy took slot 1, the other was rejected (lock held or no free slot left)
+        // and slot 1 was posted once
+        assertEquals(1, deployed.size());
+        assertEquals(1, rejected.size());
+        assertEquals(HttpStatus.CONFLICT, rejected.get(0).getStatusCode());
+        gateway.verify(1, postRequestedFor(urlEqualTo(DEPLOY_URL)));
+    }
+
+    @Test
+    @DisplayName("Deploying a model for a function other than EVALUATOR is a BAD_REQUEST without calling T07")
+    void deployModel_notAnEvaluator_throwsBadRequestWithoutCallingT07() {
+        // GIVEN a tutor model
+        DeployModelRequestDto request = deployRequest();
+        request.setFunction(LlmFunction.TUTOR);
+
+        // WHEN the deployment is requested
+        LlmModelException exception = assertThrows(LlmModelException.class,
+                () -> client.deployModel(request));
+
+        // THEN T07 only registers evaluator candidates
+        assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+        assertEquals(0, gateway.getAllServeEvents().size());
     }
 
     @Test
     @DisplayName("A model with an unknown status is skipped, not fatal")
     void listEvaluatorModels_unknownStatus_skipsTheModel() {
-        // GIVEN one of the two models carries a status T07 has not in our enum
-        String unknownStatus = MODEL_JSON.replace("\"ACTIVE\"", "\"ARCHIVED\"");
-        gateway.stubFor(get(urlEqualTo(ADMIN + "/evaluator-models"))
-                .willReturn(okJson("[" + MODEL_JSON + "," + unknownStatus + "]")));
+        // GIVEN one of the two models carries a state the client does not know
+        String unknownStatus = UNVERIFIED_CANDIDATE_JSON.replace("\"CANDIDATE\"", "\"ARCHIVED\"");
+        stubCandidates(MODEL_JSON, unknownStatus);
 
         // WHEN the catalog is listed
         List<LlmModelDto> models = client.listEvaluatorModels();
@@ -360,12 +567,12 @@ class T07LlmAdminClientTest {
     }
 
     @Test
-    @DisplayName("An active model without a function maps to a 502, not an NPE")
-    void activateModel_nullFunction_throws502() {
-        // GIVEN T07 answers a model whose function is null
-        String nullFunction = MODEL_JSON.replace("\"EVALUATOR\"", "null");
+    @DisplayName("An active model without an id maps to a 502, not an NPE")
+    void activateModel_nullId_throws502() {
+        // GIVEN T07 answers a model whose id is null
+        String nullId = MODEL_JSON.replace("\"9b1e2c3a-0000-4000-8000-000000000010\"", "null");
         gateway.stubFor(post(urlEqualTo(ADMIN + "/evaluator-models/" + MODEL_ID + "/activate"))
-                .willReturn(okJson(nullFunction)));
+                .willReturn(okJson(nullId)));
 
         // WHEN
         LlmModelException exception = assertThrows(LlmModelException.class,
@@ -378,10 +585,9 @@ class T07LlmAdminClientTest {
     @Test
     @DisplayName("A model with a null status is skipped in the catalog, not fatal")
     void listEvaluatorModels_nullStatus_skipsTheModel() {
-        // GIVEN one of the two models has a null status
-        String nullStatus = MODEL_JSON.replace("\"ACTIVE\"", "null");
-        gateway.stubFor(get(urlEqualTo(ADMIN + "/evaluator-models"))
-                .willReturn(okJson("[" + MODEL_JSON + "," + nullStatus + "]")));
+        // GIVEN one of the two models has a null state
+        String nullStatus = UNVERIFIED_CANDIDATE_JSON.replace("\"CANDIDATE\"", "null");
+        stubCandidates(MODEL_JSON, nullStatus);
 
         // WHEN
         List<LlmModelDto> models = client.listEvaluatorModels();
@@ -491,6 +697,7 @@ class T07LlmAdminClientTest {
     @DisplayName("Deploying a model with a disabled credential maps the T07 409 to CONFLICT with its detail")
     void deployModel_credentialNotActive_throwsConflictWithDetail() {
         // GIVEN T07 rejects the deployment because the credential is disabled
+        stubCandidates();
         gateway.stubFor(post(urlEqualTo(DEPLOY_URL))
                 .willReturn(problem(409, "provider_credential_not_active", "The credential is disabled")));
 
@@ -507,6 +714,7 @@ class T07LlmAdminClientTest {
     @DisplayName("Deploying a model with an unknown credential maps the T07 404 to NOT_FOUND")
     void deployModel_unknownCredential_throwsNotFound() {
         // GIVEN T07 does not know the credential
+        stubCandidates();
         gateway.stubFor(post(urlEqualTo(DEPLOY_URL))
                 .willReturn(problem(404, "not_found", "Credential not found")));
 
@@ -517,6 +725,14 @@ class T07LlmAdminClientTest {
         // THEN the ADMIN gets a 404 with the reason of T07
         assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
         assertTrue(exception.getReason().contains("Credential not found"));
+    }
+
+    private void stubCandidates(String... models) {
+        gateway.stubFor(get(urlEqualTo(MODELS_URL)).willReturn(okJson(page(models))));
+    }
+
+    private static String page(String... models) {
+        return "{\"items\": [" + String.join(",", models) + "]}";
     }
 
     private static ResponseDefinitionBuilder problem(int status, String errorCode, String detail) {

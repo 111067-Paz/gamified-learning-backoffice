@@ -283,7 +283,7 @@ Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.
 
 `GET /api/course/course-cohorts/{id}/teaching-memberships/{userId}` con el token de servicio del Backoffice (audience `course-service`, scope `course.teaching-membership.read`).
 
-- **Es miembro** solo si T02 responde `200` con `active = true` y un `role` que esté en `teacher-roles` (por defecto `PROFESSOR` y `PROFESSOR_READ_ONLY`). Este endpoint solo conoce asignaciones docentes, así que un alumno nunca llega a ser miembro. T02 responde `404` si la cohorte no existe o está inactiva y si el usuario no tiene asignación activa; las cohortes `ARCHIVED` con asignación activa responden `200`, así que un PROFESOR sigue leyendo una cohorte archivada.
+- **Es miembro** solo si T02 responde `200` con `active = true` y un `role` que esté en `teacher-roles` (por defecto `GESTOR`, `PROFESSOR` y `PROFESSOR_READ_ONLY`, los tres roles de staff de `CohortProfessorRole` de T02; el gestor de la cohorte también lee su panel docente, auditoría BO-006). Este endpoint solo conoce asignaciones docentes, así que un alumno nunca llega a ser miembro. T02 responde `404` si la cohorte no existe o está inactiva y si el usuario no tiene asignación activa; las cohortes `ARCHIVED` con asignación activa responden `200`, así que un PROFESOR sigue leyendo una cohorte archivada.
 - **Falla cerrada:** un `403`, un `404` (el caso normal de "no es docente de esa cohorte"), un `5xx`, un timeout, un cuerpo ilegible o un token que no se pudo obtener dan `false` (el PROFESOR recibe 403, nunca 500). Un `id` que no sea un UUID canónico se rechaza sin llamar a T02. Solo se reintentan las lecturas (una vez ante 502, 503 o 504).
 - **Autorregistro del curso:** el panel solo abre un curso que figura en `reporting.course_organization`, tabla que se llena con los eventos de `courses.events` y `challenges.events`. Una cohorte que nunca emitió un evento hacia el Backoffice no figuraba y daba `404` aunque el docente enseñara ahí. Ahora, si el curso no figura y T02 confirma que el PROFESOR enseña en él, el Backoffice lo registra con la organización del request (`CourseOrganizationRegistrar`, en su propia transacción porque el panel es de solo lectura) y sigue. Detalles:
   - Depende de este adaptador: con la membresía apagada nadie se confirma, así que no se registra nada y el `404` queda como antes. Un curso que T02 no confirma sigue en `404`, y uno ya registrado para otra organización también (gana el primer dueño).
@@ -307,7 +307,7 @@ Un PROFESOR solo lee los reportes de las cohortes donde enseña. Con `reporting.
 | `T02_BASE_PATH` | `/api/course` | Ruta base de T02 detrás del Gateway |
 | `T02_AUDIENCE` | `course-service` | Audience del token de servicio |
 | `T02_MEMBERSHIP_SCOPE` | `course.teaching-membership.read` | Scope del token |
-| `T02_TEACHER_ROLES` | `PROFESSOR,PROFESSOR_READ_ONLY` | Roles de cohorte que cuentan como docente |
+| `T02_TEACHER_ROLES` | `GESTOR,PROFESSOR,PROFESSOR_READ_ONLY` | Roles de cohorte que cuentan como docente |
 | `T02_CONNECT_TIMEOUT_MS` / `T02_READ_TIMEOUT_MS` | `2000` / `2500` | Timeouts de la consulta |
 | `T02_MAX_READ_ATTEMPTS` / `T02_RETRY_BACKOFF_MS` | `2` / `200` | Intentos de una lectura y pausa entre ellos |
 
