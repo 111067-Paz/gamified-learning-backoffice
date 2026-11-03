@@ -1098,6 +1098,7 @@ class AlertThresholdServiceImplTest {
         AlertThreshold threshold = new AlertThreshold();
         threshold.setId(id);
         threshold.setIndicator(indicator);
+        threshold.setOrganizationId(ORGANIZATION);
         threshold.setCourseId(courseId);
         threshold.setMinValue(minValue);
         threshold.setMaxValue(maxValue);
@@ -1105,5 +1106,57 @@ class AlertThresholdServiceImplTest {
         threshold.setCreatedAt(createdAt);
         threshold.setUpdatedAt(updatedAt);
         return threshold;
+    }
+
+    @Test
+    @DisplayName("getThresholdById: threshold belonging to another organization throws ResourceNotFoundException")
+    void getThresholdById_otherOrganization_throwsResourceNotFound() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold threshold = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID, BigDecimal.TEN, BigDecimal.valueOf(30),
+                true, OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        threshold.setOrganizationId(UUID.fromString("99999999-9999-4999-8999-999999999999"));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(threshold));
+
+        // WHEN / THEN
+        assertThrows(ResourceNotFoundException.class, () -> alertThresholdService.getThresholdById(id));
+    }
+
+    @Test
+    @DisplayName("updateThreshold: threshold belonging to another organization throws ResourceNotFoundException")
+    void updateThreshold_otherOrganization_throwsResourceNotFound() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold threshold = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID, BigDecimal.TEN, BigDecimal.valueOf(30),
+                true, OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        threshold.setOrganizationId(UUID.fromString("99999999-9999-4999-8999-999999999999"));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(threshold));
+
+        final AlertThresholdRequestDto request = AlertThresholdRequestDto.builder()
+                .indicator(AlertIndicator.FAILURE_RATE)
+                .courseId(COURSE_ID)
+                .minValue(BigDecimal.valueOf(15))
+                .maxValue(BigDecimal.valueOf(35))
+                .build();
+
+        // WHEN / THEN
+        assertThrows(ResourceNotFoundException.class, () -> alertThresholdService.updateThreshold(id, request));
+    }
+
+    @Test
+    @DisplayName("deleteThreshold: threshold belonging to another organization throws ResourceNotFoundException")
+    void deleteThreshold_otherOrganization_throwsResourceNotFound() {
+        // GIVEN
+        final UUID id = UUID.randomUUID();
+        final AlertThreshold threshold = buildThreshold(
+                id, AlertIndicator.FAILURE_RATE, COURSE_ID, BigDecimal.TEN, BigDecimal.valueOf(30),
+                true, OffsetDateTime.now(ZoneOffset.UTC), OffsetDateTime.now(ZoneOffset.UTC));
+        threshold.setOrganizationId(UUID.fromString("99999999-9999-4999-8999-999999999999"));
+        when(alertThresholdRepository.findByIdAndDeletedAtIsNull(id)).thenReturn(Optional.of(threshold));
+
+        // WHEN / THEN
+        assertThrows(ResourceNotFoundException.class, () -> alertThresholdService.deleteThreshold(id));
     }
 }

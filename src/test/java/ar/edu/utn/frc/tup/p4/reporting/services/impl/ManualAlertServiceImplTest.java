@@ -619,4 +619,29 @@ class ManualAlertServiceImplTest {
         dto.setStudentId(studentId);
         return dto;
     }
+    @Test
+    @DisplayName("A key held by an alert of another organization is a 409 without leaking replay")
+    void create_keyHeldByOtherOrganization_throwsConflictWithoutLeaking() {
+        // GIVEN: insert fails, but the existing alert belongs to another organization
+        UUID otherOrg = UUID.fromString("99999999-9999-4999-8999-999999999999");
+        ManualAlert foreignAlert = new ManualAlert();
+        foreignAlert.setId(UUID.randomUUID());
+        foreignAlert.setOrganizationId(otherOrg);
+        foreignAlert.setCreatedBy(ACTOR);
+        foreignAlert.setIdempotencyKey(KEY);
+
+        when(manualAlertRepository.findByCreatedByAndIdempotencyKey(ACTOR, KEY))
+                .thenReturn(Optional.empty(), Optional.of(foreignAlert));
+        when(cohortSummaryQuery.getCohortRoster(COURSE)).thenReturn(List.of(roster(STUDENT_A.toString())));
+        when(manualAlertRepository.insertIfAbsent(any(ManualAlert.class))).thenReturn(0);
+        final ManualAlertRequestDto request = request(ManualAlertRecipients.ALL_COURSE, null);
+
+        // WHEN
+        final BusinessConflictException exception =
+                assertThrows(BusinessConflictException.class, () -> service.create(request, KEY));
+
+        // THEN
+        assertEquals(KEY_REUSED, exception.getReason());
+        verifyNoInteractions(manualNoticeService);
+    }
 }
