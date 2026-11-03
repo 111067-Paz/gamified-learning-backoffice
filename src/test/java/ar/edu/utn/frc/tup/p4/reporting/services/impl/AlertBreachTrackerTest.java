@@ -132,4 +132,32 @@ class AlertBreachTrackerTest {
         breach.setThresholdUpdatedAt(threshold.getUpdatedAt());
         return breach;
     }
+
+    @Test
+    @DisplayName("ready: a platform threshold (null course) tracks and checks window with null courseId")
+    void ready_platformThreshold_tracksAndChecksWithNullCourse() {
+        // GIVEN
+        final AlertBreach breach = window(NOW.minusMinutes(20));
+        breach.setCourseId(null);
+        when(repository.findByThresholdIdAndCourseId(threshold.getId(), null))
+                .thenReturn(Optional.of(breach));
+
+        // WHEN
+        final boolean ready = tracker.ready(threshold, null);
+
+        // THEN
+        assertTrue(ready);
+        verify(repository).start(ORGANIZATION_ID, threshold.getId(), null, NOW, threshold.getUpdatedAt());
+        verify(repository).findByThresholdIdAndCourseId(threshold.getId(), null);
+    }
+
+    @Test
+    @DisplayName("clear: clears window with null courseId for platform threshold")
+    void clear_nullCourse_deletesFromRepository() {
+        // WHEN
+        tracker.clear(threshold.getId(), null);
+
+        // THEN
+        verify(repository).deleteByThresholdIdAndCourseId(threshold.getId(), null);
+    }
 }

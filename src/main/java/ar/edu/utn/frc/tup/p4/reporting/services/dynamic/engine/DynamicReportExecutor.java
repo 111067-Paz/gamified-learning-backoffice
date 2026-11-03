@@ -66,13 +66,18 @@ public class DynamicReportExecutor {
                 .toList();
     }
 
+    /** Null-safe comparator for dimension string values. */
+    private static final Comparator<String> NULL_SAFE_DIMENSION_COMPARATOR =
+            Comparator.nullsFirst(Comparator.naturalOrder());
+
     // The order of the dimensions of the plan, text by text: courses and weeks
     // sort by their value, as the activity rows already do.
     private static Comparator<Map<ReportDimension, String>> groupOrder(List<ReportDimension> groupBy) {
         return (left, right) -> {
             int order = 0;
             for (int i = 0; i < groupBy.size() && order == 0; i++) {
-                order = left.get(groupBy.get(i)).compareTo(right.get(groupBy.get(i)));
+                ReportDimension dim = groupBy.get(i);
+                order = NULL_SAFE_DIMENSION_COMPARATOR.compare(left.get(dim), right.get(dim));
             }
             return order;
         };

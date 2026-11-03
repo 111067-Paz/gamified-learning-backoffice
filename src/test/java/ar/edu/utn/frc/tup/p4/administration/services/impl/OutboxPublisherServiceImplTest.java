@@ -635,4 +635,23 @@ class OutboxPublisherServiceImplTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("outbox.publisher.send-timeout-ms=140000");
     }
+
+    @Test
+    @DisplayName("An interrupted thread stops batch processing immediately without attempting remaining messages")
+    void publishPendingMessages_interruptedThread_abortsBatchImmediately() {
+        // GIVEN
+        OutboxMessage message1 = pendingMessage("KEY-1");
+        OutboxMessage message2 = pendingMessage("KEY-2");
+        when(outboxMessageRepository.findReadyToPublish(
+                        eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
+                .thenReturn(List.of(message1, message2));
+        Thread.currentThread().interrupt();
+
+        // WHEN
+        outboxPublisherService.publishPendingMessages();
+
+        // THEN
+        assertThat(Thread.interrupted()).isTrue();
+        verifyNoInteractions(kafkaTemplate);
+    }
 }

@@ -78,6 +78,7 @@ public class AlertThresholdRequestDto {
     @JsonCreator
     public AlertThresholdRequestDto() {
         this.durationMinutesPresent = false;
+        this.enabled = null;
     }
 
     /**

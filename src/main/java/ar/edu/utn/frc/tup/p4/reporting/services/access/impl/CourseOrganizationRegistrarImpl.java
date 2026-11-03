@@ -29,12 +29,13 @@ public class CourseOrganizationRegistrarImpl implements CourseOrganizationRegist
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean register(String courseId, UUID organizationId) {
-        if (courseId == null || courseId.isBlank() || courseId.length() > MAX_COURSE_ID_LENGTH
+        if (courseId == null || courseId.isBlank() || courseId.trim().length() > MAX_COURSE_ID_LENGTH
                 || organizationId == null) {
             return false;
         }
-        courseOrganizationRepository.insertIfAbsent(courseId, organizationId);
-        return courseOrganizationRepository.findById(courseId)
+        final String sanitizedCourseId = courseId.trim();
+        courseOrganizationRepository.insertIfAbsent(sanitizedCourseId, organizationId);
+        return courseOrganizationRepository.findById(sanitizedCourseId)
                 .map(course -> organizationId.equals(course.getOrganizationId()))
                 .orElse(false);
     }

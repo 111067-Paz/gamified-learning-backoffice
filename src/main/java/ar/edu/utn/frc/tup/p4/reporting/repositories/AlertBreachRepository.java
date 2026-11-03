@@ -41,14 +41,23 @@ public interface AlertBreachRepository extends JpaRepository<AlertBreach, UUID> 
      * @return existing observation window
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<AlertBreach> findByThresholdIdAndCourseId(UUID thresholdId, String courseId);
+    @Query("select b from AlertBreach b where b.thresholdId = :thresholdId "
+            + "and (:courseId is null and b.courseId is null or b.courseId = :courseId)")
+    Optional<AlertBreach> findByThresholdIdAndCourseId(
+            @Param("thresholdId") UUID thresholdId,
+            @Param("courseId") String courseId);
 
     /**
      * Clears a recovered observation window.
      * @param thresholdId threshold identity
      * @param courseId recovered course or null
      */
-    void deleteByThresholdIdAndCourseId(UUID thresholdId, String courseId);
+    @Modifying
+    @Query("delete from AlertBreach b where b.thresholdId = :thresholdId "
+            + "and (:courseId is null and b.courseId is null or b.courseId = :courseId)")
+    void deleteByThresholdIdAndCourseId(
+            @Param("thresholdId") UUID thresholdId,
+            @Param("courseId") String courseId);
 
     /**
      * Invalidates all windows when a threshold is edited or disabled.
