@@ -796,4 +796,26 @@ class AsyncReportExportProcessorImplTest {
         assertEquals(ExportStatus.FAILED, job.getStatus());
         assertEquals(500, job.getErrorMessage().length());
     }
+    @Test
+    @DisplayName("processExportAsync when OutOfMemoryError occurs marks job as FAILED with memory limit message")
+    void processExportAsync_whenOutOfMemoryError_marksJobAsFailed() {
+        // GIVEN
+        UUID jobId = UUID.randomUUID();
+        ExportJob job = new ExportJob();
+        job.setOrganizationId(TestOrganizations.ORGANIZATION_ID);
+        job.setId(jobId);
+        job.setExportType(ExportType.PARAMETERS_AUDIT);
+        job.setFormat(ExportFormat.PDF);
+        when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(pdfStreamGenerator.generatePdfBytes(any(), any())).thenThrow(new OutOfMemoryError("Java heap space"));
+
+        // WHEN
+        asyncProcessor.processExportAsync(jobId);
+
+        // THEN
+        assertEquals(ExportStatus.FAILED, job.getStatus());
+        assertEquals("Export failed: memory limit exceeded while generating file", job.getErrorMessage());
+        verify(domainEventOutbox, never()).append(any());
+    }
 }

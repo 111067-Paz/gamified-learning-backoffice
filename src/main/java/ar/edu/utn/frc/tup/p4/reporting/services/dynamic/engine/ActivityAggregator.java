@@ -118,6 +118,9 @@ public final class ActivityAggregator {
                 .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString();
     }
 
+    /** Null-safe comparator for dimension string keys. */
+    private static final Comparator<String> STRING_COMPARATOR = Comparator.nullsFirst(Comparator.naturalOrder());
+
     // Fixed order, dimension by dimension: risk levels by urgency; weeks,
     // courses and challenges by their text (ISO dates sort by time).
     private static Comparator<List<String>> keyOrder(List<ReportDimension> groupBy) {
@@ -126,14 +129,22 @@ public final class ActivityAggregator {
             for (int i = 0; i < groupBy.size() && order == 0; i++) {
                 order = groupBy.get(i) == ReportDimension.RISK_LEVEL
                         ? Integer.compare(riskRank(left.get(i)), riskRank(right.get(i)))
-                        : left.get(i).compareTo(right.get(i));
+                        : STRING_COMPARATOR.compare(left.get(i), right.get(i));
             }
             return order;
         };
     }
 
     private static int riskRank(String riskLevel) {
-        return RISK_ORDER.indexOf(RiskLevel.valueOf(riskLevel));
+        if (riskLevel == null) {
+            return Integer.MAX_VALUE;
+        }
+        try {
+            int index = RISK_ORDER.indexOf(RiskLevel.valueOf(riskLevel));
+            return index < 0 ? Integer.MAX_VALUE : index;
+        } catch (IllegalArgumentException e) {
+            return Integer.MAX_VALUE;
+        }
     }
 
     // Maps keep the order of the plan; a value without data stays null.

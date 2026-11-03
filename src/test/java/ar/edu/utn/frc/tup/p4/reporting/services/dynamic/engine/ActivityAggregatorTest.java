@@ -596,4 +596,26 @@ class ActivityAggregatorTest {
             assertFalse(row.getDimensions().values().stream().anyMatch(value -> value.contains("secret")));
         }
     }
+    @Test
+    @DisplayName("aggregate - null or unknown dimension values in key order sort cleanly without NullPointerException")
+    void aggregate_nullOrUnknownDimensionValues_sortsWithoutNpe() {
+        // GIVEN
+        List<ReportDimension> groupBy = List.of(COURSE, RISK_LEVEL);
+        List<StudentSnapshot> students = List.of(
+                student(null, "s-null-course", GREEN),
+                student("c-a", "s-1", RED),
+                student("c-b", "s-2", YELLOW));
+        Stream<AttemptFact> facts = Stream.of(
+                fact("c-a", "s-1", MID_SEPTEMBER),
+                fact("c-b", "s-2", MID_SEPTEMBER));
+
+        // WHEN
+        List<ReportRowDto> rows = aggregator.aggregate(plan(List.of(WEEKLY_ACTIVITY), groupBy), students, facts);
+
+        // THEN
+        assertNotNull(rows);
+        assertFalse(rows.isEmpty());
+        // Null course sorts first due to nullsFirst
+        assertEquals(null, rows.get(0).getDimensions().get(COURSE));
+    }
 }

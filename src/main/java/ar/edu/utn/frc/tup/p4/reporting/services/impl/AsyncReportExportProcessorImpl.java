@@ -139,7 +139,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
 
                 publishExportReadyEvent(completedJob);
             });
-        } catch (Exception ex) {
+        } catch (Throwable ex) {
             log.error("Failed to execute background export job {}", jobId, ex);
             try {
                 tx.executeWithoutResult(status -> {
@@ -150,7 +150,7 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                     failedJob.setCompletedAt(OffsetDateTime.now(ZoneOffset.UTC));
                     exportJobRepository.save(failedJob);
                 });
-            } catch (Exception persistenceEx) {
+            } catch (Throwable persistenceEx) {
                 log.error("Failed to persist FAILED status for export job {}", jobId, persistenceEx);
             }
         }
@@ -159,7 +159,10 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
     // A business rule of the report engine (e.g. a report that is too large) tells the
     // user what to change and carries no data, so it is kept; any other failure keeps
     // the generic message and its detail stays in the log.
-    private static String failureMessageOf(final Exception ex) {
+    private static String failureMessageOf(final Throwable ex) {
+        if (ex instanceof OutOfMemoryError) {
+            return "Export failed: memory limit exceeded while generating file";
+        }
         if (!(ex instanceof BusinessRuleViolationException) || ex.getMessage() == null) {
             return GENERIC_FAILURE;
         }
