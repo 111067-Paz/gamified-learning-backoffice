@@ -23,6 +23,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -122,17 +123,6 @@ class AlertBreachTrackerTest {
         verifyNoInteractions(repository);
     }
 
-    private AlertBreach window(final OffsetDateTime since) {
-        final AlertBreach breach = new AlertBreach();
-        breach.setId(UUID.randomUUID());
-        breach.setOrganizationId(ORGANIZATION_ID);
-        breach.setThresholdId(threshold.getId());
-        breach.setCourseId(COURSE);
-        breach.setBreachSince(since);
-        breach.setThresholdUpdatedAt(threshold.getUpdatedAt());
-        return breach;
-    }
-
     @Test
     @DisplayName("ready: a platform threshold (null course) tracks and checks window with null courseId")
     void ready_platformThreshold_tracksAndChecksWithNullCourse() {
@@ -159,5 +149,16 @@ class AlertBreachTrackerTest {
 
         // THEN
         verify(repository).deleteByThresholdIdAndCourseId(threshold.getId(), null);
+    }
+
+    private AlertBreach window(final OffsetDateTime since) {
+        final AlertBreach breach = new AlertBreach();
+        breach.setId(UUID.randomUUID());
+        breach.setOrganizationId(ORGANIZATION_ID);
+        breach.setThresholdId(threshold.getId());
+        breach.setCourseId(COURSE);
+        breach.setBreachSince(since);
+        breach.setThresholdUpdatedAt(threshold.getUpdatedAt());
+        return breach;
     }
 }

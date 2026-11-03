@@ -287,8 +287,10 @@ class OutboxPublisherServiceImplTest {
         when(outboxMessageRepository.findReadyToPublish(
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
-        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(new CompletableFuture<>());
-        Thread.currentThread().interrupt();
+        when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenAnswer(inv -> {
+            Thread.currentThread().interrupt();
+            return new CompletableFuture<>();
+        });
 
         // WHEN
         outboxPublisherService.publishPendingMessages();
@@ -538,8 +540,10 @@ class OutboxPublisherServiceImplTest {
                         eq(OutboxStatus.PENDING), any(OffsetDateTime.class), any(Pageable.class)))
                 .thenReturn(List.of(message));
         when(kafkaTemplate.send(recordFor(TOPIC, PARAM_KEY))).thenReturn(rejected());
-        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenReturn(new CompletableFuture<>());
-        Thread.currentThread().interrupt();
+        when(kafkaTemplate.send(recordFor(DLT_TOPIC, PARAM_KEY))).thenAnswer(inv -> {
+            Thread.currentThread().interrupt();
+            return new CompletableFuture<>();
+        });
 
         // WHEN
         outboxPublisherService.publishPendingMessages();
