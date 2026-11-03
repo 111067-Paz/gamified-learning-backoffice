@@ -213,7 +213,8 @@ public class T07LlmAdminClient implements LlmAdminClient {
     /**
      * Picks the lowest free candidate slot (T07 archives the model of a taken
      * one). Called only under {@link EvaluatorDeployLock}, so two deploys
-     * never pick the same slot, in this or another instance.
+     * never pick the same slot, in this or another instance. A disabled
+     * candidate also holds its slot in T07 until it is deleted.
      *
      * @return the free slot
      */

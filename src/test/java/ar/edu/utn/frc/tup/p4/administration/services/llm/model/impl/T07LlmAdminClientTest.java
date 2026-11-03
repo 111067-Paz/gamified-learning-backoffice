@@ -149,14 +149,20 @@ class T07LlmAdminClientTest {
     private WireMockServer gateway;
     private T07LlmAdminClient client;
 
-    /** In-process stand-in of the PostgreSQL advisory lock: same contract, one JVM. */
+    /**
+     * In-process stand-in of the PostgreSQL advisory lock: same contract, one
+     * JVM; a deploy that finds the lock taken fails fast with CONFLICT.
+     */
     private static final class InProcessDeployLock implements EvaluatorDeployLock {
 
         private final ReentrantLock lock = new ReentrantLock();
 
         @Override
         public <T> T runExclusively(Supplier<T> action) {
-            lock.lock();
+            if (!lock.tryLock()) {
+                throw new LlmModelException(HttpStatus.CONFLICT,
+                        PostgresEvaluatorDeployLock.DEPLOY_IN_PROGRESS_MESSAGE);
+            }
             try {
                 return action.get();
             } finally {
@@ -432,6 +438,7 @@ class T07LlmAdminClientTest {
     @DisplayName("Two concurrent deploys with slots 2 and 3 taken: one takes slot 1, the other gets CONFLICT")
     void deployModel_twoConcurrentDeploys_onlyOneTakesTheFreeSlot() throws Exception {
         // GIVEN slots 2 and 3 are taken, and T07 lists slot 1 as taken once a deploy took it
+        // (the second deploy usually meets the lock; if it starts after the first ended, it sees slot 1 taken)
         gateway.stubFor(get(urlEqualTo(MODELS_URL)).inScenario(DEPLOY_SCENARIO)
                 .whenScenarioStateIs(Scenario.STARTED)
                 .willReturn(okJson(page(UNVERIFIED_CANDIDATE_JSON, VERIFIED_CANDIDATE_JSON))
@@ -448,23 +455,26 @@ class T07LlmAdminClientTest {
             start.await();
             return client.deployModel(deployRequest());
         };
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-
-        // WHEN both deploys are released at once
-        List<Future<LlmModelDto>> results = List.of(pool.submit(deploy), pool.submit(deploy));
-        start.countDown();
         List<LlmModelDto> deployed = new ArrayList<>();
         List<LlmModelException> rejected = new ArrayList<>();
-        for (Future<LlmModelDto> result : results) {
-            try {
-                deployed.add(result.get(10, TimeUnit.SECONDS));
-            } catch (ExecutionException failure) {
-                rejected.add((LlmModelException) failure.getCause());
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            // WHEN both deploys are released at once
+            List<Future<LlmModelDto>> results = List.of(pool.submit(deploy), pool.submit(deploy));
+            start.countDown();
+            for (Future<LlmModelDto> result : results) {
+                try {
+                    deployed.add(result.get(10, TimeUnit.SECONDS));
+                } catch (ExecutionException failure) {
+                    rejected.add((LlmModelException) failure.getCause());
+                }
             }
+        } finally {
+            pool.shutdownNow();
         }
-        pool.shutdownNow();
 
-        // THEN one deploy took slot 1, the other found no free slot, and slot 1 was posted once
+        // THEN one deploy took slot 1, the other was rejected (lock held or no free slot left)
+        // and slot 1 was posted once
         assertEquals(1, deployed.size());
         assertEquals(1, rejected.size());
         assertEquals(HttpStatus.CONFLICT, rejected.get(0).getStatusCode());
