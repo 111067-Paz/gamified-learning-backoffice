@@ -34,8 +34,12 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ReportScopeResolverImpl implements ReportScopeResolver {
 
-    /** Legacy roles accepted while report permissions are being adopted. */
-    private static final String[] LEGACY_REPORT_ROLES = {"ADMIN", "PROFESSOR"};
+    /**
+     * Legacy roles accepted while report permissions are being adopted. A
+     * GESTOR passes this door but, like a PROFESSOR, only reads the courses
+     * T02 says it manages.
+     */
+    private static final String[] LEGACY_REPORT_ROLES = {"ADMIN", "PROFESSOR", "GESTOR"};
 
     /**
      * Legacy roles that read the reports of the whole organization (develop:

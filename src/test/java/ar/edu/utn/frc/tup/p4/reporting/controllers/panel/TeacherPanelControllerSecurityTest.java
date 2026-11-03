@@ -28,8 +28,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests that TeacherPanelController enforces @PreAuthorize(SecurityExpressions.ADMIN_OR_PROFESSOR),
- * allowing ADMIN and PROFESSOR while rejecting STUDENT or unauthenticated users.
+ * Tests that TeacherPanelController enforces @PreAuthorize(SecurityExpressions.PERSONS_ONLY) and the
+ * legacy roles of @RequirePermission, allowing ADMIN, PROFESSOR and GESTOR while rejecting STUDENT or
+ * unauthenticated users.
  */
 @Tag("security")
 @Tag("unit")
@@ -99,6 +100,22 @@ class TeacherPanelControllerSecurityTest {
 
         ResponseEntity<TeacherPanelResponseDto> response = controller.getTeacherPanel(COURSE_ID);
 
+        assertNotNull(response);
+        verify(teacherPanelService).getTeacherPanel(COURSE_ID);
+    }
+
+    @Test
+    @DisplayName("A platform GESTOR reaches the panel; the course membership is checked by T02 later")
+    void getTeacherPanel_gestor_isAllowed() {
+        // GIVEN
+        authenticateAs("GESTOR");
+        when(teacherPanelService.getTeacherPanel(COURSE_ID))
+                .thenReturn(TeacherPanelResponseDto.builder().courseId(COURSE_ID).build());
+
+        // WHEN
+        ResponseEntity<TeacherPanelResponseDto> response = controller.getTeacherPanel(COURSE_ID);
+
+        // THEN
         assertNotNull(response);
         verify(teacherPanelService).getTeacherPanel(COURSE_ID);
     }

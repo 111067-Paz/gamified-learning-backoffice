@@ -43,7 +43,7 @@ public class TeacherPanelController {
      */
     @Operation(
             summary = "Teacher panel of a course",
-            description = "Roles: `ADMIN`, `PROFESSOR` (own course only). "
+            description = "Roles: `ADMIN`, `PROFESSOR` and `GESTOR` (own course only). "
                     + "Returns students with their risk level and course aggregates.")
     @ApiResponses(value = {
             @ApiResponse(
@@ -69,7 +69,7 @@ public class TeacherPanelController {
     })
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @GetMapping("/courses/{courseId}/teacher")
-    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR"})
+    @RequirePermission(value = BackofficePermissions.REPORTS_READ, legacyRoles = {"ADMIN", "PROFESSOR", "GESTOR"})
     public ResponseEntity<TeacherPanelResponseDto> getTeacherPanel(
             @Parameter(description = "Course identifier", required = true)
             @PathVariable("courseId") final String courseId) {
