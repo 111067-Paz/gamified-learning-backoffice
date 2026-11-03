@@ -7,8 +7,10 @@ import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
 import ar.edu.utn.frc.tup.p4.reporting.mappers.ReportTemplateMapper;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ReportTemplateRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ReportTemplateService;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPeriodResolver;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -37,6 +39,9 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     /** Maps the entity to its DTO and back. */
     private final ReportTemplateMapper reportTemplateMapper;
 
+    /** Resolves and validates explicit template periods against SYS-05 limits. */
+    private final ObjectProvider<ReportPeriodResolver> periodResolverProvider;
+
     /**
      * {@inheritDoc}
      */
@@ -61,6 +66,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
     public ReportTemplateDto create(String ownerId, ReportTemplateDto request) {
         requireOwner(ownerId);
         ReportTemplateDto template = normalize(request);
+        validatePeriod(template.getConfig());
         courseGuard.authorize(template.getCourseId());
         ReportTemplate entity = reportTemplateMapper.toEntity(ownerId, template);
         entity.setOrganizationId(OrganizationContext.requireOrganizationId());
@@ -79,6 +85,7 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
         courseGuard.applyOrganizationScope();
         ReportTemplate existing = findOwned(ownerId, id, organizationId);
         ReportTemplateDto template = normalize(request);
+        validatePeriod(template.getConfig());
         courseGuard.authorize(template.getCourseId());
         reportTemplateMapper.apply(existing, template);
         return reportTemplateMapper.toDto(reportTemplateRepository.save(existing));
@@ -128,6 +135,23 @@ public class ReportTemplateServiceImpl implements ReportTemplateService {
             return Optional.empty();
         } catch (AccessDeniedException | ResponseStatusException e) {
             return Optional.empty();
+        }
+    }
+
+    /**
+     * Validates an explicit template period against SYS-05 limits when present.
+     *
+     * @param config normalized template configuration
+     */
+    private void validatePeriod(ReportConfigDto config) {
+        if (config.getFrom() == null && config.getTo() == null) {
+            return;
+        }
+        ReportPeriodResolver resolver = periodResolverProvider != null
+                ? periodResolverProvider.getIfAvailable()
+                : null;
+        if (resolver != null) {
+            resolver.resolve(config.getFrom(), config.getTo());
         }
     }
 

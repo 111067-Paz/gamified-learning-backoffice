@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
+import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
+import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportConfigDto;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric;
@@ -7,12 +9,13 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportTemplateDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ReportTemplate;
 import ar.edu.utn.frc.tup.p4.reporting.mappers.ReportTemplateMapper;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.ReportTemplateRepository;
+import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportPeriodResolver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -22,14 +25,17 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -42,6 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -65,6 +72,12 @@ class ReportTemplateServiceImplTest {
     @Mock
     private ReportTemplateCourseGuard courseGuard;
 
+    @Mock
+    private ReportPeriodResolver periodResolver;
+
+    @Mock
+    private ObjectProvider<ReportPeriodResolver> periodResolverProvider;
+
     private ReportTemplateMapper mapper;
 
     private ReportTemplateServiceImpl service;
@@ -77,7 +90,8 @@ class ReportTemplateServiceImplTest {
         ObjectMapper objectMapper = JsonMapper.builder().findAndAddModules()
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
         mapper = new ReportTemplateMapper(objectMapper);
-        service = new ReportTemplateServiceImpl(reportTemplateRepository, courseGuard, mapper);
+        lenient().when(periodResolverProvider.getIfAvailable()).thenReturn(periodResolver);
+        service = new ReportTemplateServiceImpl(reportTemplateRepository, courseGuard, mapper, periodResolverProvider);
     }
 
     @AfterEach
@@ -128,6 +142,69 @@ class ReportTemplateServiceImplTest {
         assertEquals("C-1", saved.getValue().getCourseId());
         assertEquals(7L, created.getId());
         assertFalse(created.isFavorite());
+    }
+
+    @Test
+    @DisplayName("Creating a template with a period shorter than SYS-05 min_days is rejected")
+    void create_periodShorterThanMinDays_isRejectedAndSavesNothing() {
+        // GIVEN
+        LocalDate from = LocalDate.of(2026, 10, 10);
+        LocalDate to = LocalDate.of(2026, 10, 12);
+        ReportConfigDto config = ReportConfigDto.builder()
+                .courseId("C-1")
+                .metrics(List.of(ReportMetric.APPROVAL_RATE))
+                .from(from)
+                .to(to)
+                .build();
+        ReportTemplateDto request = ReportTemplateDto.builder()
+                .name("Short window")
+                .courseId("C-1")
+                .config(config)
+                .build();
+        when(periodResolver.resolve(from, to)).thenThrow(new BusinessRuleViolationException(
+                BackofficeErrorCode.BACKOFFICE_REPORT_PERIOD_INVALID,
+                Map.of("days", 3L, "min", 7),
+                "The period covers 3 days and the minimum is 7"));
+
+        // WHEN
+        Executable creating = () -> service.create(OWNER, request);
+
+        // THEN
+        assertThrows(BusinessRuleViolationException.class, creating);
+        verify(reportTemplateRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Updating a template with a period longer than SYS-05 max_days is rejected")
+    void update_periodLongerThanMaxDays_isRejectedAndSavesNothing() {
+        // GIVEN
+        ReportTemplate existing = stored(7L, OWNER, "C-1");
+        when(reportTemplateRepository.findByIdAndOrganizationIdAndOwnerId(7L, ORGANIZATION, OWNER))
+                .thenReturn(Optional.of(existing));
+        LocalDate from = LocalDate.of(2026, 1, 1);
+        LocalDate to = LocalDate.of(2026, 10, 1);
+        ReportConfigDto config = ReportConfigDto.builder()
+                .courseId("C-1")
+                .metrics(List.of(ReportMetric.APPROVAL_RATE))
+                .from(from)
+                .to(to)
+                .build();
+        ReportTemplateDto replacement = ReportTemplateDto.builder()
+                .name("Long window")
+                .courseId("C-1")
+                .config(config)
+                .build();
+        when(periodResolver.resolve(from, to)).thenThrow(new BusinessRuleViolationException(
+                BackofficeErrorCode.BACKOFFICE_REPORT_PERIOD_TOO_LONG,
+                Map.of("days", 274L, "max", 180),
+                "The period covers 274 days and the maximum is 180"));
+
+        // WHEN
+        Executable updating = () -> service.update(OWNER, 7L, replacement);
+
+        // THEN
+        assertThrows(BusinessRuleViolationException.class, updating);
+        verify(reportTemplateRepository, never()).save(any());
     }
 
     @Test
