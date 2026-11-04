@@ -26,11 +26,10 @@ import java.util.regex.Pattern;
 
 /**
  * Builds the rows of the PARAMETERS_AUDIT export from the parameter history.
- * Authors are resolved by name in one call; dates go from UTC to the engine zone.
- * Authors are looked up through the student-name port. Until an
- * {@code ExportNameResolver} adapter for staff/admin users exists (only
- * {@code NoOpExportNameResolver} is wired), every human author shows as
- * "Usuario sin nombre". UUIDs in reason and value are replaced by "[id]".
+ * Authors go by name in one call of the student-name port, which reads staff
+ * from Users too when the names lookup is on (#254); otherwise a human author
+ * is "Usuario sin nombre". Dates go from UTC to the engine zone, and UUIDs in
+ * reason and value are replaced by "[id]".
  */
 @Component
 @RequiredArgsConstructor

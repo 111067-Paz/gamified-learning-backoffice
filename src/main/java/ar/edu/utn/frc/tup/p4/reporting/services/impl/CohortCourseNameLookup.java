@@ -1,0 +1,129 @@
+package ar.edu.utn.frc.tup.p4.reporting.services.impl;
+
+import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
+import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNamesProperties;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.names.T02CohortNameDto;
+import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
+import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Names of courses from course-service (T02), one read of the cohort each,
+ * with the organization the course is registered under (#254). A course
+ * without one is not asked; a 401, 403 or an outage stops the lookup.
+ */
+@Slf4j
+@RequiredArgsConstructor
+final class CohortCourseNameLookup {
+
+    /** Client of course-service, with its service token. */
+    private final RestClient courses;
+
+    /** Path and scope of the read of a cohort. */
+    private final ExportNamesProperties properties;
+
+    /** Organization each course was registered under, from the events of Courses. */
+    private final CourseOrganizationRepository courseOrganizationRepository;
+
+    /**
+     * Names of the courses, keyed by their identifier.
+     *
+     * @param courseIds identifiers; those that are not canonical UUIDs are skipped
+     * @return the known names; an unknown or nameless course is absent
+     */
+    Map<String, String> namesOf(final Collection<String> courseIds) {
+        final Set<String> candidates = new LinkedHashSet<>();
+        if (courseIds != null) {
+            for (String courseId : courseIds) {
+                if (CanonicalUuids.isCanonical(courseId)) {
+                    candidates.add(courseId);
+                }
+            }
+        }
+        final Map<String, String> names = new HashMap<>();
+        if (candidates.isEmpty()) {
+            return names;
+        }
+        for (CourseOrganization owner : courseOrganizationRepository.findAllById(candidates)) {
+            final CohortLookup lookup = lookUp(owner.getCourseId(), owner.getOrganizationId());
+            if (lookup.stop()) {
+                break;
+            }
+            if (lookup.name() != null) {
+                names.put(owner.getCourseId(), lookup.name());
+            }
+        }
+        return names;
+    }
+
+    private CohortLookup lookUp(final String courseId, final UUID organizationId) {
+        if (organizationId == null) {
+            return CohortLookup.NONE;
+        }
+        try {
+            final T02CohortNameDto cohort = courses.get()
+                    .uri(builder -> builder.path(properties.getCohortPath())
+                            .queryParam("organization_id", organizationId)
+                            .build(courseId))
+                    .retrieve()
+                    .body(T02CohortNameDto.class);
+            final String name = cohort == null || cohort.getCourseBaseName() == null
+                    ? "" : cohort.getCourseBaseName().trim();
+            return name.isEmpty() ? CohortLookup.NONE : CohortLookup.found(name);
+        } catch (HttpClientErrorException rejected) {
+            log.warn("Courses answered {} to the name of a course (scope {}): its neutral label stays",
+                    rejected.getStatusCode().value(), properties.getCohortScope());
+            // A missing cohort is about that course; a 401 or 403 would repeat for every one.
+            return isRejectedService(rejected) ? CohortLookup.STOP : CohortLookup.NONE;
+        } catch (RestClientException unavailable) {
+            log.warn("Courses is unavailable for the name of a course: neutral labels stay: {}",
+                    unavailable.getClass().getSimpleName());
+            return CohortLookup.STOP;
+        } catch (ServiceTokenException noToken) {
+            log.warn("No service token for the name of a course in Courses: neutral labels stay");
+            return CohortLookup.STOP;
+        }
+    }
+
+    private static boolean isRejectedService(final HttpClientErrorException rejected) {
+        return rejected.getStatusCode().isSameCodeAs(HttpStatus.UNAUTHORIZED)
+                || rejected.getStatusCode().isSameCodeAs(HttpStatus.FORBIDDEN);
+    }
+
+    /**
+     * Outcome of the read of one cohort.
+     *
+     * @param name the course name, or null when there is none to show
+     * @param stop whether the peer would fail every course the same way
+     */
+    private record CohortLookup(String name, boolean stop) {
+
+        /** No name for this course; the next ones may have one. */
+        private static final CohortLookup NONE = new CohortLookup(null, false);
+
+        /** The peer will fail every course the same way: stop asking. */
+        private static final CohortLookup STOP = new CohortLookup(null, true);
+
+        /**
+         * A course with a name.
+         *
+         * @param name the course name
+         * @return the outcome
+         */
+        private static CohortLookup found(final String name) {
+            return new CohortLookup(name, false);
+        }
+    }
+}

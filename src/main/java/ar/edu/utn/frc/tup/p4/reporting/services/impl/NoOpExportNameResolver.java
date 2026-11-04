@@ -9,8 +9,9 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Name resolver used until an adapter to the services that own the names is
- * switched on. It knows nobody, so the exports fall back to anonymous labels.
+ * Name resolver used while reporting.export.names-enabled is off; on,
+ * {@link DirectoryExportNameResolver} takes its place (#254). It knows nobody,
+ * so the exports fall back to anonymous labels.
  */
 @Component
 @NoArgsConstructor
