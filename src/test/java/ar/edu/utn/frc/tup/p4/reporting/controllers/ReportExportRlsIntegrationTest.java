@@ -34,6 +34,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -495,19 +496,27 @@ class ReportExportRlsIntegrationTest {
     @Test
     @DisplayName("Scenario 5: ADMIN exports PARAMETERS_AUDIT and the RLS role reads the history (V45 GRANT)")
     void requestExport_adminParametersAudit_readsHistoryThroughRlsRoleAndCompletes() throws Exception {
-        // GIVEN: the seeded parameter history; the worker reads it under backoffice_rls
+        // GIVEN: a parameter history row, because a report with no rows is refused when it is requested
+        String marker = "it-rls-export-" + UUID.randomUUID();
+        jdbcTemplate.update("INSERT INTO administration.organization_parameter_history "
+                + "(organization_id, param_key, value, version, reason, updated_by, updated_at) "
+                + "VALUES (?, 'PAR-13', CAST('7' AS jsonb), 9001, ?, ?, ?)",
+                TestOrganizations.ORGANIZATION_ID, marker, ADMIN, Timestamp.from(Instant.now()));
         String body = "{\"export_type\":\"PARAMETERS_AUDIT\",\"format\":\"XLSX\"}";
+        try {
+            // WHEN
+            ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
 
-        // WHEN
-        ResultActions response = mockMvc.perform(as(exportRequest(body), ADMIN, "ADMIN"));
-
-        // THEN: without the GRANT of V45 the read fails and the job ends FAILED
-        response.andExpect(status().isAccepted());
-        UUID jobId = jobIdOf(response.andReturn());
-        awaitCompleted(jobId);
-        Integer size = jdbcTemplate.queryForObject(
-                "SELECT octet_length(file_content) FROM reporting.export_job WHERE id = ?", Integer.class, jobId);
-        assertThat(size).isPositive();
+            // THEN: without the GRANT of V45 the read fails and the job ends FAILED
+            response.andExpect(status().isAccepted());
+            UUID jobId = jobIdOf(response.andReturn());
+            awaitCompleted(jobId);
+            Integer size = jdbcTemplate.queryForObject(
+                    "SELECT octet_length(file_content) FROM reporting.export_job WHERE id = ?", Integer.class, jobId);
+            assertThat(size).isPositive();
+        } finally {
+            jdbcTemplate.update("DELETE FROM administration.organization_parameter_history WHERE reason = ?", marker);
+        }
     }
 
     @Test
