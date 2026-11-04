@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.common.ErrorApi;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.configs.security.SecurityExpressions;
 import io.swagger.v3.oas.annotations.Operation;
@@ -17,6 +19,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,7 +30,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 
 /**
  * REST controller for the global parameters registry (HU01).
@@ -42,6 +44,9 @@ public class ParameterController {
 
     /** OpenAPI response code of a successful call. */
     private static final String HTTP_OK = "200";
+
+    /** OpenAPI response code of an invalid page or size. */
+    private static final String HTTP_BAD_REQUEST = "400";
 
     /** OpenAPI response code of a caller without the required role. */
     private static final String HTTP_FORBIDDEN = "403";
@@ -76,18 +81,25 @@ public class ParameterController {
     private final GlobalParameterService parameterService;
 
     /**
-     * Lists the current catalog of parameters.
-     * @return the current value and version of every parameter
+     * Lists one page of the current catalog of parameters.
+     * @param query page and size; the size defaults to 100
+     * @return the current value and version of the parameters of the page
      */
     @Operation(
             summary = "Active catalog of parameters",
-            description = "Returns current value and version of each parameter. "
+            description = "Returns a page of the current value and version of each parameter, "
+                    + "sorted by key ascending. The default size is 100, so a call without size "
+                    + "returns the whole catalog; iterate pages while total_pages is greater than 1. "
                     + "Roles: ADMIN, PROFESSOR and services with MS + backoffice.parameters.read "
                     + "(legacy READ_PARAMS still accepted). "
                     + "Leaves out PAR-26, which system setting SYS-06 edits; it stays readable by key. "
                     + "Never exposes change author nor history.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = HTTP_OK, description = "Current catalog"),
+            @ApiResponse(responseCode = HTTP_OK, description = "Page of the current catalog"),
+            @ApiResponse(
+                    responseCode = HTTP_BAD_REQUEST,
+                    description = "Invalid page or size",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = HTTP_FORBIDDEN,
                     description = FORBIDDEN_DESCRIPTION,
@@ -99,8 +111,8 @@ public class ParameterController {
     })
     @PreAuthorize("@parameterReadAuthorization.allowed()")
     @GetMapping
-    public List<ParameterResponseDto> findAll() {
-        return parameterService.findAll();
+    public PageDto<ParameterResponseDto> findAll(@Valid @ParameterObject PageQueryDto query) {
+        return parameterService.findAll(query);
     }
 
     /**
@@ -204,13 +216,20 @@ public class ParameterController {
     /**
      * Gets the historical audit log of a parameter.
      * @param key parameter identifier, e.g. PARAM_KEY_EXAMPLE
-     * @return list of versions and change reasons, from newest to oldest
+     * @param query page and size of the history page
+     * @return page of versions and change reasons, from newest to oldest
      */
     @Operation(
             summary = "Version history of a parameter",
-            description = "Returns immutable change history with previous values, reason and author. Role: ADMIN only.")
+            description = "Returns a page of the immutable change history with previous values, reason and "
+                    + "author, from newest to oldest. The default size is 10; iterate pages while "
+                    + "total_pages is greater than 1. Role: ADMIN only.")
     @ApiResponses(value = {
-            @ApiResponse(responseCode = HTTP_OK, description = "Chronological version history"),
+            @ApiResponse(responseCode = HTTP_OK, description = "Page of the version history, newest first"),
+            @ApiResponse(
+                    responseCode = HTTP_BAD_REQUEST,
+                    description = "Invalid page or size",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
             @ApiResponse(
                     responseCode = HTTP_FORBIDDEN,
                     description = "Forbidden: requires ADMIN role",
@@ -227,10 +246,11 @@ public class ParameterController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     @GetMapping("/{key}/history")
-    public List<ParameterHistoryResponseDto> findHistoryByKey(
+    public PageDto<ParameterHistoryResponseDto> findHistoryByKey(
             @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
-            @PathVariable String key) {
-        return parameterService.findHistoryByKey(key);
+            @PathVariable String key,
+            @Valid @ParameterObject PageQueryDto query) {
+        return parameterService.findHistoryByKey(key, query);
     }
 
     /**

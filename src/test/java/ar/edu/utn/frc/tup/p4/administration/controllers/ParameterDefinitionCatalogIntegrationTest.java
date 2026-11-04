@@ -678,11 +678,24 @@ class ParameterDefinitionCatalogIntegrationTest {
         mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString())).andExpect(status().isCreated());
 
         // WHEN
-        MvcResult list = mockMvc.perform(asService(get(BASE_URL), READ_SCOPE))
-                .andExpect(status().isOk()).andReturn();
+        // (the list is paginated, so the pages are walked until the new key shows up)
+        JsonNode entry = null;
+        int totalPages = 1;
+        for (int page = 0; page < totalPages && entry == null; page++) {
+            MvcResult list = mockMvc.perform(asService(get(BASE_URL), READ_SCOPE)
+                            .param("page", String.valueOf(page)).param("size", "100"))
+                    .andExpect(status().isOk()).andReturn();
+            JsonNode envelope = body(list);
+            totalPages = envelope.path("total_pages").asInt();
+            for (JsonNode candidate : envelope.path("content")) {
+                if (key.equals(candidate.path("key").asText())) {
+                    entry = candidate;
+                }
+            }
+        }
 
         // THEN
-        JsonNode entry = findByKey(body(list), "key", key);
+        assertThat(entry).as("entry %s in the paginated list", key).isNotNull();
         assertThat(entry.get("value").asInt()).isEqualTo(5);
         assertThat(entry.get("version").asInt()).isEqualTo(1);
     }

@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.configs.security.AuthzSecurityTestConfiguration;
 import ar.edu.utn.frc.tup.p4.configs.security.GatewayIdentityTestSupport;
 import org.junit.jupiter.api.AfterEach;
@@ -192,14 +194,15 @@ public class ParameterControllerSecurityTest {
     public void findAll_professorRole_delegatesToService() {
         // GIVEN
         authenticateAs("PROFESSOR");
-        when(parameterService.findAll()).thenReturn(List.of());
+        PageQueryDto query = new PageQueryDto();
+        when(parameterService.findAll(query)).thenReturn(PageDto.of(List.of(), 0, 100));
 
         // WHEN
-        List<ParameterResponseDto> result = controller.findAll();
+        PageDto<ParameterResponseDto> result = controller.findAll(query);
 
         // THEN
         assertNotNull(result);
-        verify(parameterService).findAll();
+        verify(parameterService).findAll(query);
     }
 
     /**
@@ -228,14 +231,15 @@ public class ParameterControllerSecurityTest {
     public void findAll_adminRole_delegatesToService() {
         // GIVEN
         authenticateAs("ADMIN");
-        when(parameterService.findAll()).thenReturn(List.of());
+        PageQueryDto query = new PageQueryDto();
+        when(parameterService.findAll(query)).thenReturn(PageDto.of(List.of(), 0, 100));
 
         // WHEN
-        List<ParameterResponseDto> result = controller.findAll();
+        PageDto<ParameterResponseDto> result = controller.findAll(query);
 
         // THEN
         assertNotNull(result);
-        verify(parameterService).findAll();
+        verify(parameterService).findAll(query);
     }
 
     /**
@@ -248,7 +252,7 @@ public class ParameterControllerSecurityTest {
         authenticateAs("STUDENT");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.findAll());
+        assertThrows(AccessDeniedException.class, () -> controller.findAll(new PageQueryDto()));
         verifyNoInteractions(parameterService);
     }
 
@@ -274,14 +278,15 @@ public class ParameterControllerSecurityTest {
     public void findAll_serviceWithMsAndReadScope_delegatesToService() {
         // GIVEN
         authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
-        when(parameterService.findAll()).thenReturn(List.of());
+        PageQueryDto query = new PageQueryDto();
+        when(parameterService.findAll(query)).thenReturn(PageDto.of(List.of(), 0, 100));
 
         // WHEN
-        List<ParameterResponseDto> result = controller.findAll();
+        PageDto<ParameterResponseDto> result = controller.findAll(query);
 
         // THEN
         assertNotNull(result);
-        verify(parameterService).findAll();
+        verify(parameterService).findAll(query);
     }
 
     /**
@@ -327,7 +332,7 @@ public class ParameterControllerSecurityTest {
         authenticateWith("ROLE_MS");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.findAll());
+        assertThrows(AccessDeniedException.class, () -> controller.findAll(new PageQueryDto()));
         verifyNoInteractions(parameterService);
     }
 
@@ -339,14 +344,15 @@ public class ParameterControllerSecurityTest {
     public void findHistoryByKey_adminRole_delegatesToService() {
         // GIVEN
         authenticateAs("ADMIN");
-        when(parameterService.findHistoryByKey("PAR-13")).thenReturn(List.of());
+        PageQueryDto query = new PageQueryDto();
+        when(parameterService.findHistoryByKey("PAR-13", query)).thenReturn(PageDto.of(List.of(), 0, 10));
 
         // WHEN
-        List<ParameterHistoryResponseDto> result = controller.findHistoryByKey("PAR-13");
+        PageDto<ParameterHistoryResponseDto> result = controller.findHistoryByKey("PAR-13", query);
 
         // THEN
         assertNotNull(result);
-        verify(parameterService).findHistoryByKey("PAR-13");
+        verify(parameterService).findHistoryByKey("PAR-13", query);
     }
 
     /**
@@ -359,7 +365,8 @@ public class ParameterControllerSecurityTest {
         authenticateAs("PROFESSOR");
 
         // WHEN / THEN
-        assertThrows(PermissionDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
+        assertThrows(PermissionDeniedException.class,
+                () -> controller.findHistoryByKey("PAR-13", new PageQueryDto()));
         verifyNoInteractions(parameterService);
     }
 
@@ -373,7 +380,8 @@ public class ParameterControllerSecurityTest {
         authenticateAs("STUDENT");
 
         // WHEN / THEN
-        assertThrows(PermissionDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
+        assertThrows(PermissionDeniedException.class,
+                () -> controller.findHistoryByKey("PAR-13", new PageQueryDto()));
         verifyNoInteractions(parameterService);
     }
 
@@ -387,7 +395,8 @@ public class ParameterControllerSecurityTest {
         authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
+        assertThrows(AccessDeniedException.class,
+                () -> controller.findHistoryByKey("PAR-13", new PageQueryDto()));
         verifyNoInteractions(parameterService);
     }
 }

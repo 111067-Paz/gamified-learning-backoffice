@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.administration.repositories;
 
 import ar.edu.utn.frc.tup.p4.administration.entities.OrganizationParameterHistory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -26,6 +28,28 @@ public interface OrganizationParameterHistoryRepository extends JpaRepository<Or
      */
     List<OrganizationParameterHistory> findAllByOrganizationIdAndParamKeyOrderByVersionAsc(
             UUID organizationId, String paramKey);
+
+    /**
+     * Reads one page of an organization's history, newest first.
+     *
+     * @param organizationId owning organization identifier
+     * @param paramKey global parameter key
+     * @param pageable page and size to read
+     * @return page of history rows in descending version order
+     */
+    Page<OrganizationParameterHistory> findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+            UUID organizationId, String paramKey, Pageable pageable);
+
+    /**
+     * Reads the version right before a given one, in the scope of the same
+     * organization and parameter.
+     * @param organizationId owning organization identifier
+     * @param paramKey global parameter key
+     * @param version version the predecessor must be lower than
+     * @return the highest-version row below the given version, if any
+     */
+    Optional<OrganizationParameterHistory> findTopByOrganizationIdAndParamKeyAndVersionLessThanOrderByVersionDesc(
+            UUID organizationId, String paramKey, Integer version);
 
     /**
      * Reads the most recent history row of one organization's parameter.

@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterReque
 import ar.edu.utn.frc.tup.p4.administration.exceptions.InvalidParameterValueException;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.controllers.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,6 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -34,6 +38,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -106,16 +111,69 @@ public class ParameterControllerTest {
     @DisplayName("findAll returns 200 with key, value and version and no author when the catalog exists")
     public void findAll_existingCatalog_returns200WithoutAuthorOrHistory() throws Exception {
         // GIVEN
-        when(parameterService.findAll()).thenReturn(List.of(
-                ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build()));
+        when(parameterService.findAll(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(
+                ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build()), 0, 100));
 
         // WHEN / THEN
         mockMvc.perform(get(BASE_URL))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].key").value("PAR-13"))
-                .andExpect(jsonPath("$[0].value").value(3))
-                .andExpect(jsonPath("$[0].version").value(2))
-                .andExpect(jsonPath("$[0].updated_by").doesNotExist());
+                .andExpect(jsonPath("$.content[0].key").value("PAR-13"))
+                .andExpect(jsonPath("$.content[0].value").value(3))
+                .andExpect(jsonPath("$.content[0].version").value(2))
+                .andExpect(jsonPath("$.content[0].updated_by").doesNotExist())
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(100))
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.total_pages").value(1));
+    }
+
+    /**
+     * The page and size query parameters reach the service as received.
+     */
+    @Test
+    @DisplayName("findAll binds page and size from the query string and passes them to the service")
+    void findAll_pageAndSizeParams_arePassedToTheService() throws Exception {
+        // GIVEN
+        ArgumentCaptor<PageQueryDto> captor = ArgumentCaptor.forClass(PageQueryDto.class);
+        when(parameterService.findAll(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 2, 10));
+
+        // WHEN
+        mockMvc.perform(get(BASE_URL).param("page", "2").param("size", "10"))
+                .andExpect(status().isOk());
+
+        // THEN
+        verify(parameterService).findAll(captor.capture());
+        assertEquals(2, captor.getValue().resolvedPage());
+        assertEquals(10, captor.getValue().resolvedSize(100));
+    }
+
+    /**
+     * Both inclusive limits of size are valid.
+     */
+    @Test
+    @DisplayName("findAll accepts the inclusive limits of size")
+    void findAll_sizeOnInclusiveLimits_returns200() throws Exception {
+        // GIVEN
+        when(parameterService.findAll(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 0, 100));
+
+        // WHEN / THEN
+        mockMvc.perform(get(BASE_URL).param("size", "1")).andExpect(status().isOk());
+        mockMvc.perform(get(BASE_URL).param("size", "100")).andExpect(status().isOk());
+    }
+
+    /**
+     * Invalid paging is a 400 problem+json and never a 500 nor a bare array.
+     */
+    @ParameterizedTest(name = "{0}={1} -> 400")
+    @CsvSource({"size,101", "size,0", "size,-1", "size,abc", "page,-1", "page,abc", "page,1000001"})
+    @DisplayName("findAll rejects invalid paging with 400 problem+json and never calls the service")
+    void findAll_invalidPaging_returns400ProblemJson(String name, String value) throws Exception {
+        // GIVEN
+        // WHEN / THEN
+        mockMvc.perform(get(BASE_URL).param(name, value))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        verifyNoInteractions(parameterService);
     }
 
     /**
@@ -314,16 +372,77 @@ public class ParameterControllerTest {
                         .changedBy("admin-001")
                         .build();
 
-        when(parameterService.findHistoryByKey("PAR-13")).thenReturn(List.of(entry));
+        when(parameterService.findHistoryByKey(eq("PAR-13"), any(PageQueryDto.class)))
+                .thenReturn(PageDto.of(List.of(entry), 0, 10, 1));
 
         // WHEN / THEN
         mockMvc.perform(get(BASE_URL + "/PAR-13/history"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].version").value(2))
-                .andExpect(jsonPath("$[0].value").value(4))
-                .andExpect(jsonPath("$[0].previous_value").value(3))
-                .andExpect(jsonPath("$[0].reason").value("Adjusted after feedback"))
-                .andExpect(jsonPath("$[0].changed_by").value("admin-001"));
+                .andExpect(jsonPath("$.content[0].version").value(2))
+                .andExpect(jsonPath("$.content[0].value").value(4))
+                .andExpect(jsonPath("$.content[0].previous_value").value(3))
+                .andExpect(jsonPath("$.content[0].reason").value("Adjusted after feedback"))
+                .andExpect(jsonPath("$.content[0].changed_by").value("admin-001"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(10))
+                .andExpect(jsonPath("$.total_elements").value(1))
+                .andExpect(jsonPath("$.total_pages").value(1));
+    }
+
+    /**
+     * GET /{key}/history binds page and size and leaves the default size to the service.
+     */
+    @Test
+    @DisplayName("findHistoryByKey binds page and size from the query string and passes them to the service")
+    void findHistoryByKey_pageAndSizeParams_arePassedToTheService() throws Exception {
+        // GIVEN
+        ArgumentCaptor<PageQueryDto> captor = ArgumentCaptor.forClass(PageQueryDto.class);
+        when(parameterService.findHistoryByKey(eq("PAR-13"), any(PageQueryDto.class)))
+                .thenReturn(PageDto.of(List.of(), 3, 5, 0));
+
+        // WHEN
+        mockMvc.perform(get(BASE_URL + "/PAR-13/history").param("page", "3").param("size", "5"))
+                .andExpect(status().isOk());
+
+        // THEN
+        verify(parameterService).findHistoryByKey(eq("PAR-13"), captor.capture());
+        assertEquals(3, captor.getValue().resolvedPage());
+        assertEquals(5, captor.getValue().resolvedSize(10));
+    }
+
+    /**
+     * Without size the history page defaults to 10.
+     */
+    @Test
+    @DisplayName("findHistoryByKey without paging params resolves page 0 and default size 10")
+    void findHistoryByKey_noPagingParams_resolvesDefaults() throws Exception {
+        // GIVEN
+        ArgumentCaptor<PageQueryDto> captor = ArgumentCaptor.forClass(PageQueryDto.class);
+        when(parameterService.findHistoryByKey(eq("PAR-13"), any(PageQueryDto.class)))
+                .thenReturn(PageDto.of(List.of(), 0, 10));
+
+        // WHEN
+        mockMvc.perform(get(BASE_URL + "/PAR-13/history")).andExpect(status().isOk());
+
+        // THEN
+        verify(parameterService).findHistoryByKey(eq("PAR-13"), captor.capture());
+        assertEquals(0, captor.getValue().resolvedPage());
+        assertEquals(10, captor.getValue().resolvedSize(10));
+    }
+
+    /**
+     * Invalid paging on history is a 400 problem+json, even for an unknown key.
+     */
+    @ParameterizedTest(name = "{0}={1} -> 400")
+    @CsvSource({"size,101", "size,0", "size,-1", "size,abc", "page,-1", "page,abc", "page,1000001"})
+    @DisplayName("findHistoryByKey rejects invalid paging with 400 problem+json and never calls the service")
+    void findHistoryByKey_invalidPaging_returns400ProblemJson(String name, String value) throws Exception {
+        // GIVEN
+        // WHEN / THEN
+        mockMvc.perform(get(BASE_URL + "/PAR-99/history").param(name, value))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+        verifyNoInteractions(parameterService);
     }
 
     /**
@@ -333,7 +452,8 @@ public class ParameterControllerTest {
     @DisplayName("findHistoryByKey returns 404 with ErrorApi when parameter does not exist")
     public void findHistoryByKey_nonExistingKey_returns404NotFound() throws Exception {
         // GIVEN
-        when(parameterService.findHistoryByKey("PAR-99")).thenThrow(new ParameterNotFoundException("PAR-99"));
+        when(parameterService.findHistoryByKey(eq("PAR-99"), any(PageQueryDto.class)))
+                .thenThrow(new ParameterNotFoundException("PAR-99"));
 
         // WHEN / THEN
         mockMvc.perform(get(BASE_URL + "/PAR-99/history"))

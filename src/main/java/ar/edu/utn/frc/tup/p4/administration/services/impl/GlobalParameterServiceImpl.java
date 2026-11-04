@@ -26,9 +26,14 @@ import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterChangeRecorder;
 import ar.edu.utn.frc.tup.p4.administration.services.ParameterValidationService;
 import ar.edu.utn.frc.tup.p4.administration.services.audit.AuditActions;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeErrorCode;
 import ar.edu.utn.frc.tup.p4.common.exceptions.BackofficeException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +42,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +67,12 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      */
     static final Set<String> SYSTEM_SETTING_PARAMETERS =
             Set.of(INSTITUTIONAL_DOMAINS_PARAMETER);
+
+    /** Default page size of the catalog, so a call without size returns it whole. */
+    private static final int DEFAULT_CATALOG_PAGE_SIZE = 100;
+
+    /** Default page size of the version history. */
+    private static final int DEFAULT_PAGE_SIZE = 10;
 
     /**
      * Role of the actor performing parameter updates/deletions.
@@ -138,14 +150,28 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     private final GlobalParameterHistoryRepository globalParameterHistoryRepository;
 
     /**
-     * Returns the catalog of active global parameters, without the ones the
-     * system settings edit ({@link #SYSTEM_SETTING_PARAMETERS}).
-     *
-     * @return list of DTOs with the current parameters
+     * Returns one page of the active catalog, without the system-setting
+     * parameters ({@link #SYSTEM_SETTING_PARAMETERS}), sorted by key before
+     * slicing so the totals count only the listed entries.
+     * @param query page and size; the size defaults to 100
+     * @return the requested page of the current parameters
      */
     @Override
     @Transactional(readOnly = true)
-    public List<ParameterResponseDto> findAll() {
+    public PageDto<ParameterResponseDto> findAll(PageQueryDto query) {
+        List<ParameterResponseDto> sorted = resolveCatalog().stream()
+                .sorted(Comparator.comparing(ParameterResponseDto::getKey))
+                .toList();
+        return PageDto.of(sorted, query.resolvedPage(), query.resolvedSize(DEFAULT_CATALOG_PAGE_SIZE));
+    }
+
+    /**
+     * Merges the global rows, the organization overrides and the
+     * organization-owned definitions of the caller into the whole catalog.
+     *
+     * @return every listed parameter, in no particular order
+     */
+    private List<ParameterResponseDto> resolveCatalog() {
         Optional<UUID> organizationId = OrganizationContext.organizationOrGlobalForService();
         List<GlobalParameter> parameters = globalParameterRepository.findAll().stream()
                 .filter(parameter -> !SYSTEM_SETTING_PARAMETERS.contains(parameter.getParamKey()))
@@ -522,12 +548,13 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         return response;
     }
 
+    // Normalizes (1000.0 to 1000) and validates a value; PLATFORM keys refuse it.
     /**
-     * Normalizes (1000.0 to 1000) and validates a value; PLATFORM keys refuse it.
      * @param key parameter key
      * @param definitionOpt platform definition, if any
      * @param organizationDefinition definition the organization owns, or null
      * @param rawValue value as received
+     * @param isOrganizationContext whether the change comes from an organization
      * @return the normalized, valid value
      */
     private Object checkedNewValue(String key, Optional<ParameterDefinition> definitionOpt,
@@ -728,27 +755,20 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      * Returns the version change history for a given parameter key with diffs.
      *
      * @param key parameter key
-     * @return list of history response DTOs ordered newest to oldest
+     * @param query page and size; the size defaults to {@link #DEFAULT_PAGE_SIZE}
+     * @return page of history response DTOs ordered newest to oldest
      * @throws ParameterNotFoundException if the parameter does not exist
      */
     @Override
     @Transactional(readOnly = true)
-    public List<ParameterHistoryResponseDto> findHistoryByKey(String key) {
+    public PageDto<ParameterHistoryResponseDto> findHistoryByKey(String key, PageQueryDto query) {
+        Pageable pageable = PageRequest.of(query.resolvedPage(), query.resolvedSize(DEFAULT_PAGE_SIZE));
         Optional<UUID> organizationIdOpt = OrganizationContext.currentOrganizationId();
         if (organizationIdOpt.isEmpty()) {
             if (!globalParameterRepository.existsByParamKey(key) && !INSTITUTIONAL_DOMAINS_PARAMETER.equals(key)) {
                 throw new ParameterNotFoundException(key);
             }
-            List<GlobalParameterHistory> historyList =
-                    globalParameterHistoryRepository.findByParamKeyOrderByVersionAsc(key);
-            List<ParameterHistoryResponseDto> result = new ArrayList<>();
-            Object previousVal = null;
-            for (GlobalParameterHistory entry : historyList) {
-                result.add(parameterMapper.toHistoryDto(entry, previousVal));
-                previousVal = entry.getValue();
-            }
-            Collections.reverse(result);
-            return result;
+            return globalHistoryPage(key, pageable);
         }
         UUID organizationId = organizationIdOpt.get();
         Optional<OrganizationParameterDefinition> ownedDefinition = organizationParameterDefinitionRepository
@@ -757,20 +777,56 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
                 && !INSTITUTIONAL_DOMAINS_PARAMETER.equals(key)) {
             throw new ParameterNotFoundException(key);
         }
-        List<OrganizationParameterHistory> historyList =
-                organizationParameterHistoryRepository
-                        .findAllByOrganizationIdAndParamKeyOrderByVersionAsc(organizationId, key);
+        return organizationHistoryPage(organizationId, key, ownedDefinition, pageable);
+    }
 
-        List<ParameterHistoryResponseDto> result = new ArrayList<>();
-        Object previousVal = globalParameterRepository.findByParamKey(key).map(GlobalParameter::getValue)
+    private PageDto<ParameterHistoryResponseDto> globalHistoryPage(String key, Pageable pageable) {
+        Page<GlobalParameterHistory> page =
+                globalParameterHistoryRepository.findByParamKeyOrderByVersionDesc(key, pageable);
+        List<GlobalParameterHistory> rows = page.getContent();
+        List<ParameterHistoryResponseDto> dtos = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            Object previousValue;
+            if (i + 1 < rows.size()) {
+                previousValue = rows.get(i + 1).getValue();
+            } else {
+                previousValue = globalParameterHistoryRepository
+                        .findTopByParamKeyAndVersionLessThanOrderByVersionDesc(key, rows.get(i).getVersion())
+                        .map(GlobalParameterHistory::getValue)
+                        .orElse(null);
+            }
+            dtos.add(parameterMapper.toHistoryDto(rows.get(i), previousValue));
+        }
+        return PageDto.of(dtos, page.getNumber(), page.getSize(), page.getTotalElements());
+    }
+
+    private PageDto<ParameterHistoryResponseDto> organizationHistoryPage(
+            UUID organizationId, String key, Optional<OrganizationParameterDefinition> ownedDefinition,
+            Pageable pageable) {
+        Page<OrganizationParameterHistory> page = organizationParameterHistoryRepository
+                .findAllByOrganizationIdAndParamKeyOrderByVersionDesc(organizationId, key, pageable);
+        List<OrganizationParameterHistory> rows = page.getContent();
+        List<ParameterHistoryResponseDto> dtos = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            Object previousValue;
+            if (i + 1 < rows.size()) {
+                previousValue = rows.get(i + 1).getValue();
+            } else {
+                previousValue = organizationParameterHistoryRepository
+                        .findTopByOrganizationIdAndParamKeyAndVersionLessThanOrderByVersionDesc(
+                                organizationId, key, rows.get(i).getVersion())
+                        .map(OrganizationParameterHistory::getValue)
+                        .orElseGet(() -> organizationBaseline(key, ownedDefinition));
+            }
+            dtos.add(parameterMapper.toHistoryDto(rows.get(i), previousValue));
+        }
+        return PageDto.of(dtos, page.getNumber(), page.getSize(), page.getTotalElements());
+    }
+
+    private Object organizationBaseline(String key, Optional<OrganizationParameterDefinition> ownedDefinition) {
+        return globalParameterRepository.findByParamKey(key).map(GlobalParameter::getValue)
                 .orElseGet(() -> ownedDefinition.map(OrganizationParameterDefinition::getDefaultValue)
                         .orElse(List.of()));
-        for (OrganizationParameterHistory entry : historyList) {
-            result.add(parameterMapper.toHistoryDto(entry, previousVal));
-            previousVal = entry.getValue();
-        }
-        Collections.reverse(result);
-        return result;
     }
 
     private OrganizationParameter updateOverride(OrganizationParameter override, Object value, int version,

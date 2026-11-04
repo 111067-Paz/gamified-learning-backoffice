@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterHistoryResp
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.ParameterResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.dtos.parameters.UpdateParameterRequestDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.ParameterNotFoundException;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.ParameterAuditRows;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -106,7 +108,7 @@ class OrganizationParameterIsolationIntegrationTest {
         bindOrganization(organizationB);
         assertThatThrownBy(() -> definitionService.getDefinitionByKey("org.private.a"))
                 .isInstanceOf(ParameterNotFoundException.class);
-        assertThatThrownBy(() -> parameterService.findHistoryByKey("org.private.a"))
+        assertThatThrownBy(() -> parameterService.findHistoryByKey("org.private.a", new PageQueryDto()))
                 .isInstanceOf(ParameterNotFoundException.class);
         ParameterResponseDto deletedForB = parameterService.deleteByKey("org.shared", "SYSTEM_SEED");
         assertThat(deletedForB.getStatus()).isEqualTo("DEPRECATED");
@@ -134,7 +136,8 @@ class OrganizationParameterIsolationIntegrationTest {
 
         // WHEN
         bindOrganization(organizationB);
-        List<ParameterHistoryResponseDto> historyForB = parameterService.findHistoryByKey("org.audit.b");
+        List<ParameterHistoryResponseDto> historyForB =
+                parameterService.findHistoryByKey("org.audit.b", new PageQueryDto()).getContent();
         AuditPageDto auditForAKeyFromB = auditQueryService.findAuditEvents(AuditQueryDto.builder()
                 .resource("org.audit.a").limit(10).offset(0).build());
         List<List<String>> exportForAKeyFromB = parameterAuditRows.build(
@@ -145,6 +148,43 @@ class OrganizationParameterIsolationIntegrationTest {
         assertThat(auditForAKeyFromB.getTotal()).isZero();
         assertThat(exportForAKeyFromB).isEmpty();
         assertThat(readFor(organizationB, "org.audit.b").getValue()).isEqualTo("B value");
+    }
+
+    @Test
+    @DisplayName("History pages keep previous_value across the page boundary and never leak another organization")
+    void organizationHistory_pagedAcrossBoundary_keepsPreviousValueAndIsolation() {
+        // GIVEN: organization A with three versions (create + two updates), organization B with its own one
+        UUID organizationA = UUID.randomUUID();
+        UUID organizationB = UUID.randomUUID();
+        bindOrganization(organizationA);
+        definitionService.createDefinition(definition("org.paged.history", "v1"), "SYSTEM_SEED");
+        parameterService.update("org.paged.history", UpdateParameterRequestDto.builder()
+                .value("v2").reason("second").build(), null, "SYSTEM_SEED");
+        parameterService.update("org.paged.history", UpdateParameterRequestDto.builder()
+                .value("v3").reason("third").build(), null, "SYSTEM_SEED");
+        bindOrganization(organizationB);
+        definitionService.createDefinition(definition("org.paged.history", "b1"), "SYSTEM_SEED");
+
+        // WHEN
+        bindOrganization(organizationA);
+        PageDto<ParameterHistoryResponseDto> firstPage = parameterService.findHistoryByKey(
+                "org.paged.history", PageQueryDto.builder().page(0).size(2).build());
+        PageDto<ParameterHistoryResponseDto> secondPage = parameterService.findHistoryByKey(
+                "org.paged.history", PageQueryDto.builder().page(1).size(2).build());
+        PageDto<ParameterHistoryResponseDto> pastEnd = parameterService.findHistoryByKey(
+                "org.paged.history", PageQueryDto.builder().page(5).size(2).build());
+
+        // THEN
+        assertThat(firstPage.getTotalElements()).isEqualTo(3);
+        assertThat(firstPage.getTotalPages()).isEqualTo(2);
+        assertThat(firstPage.getContent()).extracting(ParameterHistoryResponseDto::getValue)
+                .containsExactly("v3", "v2");
+        assertThat(firstPage.getContent()).extracting(ParameterHistoryResponseDto::getPreviousValue)
+                .containsExactly("v2", "v1");
+        assertThat(secondPage.getContent()).extracting(ParameterHistoryResponseDto::getValue)
+                .containsExactly("v1");
+        assertThat(pastEnd.getContent()).isEmpty();
+        assertThat(pastEnd.getTotalElements()).isEqualTo(3);
     }
 
     @Test
