@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Backoffice - Parametros globales (HU01)
-  version: 3.0.0
+  version: 2.1.0
   description: |
     Contrato REST de los parametros globales del Backoffice (Tema 12), HU01 - Modificacion y versionado.
 
@@ -10,10 +10,11 @@ info:
     motivo quedo definida en 10 caracteres, y `GlobalExceptionHandler` mapea `ParameterNotFoundException` (404)
     e `InvalidParameterValueException` (400). Cambios posteriores requieren una nueva version del contrato.
 
-    **Version 3.0.0 (2026-11-04):** `GET /parameters` y `GET /parameters/{key}/history` responden siempre el
-    sobre paginado `{content, page, size, total_elements, total_pages}` en lugar de un arreglo plano
-    (issues #346 y #347). Query `page` (0..1000000, por defecto 0) y `size` (1..100; por defecto 100 en
-    `/parameters` y 10 en el historial). Es un cambio que rompe a los consumidores que lean el arreglo.
+    **Version 2.1.0 (2026-11-04):** `GET /parameters` y `GET /parameters/{key}/history` aceptan `page` y
+    `size` (issues #346 y #347). Si llega alguno de los dos responden el sobre paginado
+    `{content, page, size, total_elements, total_pages}`; sin ninguno siguen respondiendo el arreglo completo,
+    asi que es compatible con los consumidores actuales (review de la PR #360). Query `page` (0..1000000, por
+    defecto 0) y `size` (1..100; por defecto 100 en `/parameters` y 10 en el historial).
 
     **Version 2.0.0 (2026-10-05):** los cuerpos JSON pasan a **snake_case** (`value_type`, `updated_at`,
     `previous_value`, `changed_by`, `changed_at`), segun la convencion de la plataforma `snake-case-wire`
@@ -46,23 +47,27 @@ paths:
       operationId: listParameters
       summary: Catalogo vigente de parametros
       description: |
-        Devuelve una pagina del catalogo: el valor vigente y la version de cada parametro, ordenados por clave
-        ascendente. Roles: `ADMIN`, `PROFESOR`. La respuesta nunca incluye quien modifico el parametro ni su historial.
+        Devuelve el catalogo: el valor vigente y la version de cada parametro, ordenados por clave ascendente.
+        Roles: `ADMIN`, `PROFESOR`. La respuesta nunca incluye quien modifico el parametro ni su historial.
 
-        **Cambio incompatible:** la respuesta ya no es un arreglo, sino `{content, page, size, total_elements,
-        total_pages}`. `size` por defecto 100 (el catalogo entero en una pagina). Una pagina mas alla de la ultima
-        devuelve `content` vacio con los totales reales. Los consumidores leen `content` y, si `total_pages > 1`,
-        recorren las paginas (o envian `size=100`).
+        **Dos formas, compatibles:** sin `page` ni `size` responde el **arreglo completo** de `ParameterResponse`,
+        como antes. Con `page` o `size` (alcanza con uno) responde `{content, page, size, total_elements,
+        total_pages}`, con `size` por defecto 100. Una pagina mas alla de la ultima devuelve `content` vacio con
+        los totales reales. Quien pide el sobre lee `content` y, si `total_pages > 1`, recorre las paginas.
       parameters:
         - $ref: '#/components/parameters/PageIndex'
         - $ref: '#/components/parameters/PageSizeCatalog'
       responses:
         '200':
-          description: Pagina del catalogo vigente.
+          description: Catalogo vigente; arreglo sin `page` ni `size`, pagina con alguno de los dos.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ParameterPage'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/ParameterResponse'
+                  - $ref: '#/components/schemas/ParameterPage'
               example:
                 content:
                   - key: PAR-01
@@ -203,11 +208,12 @@ paths:
       operationId: getParameterHistory
       summary: Historial de versiones de un parametro
       description: |
-        Devuelve una pagina de los cambios historicos de un parametro ordenados de forma descendente (version mas
-        reciente primero). Roles: `ADMIN`. Incluye el valor anterior, motivo, actor y fecha del cambio.
+        Devuelve los cambios historicos de un parametro ordenados de forma descendente (version mas reciente
+        primero). Roles: `ADMIN`. Incluye el valor anterior, motivo, actor y fecha del cambio.
 
-        **Cambio incompatible:** la respuesta ya no es un arreglo, sino `{content, page, size, total_elements,
-        total_pages}`. `size` por defecto 10. Una pagina mas alla de la ultima devuelve `content` vacio con los
+        **Dos formas, compatibles:** sin `page` ni `size` responde el **arreglo completo** de
+        `ParameterHistoryResponse`, como antes. Con `page` o `size` responde `{content, page, size,
+        total_elements, total_pages}`, con `size` por defecto 10. Una pagina mas alla de la ultima devuelve `content` vacio con los
         totales reales. `previous_value` de la ultima fila de una pagina sale de la version anterior, aunque
         caiga en la pagina siguiente.
       parameters:
@@ -216,11 +222,15 @@ paths:
         - $ref: '#/components/parameters/PageSizeHistory'
       responses:
         '200':
-          description: Pagina del historial de versiones del parametro.
+          description: Historial del parametro; arreglo sin `page` ni `size`, pagina con alguno de los dos.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ParameterHistoryPage'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/ParameterHistoryResponse'
+                  - $ref: '#/components/schemas/ParameterHistoryPage'
               example:
                 content:
                   - version: 2
@@ -380,7 +390,7 @@ components:
     ParameterPage:
       type: object
       description: |
-        Pagina de `GET /parameters` (PageDto). Reemplaza al arreglo plano: **cambio incompatible**.
+        Pagina de `GET /parameters` (PageDto), cuando se envia `page` o `size`. Sin ellos la respuesta es el arreglo.
       required: [content, page, size, total_elements, total_pages]
       properties:
         content:
@@ -411,7 +421,8 @@ components:
     ParameterHistoryPage:
       type: object
       description: |
-        Pagina de `GET /parameters/{key}/history` (PageDto). Reemplaza al arreglo plano: **cambio incompatible**.
+        Pagina de `GET /parameters/{key}/history` (PageDto), cuando se envia `page` o `size`. Sin ellos la
+        respuesta es el arreglo.
       required: [content, page, size, total_elements, total_pages]
       properties:
         content:

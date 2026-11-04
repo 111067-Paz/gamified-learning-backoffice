@@ -85,9 +85,12 @@ Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 `GET /parameters` omite PAR-26 (se administra desde SYS-06). La lectura/escritura por clave,
 el historial y las definiciones se conservan. El owner canónico de T08 es `T08_ACCOUNTING`.
 
-**Listados paginados (cambio incompatible).** `GET /parameters`, `GET /parameters/{key}/history`,
-`GET /llm/models`, `GET /llm/providers` y `GET /llm/provider-credentials` ya no devuelven un
-arreglo: responden siempre `{content, page, size, total_elements, total_pages}` (`PageDto`).
+**Listados paginados.** `GET /llm/models`, `GET /llm/providers` y `GET /llm/provider-credentials`
+responden siempre `{content, page, size, total_elements, total_pages}` (`PageDto`).
+`GET /parameters` y `GET /parameters/{key}/history` lo responden **solo si llega `page` o
+`size`**; sin ninguno de los dos devuelven el arreglo completo de siempre (compatible con los
+consumidores actuales, review de la PR #360). Son dos mappings del mismo path:
+`params = {"!page", "!size"}` para el arreglo y el general para el sobre.
 
 | Endpoint | `size` por defecto | Orden fijo |
 |---|---|---|
@@ -103,8 +106,8 @@ arreglo: responden siempre `{content, page, size, total_elements, total_pages}` 
 - En el historial, `previous_value` de la última fila de la página sale de la versión anterior,
   aunque caiga en la página siguiente.
 - Consumidores (T01 Usuarios, T02 Cursos, T03 Desafíos, T05 Prácticos, T07 Evaluación LLM,
-  T08 Accounting, T09 Mercado, T10 Roadmap): leer `content` y, si `total_pages > 1`, recorrer
-  las páginas (o enviar `size=100` en `/parameters`).
+  T08 Accounting, T09 Mercado, T10 Roadmap): siguen leyendo el arreglo; quien migre al sobre
+  lee `content` y, si `total_pages > 1`, recorre las páginas.
 
 Los GET `/parameters/definitions`, `/parameters/capabilities`, `/parameters/course-defaults` y
 `/parameters/course-defaults/{key}` son lecturas globales de catálogo/default de plataforma y
