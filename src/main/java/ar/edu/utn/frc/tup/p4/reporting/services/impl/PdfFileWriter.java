@@ -8,9 +8,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Writes exports as a PDF report: the table, and around it the information of the report
- * when the table carries it. Every cell is text, so the numeric columns of the table do not
- * change anything here.
+ * Writes exports as a PDF report: the table and, when the table carries
+ * it, the information of the report around it. Every cell is text, so
+ * the numeric columns of the table do not change anything here.
  */
 @Component
 @RequiredArgsConstructor

@@ -38,12 +38,12 @@ public interface SystemSettingService {
     ReportLimits findReportLimits();
 
     /**
-     * Reads the logo of an organization (SYS-07): its own value when it set one, the
-     * catalog value otherwise. It takes the organization as an argument because the exports
-     * run in a thread that has no request, hence no organization context.
+     * Reads the logo of an organization (SYS-07): its own value or the
+     * catalog one. It takes the organization as an argument because the
+     * exports run in a thread with no request.
      *
      * @param organizationId organization whose logo is asked for
-     * @return the logo as a base64 data URL, or empty when it has none or cannot be read
+     * @return the logo as a base64 data URL, or empty
      */
     Optional<String> findOrganizationLogo(UUID organizationId);
 }

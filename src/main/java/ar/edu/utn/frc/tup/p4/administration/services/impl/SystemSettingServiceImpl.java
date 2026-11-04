@@ -247,9 +247,8 @@ public class SystemSettingServiceImpl implements SystemSettingService {
     }
 
     /**
-     * Reads SYS-07 for an organization: its override when it has one, the catalog value otherwise.
-     * A missing, null or unreadable value means no logo, never a failure: a report is not worth
-     * failing over its picture.
+     * Reads SYS-07 for an organization: its override or the catalog value.
+     * A missing, null or unreadable value means no logo, never a failure.
      *
      * @param organizationId organization whose logo is asked for
      * @return the logo as a base64 data URL, or empty

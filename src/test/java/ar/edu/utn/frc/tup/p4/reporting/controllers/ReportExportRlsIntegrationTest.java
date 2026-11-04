@@ -34,6 +34,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -118,12 +119,16 @@ class ReportExportRlsIntegrationTest {
     }
 
     private void insertStudent(String courseId, String studentId, UUID organizationId) {
+        insertStudent(courseId, studentId, organizationId, "GREEN");
+    }
+
+    private void insertStudent(String courseId, String studentId, UUID organizationId, String riskLevel) {
         jdbcTemplate.update("INSERT INTO reporting.cohort_roster (course_id, student_id, organization_id) VALUES (?, ?, ?)",
                 courseId, studentId, organizationId);
         jdbcTemplate.update("INSERT INTO reporting.student_activity_summary "
                 + "(course_id, student_id, organization_id, attempts, passed, failed, risk_level) "
-                + "VALUES (?, ?, ?, 4, 3, 1, 'GREEN')",
-                courseId, studentId, organizationId);
+                + "VALUES (?, ?, ?, 4, 3, 1, ?)",
+                courseId, studentId, organizationId, riskLevel);
     }
 
     private static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder request, String userId,
@@ -443,7 +448,8 @@ class ReportExportRlsIntegrationTest {
     @Test
     @DisplayName("Scenario 4: requesting a PDF export with STUDENTS_AT_RISK persists and completes with V45 migration")
     void requestExport_pdfStudentsAtRisk_persistsAndCompletes() throws Exception {
-        // GIVEN
+        // GIVEN: the report lists the RED and YELLOW students, so the course needs one (the fixture has only GREEN)
+        insertStudent(COURSE_A, "student-a2", TestOrganizations.ORGANIZATION_ID, "RED");
         when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
                 TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
         String body = "{\"export_type\":\"STUDENTS_AT_RISK\",\"format\":\"PDF\",\"course_id\":\"" + COURSE_A + "\"}";
@@ -462,6 +468,28 @@ class ReportExportRlsIntegrationTest {
                 "SELECT export_type FROM reporting.export_job WHERE id = ?", String.class, jobId);
         assertThat(format).isEqualTo("PDF");
         assertThat(exportType).isEqualTo("STUDENTS_AT_RISK");
+    }
+
+    @Test
+    @DisplayName("Scenario 4b: students at risk of a course with only GREEN students is refused with NO_DATA in every format and creates no job")
+    void requestExport_studentsAtRiskWithoutRiskyStudents_isRefusedAndCreatesNoJob() throws Exception {
+        // GIVEN: the fixture of COURSE_A has only GREEN students, so the report has no row
+        when(teacherMembershipPort.isMember(COURSE_A, PROFESSOR_A,
+                TestOrganizations.ORGANIZATION_ID.toString())).thenReturn(true);
+
+        // WHEN it is requested as CSV, PDF and XLSX, the precheck reading under the real RLS role
+        for (String format : List.of("CSV", "PDF", "XLSX")) {
+            String body = "{\"export_type\":\"STUDENTS_AT_RISK\",\"format\":\"" + format
+                    + "\",\"course_id\":\"" + COURSE_A + "\"}";
+
+            // THEN the request is refused with the code the front words
+            mockMvc.perform(as(exportRequest(body), PROFESSOR_A, "PROFESSOR"))
+                    .andExpect(status().is(422))
+                    .andExpect(jsonPath("$.code").value("BACKOFFICE_EXPORT_NO_DATA"));
+        }
+
+        // AND the request transaction left no job behind
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM reporting.export_job", Integer.class)).isZero();
     }
 
     @Test

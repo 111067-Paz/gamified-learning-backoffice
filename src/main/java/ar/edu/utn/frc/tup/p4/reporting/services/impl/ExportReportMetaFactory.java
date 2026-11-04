@@ -15,9 +15,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Builds what a report says about itself for its file: a title and a sentence on what it holds,
- * the organization logo and the facts of the run (when it was generated, how many students, which
- * course). Every report type has its own wording, so none of them is a bare table without context.
+ * Builds what a report says about itself for its file: title, a sentence
+ * on what it holds, the organization logo and the facts of the run (date,
+ * students, course). Each report type has its own wording.
  */
 @Slf4j
 @Component
@@ -36,7 +36,7 @@ public class ExportReportMetaFactory {
     /** Label of the course. */
     static final String LABEL_COURSE = "Curso";
 
-    /** Label of the number of rows of a report that does not list students. */
+    /** Label of the number of rows of a report that lists no students. */
     static final String LABEL_RECORDS = "Registros";
 
     /** Course name shown when no service can tell it. */
@@ -51,57 +51,66 @@ public class ExportReportMetaFactory {
     /** Reads the organization logo (SYS-07). */
     private final SystemSettingService systemSettingService;
 
-    /** Time zone of the report engine, used to write the generation date. */
+    /** Time zone of the report engine, used to write the date. */
     private final ReportEngineProperties engineProperties;
 
     /**
-     * Reads the logo of the organization of a job. It is a separate step because the logo lives in the
-     * administration schema, which the row level security role of the report read cannot read: ask for it
-     * before that transaction opens. A setting that cannot be read leaves the report without logo, never
-     * failing it.
+     * Reads the logo of the organization of a job (SYS-07), or null.
+     * Ask for it before the RLS read opens: it lives in another schema.
+     * An unreadable setting leaves the report without logo, never fails it.
      *
      * @param job export job that runs the report
      * @return the logo as a base64 data URL, or null when there is none
      */
     public String findLogo(final ExportJob job) {
         try {
-            return systemSettingService.findOrganizationLogo(job.getOrganizationId()).orElse(null);
+            return systemSettingService
+                    .findOrganizationLogo(job.getOrganizationId())
+                    .orElse(null);
         } catch (RuntimeException unreadable) {
-            log.warn("Could not read the organization logo for export job {}", job.getId(), unreadable);
+            log.warn("Could not read the logo for export job {}",
+                    job.getId(), unreadable);
             return null;
         }
     }
 
     /**
-     * Builds the information of a report.
-     *
+     * Builds the title, description, logo and facts of a report.
      * @param job export job that runs the report
      * @param generatedAt instant the file is generated
      * @param rowCount number of rows the report holds
-     * @param logoDataUrl logo of the organization, as {@link #findLogo} read it, or null
-     * @return its title, description, logo and facts
+     * @param logoDataUrl logo as {@link #findLogo} read it, or null
+     * @return the information the file shows around its table
      */
-    public ExportReportMeta build(final ExportJob job, final OffsetDateTime generatedAt, final int rowCount,
+    public ExportReportMeta build(final ExportJob job,
+                                  final OffsetDateTime generatedAt,
+                                  final int rowCount,
                                   final String logoDataUrl) {
         final ExportType type = job.getExportType();
-        final String generated = ExportCells.formatDateTime(generatedAt, engineProperties.getZoneId());
+        final String generated = ExportCells.formatDateTime(generatedAt,
+                engineProperties.getZoneId());
         final List<ExportReportMeta.Item> info = new ArrayList<>();
         info.add(new ExportReportMeta.Item(LABEL_GENERATED_AT, generated));
         info.addAll(subjectItems(type, job.getCourseId(), rowCount));
-        return new ExportReportMeta(titleOf(type), descriptionOf(type), logoDataUrl, generated, info);
+        return new ExportReportMeta(titleOf(type), descriptionOf(type),
+                logoDataUrl, generated, info);
     }
 
-    // The facts that depend on what the report lists: students of a course, or records.
-    private List<ExportReportMeta.Item> subjectItems(final ExportType type, final String courseId,
+    // The facts that depend on what the report lists: students or records.
+    private List<ExportReportMeta.Item> subjectItems(final ExportType type,
+                                                     final String courseId,
                                                      final int rowCount) {
         final String count = String.valueOf(rowCount);
         return switch (type) {
             case COHORT_SUMMARY, TEACHER_PANEL -> List.of(
-                    new ExportReportMeta.Item(LABEL_TOTAL_STUDENTS, count), courseItem(courseId));
+                    new ExportReportMeta.Item(LABEL_TOTAL_STUDENTS, count),
+                    courseItem(courseId));
             case STUDENTS_AT_RISK -> List.of(
-                    new ExportReportMeta.Item(LABEL_STUDENTS_AT_RISK, count), courseItem(courseId));
+                    new ExportReportMeta.Item(LABEL_STUDENTS_AT_RISK, count),
+                    courseItem(courseId));
             case DYNAMIC_METRICS -> List.of(
-                    new ExportReportMeta.Item(LABEL_RECORDS, count), courseItem(courseId));
+                    new ExportReportMeta.Item(LABEL_RECORDS, count),
+                    courseItem(courseId));
             case PARAMETERS_AUDIT, AI_CONSUMPTION_METRICS -> List.of(
                     new ExportReportMeta.Item(LABEL_RECORDS, count));
         };
@@ -130,16 +139,19 @@ public class ExportReportMetaFactory {
 
     private static String descriptionOf(final ExportType type) {
         return switch (type) {
-            case COHORT_SUMMARY -> "Resumen de intentos, desafíos y nivel de riesgo de los estudiantes del curso.";
-            case TEACHER_PANEL -> "Estado de cada alumno del curso: intentos, desafíos y nivel de riesgo, "
-                    + "para saber a quién acompañar primero.";
-            case STUDENTS_AT_RISK -> "Alumnos del curso con riesgo medio o alto, con sus intentos, desafíos "
-                    + "y vidas agotadas.";
-            case PARAMETERS_AUDIT -> "Historial de cambios de los parámetros globales: qué cambió, quién "
-                    + "lo cambió y cuándo.";
-            case DYNAMIC_METRICS -> "Métricas calculadas según la configuración elegida en el generador "
-                    + "de reportes.";
-            case AI_CONSUMPTION_METRICS -> "Consumo de modelos de IA de la plataforma.";
+            case COHORT_SUMMARY -> "Resumen de intentos, desafíos y nivel de "
+                    + "riesgo de los estudiantes del curso.";
+            case TEACHER_PANEL -> "Estado de cada alumno del curso: intentos, "
+                    + "desafíos y nivel de riesgo, para saber a quién "
+                    + "acompañar primero.";
+            case STUDENTS_AT_RISK -> "Alumnos del curso con riesgo medio o "
+                    + "alto, con sus intentos, desafíos y vidas agotadas.";
+            case PARAMETERS_AUDIT -> "Historial de cambios de los parámetros "
+                    + "globales: qué cambió, quién lo cambió y cuándo.";
+            case DYNAMIC_METRICS -> "Métricas calculadas según la "
+                    + "configuración elegida en el generador de reportes.";
+            case AI_CONSUMPTION_METRICS ->
+                    "Consumo de modelos de IA de la plataforma.";
         };
     }
 }

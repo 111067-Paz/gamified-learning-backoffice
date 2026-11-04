@@ -7,12 +7,10 @@ import java.util.Set;
 /**
  * Headers and rows of an export, with the columns that hold numbers.
  * Not a wire DTO: it never travels over HTTP nor Kafka.
- *
  * @param headers column headers
  * @param rows row cells, already formatted as text
  * @param numericColumns zero-based columns a spreadsheet may store as numbers
- * @param meta what the report says about itself (title, logo, facts), or null when it has none;
- *             only the PDF draws it
+ * @param meta title, logo and facts of the report, or null (PDF only)
  */
 public record ExportTable(List<String> headers, List<List<String>> rows, Set<Integer> numericColumns,
                           ExportReportMeta meta) {
@@ -27,13 +25,13 @@ public record ExportTable(List<String> headers, List<List<String>> rows, Set<Int
     /**
      * A table without report information.
      *
-     * @param headers column headers
-     * @param rows row cells, already formatted as text
-     * @param numericColumns zero-based columns a spreadsheet may store as numbers
+     * @param tableHeaders column headers
+     * @param tableRows row cells, already formatted as text
+     * @param tableNumericColumns columns a spreadsheet may store as numbers
      */
-    public ExportTable(final List<String> headers, final List<List<String>> rows,
-                       final Set<Integer> numericColumns) {
-        this(headers, rows, numericColumns, null);
+    public ExportTable(final List<String> tableHeaders, final List<List<String>> tableRows,
+                       final Set<Integer> tableNumericColumns) {
+        this(tableHeaders, tableRows, tableNumericColumns, null);
     }
 
     /**

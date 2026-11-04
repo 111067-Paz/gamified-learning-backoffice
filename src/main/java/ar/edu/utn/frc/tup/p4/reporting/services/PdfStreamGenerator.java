@@ -31,11 +31,8 @@ public interface PdfStreamGenerator {
     byte[] generatePdfBytes(List<String> headers, List<List<String>> rows);
 
     /**
-     * Writes a report as a PDF document with its information around the table: logo, title,
-     * description, the facts of the run and a footer with the page number. Without information
-     * it writes the bare table, like {@link #writePdf(List, List, OutputStream)}.
-     *
-     * @param meta what the report says about itself, or null for a bare table
+     * Writes a report as a PDF with its cover and footer, or a bare table.
+     * @param meta what the report says about itself, or null for none
      * @param headers column headers
      * @param rows row cells
      * @param outputStream target output stream
@@ -46,8 +43,7 @@ public interface PdfStreamGenerator {
 
     /**
      * Generates a complete PDF report in memory and returns its bytes.
-     *
-     * @param meta what the report says about itself, or null for a bare table
+     * @param meta what the report says about itself, or null for none
      * @param headers column headers
      * @param rows row cells
      * @return PDF binary content

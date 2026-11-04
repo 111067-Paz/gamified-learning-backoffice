@@ -206,7 +206,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         // thread has no request, so it is the one of the job's organization.
         final int minimumSample = job.getExportType() == ExportType.DYNAMIC_METRICS
                 ? minimumSampleProvider.getMinimumSample(job.getOrganizationId()) : 0;
-        // The logo is in the administration schema too: asked outside of that transaction as well.
+        // The logo is in the administration schema too: ask for it
+        // outside of that transaction as well.
         final String logo = reportMetaFactory.findLogo(job);
         return readTx.execute(status -> {
             tenantContext.apply(scope);

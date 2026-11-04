@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
+import com.lowagie.text.pdf.PdfDictionary;
+import com.lowagie.text.pdf.PdfName;
 import com.lowagie.text.pdf.PdfReader;
+import com.lowagie.text.pdf.PdfStream;
 import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -95,6 +98,26 @@ class PdfStreamGeneratorImplTest {
         assertTrue(extractText(pdf).contains("No hay registros para mostrar."));
     }
 
+    private static boolean hasImageOnFirstPage(final byte[] pdf) throws IOException {
+        PdfReader reader = new PdfReader(pdf);
+        try {
+            PdfDictionary resources = reader.getPageN(1).getAsDict(PdfName.RESOURCES);
+            PdfDictionary xObjects = resources == null ? null : resources.getAsDict(PdfName.XOBJECT);
+            if (xObjects == null) {
+                return false;
+            }
+            for (PdfName key : xObjects.getKeys()) {
+                PdfStream stream = xObjects.getAsStream(key);
+                if (stream != null && PdfName.IMAGE.equals(stream.getAsName(PdfName.SUBTYPE))) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            reader.close();
+        }
+    }
+
     private static String extractText(final byte[] pdf) throws IOException {
         PdfReader reader = new PdfReader(pdf);
         try {
@@ -186,15 +209,16 @@ class PdfStreamGeneratorImplTest {
 
     @Test
     @DisplayName("generatePdfBytes with a PNG logo still writes a valid report")
-    void generatePdfBytes_withPngLogo_returnsValidPdf() {
+    void generatePdfBytes_withPngLogo_drawsTheImageInTheHeader() throws IOException {
         // GIVEN
         List<List<String>> rows = List.of(List.of("Ana Pérez"));
 
         // WHEN
         byte[] result = generator.generatePdfBytes(meta(PNG_LOGO), List.of("Alumno"), rows);
 
-        // THEN
+        // THEN: a valid PDF whose first page really carries an image
         assertTrue(new String(result, 0, 5, StandardCharsets.ISO_8859_1).startsWith("%PDF"));
+        assertTrue(hasImageOnFirstPage(result), "the PNG logo was not drawn");
     }
 
     @Test
@@ -212,6 +236,19 @@ class PdfStreamGeneratorImplTest {
     }
 
     @Test
+    @DisplayName("generatePdfBytes with a logo OpenPDF cannot read (SVG) draws no image")
+    void generatePdfBytes_withSvgLogo_drawsNoImage() throws IOException {
+        // GIVEN
+        String svgLogo = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=";
+
+        // WHEN
+        byte[] result = generator.generatePdfBytes(meta(svgLogo), List.of("Alumno"), List.of(List.of("Ana Pérez")));
+
+        // THEN
+        assertFalse(hasImageOnFirstPage(result), "an unreadable logo must leave the header without image");
+    }
+
+    @Test
     @DisplayName("generatePdfBytes with a broken logo skips the image instead of failing")
     void generatePdfBytes_withBrokenLogo_skipsTheImage() throws IOException {
         // GIVEN
@@ -223,6 +260,8 @@ class PdfStreamGeneratorImplTest {
 
         // THEN
         assertTrue(text.contains("Ana Pérez"), "data cell missing in: " + text);
+        assertFalse(hasImageOnFirstPage(generator.generatePdfBytes(meta(brokenLogo), List.of("Alumno"),
+                List.of(List.of("Ana Pérez")))), "a broken logo must leave the header without image");
     }
 
     @Test
@@ -237,12 +276,20 @@ class PdfStreamGeneratorImplTest {
         // WHEN
         byte[] result = generator.generatePdfBytes(meta(null), List.of("Alumno"), rows);
 
-        // THEN
+        // THEN: every page says its own number and the real total (the text of the total comes after the "de")
         PdfReader reader = new PdfReader(result);
-        assertTrue(reader.getNumberOfPages() > 1);
-        String lastPage = new PdfTextExtractor(reader).getTextFromPage(reader.getNumberOfPages());
-        assertTrue(lastPage.contains("Pág. " + reader.getNumberOfPages() + " de"), "footer missing in: " + lastPage);
-        reader.close();
+        try {
+            int pages = reader.getNumberOfPages();
+            assertTrue(pages > 1);
+            PdfTextExtractor extractor = new PdfTextExtractor(reader);
+            for (int page = 1; page <= pages; page++) {
+                String text = extractor.getTextFromPage(page);
+                assertTrue(text.matches("(?s).*Pág\\. " + page + " de\\s*" + pages + "\\b.*"),
+                        "page " + page + " of " + pages + " has no 'Pág. N de M' footer in: " + text);
+            }
+        } finally {
+            reader.close();
+        }
     }
 
     @Test
