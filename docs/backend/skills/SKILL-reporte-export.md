@@ -75,7 +75,7 @@ y reglas que `POST /reports/run`, y **exactamente una** de estas dos fuentes (`D
 - Genera el archivo con los writers de `ExportFileWriters` (CSV/PDF/XLSX).
 - Guarda `file_content`, `file_name`, `download_url` y `expires_at` (24 h).
 - Al terminar, publica `EXPORT_READY` por el **outbox** hacia `notifications.events`, con
-  `partition_key = course_id` (o `export_id` si no hay curso).
+  `partition_key = requester_id`: la clave es el destinatario (`contratos-kafka` §1.4, issue #182).
 - Un fallo guarda `error_message` y deja el job `FAILED`; no reintentes a mano sin cambiar el
   estado. El mensaje es genérico (`Export failed`), salvo el de un error de negocio del motor (por
   ejemplo un reporte con demasiados intentos), que dice qué acotar y no lleva datos.

@@ -118,7 +118,7 @@ class StudentRiskRecomputationServiceImplTest {
         assertEquals("STUDENT_AT_HIGH_RISK", event.getEventType());
         assertEquals("StudentRisk", event.getAggregateType());
         assertEquals(COURSE_ID + ":" + STUDENT_ID, event.getAggregateId());
-        assertEquals(COURSE_ID, event.getPartitionKey());
+        assertEquals(STUDENT_ID, event.getPartitionKey());
         assertEquals("notifications.events", event.getTopic());
 
         assertInstanceOf(StudentAtHighRiskEventPayload.class, event.getPayload());
