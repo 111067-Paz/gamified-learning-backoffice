@@ -293,6 +293,21 @@ Catálogo cerrado de métricas: `ACTIVE_STUDENTS`, `WEEKLY_ACTIVITY`, `RESOLUTIO
 `SURVEY_ABSTENTIONS`, `PROMOTION_RATE`, `DROPOUT_RATE`, `LATE_SUBMISSIONS`.
 Cada una informa `availability`: `AVAILABLE`, `AWAITING_CONTRACT` o `NOT_PROVIDED`.
 
+**Métricas de promoción y abandono** (`PROMOTION_RATE`, `DROPOUT_RATE`): vienen de los conteos de estado
+académico final que Cursos agrega a `COURSE_COHORT_ARCHIVED` (`final_academic_status_counts`, código literal a
+cantidad, y `validated_enrollments`, tpi-course#289; contrato en `V172`, hace falta
+`INGESTION_T02_COHORT_ARCHIVED_ENABLED` para que haya datos). Cursos no clasifica los códigos: el Backoffice
+decide cuáles son promoción y cuáles abandono (`reporting.dynamic.promoted-statuses`, por defecto `PROMOTED`, y
+`reporting.dynamic.dropout-statuses`, por defecto `DROPPED_OUT`).
+
+- Cada tasa es un porcentaje (un decimal) de las matrículas `VALIDATED` y activas de la cohorte al archivarse.
+  Las bajas (`STUDENT_UNENROLLED`) no entran en el denominador ni se cuentan como abandono.
+- Solo agregados, con el mismo mínimo de personas que las encuestas (PAR-18, sobre `validated_enrollments`): una
+  cohorte por debajo deja sus celdas vacías. Se agrupan solo por `COURSE` o sin agrupar, y no admiten filtro por
+  nivel de riesgo. Sin agrupar, el total suma **solo las cohortes que muestran sus valores**.
+- El período del reporte no aplica: solo hay dato de cohortes archivadas, una cohorte activa o archivada antes de
+  que Cursos enviara los conteos tiene celdas vacías.
+
 **Métricas de encuesta** (`CSAT_SATISFIED_PCT`, `CSAT_DETRACTOR_PCT`, `SURVEY_RESPONSES`,
 `SURVEY_ABSTENTIONS`): vienen del resumen de encuesta cerrada que publica Cursos
 (`SURVEY_SUMMARY_CLOSED`, contrato acordado en V170; hace falta `INGESTION_T02_SURVEY_ENABLED` para que haya datos).

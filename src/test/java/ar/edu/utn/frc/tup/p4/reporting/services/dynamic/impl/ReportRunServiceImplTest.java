@@ -51,7 +51,9 @@ import java.util.stream.IntStream;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.ACTIVE_STUDENTS;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.APPROVAL_RATE;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.CSAT_SATISFIED_PCT;
+import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.AI_TUTOR_USAGE;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.DROPOUT_RATE;
+import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.LATE_SUBMISSIONS;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.PROMOTION_RATE;
 import static ar.edu.utn.frc.tup.p4.reporting.dtos.dynamic.ReportMetric.RISK_DISTRIBUTION;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -259,13 +261,13 @@ class ReportRunServiceImplTest {
         when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(rows(1));
 
         // WHEN
-        ReportRunResponseDto response = service.run(inline(config(PROMOTION_RATE, ACTIVE_STUDENTS,
-                DROPOUT_RATE)));
+        ReportRunResponseDto response = service.run(inline(config(LATE_SUBMISSIONS, ACTIVE_STUDENTS,
+                AI_TUTOR_USAGE)));
 
         // THEN
         assertEquals(List.of(ACTIVE_STUDENTS), planSentToTheRunner().metrics());
         assertEquals(List.of(ACTIVE_STUDENTS), response.getMetrics());
-        assertEquals(List.of(PROMOTION_RATE, DROPOUT_RATE), response.getUnavailableMetrics());
+        assertEquals(List.of(LATE_SUBMISSIONS, AI_TUTOR_USAGE), response.getUnavailableMetrics());
         assertSame(readModelFreshness, response.getFreshness());
         verifyNoInteractions(ingestionFreshnessProvider);
     }
@@ -277,15 +279,15 @@ class ReportRunServiceImplTest {
         when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
 
         // WHEN
-        ReportRunResponseDto response = service.run(inline(config(DROPOUT_RATE, PROMOTION_RATE)));
+        ReportRunResponseDto response = service.run(inline(config(LATE_SUBMISSIONS, AI_TUTOR_USAGE)));
 
         // THEN
         assertEquals(List.of(), planSentToTheRunner().metrics());
         assertEquals(List.of(), response.getMetrics());
         assertEquals(List.of(), response.getRows());
-        assertEquals(List.of(DROPOUT_RATE, PROMOTION_RATE), response.getUnavailableMetrics());
+        assertEquals(List.of(LATE_SUBMISSIONS, AI_TUTOR_USAGE), response.getUnavailableMetrics());
         assertSame(ingestionFreshness, response.getFreshness());
-        verify(ingestionFreshnessProvider).freshnessOf(List.of("T10"));
+        verify(ingestionFreshnessProvider).freshnessOf(List.of("T05", "T03"));
         verify(readModelFreshnessProvider, never()).freshness();
     }
 
@@ -341,11 +343,11 @@ class ReportRunServiceImplTest {
         when(runner.run(any(), eq(COURSE), anyInt())).thenReturn(List.of());
 
         // WHEN
-        ReportRunResponseDto response = service.run(inline(config(DROPOUT_RATE)));
+        ReportRunResponseDto response = service.run(inline(config(LATE_SUBMISSIONS)));
 
         // THEN
         assertEquals(List.of(), planSentToTheRunner().metrics());
-        assertEquals(List.of(DROPOUT_RATE), response.getUnavailableMetrics());
+        assertEquals(List.of(LATE_SUBMISSIONS), response.getUnavailableMetrics());
     }
 
     @Test
@@ -363,6 +365,24 @@ class ReportRunServiceImplTest {
         assertEquals(List.of(CSAT_SATISFIED_PCT), response.getMetrics());
         assertEquals(List.of(), response.getUnavailableMetrics());
         assertSame(ingestionFreshness, response.getFreshness());
+        verify(ingestionFreshnessProvider).freshnessOf(List.of("T02"));
+        verify(readModelFreshnessProvider, never()).freshness();
+    }
+
+    @Test
+    @DisplayName("run - academic outcome metric: PAR-18 is read before the runner, with the freshness of Courses")
+    void run_academicOutcomeMetric_readsTheMinimumSampleAndAsksTheCoursesFreshness() {
+        // GIVEN
+        when(minimumSampleProvider.getMinimumSample()).thenReturn(8);
+        when(runner.run(any(), eq(COURSE), eq(8))).thenReturn(List.of());
+
+        // WHEN
+        ReportRunResponseDto response = service.run(inline(config(PROMOTION_RATE, DROPOUT_RATE)));
+
+        // THEN
+        assertEquals(List.of(PROMOTION_RATE, DROPOUT_RATE), planSentToTheRunner8().metrics());
+        assertEquals(List.of(PROMOTION_RATE, DROPOUT_RATE), response.getMetrics());
+        assertEquals(List.of(), response.getUnavailableMetrics());
         verify(ingestionFreshnessProvider).freshnessOf(List.of("T02"));
         verify(readModelFreshnessProvider, never()).freshness();
     }

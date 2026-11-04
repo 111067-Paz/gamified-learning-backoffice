@@ -221,7 +221,7 @@ class GlobalParameterServiceImplTest {
                 .updatedBy("SYSTEM_SEED").updatedAt(LocalDateTime.now()).build();
         when(globalParameterRepository.findAll()).thenReturn(List.of(sampleParameter, declared));
         when(parameterDefinitionRepository.findAll()).thenReturn(List.of(ParameterDefinition.builder()
-                .paramKey("t10.limit").ownerMicroservice("T10_ROADMAP").origin("DECLARED").build()));
+                .paramKey("t10.limit").ownerMicroservice("T10_ROADMAP").origin("DECLARED").parameterType("COURSE").build()));
         when(parameterCapabilityRepository.findAll()).thenReturn(List.of(ParameterCapability.builder()
                 .ownerMicroservice("T10_ROADMAP").paramKey("t10.limit").readiness("READY").drift(true).build()));
 
@@ -238,6 +238,7 @@ class GlobalParameterServiceImplTest {
         assertEquals("READY", dynamic.getReadiness());
         assertEquals(true, dynamic.getDrift());
         assertEquals(true, dynamic.getDynamic());
+        assertEquals("COURSE", dynamic.getParameterType());
         verify(parameterDefinitionRepository, never()).findById(any());
         verify(parameterCapabilityRepository, never()).findByOwnerMicroserviceAndParamKey(any(), any());
     }

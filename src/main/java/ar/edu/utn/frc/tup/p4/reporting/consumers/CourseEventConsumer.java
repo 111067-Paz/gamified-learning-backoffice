@@ -10,6 +10,10 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionFailureReport;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchived;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchivedParseResult;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchivedParser;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortOutcomeIngestionService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
@@ -42,6 +46,22 @@ public class CourseEventConsumer {
 
     /** Event type for survey summary closed upon cohort closure (contract §7.1). */
     private static final String SURVEY_SUMMARY_CLOSED_EVENT_TYPE = "SURVEY_SUMMARY_CLOSED";
+
+    /** Event type of an archived cohort, with its final status counts. */
+    private static final String COHORT_ARCHIVED_EVENT_TYPE =
+            "COURSE_COHORT_ARCHIVED";
+
+    /** Why a COURSE_COHORT_ARCHIVED payload is dead-lettered by its key. */
+    private static final String KEY_MISMATCH =
+            "COURSE_COHORT_ARCHIVED cohort does not match the record key";
+
+    /** Log line of an event the registry already knew. */
+    private static final String DUPLICATE_LOG =
+            "Discarded duplicate courses.events eventId={}";
+
+    /** Log line of an event that is going to be processed. */
+    private static final String RECEIVED_LOG =
+            "Received courses.events eventType={} eventId={} eventVersion={}";
 
     /** Logical consumer name recorded in the idempotency registry. */
     static final String CONSUMER_NAME = "courses-lifecycle-consumer";
@@ -83,7 +103,13 @@ public class CourseEventConsumer {
     /** Ingestion service for survey aggregate. */
     private final SurveyIngestionService surveyIngestion;
 
-    /** Properties flag for T02 survey ingestion. */
+    /** Parser of the archived cohort payload (final academic status counts). */
+    private final CohortArchivedParser cohortArchivedParser;
+
+    /** Ingestion service for the final status counts of the cohorts. */
+    private final CohortOutcomeIngestionService cohortOutcomeIngestion;
+
+    /** Properties flags for T02 ingestion (surveys and archived cohorts). */
     private final SurveyIngestionProperties surveyIngestionProperties;
 
     // Same single transaction as ChallengeEventConsumer#onChallengeEvent.
@@ -158,13 +184,18 @@ public class CourseEventConsumer {
             return;
         }
 
-        if (isSurveyEvent(eventType) && !surveyIngestionProperties.isT02SurveyEnabled()) {
-            // Nothing is stored while the flag is off, so the event is neither registered nor
-            // counted: both stores are unique per event_id and would reject its replay.
-            log.debug("{} ignored: reporting.ingestion.t02-survey-enabled is off", eventType);
+        if (isSwitchedOff(eventType)) {
+            // Nothing is stored while the flag is off, so the event is neither
+            // registered nor counted: both stores are unique per event_id and
+            // would reject its replay.
+            log.debug("{} ignored: its ingestion flag is off", eventType);
             return;
         }
 
+        if (COHORT_ARCHIVED_EVENT_TYPE.equals(eventType)) {
+            handleCohortArchived(record, envelope, eventId);
+            return;
+        }
         if (SURVEY_SUMMARY_CLOSED_EVENT_TYPE.equals(eventType)) {
             handleSurveySummaryClosed(record, envelope, eventId);
             return;
@@ -176,12 +207,12 @@ public class CourseEventConsumer {
 
         if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, eventType,
                 record.topic(), CONSUMER_NAME)) {
-            log.debug("Discarded duplicate courses.events eventId={}", eventId);
+            log.debug(DUPLICATE_LOG, eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;
         }
 
-        log.info("Received courses.events eventType={} eventId={} eventVersion={}",
+        log.info(RECEIVED_LOG,
                 eventType, eventId, envelope.eventVersion());
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
     }
@@ -226,12 +257,12 @@ public class CourseEventConsumer {
 
         if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, envelope.eventType(),
                 record.topic(), CONSUMER_NAME)) {
-            log.debug("Discarded duplicate courses.events eventId={}", eventId);
+            log.debug(DUPLICATE_LOG, eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;
         }
 
-        log.info("Received courses.events eventType={} eventId={} eventVersion={}",
+        log.info(RECEIVED_LOG,
                 envelope.eventType(), eventId, envelope.eventVersion());
         surveyIngestion.record(parsed.get().withOrganizationId(envelope.organizationId()));
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
@@ -277,15 +308,78 @@ public class CourseEventConsumer {
 
         if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, envelope.eventType(),
                 record.topic(), CONSUMER_NAME)) {
-            log.debug("Discarded duplicate courses.events eventId={}", eventId);
+            log.debug(DUPLICATE_LOG, eventId);
             ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
             return;
         }
 
-        log.info("Received courses.events eventType={} eventId={} eventVersion={}",
+        log.info(RECEIVED_LOG,
                 envelope.eventType(), eventId, envelope.eventVersion());
         surveyIngestion.recordClosed(parsed.get().withOrganizationId(envelope.organizationId()));
         ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+    }
+
+    /**
+     * Stores the final status counts of an archived cohort (tpi-course#289).
+     * A malformed payload goes to the DLT without reserving its eventId; an
+     * event without counts is registered, but there is nothing to store.
+     * @param record the Kafka record (key = cohort id)
+     * @param envelope the envelope, with its organization resolved
+     * @param eventId the event identifier for tracing
+     */
+    private void handleCohortArchived(ConsumerRecord<String, String> record,
+                                      EventEnvelope<JsonNode> envelope,
+                                      String eventId) {
+        CohortArchivedParseResult parsed = cohortArchivedParser.parse(envelope.payload());
+        if (parsed.kind() == CohortArchivedParseResult.Kind.INVALID) {
+            String reason = "malformed COURSE_COHORT_ARCHIVED payload: " + parsed.reason();
+            log.warn("Discarded {} for eventId={}", reason, eventId);
+            deadLetterPublisher.publish(record.topic(), record.key(), record.value(), reason);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, envelope.organizationId(),
+                    IngestionFailureReason.INVALID_PAYLOAD, reason));
+            return;
+        }
+
+        CohortArchived cohort = parsed.cohort();
+        if (cohort != null && !cohort.courseId().equals(record.key())) {
+            // Only the record key was checked against the organization: a
+            // payload naming another cohort would overwrite counts this
+            // organization does not own.
+            log.error("{} on {} partition={} offset={}", KEY_MISMATCH,
+                    record.topic(), record.partition(), record.offset());
+            deadLetterPublisher.publish(record.topic(), record.key(),
+                    record.value(), KEY_MISMATCH);
+            ingestionRecorder.recordFailure(IngestionFailureReport.deadLettered(
+                    SOURCE_TEAM, CONSUMER_NAME, record, envelope, null,
+                    IngestionFailureReason.ORGANIZATION_MISMATCH, KEY_MISMATCH));
+            return;
+        }
+
+        if (!processedEventRegistry.shouldProcess(envelope.organizationId(), eventId, envelope.eventType(),
+                record.topic(), CONSUMER_NAME)) {
+            log.debug(DUPLICATE_LOG, eventId);
+            ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.DUPLICATE);
+            return;
+        }
+
+        log.info(RECEIVED_LOG,
+                envelope.eventType(), eventId, envelope.eventVersion());
+        if (cohort != null) {
+            cohortOutcomeIngestion.record(cohort.withOrganizationId(envelope.organizationId()));
+        } else {
+            log.debug("COURSE_COHORT_ARCHIVED eventId={} has no counts", eventId);
+        }
+        ingestionRecorder.record(SOURCE_TEAM, record.topic(), envelope, IngestionOutcome.PROCESSED);
+    }
+
+    // The surveys and the archived cohorts each have their own flag.
+    private boolean isSwitchedOff(String eventType) {
+        if (isSurveyEvent(eventType)) {
+            return !surveyIngestionProperties.isT02SurveyEnabled();
+        }
+        return COHORT_ARCHIVED_EVENT_TYPE.equals(eventType)
+                && !surveyIngestionProperties.isT02CohortArchivedEnabled();
     }
 
     private static boolean isSurveyEvent(String eventType) {

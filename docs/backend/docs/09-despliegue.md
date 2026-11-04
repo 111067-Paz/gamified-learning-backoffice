@@ -136,6 +136,7 @@ tienen default en el código.
 | `INGESTION_T10_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `roadmap.events` (contrato `roadmap-events-v1` de tpi-roadmap#360) |
 | `INGESTION_T05_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | Eventos de T05 por `challenges.events` (tpi-practical-challenge#337) |
 | `INGESTION_T05_EVENT_TYPES` | vacío (en el perfil `prod`: `ATTEMPT_FINALIZED,CHALLENGE_CORRECTED,PRACTICAL_CONTENT_PERSISTED`) | Lista blanca de T05; `CHALLENGE_GRADE_RECTIFIED` queda afuera |
+| `INGESTION_T02_COHORT_ARCHIVED_ENABLED` | `false` (`true` en el perfil `prod`) | Conteos de estado académico final de `COURSE_COHORT_ARCHIVED` de T02 (tpi-course#289); sin ella, las tasas de promoción y de abandono del constructor salen vacías. Apagada, el evento se ignora sin registrarlo ni contarlo, así que prenderla **antes** de que Cursos despliegue el campo evita perder cohortes archivadas |
 | `INGESTION_T02_SURVEY_ENABLED` | `false` (`true` en el perfil `prod` y en `.tpi/platform`) | `SURVEY_SUBMITTED` y `SURVEY_SUMMARY_CLOSED` de T02 en `courses.events`; sin ella, las cuatro métricas de encuesta del constructor de reportes salen vacías. Apagada, esos eventos se ignoran sin registrarlos ni contarlos (ver «Reingestar») |
 | `REPORTING_PROJECTION_ENABLED` | `true` | Job de proyección al read model |
 | `REPORTING_ORGANIZATION_ATTESTATION_ENABLED` | `true` | Registro de la organización atestiguada por el Gateway (`07-seguridad.md`) |
@@ -162,7 +163,7 @@ tienen default en el código.
    COMMIT;
    ```
    Solo toca el registro de deduplicación de un consumidor y un tipo de evento. `ingested_event` es de solo agregado y no se toca: el registrador no vuelve a guardar un evento que ya tiene. Es un hard delete, que `AGENTS.md` prohíbe en producción: probarlo antes en un entorno que no sea producción, exportar las filas antes de borrarlas y pedir el OK del equipo.
-4. Reenviar los eventos: que T02 republique el resumen de cada cohorte cerrada (`POST /course-cohorts/{id}/survey/resend-summary`, ADMIN con `course.surveys.write`; el `event_id` es fijo por cohorte) o, para recuperar un tramo del tópico, reiniciar los offsets del consumer group (`ingestion.consumer.group-id`) sobre `courses.events`. Lo ya procesado se descarta como duplicado; lo demás entra.
+4. Reenviar los eventos: que T02 republique el resumen de cada cohorte cerrada (`POST /course-cohorts/{id}/survey/resend-summary`, ADMIN con `course.surveys.write`; hasta tpi-course#292 el `event_id` era fijo por cohorte y el reenvío chocaba con la unicidad de su outbox; con ese cambio cada envío lleva uno nuevo, así que ya no hace falta el borrado del paso 3 para reenviar, y la ingesta ignora el reenvío de una encuesta que ya está cerrada) o, para recuperar un tramo del tópico, reiniciar los offsets del consumer group (`ingestion.consumer.group-id`) sobre `courses.events`. Lo ya procesado se descarta como duplicado; lo demás entra.
 
 Para las métricas del constructor alcanza con el resumen cerrado de cada cohorte: trae los conteos finales. Las respuestas sueltas (`SURVEY_SUBMITTED`) perdidas solo se recuperan con el reinicio de offsets, y esas métricas no las necesitan.
 
@@ -410,7 +411,10 @@ Reglas de nombre de rama:
   acordados) y las encuestas de T02 aunque el despliegue no pase la variable; se apagan con
   `INGESTION_T07_ENABLED=false` y sus equivalentes (tabla de variables más arriba). `V170` deja el
   contrato de T02 en `AGREED`: las cuatro métricas de encuesta del constructor existen, pero
-  necesitan `INGESTION_T02_SURVEY_ENABLED` para tener datos.
+  necesitan `INGESTION_T02_SURVEY_ENABLED` para tener datos. `V172` suma los conteos de estado académico final de
+  las cohortes archivadas (`COURSE_COHORT_ARCHIVED`): las tasas de promoción y de abandono necesitan
+  `INGESTION_T02_COHORT_ARCHIVED_ENABLED` y que Cursos despliegue tpi-course#292; solo hay dato de las cohortes
+  archivadas después de ese despliegue.
 - **Sin evidencia de despliegue.** Nada de esto acredita que las migraciones estén aplicadas ni que
   las variables tengan ese valor en un entorno: se comprueba en el historial Flyway y en la
   configuración efectiva de cada uno.

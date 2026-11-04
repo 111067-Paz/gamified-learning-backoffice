@@ -8,6 +8,10 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.ingestion.IngestionFailureReason;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionOutcome;
 import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.ProcessedEventRegistry;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchived;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchivedParseResult;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortArchivedParser;
+import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.CohortOutcomeIngestionService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyAnswered;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveyIngestionService;
 import ar.edu.utn.frc.tup.p4.reporting.services.ingestion.SurveySubmittedParser;
@@ -26,6 +30,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Map;
 import java.util.UUID;
 import java.util.Optional;
 
@@ -60,6 +65,13 @@ class CourseEventConsumerTest {
             + "\"payload\":{\"course_id\":\"cur-2026-2w2\",\"eligible_students\":40,\"submissions\":31,"
             + "\"csat\":{\"distribution\":{\"1\":1,\"2\":2,\"3\":5,\"4\":12,\"5\":8},\"abstentions\":3},"
             + "\"nps\":{\"distribution\":{\"1\":0,\"2\":0,\"3\":1,\"4\":0,\"5\":1,\"6\":4,\"7\":4,\"8\":6,\"9\":8,\"10\":7}}}}";
+    private static final String COHORT_ARCHIVED_ENVELOPE = "{"
+            + "\"event_id\":\"6d3e4f50-c6b7-4890-a2f0-345678901234\",\"event_type\":\"COURSE_COHORT_ARCHIVED\","
+            + "\"event_version\":1,\"timestamp\":\"2026-12-01T03:00:00Z\",\"producer\":\"tema-02-cursos\","
+            + "\"organization_id\":\"00000000-0000-0000-0000-000000000001\","
+            + "\"payload\":{\"course_cohort_id\":\"cur-2026-2w2\",\"course_base_id\":\"base-1\","
+            + "\"user_ids\":[],\"archived_at\":\"2026-12-01T03:00:00Z\","
+            + "\"final_academic_status_counts\":{\"PROMOTED\":20,\"DROPPED_OUT\":1},\"validated_enrollments\":21}}";
     private static final String SURVEY_SUBMITTED_ENVELOPE = "{"
             + "\"event_id\":\"3ae1f2a3-b4c5-4678-90de-123456789012\",\"event_type\":\"SURVEY_SUBMITTED\","
             + "\"event_version\":1,\"timestamp\":\"2026-09-19T15:30:00Z\",\"producer\":\"tema-02-cursos\","
@@ -93,6 +105,12 @@ class CourseEventConsumerTest {
     @Mock
     private SurveySummaryClosedParser surveySummaryClosedParser;
 
+    @Mock
+    private CohortArchivedParser cohortArchivedParser;
+
+    @Mock
+    private CohortOutcomeIngestionService cohortOutcomeIngestion;
+
 
     @Mock
     private SurveyIngestionService surveyIngestion;
@@ -109,7 +127,8 @@ class CourseEventConsumerTest {
         lenient().when(courseOrganizationGuard.registerCourse(anyString(), any(UUID.class))).thenReturn(true);
         courseEventConsumer = new CourseEventConsumer(
                 OBJECT_MAPPER, organizationResolver, courseOrganizationGuard, processedEventRegistry,
-                deadLetterPublisher, ingestionRecorder, surveyParser, surveySummaryClosedParser, surveyIngestion, surveyIngestionProperties);
+                deadLetterPublisher, ingestionRecorder, surveyParser, surveySummaryClosedParser, surveyIngestion,
+                cohortArchivedParser, cohortOutcomeIngestion, surveyIngestionProperties);
     }
 
     private ConsumerRecord<String, String> record(String key, String value) {
@@ -626,5 +645,110 @@ class CourseEventConsumerTest {
         verify(deadLetterPublisher).publish(eq(TOPIC), isNull(), eq(SURVEY_SUMMARY_CLOSED_ENVELOPE), anyString());
         verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
                 && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH));
+    }
+
+    private static CohortArchived cohort(String courseId) {
+        return new CohortArchived(courseId, null, 21, Map.of("PROMOTED", 20, "DROPPED_OUT", 1));
+    }
+
+    @Test
+    @DisplayName("COURSE_COHORT_ARCHIVED is ignored without registering it while its flag is off")
+    void onCourseEvent_cohortArchived_whenFlagOff_isIgnored() {
+        // GIVEN the flag is off (a mock answers false)
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", COHORT_ARCHIVED_ENVELOPE));
+
+        // THEN neither the registry, the counters nor the parser see the event, so a replay is not a duplicate
+        verifyNoInteractions(cohortArchivedParser, cohortOutcomeIngestion, processedEventRegistry, ingestionRecorder);
+    }
+
+    @Test
+    @DisplayName("COURSE_COHORT_ARCHIVED with counts stores them for the organization of the envelope")
+    void onCourseEvent_cohortArchived_whenValid_storesTheCounts() {
+        when(surveyIngestionProperties.isT02CohortArchivedEnabled()).thenReturn(true);
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        when(cohortArchivedParser.parse(any()))
+                .thenReturn(CohortArchivedParseResult.withCounts(cohort("cur-2026-2w2")));
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", COHORT_ARCHIVED_ENVELOPE));
+
+        // THEN
+        verify(cohortOutcomeIngestion).record(cohort("cur-2026-2w2").withOrganizationId(TestOrganizations.ORGANIZATION_ID));
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("COURSE_COHORT_ARCHIVED from a Courses version without counts is registered and counted but stores nothing")
+    void onCourseEvent_cohortArchived_whenWithoutCounts_storesNothing() {
+        when(surveyIngestionProperties.isT02CohortArchivedEnabled()).thenReturn(true);
+        // GIVEN
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(true);
+        when(cohortArchivedParser.parse(any())).thenReturn(CohortArchivedParseResult.withoutCounts());
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", COHORT_ARCHIVED_ENVELOPE));
+
+        // THEN
+        verifyNoInteractions(cohortOutcomeIngestion);
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.PROCESSED));
+    }
+
+    @Test
+    @DisplayName("COURSE_COHORT_ARCHIVED with a malformed payload routes to DLT without registering idempotency")
+    void onCourseEvent_cohortArchived_whenInvalid_routesToDlt() {
+        when(surveyIngestionProperties.isT02CohortArchivedEnabled()).thenReturn(true);
+        // GIVEN
+        when(cohortArchivedParser.parse(any()))
+                .thenReturn(CohortArchivedParseResult.invalid("counts add up to 5 but validated_enrollments is 6"));
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", COHORT_ARCHIVED_ENVELOPE));
+
+        // THEN a corrected event can still be processed: its eventId was not reserved
+        verifyNoInteractions(cohortOutcomeIngestion, processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(COHORT_ARCHIVED_ENVELOPE), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.INVALID_PAYLOAD));
+    }
+
+    @Test
+    @DisplayName("COURSE_COHORT_ARCHIVED whose payload names another cohort than the record key routes to DLT")
+    void onCourseEvent_cohortArchived_whenPayloadCohortDiffersFromKey_routesToDlt() {
+        when(surveyIngestionProperties.isT02CohortArchivedEnabled()).thenReturn(true);
+        // GIVEN counts for a cohort the record key (the one checked against the organization) is not
+        when(cohortArchivedParser.parse(any()))
+                .thenReturn(CohortArchivedParseResult.withCounts(cohort("cur-of-another-organization")));
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", COHORT_ARCHIVED_ENVELOPE));
+
+        // THEN
+        verifyNoInteractions(cohortOutcomeIngestion, processedEventRegistry);
+        verify(deadLetterPublisher).publish(eq(TOPIC), eq("cur-2026-2w2"), eq(COHORT_ARCHIVED_ENVELOPE), anyString());
+        verify(ingestionRecorder).recordFailure(argThat(report -> "T02".equals(report.sourceTeam())
+                && report.reason() == IngestionFailureReason.ORGANIZATION_MISMATCH && report.organizationId() == null));
+    }
+
+    @Test
+    @DisplayName("COURSE_COHORT_ARCHIVED with a duplicate eventId records the duplicate and stores nothing")
+    void onCourseEvent_cohortArchived_whenDuplicate_recordsDuplicate() {
+        when(surveyIngestionProperties.isT02CohortArchivedEnabled()).thenReturn(true);
+        // GIVEN
+        when(cohortArchivedParser.parse(any()))
+                .thenReturn(CohortArchivedParseResult.withCounts(cohort("cur-2026-2w2")));
+        when(processedEventRegistry.shouldProcess(any(UUID.class), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(false);
+
+        // WHEN
+        courseEventConsumer.onCourseEvent(record("cur-2026-2w2", COHORT_ARCHIVED_ENVELOPE));
+
+        // THEN
+        verifyNoInteractions(cohortOutcomeIngestion);
+        verify(ingestionRecorder).record(eq("T02"), eq(TOPIC), any(), eq(IngestionOutcome.DUPLICATE));
+        verify(ingestionRecorder, never()).record(anyString(), anyString(), any(), eq(IngestionOutcome.PROCESSED));
     }
 }

@@ -163,6 +163,25 @@ class SourceContractMigrationIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("V172 adds COURSE_COHORT_ARCHIVED to the event types of T02 and keeps its contract agreed")
+    void migrate_v172_addsTheArchivedCohortEventToCourses() throws SQLException {
+        // GIVEN
+        String sql = "SELECT contract_status, contract_version, event_types "
+                + "FROM reporting.source_contract WHERE source_team = 'T02'";
+
+        // WHEN / THEN
+        try (Connection connection = openConnection();
+             Statement statement = connection.createStatement();
+             ResultSet resultSet = statement.executeQuery(sql)) {
+            assertTrue(resultSet.next());
+            assertEquals("AGREED", resultSet.getString("contract_status"));
+            assertEquals("v1", resultSet.getString("contract_version"));
+            assertEquals("ROSTER_UPDATED,SURVEY_SUBMITTED,SURVEY_SUMMARY_CLOSED,COURSE_COHORT_ARCHIVED",
+                    resultSet.getString("event_types"));
+        }
+    }
+
     /**
      * Runs the statement and asserts that this CHECK constraint rejected it.
      *

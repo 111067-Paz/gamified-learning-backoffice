@@ -537,6 +537,9 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         if (definition == null) {
             return response;
         }
+        if (definition.getParameterType() != null) {
+            response.setParameterType(definition.getParameterType());
+        }
         response.setOwnerMicroservice(definition.getOwnerMicroservice());
         response.setScope(definition.getScope() == null ? PLATFORM_SCOPE : definition.getScope());
         response.setOrigin(definition.getOrigin());
