@@ -23,8 +23,8 @@ public final class ExportReportMeta {
     /** One sentence on what the report holds. */
     private final String description;
 
-    /** Organization logo as a base64 data URL, or empty. */
-    private final String logoDataUrl;
+    /** Name and logo of the organization. */
+    private final Organization organization;
 
     /** Generation date and time, formatted, for the footer. */
     private final String generatedAt;
@@ -34,24 +34,55 @@ public final class ExportReportMeta {
 
     /**
      * Missing parts become empty, so a writer never sees a null.
-     * The logo may stay null: it means "no logo".
      *
      * @param reportTitle name of the report
      * @param reportDescription one sentence on what the report holds
-     * @param logo organization logo as a base64 data URL, or null
+     * @param reportOrganization name and logo of the organization
      * @param generated generation date and time, formatted
      * @param facts labelled facts of this run
      */
     public ExportReportMeta(final String reportTitle,
                             final String reportDescription,
-                            final String logo,
+                            final Organization reportOrganization,
                             final String generated,
                             final List<Item> facts) {
         this.title = Objects.requireNonNullElse(reportTitle, "");
         this.description = Objects.requireNonNullElse(reportDescription, "");
-        this.logoDataUrl = logo;
+        this.organization = Objects.requireNonNullElse(reportOrganization,
+                Organization.NONE);
         this.generatedAt = Objects.requireNonNullElse(generated, "");
         this.info = List.copyOf(Objects.requireNonNullElse(facts, List.of()));
+    }
+
+    /**
+     * The organization a report belongs to, as its header shows it. Either
+     * part is null when it is not known. Immutable.
+     */
+    @Getter
+    @Accessors(fluent = true)
+    @EqualsAndHashCode
+    @ToString
+    public static final class Organization {
+
+        /** An organization of which nothing is known. */
+        public static final Organization NONE = new Organization(null, null);
+
+        /** Name the organization shows to its users, or null. */
+        private final String name;
+
+        /** Logo as a base64 data URL, or null. */
+        private final String logoDataUrl;
+
+        /**
+         * Builds the organization of a report.
+         *
+         * @param organizationName name the organization shows, or null
+         * @param logo logo as a base64 data URL, or null
+         */
+        public Organization(final String organizationName, final String logo) {
+            this.name = organizationName;
+            this.logoDataUrl = logo;
+        }
     }
 
     /** One labelled fact of a report run. Immutable. */

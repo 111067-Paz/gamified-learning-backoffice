@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.OrganizationNamePort;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -54,18 +55,47 @@ public class ExportReportMetaFactory {
     /** Reads the organization logo (SYS-07). */
     private final SystemSettingService systemSettingService;
 
+    /** Tells the name of the organization (T01). */
+    private final OrganizationNamePort organizationNamePort;
+
     /** Time zone of the report engine, used to write the date. */
     private final ReportEngineProperties engineProperties;
 
     /**
-     * Reads the logo of the organization of a job (SYS-07), or null.
-     * Ask for it before the RLS read opens: it lives in another schema.
-     * An unreadable setting leaves the report without logo, never fails it.
-     *
+     * Reads the name and the logo of the organization of a job, before
+     * the RLS read opens: the logo is in another schema, the name in T01.
+     * A part that cannot be read is left out, never failing the report.
      * @param job export job that runs the report
-     * @return the logo as a base64 data URL, or null when there is none
+     * @return the organization; each part is null when unknown
      */
-    public String findLogo(final ExportJob job) {
+    public ExportReportMeta.Organization findOrganization(
+            final ExportJob job) {
+        return new ExportReportMeta.Organization(nameOf(job), logoOf(job));
+    }
+
+    /**
+     * Builds the title, description, organization and facts of a report.
+     * @param job export job that runs the report
+     * @param generatedAt instant the file is generated
+     * @param rowCount number of rows the report holds
+     * @param organization as {@link #findOrganization} read it
+     * @return the information the file shows around its table
+     */
+    public ExportReportMeta build(final ExportJob job,
+                                  final OffsetDateTime generatedAt,
+                                  final int rowCount,
+                                  final ExportReportMeta.Organization organization) {
+        final ExportType type = job.getExportType();
+        final String generated = ExportCells.formatDateTime(generatedAt,
+                engineProperties.getZoneId());
+        final List<ExportReportMeta.Item> info = new ArrayList<>();
+        info.add(new ExportReportMeta.Item(LABEL_GENERATED_AT, generated));
+        info.addAll(subjectItems(type, job, rowCount));
+        return new ExportReportMeta(titleOf(type), descriptionOf(type),
+                organization, generated, info);
+    }
+
+    private String logoOf(final ExportJob job) {
         try {
             return systemSettingService
                     .findOrganizationLogo(job.getOrganizationId())
@@ -77,26 +107,15 @@ public class ExportReportMetaFactory {
         }
     }
 
-    /**
-     * Builds the title, description, logo and facts of a report.
-     * @param job export job that runs the report
-     * @param generatedAt instant the file is generated
-     * @param rowCount number of rows the report holds
-     * @param logoDataUrl logo as {@link #findLogo} read it, or null
-     * @return the information the file shows around its table
-     */
-    public ExportReportMeta build(final ExportJob job,
-                                  final OffsetDateTime generatedAt,
-                                  final int rowCount,
-                                  final String logoDataUrl) {
-        final ExportType type = job.getExportType();
-        final String generated = ExportCells.formatDateTime(generatedAt,
-                engineProperties.getZoneId());
-        final List<ExportReportMeta.Item> info = new ArrayList<>();
-        info.add(new ExportReportMeta.Item(LABEL_GENERATED_AT, generated));
-        info.addAll(subjectItems(type, job, rowCount));
-        return new ExportReportMeta(titleOf(type), descriptionOf(type),
-                logoDataUrl, generated, info);
+    private String nameOf(final ExportJob job) {
+        try {
+            return organizationNamePort
+                    .displayName(job.getOrganizationId()).orElse(null);
+        } catch (RuntimeException unreadable) {
+            log.warn("Could not read the name for export job {}",
+                    job.getId(), unreadable);
+            return null;
+        }
     }
 
     // The facts that depend on what the report lists: students or records.
