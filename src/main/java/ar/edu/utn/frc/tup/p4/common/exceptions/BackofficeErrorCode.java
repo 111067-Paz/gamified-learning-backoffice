@@ -131,6 +131,8 @@ public enum BackofficeErrorCode {
     BACKOFFICE_EXPORT_COURSE_MISMATCH(HttpStatus.BAD_REQUEST, "Export course mismatch"),
     /** Report definition sent with an export type that does not run a report. */
     BACKOFFICE_EXPORT_DEFINITION_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "Export definition not allowed"),
+    /** Export of a report that has no rows to put in the file. */
+    BACKOFFICE_EXPORT_NO_DATA(HttpStatus.UNPROCESSABLE_CONTENT, "Export has no data"),
     /** Export failed error code. */
     BACKOFFICE_EXPORT_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Export job failed"),
 

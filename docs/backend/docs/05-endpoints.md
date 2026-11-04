@@ -306,12 +306,17 @@ Se calculan con las mismas reglas de anonimato que los KPI de CSAT (`CsatKpiCalc
 
 | Método | Path | Rol | Request | Response | Éxito |
 |---|---|---|---|---|---|
-| POST | `/reports/exports` | `ADMIN_OR_PROFESSOR` | `ExportRequestDto` | `ExportJobResponseDto` | 202 |
+| POST | `/reports/exports` | `ADMIN_OR_PROFESSOR` | `ExportRequestDto` | `ExportJobResponseDto` | 202 / 422 |
 | GET | `/reports/exports/{id}` | `ADMIN_OR_PROFESSOR` | — | `ExportJobResponseDto` | 200 / 404 |
 | GET | `/reports/exports/{id}/download` | `ADMIN_OR_PROFESSOR` | — | bytes + `Content-Disposition` | 200 / 404 / 409 / 410 |
 
 **`ExportRequestDto`**: `export_type`, `format`, `course_id`, `filters` (`AuditExportFiltersDto`, solo
 `PARAMETERS_AUDIT`), `config` (`ReportConfigDto`) y `template_id` (solo `DYNAMIC_METRICS`).
+
+**Reporte sin datos.** Antes de crear el job, el backend cuenta las filas con la misma consulta y el mismo
+alcance que usará el archivo. Si no hay ninguna responde **422 `BACKOFFICE_EXPORT_NO_DATA`** y no crea el job,
+para CSV, PDF y XLSX. Vale para las exportaciones asíncronas de este endpoint; `CsatKpiExportServiceImpl` no
+pasa por esta comprobación.
 
 **Export `DYNAMIC_METRICS`**: ejecuta el motor de `POST /reports/run` con la definición del pedido y escribe
 **todas** sus filas (sin paginar) en CSV, PDF o Excel. El pedido lleva **exactamente una** de dos fuentes, con
