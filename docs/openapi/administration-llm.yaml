@@ -44,24 +44,35 @@ paths:
       operationId: listProviders
       summary: Listar proveedores soportados
       description: |
-        Devuelve el catálogo de proveedores de LLM compatibles soportados por el servicio upstream (ej. Anthropic, OpenAI).
-        Requiere rol `ADMIN`.
+        Devuelve una página del catálogo de proveedores de LLM compatibles soportados por el servicio upstream
+        (ej. Anthropic, OpenAI), ordenados por `provider_key` ascendente. Requiere rol `ADMIN`.
+
+        **Cambio incompatible:** la respuesta ya no es un arreglo, sino `{content, page, size, total_elements,
+        total_pages}`. `size` por defecto 10.
+      parameters:
+        - $ref: '#/components/parameters/PageIndex'
+        - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
-          description: Lista de proveedores soportados.
+          description: Página de proveedores soportados.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ProviderSummary'
+                $ref: '#/components/schemas/ProviderSummaryPage'
               example:
-                - provider_key: anthropic
-                  display_name: Anthropic Claude
-                  status: ACTIVE
-                - provider_key: openai
-                  display_name: OpenAI GPT
-                  status: ACTIVE
+                content:
+                  - provider_key: anthropic
+                    display_name: Anthropic Claude
+                    status: ACTIVE
+                  - provider_key: openai
+                    display_name: OpenAI GPT
+                    status: ACTIVE
+                page: 0
+                size: 10
+                total_elements: 2
+                total_pages: 1
+        '400':
+          $ref: '#/components/responses/InvalidPaging'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -79,24 +90,35 @@ paths:
       operationId: listCredentials
       summary: Listar credenciales de proveedores
       description: |
-        Devuelve el listado de credenciales registradas para los distintos proveedores de LLM.
-        Por razones de seguridad, nunca se exponen las claves secretas ni API keys en las respuestas.
-        Requiere rol `ADMIN`.
+        Devuelve una página de las credenciales registradas para los distintos proveedores de LLM, ordenadas por
+        `credential_id` ascendente. Por razones de seguridad, nunca se exponen las claves secretas ni API keys en las
+        respuestas. Requiere rol `ADMIN`.
+
+        **Cambio incompatible:** la respuesta ya no es un arreglo, sino `{content, page, size, total_elements,
+        total_pages}`. `size` por defecto 10.
+      parameters:
+        - $ref: '#/components/parameters/PageIndex'
+        - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
-          description: Listado de credenciales registradas.
+          description: Página de credenciales registradas.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ProviderCredentialSummary'
+                $ref: '#/components/schemas/ProviderCredentialSummaryPage'
               example:
-                - credential_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                  provider_key: anthropic
-                  display_name: Claude Production Key
-                  status: ACTIVE
-                  created_at: '2026-10-01T12:00:00Z'
+                content:
+                  - credential_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    provider_key: anthropic
+                    display_name: Claude Production Key
+                    status: ACTIVE
+                    created_at: '2026-10-01T12:00:00Z'
+                page: 0
+                size: 10
+                total_elements: 1
+                total_pages: 1
+        '400':
+          $ref: '#/components/responses/InvalidPaging'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -267,17 +289,23 @@ paths:
       operationId: listModels
       summary: Listar modelos evaluadores desplegados
       description: |
-        Devuelve el listado de modelos configurados y desplegados para la función de evaluador en el servicio upstream.
-        Requiere rol `ADMIN`.
+        Devuelve una página de los modelos configurados y desplegados para la función de evaluador en el servicio
+        upstream, en el orden de slot que publica T07 Evaluación LLM. Requiere rol `ADMIN`.
+
+        **Cambio incompatible:** la respuesta ya no es un arreglo, sino `{content, page, size, total_elements,
+        total_pages}`. `size` por defecto 10.
+      parameters:
+        - $ref: '#/components/parameters/PageIndex'
+        - $ref: '#/components/parameters/PageSize'
       responses:
         '200':
-          description: Lista de modelos evaluadores.
+          description: Página de modelos evaluadores.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/LlmModel'
+                $ref: '#/components/schemas/LlmModelPage'
+        '400':
+          $ref: '#/components/responses/InvalidPaging'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -471,8 +499,91 @@ components:
         type: string
         format: uuid
         example: 7c9e6679-7425-40de-944b-e07fc1f90ae7
+    PageIndex:
+      name: page
+      in: query
+      required: false
+      description: Índice de página, base cero (0 a 1000000). Por defecto 0.
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+        maximum: 1000000
+        default: 0
+    PageSize:
+      name: size
+      in: query
+      required: false
+      description: Elementos por página (1 a 100). Por defecto 10.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 10
 
   schemas:
+    PageEnvelope:
+      type: object
+      description: |
+        Campos comunes de toda página (PageDto). Las tres listas de este contrato responden este sobre en lugar
+        de un arreglo: **cambio incompatible**. Una página más allá de la última devuelve `content` vacío con los
+        totales reales.
+      required: [content, page, size, total_elements, total_pages]
+      properties:
+        page:
+          type: integer
+          format: int32
+          description: Índice de página efectivo (base cero).
+          example: 0
+        size:
+          type: integer
+          format: int32
+          description: Tamaño de página efectivo (10 si no se envía `size`).
+          example: 10
+        total_elements:
+          type: integer
+          format: int64
+          description: Elementos en todas las páginas.
+          example: 3
+        total_pages:
+          type: integer
+          format: int32
+          description: Páginas necesarias para todos los elementos; 0 si no hay ninguno.
+          example: 1
+    ProviderSummaryPage:
+      description: Página de proveedores, ordenados por `provider_key` ascendente.
+      allOf:
+        - $ref: '#/components/schemas/PageEnvelope'
+        - type: object
+          required: [content]
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/ProviderSummary'
+    ProviderCredentialSummaryPage:
+      description: Página de credenciales, ordenadas por `credential_id` ascendente.
+      allOf:
+        - $ref: '#/components/schemas/PageEnvelope'
+        - type: object
+          required: [content]
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/ProviderCredentialSummary'
+    LlmModelPage:
+      description: Página de modelos, en el orden de slot que publica T07 Evaluación LLM.
+      allOf:
+        - $ref: '#/components/schemas/PageEnvelope'
+        - type: object
+          required: [content]
+          properties:
+            content:
+              type: array
+              items:
+                $ref: '#/components/schemas/LlmModel'
     ProviderSummary:
       type: object
       description: Resumen de un proveedor de LLM soportado.
@@ -787,7 +898,68 @@ components:
           description: Detalle del motivo del error.
           example: provider_key is required
 
+    ProblemDetail:
+      type: object
+      description: |
+        Error RFC 9457 (`application/problem+json`) que emite `GlobalExceptionHandler`. Incluye `error` y
+        `message` por compatibilidad con `ErrorApi`.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          example: about:blank
+        title:
+          type: string
+          example: Bad Request
+        status:
+          type: integer
+          format: int32
+          example: 400
+        detail:
+          type: string
+          example: size must be between 1 and 100
+        instance:
+          type: string
+          example: /api/backoffice/llm/providers
+        code:
+          type: string
+          description: Código estable de `BackofficeErrorCode`.
+          example: VALIDATION_ERROR
+        params:
+          type: object
+          additionalProperties: true
+        errors:
+          type: array
+          description: Un elemento por campo inválido.
+          items:
+            type: object
+            additionalProperties: true
+        timestamp:
+          type: string
+          example: '2026-10-05T01:15:30.123'
+        error:
+          type: string
+          example: Bad Request
+        message:
+          type: string
+          example: size must be between 1 and 100
+
   responses:
+    InvalidPaging:
+      description: |
+        `page` o `size` fuera de rango o no numéricos (`page` 0..1000000, `size` 1..100). Responde
+        `application/problem+json` (RFC 9457); no se devuelve ninguna página.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: about:blank
+            title: Bad Request
+            status: 400
+            detail: size must be between 1 and 100
+            timestamp: '2026-10-05T01:15:30.123'
+
     BadRequest:
       description: Solicitud inválida o datos de entrada malformados.
       content:
