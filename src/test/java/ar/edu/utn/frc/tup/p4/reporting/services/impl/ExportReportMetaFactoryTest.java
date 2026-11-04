@@ -123,14 +123,28 @@ class ExportReportMetaFactoryTest {
     }
 
     @Test
-    @DisplayName("build for a platform dynamic report names the whole platform as its course")
-    void build_dynamicMetricsWithoutCourse_namesTheWholePlatform() {
+    @DisplayName("build for a dynamic report of an organization without course names the whole organization")
+    void build_dynamicMetricsOfAnOrganizationWithoutCourse_namesTheWholeOrganization() {
         // GIVEN / WHEN
         ExportReportMeta meta = factory.build(job(ExportType.DYNAMIC_METRICS, null), GENERATED_AT, 12, null);
 
         // THEN
         assertEquals("Reporte de métricas personalizado", meta.title());
         assertEquals("12", valueOf(meta, ExportReportMetaFactory.LABEL_RECORDS));
+        assertEquals(ExportReportMetaFactory.WHOLE_ORGANIZATION, valueOf(meta, ExportReportMetaFactory.LABEL_COURSE));
+    }
+
+    @Test
+    @DisplayName("build for a platform-wide dynamic report without organization names the whole platform")
+    void build_dynamicMetricsWithoutOrganizationNorCourse_namesTheWholePlatform() {
+        // GIVEN
+        ExportJob platformJob = job(ExportType.DYNAMIC_METRICS, null);
+        platformJob.setOrganizationId(null);
+
+        // WHEN
+        ExportReportMeta meta = factory.build(platformJob, GENERATED_AT, 12, null);
+
+        // THEN
         assertEquals(ExportReportMetaFactory.WHOLE_PLATFORM, valueOf(meta, ExportReportMetaFactory.LABEL_COURSE));
     }
 

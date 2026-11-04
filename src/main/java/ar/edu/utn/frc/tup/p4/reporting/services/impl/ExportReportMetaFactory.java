@@ -42,8 +42,11 @@ public class ExportReportMetaFactory {
     /** Course name shown when no service can tell it. */
     static final String COURSE_FALLBACK = "Curso sin nombre";
 
-    /** Shown for the course of a report that spans the whole platform. */
+    /** Shown for the course of a platform-wide report. */
     static final String WHOLE_PLATFORM = "Toda la plataforma";
+
+    /** Shown for the course of a report of one whole organization. */
+    static final String WHOLE_ORGANIZATION = "Toda la organización";
 
     /** Tells how a course is called. */
     private final ExportNameResolver nameResolver;
@@ -91,34 +94,37 @@ public class ExportReportMetaFactory {
                 engineProperties.getZoneId());
         final List<ExportReportMeta.Item> info = new ArrayList<>();
         info.add(new ExportReportMeta.Item(LABEL_GENERATED_AT, generated));
-        info.addAll(subjectItems(type, job.getCourseId(), rowCount));
+        info.addAll(subjectItems(type, job, rowCount));
         return new ExportReportMeta(titleOf(type), descriptionOf(type),
                 logoDataUrl, generated, info);
     }
 
     // The facts that depend on what the report lists: students or records.
     private List<ExportReportMeta.Item> subjectItems(final ExportType type,
-                                                     final String courseId,
+                                                     final ExportJob job,
                                                      final int rowCount) {
         final String count = String.valueOf(rowCount);
         return switch (type) {
             case COHORT_SUMMARY, TEACHER_PANEL -> List.of(
                     new ExportReportMeta.Item(LABEL_TOTAL_STUDENTS, count),
-                    courseItem(courseId));
+                    courseItem(job));
             case STUDENTS_AT_RISK -> List.of(
                     new ExportReportMeta.Item(LABEL_STUDENTS_AT_RISK, count),
-                    courseItem(courseId));
+                    courseItem(job));
             case DYNAMIC_METRICS -> List.of(
                     new ExportReportMeta.Item(LABEL_RECORDS, count),
-                    courseItem(courseId));
+                    courseItem(job));
             case PARAMETERS_AUDIT, AI_CONSUMPTION_METRICS -> List.of(
                     new ExportReportMeta.Item(LABEL_RECORDS, count));
         };
     }
 
-    private ExportReportMeta.Item courseItem(final String courseId) {
+    private ExportReportMeta.Item courseItem(final ExportJob job) {
+        final String courseId = job.getCourseId();
         if (courseId == null) {
-            return new ExportReportMeta.Item(LABEL_COURSE, WHOLE_PLATFORM);
+            return new ExportReportMeta.Item(LABEL_COURSE,
+                    job.getOrganizationId() == null
+                            ? WHOLE_PLATFORM : WHOLE_ORGANIZATION);
         }
         final String name = nameResolver.courseName(courseId)
                 .filter(ExportCells::isUsableName)
