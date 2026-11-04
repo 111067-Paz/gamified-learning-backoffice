@@ -511,7 +511,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         if (definition == null) {
             return response;
         }
-        if (response.getParameterType() == null && definition.getParameterType() != null) {
+        if (definition.getParameterType() != null) {
             response.setParameterType(definition.getParameterType());
         }
         response.setOwnerMicroservice(definition.getOwnerMicroservice());
@@ -531,6 +531,7 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
      * @param definitionOpt platform definition, if any
      * @param organizationDefinition definition the organization owns, or null
      * @param rawValue value as received
+     * @param isOrganizationContext whether context is tenant
      * @return the normalized, valid value
      */
     private Object checkedNewValue(String key, Optional<ParameterDefinition> definitionOpt,
