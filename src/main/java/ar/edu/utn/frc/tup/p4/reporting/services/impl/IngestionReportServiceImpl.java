@@ -56,6 +56,9 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     /** Upper bound of the latest-events page. */
     static final int MAX_EVENTS_LIMIT = 200;
 
+    /** Last page of the events that can be asked for: it bounds the offset. */
+    static final int MAX_EVENTS_PAGE = 1_000;
+
     /** Error ratio above which a fresh team is DEGRADED: 5% to the DLT. */
     static final BigDecimal DEGRADED_ERROR_RATIO = new BigDecimal("0.05");
 
@@ -174,10 +177,26 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     @Override
     @Transactional(readOnly = true)
     public List<IngestedEventDto> findLatestEvents(String sourceTeam, int limit) {
+        return findLatestEvents(sourceTeam, limit, 0);
+    }
+
+    /**
+     * One page of the latest accepted events, newest first.
+     * @param sourceTeam team to filter by; null or blank returns every team
+     * @param limit events per page, between 1 and 200
+     * @param pageNumber zero-based page, between 0 and 1000
+     * @return the events of that page, empty when it is past the last one
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<IngestedEventDto> findLatestEvents(String sourceTeam, int limit, int pageNumber) {
         if (limit < 1 || limit > MAX_EVENTS_LIMIT) {
             throw new IllegalArgumentException("Limit must be between 1 and " + MAX_EVENTS_LIMIT);
         }
-        PageRequest page = PageRequest.of(0, limit);
+        if (pageNumber < 0 || pageNumber > MAX_EVENTS_PAGE) {
+            throw new IllegalArgumentException("Page must be between 0 and " + MAX_EVENTS_PAGE);
+        }
+        PageRequest page = PageRequest.of(pageNumber, limit);
         String team = sourceTeam == null || sourceTeam.isBlank() ? null : sourceTeam.trim();
         Optional<UUID> organizationId = OrganizationContext.currentOrganizationId();
         List<IngestedEvent> events = organizationId

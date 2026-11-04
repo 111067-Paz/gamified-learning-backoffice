@@ -643,6 +643,62 @@ class IngestionReportServiceImplTest {
     }
 
     @Test
+    @DisplayName("A page asks the repository for that page of the newest events")
+    void findLatestEvents_page_readsThatPage() {
+        // GIVEN
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(2, 10))).thenReturn(List.of());
+        when(ingestedEventRepository.findBySourceTeamOrderByReceivedAtDesc("T03", PageRequest.of(1, 25)))
+                .thenReturn(List.of());
+
+        // WHEN
+        service.findLatestEvents(null, 10, 2);
+        service.findLatestEvents("T03", 25, 1);
+
+        // THEN
+        verify(ingestedEventRepository).findAllByOrderByReceivedAtDesc(PageRequest.of(2, 10));
+        verify(ingestedEventRepository).findBySourceTeamOrderByReceivedAtDesc("T03", PageRequest.of(1, 25));
+    }
+
+    @Test
+    @DisplayName("Without a page the newest events come back, as before the page existed")
+    void findLatestEvents_withoutPage_readsTheFirstPage() {
+        // GIVEN
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 20))).thenReturn(List.of());
+
+        // WHEN
+        service.findLatestEvents(null, 20);
+
+        // THEN
+        verify(ingestedEventRepository).findAllByOrderByReceivedAtDesc(PageRequest.of(0, 20));
+    }
+
+    @Test
+    @DisplayName("A page outside 0..1000 is rejected without querying repository")
+    void findLatestEvents_pageOutOfRange_throwsIllegalArgument() {
+        // WHEN / THEN
+        final IllegalArgumentException ex =
+                assertThrows(IllegalArgumentException.class, () -> service.findLatestEvents(null, 50, -1));
+        assertEquals("Page must be between 0 and " + IngestionReportServiceImpl.MAX_EVENTS_PAGE, ex.getMessage());
+        assertThrows(IllegalArgumentException.class,
+                () -> service.findLatestEvents(null, 50, IngestionReportServiceImpl.MAX_EVENTS_PAGE + 1));
+        verifyNoInteractions(ingestedEventRepository);
+    }
+
+    @Test
+    @DisplayName("The last page that can be asked for is accepted")
+    void findLatestEvents_lastPage_isAccepted() {
+        // GIVEN
+        PageRequest last = PageRequest.of(IngestionReportServiceImpl.MAX_EVENTS_PAGE, 200);
+        when(ingestedEventRepository.findAllByOrderByReceivedAtDesc(last)).thenReturn(List.of());
+
+        // WHEN
+        service.findLatestEvents(null, 200, IngestionReportServiceImpl.MAX_EVENTS_PAGE);
+
+        // THEN
+        verify(ingestedEventRepository).findAllByOrderByReceivedAtDesc(last);
+    }
+
+    @Test
     @DisplayName("Limit out of 1..200 range is rejected without querying repository")
     void findLatestEvents_limitOutOfRange_throwsIllegalArgument() {
         // WHEN / THEN
