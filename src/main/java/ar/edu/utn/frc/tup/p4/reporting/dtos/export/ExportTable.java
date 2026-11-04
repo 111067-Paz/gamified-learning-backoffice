@@ -11,14 +11,39 @@ import java.util.Set;
  * @param headers column headers
  * @param rows row cells, already formatted as text
  * @param numericColumns zero-based columns a spreadsheet may store as numbers
+ * @param meta what the report says about itself (title, logo, facts), or null when it has none;
+ *             only the PDF draws it
  */
-public record ExportTable(List<String> headers, List<List<String>> rows, Set<Integer> numericColumns) {
+public record ExportTable(List<String> headers, List<List<String>> rows, Set<Integer> numericColumns,
+                          ExportReportMeta meta) {
 
     /** Missing parts become empty, so a writer never sees a null. */
     public ExportTable {
         headers = Objects.requireNonNullElse(headers, List.of());
         rows = Objects.requireNonNullElse(rows, List.of());
         numericColumns = Set.copyOf(Objects.requireNonNullElse(numericColumns, Set.of()));
+    }
+
+    /**
+     * A table without report information.
+     *
+     * @param headers column headers
+     * @param rows row cells, already formatted as text
+     * @param numericColumns zero-based columns a spreadsheet may store as numbers
+     */
+    public ExportTable(final List<String> headers, final List<List<String>> rows,
+                       final Set<Integer> numericColumns) {
+        this(headers, rows, numericColumns, null);
+    }
+
+    /**
+     * The same table with the information of its report.
+     *
+     * @param reportMeta title, logo and facts of the report
+     * @return a copy that carries them
+     */
+    public ExportTable withMeta(final ExportReportMeta reportMeta) {
+        return new ExportTable(headers, rows, numericColumns, reportMeta);
     }
 
     /**

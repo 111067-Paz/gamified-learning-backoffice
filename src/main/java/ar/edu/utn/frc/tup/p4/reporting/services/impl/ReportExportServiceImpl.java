@@ -81,6 +81,9 @@ public class ReportExportServiceImpl implements ReportExportService {
     /** Resolves the report definition of a dynamic export for its job. */
     private final DynamicExportDefinitionCodec definitionCodec;
 
+    /** Refuses a report with no rows before its job is created. */
+    private final ExportDataPrecheck dataPrecheck;
+
     /**
      * {@inheritDoc}
      */
@@ -109,6 +112,8 @@ public class ReportExportServiceImpl implements ReportExportService {
         validateTypeAccess(type, isAdmin, courseId);
         filterCodec.check(type, request.getFilters());
         validateScope(isAdmin, courseId);
+        dataPrecheck.requireData(type, courseId, organizationId,
+                filterCodec.toFilter(filterCodec.toColumn(request.getFilters())), definition);
 
         tenantContext.apply(ReportScope.forOrganization(organizationId));
         final ExportJob job = buildInitialJob(request, requesterId, requesterRole, courseId, organizationId, definition);

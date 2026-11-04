@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.p4.administration.services;
 import ar.edu.utn.frc.tup.p4.administration.dtos.settings.SystemSettingResponseDto;
 
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Use case port of the system settings SYS-01..07 (HU19).
@@ -34,4 +36,14 @@ public interface SystemSettingService {
      * @return the current limits
      */
     ReportLimits findReportLimits();
+
+    /**
+     * Reads the logo of an organization (SYS-07): its own value when it set one, the
+     * catalog value otherwise. It takes the organization as an argument because the exports
+     * run in a thread that has no request, hence no organization context.
+     *
+     * @param organizationId organization whose logo is asked for
+     * @return the logo as a base64 data URL, or empty when it has none or cannot be read
+     */
+    Optional<String> findOrganizationLogo(UUID organizationId);
 }

@@ -110,6 +110,9 @@ class AsyncReportExportProcessorImplTest {
     @Mock
     private MinimumSampleProvider minimumSampleProvider;
 
+    @Mock
+    private ExportReportMetaFactory reportMetaFactory;
+
     private AsyncReportExportProcessorImpl asyncProcessor;
 
     @BeforeEach
@@ -147,7 +150,8 @@ class AsyncReportExportProcessorImplTest {
                 new AuditExportFilterCodec(new ObjectMapper().registerModule(new JavaTimeModule())),
                 permissionEvaluator,
                 definitionCodec,
-                minimumSampleProvider
+                minimumSampleProvider,
+                reportMetaFactory
         );
         // The worker has no request: PAR-18 is the one of the organization of the job.
         lenient().when(minimumSampleProvider.getMinimumSample(TestOrganizations.ORGANIZATION_ID))

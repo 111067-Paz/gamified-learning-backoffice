@@ -8,8 +8,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Writes exports as a PDF table. Every cell is text, so the numeric
- * columns of the table do not change anything here.
+ * Writes exports as a PDF report: the table, and around it the information of the report
+ * when the table carries it. Every cell is text, so the numeric columns of the table do not
+ * change anything here.
  */
 @Component
 @RequiredArgsConstructor
@@ -50,6 +51,6 @@ public class PdfFileWriter implements ExportFileWriter {
      */
     @Override
     public byte[] write(final ExportTable table) {
-        return pdfStreamGenerator.generatePdfBytes(table.headers(), table.rows());
+        return pdfStreamGenerator.generatePdfBytes(table.meta(), table.headers(), table.rows());
     }
 }
