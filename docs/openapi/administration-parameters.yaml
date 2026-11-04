@@ -15,6 +15,8 @@ info:
     `{content, page, size, total_elements, total_pages}`; sin ninguno siguen respondiendo el arreglo completo,
     asi que es compatible con los consumidores actuales (review de la PR #360). Query `page` (0..1000000, por
     defecto 0) y `size` (1..100; por defecto 100 en `/parameters` y 10 en el historial).
+    **El arreglo sin paginar es transitorio (deprecado):** se mantiene solo hasta que los consumidores y el
+    frontend envien `page`/`size`; una version posterior lo quita y el sobre pasa a ser la unica respuesta.
 
     **Version 2.0.0 (2026-10-05):** los cuerpos JSON pasan a **snake_case** (`value_type`, `updated_at`,
     `previous_value`, `changed_by`, `changed_at`), segun la convencion de la plataforma `snake-case-wire`

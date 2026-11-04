@@ -90,7 +90,10 @@ responden siempre `{content, page, size, total_elements, total_pages}` (`PageDto
 `GET /parameters` y `GET /parameters/{key}/history` lo responden **solo si llega `page` o
 `size`**; sin ninguno de los dos devuelven el arreglo completo de siempre (compatible con los
 consumidores actuales, review de la PR #360). Son dos mappings del mismo path:
-`params = {"!page", "!size"}` para el arreglo y el general para el sobre.
+`params = {"!page", "!size"}` para el arreglo y el general para el sobre. **El arreglo es
+transitorio (deprecado):** cuando el frontend y los ocho consumidores envíen `page`/`size`, se
+borran los dos métodos sin paginar (`findAll()` y `findHistoryByKey(key)` del controller y del
+servicio) y el sobre queda como única respuesta, tal como piden #346 y #347.
 
 | Endpoint | `size` por defecto | Orden fijo |
 |---|---|---|
