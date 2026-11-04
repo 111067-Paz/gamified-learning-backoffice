@@ -159,10 +159,20 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Override
     @Transactional(readOnly = true)
     public PageDto<ParameterResponseDto> findAll(PageQueryDto query) {
-        List<ParameterResponseDto> sorted = resolveCatalog().stream()
+        return PageDto.of(findAll(), query.resolvedPage(), query.resolvedSize(DEFAULT_CATALOG_PAGE_SIZE));
+    }
+
+    /**
+     * Returns the whole active catalog sorted by key, the same entries the
+     * paginated listing slices.
+     * @return every listed parameter
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<ParameterResponseDto> findAll() {
+        return resolveCatalog().stream()
                 .sorted(Comparator.comparing(ParameterResponseDto::getKey))
                 .toList();
-        return PageDto.of(sorted, query.resolvedPage(), query.resolvedSize(DEFAULT_CATALOG_PAGE_SIZE));
     }
 
     /**
@@ -765,7 +775,24 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     @Override
     @Transactional(readOnly = true)
     public PageDto<ParameterHistoryResponseDto> findHistoryByKey(String key, PageQueryDto query) {
-        Pageable pageable = PageRequest.of(query.resolvedPage(), query.resolvedSize(DEFAULT_PAGE_SIZE));
+        return historyPage(key, PageRequest.of(query.resolvedPage(), query.resolvedSize(DEFAULT_PAGE_SIZE)));
+    }
+
+    /**
+     * Returns the whole version log of a key, newest first; the oldest entry
+     * gets the same previous value the paginated history gives it.
+     *
+     * @param key parameter key
+     * @return every version of the key
+     * @throws ParameterNotFoundException if the parameter does not exist
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<ParameterHistoryResponseDto> findHistoryByKey(String key) {
+        return historyPage(key, Pageable.unpaged()).getContent();
+    }
+
+    private PageDto<ParameterHistoryResponseDto> historyPage(String key, Pageable pageable) {
         Optional<UUID> organizationIdOpt = OrganizationContext.currentOrganizationId();
         if (organizationIdOpt.isEmpty()) {
             if (!globalParameterRepository.existsByParamKey(key) && !INSTITUTIONAL_DOMAINS_PARAMETER.equals(key)) {

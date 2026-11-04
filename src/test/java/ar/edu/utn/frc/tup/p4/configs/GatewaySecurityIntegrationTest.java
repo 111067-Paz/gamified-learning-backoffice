@@ -2,8 +2,6 @@ package ar.edu.utn.frc.tup.p4.configs;
 
 import ar.edu.utn.frc.tup.p4.administration.controllers.ParameterController;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
-import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
-import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import testsupport.SecuredTestController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,7 +19,6 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.util.List;
 
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -275,7 +272,7 @@ class GatewaySecurityIntegrationTest {
     @Test
     @DisplayName("A PROFESSOR identity reads the real parameters catalog through the Gateway filter")
     void parametersCatalog_withProfessorRole_returns200() throws Exception {
-        when(parameterService.findAll(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 0, 100));
+        when(parameterService.findAll()).thenReturn(List.of());
 
         mockMvc.perform(get(parametersPath())
                         .header("X-Principal-Type", "user")
@@ -298,7 +295,7 @@ class GatewaySecurityIntegrationTest {
     @Test
     @DisplayName("A service declaring MS and the read scope reads the real parameters catalog")
     void parametersCatalog_withServiceRoleAndScope_returns200() throws Exception {
-        when(parameterService.findAll(any(PageQueryDto.class))).thenReturn(PageDto.of(List.of(), 0, 100));
+        when(parameterService.findAll()).thenReturn(List.of());
 
         mockMvc.perform(get(parametersPath())
                         .header("X-Principal-Type", "service")

@@ -29,6 +29,13 @@ public interface GlobalParameterService {
     PageDto<ParameterResponseDto> findAll(PageQueryDto query);
 
     /**
+     * Returns the whole current catalog sorted by key, with the same entries
+     * as {@link #findAll(PageQueryDto)}: the bare array contract.
+     * @return every listed parameter, never null
+     */
+    List<ParameterResponseDto> findAll();
+
+    /**
      * Returns the current value and version of one parameter.
      *
      * @param key parameter identifier, e.g. "PAR-01"
@@ -107,4 +114,12 @@ public interface GlobalParameterService {
      * @return page of versions, newest first, each with its previous value
      */
     PageDto<ParameterHistoryResponseDto> findHistoryByKey(String key, PageQueryDto query);
+
+    /**
+     * Returns the whole version log of a key: the bare array contract.
+     *
+     * @param key parameter identifier, e.g. "PAR-13"
+     * @return every version, newest first, each with its previous value
+     */
+    List<ParameterHistoryResponseDto> findHistoryByKey(String key);
 }

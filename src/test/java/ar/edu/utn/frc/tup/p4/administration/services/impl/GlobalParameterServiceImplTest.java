@@ -66,6 +66,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
@@ -1167,6 +1168,30 @@ class GlobalParameterServiceImplTest {
     }
 
     @Test
+    @DisplayName("findHistoryByKey without paging gives the oldest organization row the global value as previous")
+    void findHistoryByKeyArray_organizationContext_oldestFallsBackToGlobalValue() {
+        // GIVEN
+        String key = "PAR-13";
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterRepository.findByParamKey(key)).thenReturn(Optional.of(sampleParameter));
+        when(organizationParameterHistoryRepository.findAllByOrganizationIdAndParamKeyOrderByVersionDesc(
+                eq(ORGANIZATION_ID), eq(key), argThat(Pageable::isUnpaged)))
+                .thenReturn(new PageImpl<>(List.of(organizationRow(key, 2, 20), organizationRow(key, 1, 10))));
+        when(organizationParameterHistoryRepository
+                .findTopByOrganizationIdAndParamKeyAndVersionLessThanOrderByVersionDesc(ORGANIZATION_ID, key, 1))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        List<ParameterHistoryResponseDto> history = globalParameterService.findHistoryByKey(key);
+
+        // THEN
+        assertEquals(2, history.size());
+        assertEquals(10, history.get(0).getPreviousValue());
+        assertEquals(3, history.get(1).getPreviousValue());
+        verifyNoInteractions(globalParameterHistoryRepository);
+    }
+
+    @Test
     @DisplayName("findHistoryByKey for an organization falls back to the owned definition default without a global value")
     void findHistoryByKey_organizationOwnedDefinition_fallsBackToDefaultValue() {
         // GIVEN
@@ -1596,6 +1621,67 @@ class GlobalParameterServiceImplTest {
         verify(globalParameterRepository).saveAndFlush(param);
         verify(globalParameterHistoryRepository).save(any(GlobalParameterHistory.class));
         verify(parameterChangeRecorder).record(param, 30, null);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey without paging reads the whole platform history unpaged, newest first")
+    void findHistoryByKeyArray_platformContext_returnsWholeHistoryWithPreviousValues() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        String key = "PAR-01";
+        when(globalParameterRepository.existsByParamKey(key)).thenReturn(true);
+        when(globalParameterHistoryRepository.findByParamKeyOrderByVersionDesc(eq(key), argThat(Pageable::isUnpaged)))
+                .thenReturn(new PageImpl<>(List.of(globalRow(key, 3, 30), globalRow(key, 2, 20),
+                        globalRow(key, 1, 10))));
+        when(globalParameterHistoryRepository.findTopByParamKeyAndVersionLessThanOrderByVersionDesc(key, 1))
+                .thenReturn(Optional.empty());
+
+        // WHEN
+        List<ParameterHistoryResponseDto> history = globalParameterService.findHistoryByKey(key);
+
+        // THEN
+        assertEquals(List.of(3, 2, 1), history.stream().map(ParameterHistoryResponseDto::getVersion).toList());
+        assertEquals(20, history.get(0).getPreviousValue());
+        assertEquals(10, history.get(1).getPreviousValue());
+        assertNull(history.get(2).getPreviousValue());
+        verifyNoInteractions(organizationParameterHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("findHistoryByKey without paging rejects an unknown platform key before reading any history")
+    void findHistoryByKeyArray_platformUnknownKey_throwsParameterNotFoundException() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        when(globalParameterRepository.existsByParamKey("PAR-99")).thenReturn(false);
+
+        // WHEN / THEN
+        assertThrows(ParameterNotFoundException.class, () -> globalParameterService.findHistoryByKey("PAR-99"));
+        verifyNoInteractions(globalParameterHistoryRepository, organizationParameterHistoryRepository);
+    }
+
+    @Test
+    @DisplayName("findAll without paging returns every entry sorted by key, beyond the default page of 100")
+    void findAllArray_moreThanOnePage_returnsWholeCatalogSortedByKey() {
+        // GIVEN
+        RequestContextHolder.resetRequestAttributes();
+        List<GlobalParameter> unsorted = new ArrayList<>();
+        for (int i = 105; i >= 1; i--) {
+            unsorted.add(catalogParameter(String.format("PAR-%03d", i)));
+        }
+        when(globalParameterRepository.findAll()).thenReturn(unsorted);
+
+        // WHEN
+        List<ParameterResponseDto> whole = globalParameterService.findAll();
+        PageDto<ParameterResponseDto> firstPage = globalParameterService.findAll(new PageQueryDto());
+
+        // THEN
+        assertEquals(105, whole.size());
+        assertEquals("PAR-001", whole.getFirst().getKey());
+        assertEquals("PAR-105", whole.getLast().getKey());
+        assertEquals(whole.subList(0, 100).stream().map(ParameterResponseDto::getKey).toList(),
+                firstPage.getContent().stream().map(ParameterResponseDto::getKey).toList());
+        assertEquals(105, firstPage.getTotalElements());
+        assertEquals(2, firstPage.getTotalPages());
     }
 
     @Test

@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 
 /**
  * REST controller for the global parameters registry (HU01).
@@ -81,15 +82,43 @@ public class ParameterController {
     private final GlobalParameterService parameterService;
 
     /**
+     * Lists the whole current catalog as a bare array: the contract every
+     * consumer reads today, kept while they migrate to the paginated one.
+     * @return the current value and version of every listed parameter
+     */
+    @Operation(
+            summary = "Active catalog of parameters (bare array)",
+            description = "Without page and size, returns the whole catalog as a JSON array sorted by "
+                    + "key ascending, as before the paginated contract. Sending page or size returns "
+                    + "the paginated envelope instead. Same roles and exclusions as the paginated call.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = HTTP_OK, description = "Whole current catalog"),
+            @ApiResponse(
+                    responseCode = HTTP_FORBIDDEN,
+                    description = FORBIDDEN_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PreAuthorize("@parameterReadAuthorization.allowed()")
+    @GetMapping(params = {"!page", "!size"})
+    public List<ParameterResponseDto> findAll() {
+        return parameterService.findAll();
+    }
+
+    /**
      * Lists one page of the current catalog of parameters.
      * @param query page and size; the size defaults to 100
      * @return the current value and version of the parameters of the page
      */
     @Operation(
-            summary = "Active catalog of parameters",
-            description = "Returns a page of the current value and version of each parameter, "
-                    + "sorted by key ascending. The default size is 100, so a call without size "
-                    + "returns the whole catalog; iterate pages while total_pages is greater than 1. "
+            summary = "Active catalog of parameters (paginated)",
+            description = "With page or size, returns a page of the current value and version of each "
+                    + "parameter, sorted by key ascending. The default size is 100; iterate pages while "
+                    + "total_pages is greater than 1. Without page and size the call answers the bare "
+                    + "array instead. "
                     + "Roles: ADMIN, PROFESSOR and services with MS + backoffice.parameters.read "
                     + "(legacy READ_PARAMS still accepted). "
                     + "Leaves out PAR-26, which system setting SYS-06 edits; it stays readable by key. "
@@ -111,7 +140,7 @@ public class ParameterController {
     })
     @PreAuthorize("@parameterReadAuthorization.allowed()")
     @GetMapping
-    public PageDto<ParameterResponseDto> findAll(@Valid @ParameterObject PageQueryDto query) {
+    public PageDto<ParameterResponseDto> findPage(@Valid @ParameterObject PageQueryDto query) {
         return parameterService.findAll(query);
     }
 
@@ -214,16 +243,51 @@ public class ParameterController {
     }
 
     /**
-     * Gets the historical audit log of a parameter.
+     * Gets the whole historical audit log of a parameter as a bare array,
+     * the contract the front end reads today.
+     * @param key parameter identifier, e.g. PARAM_KEY_EXAMPLE
+     * @return every version and change reason, from newest to oldest
+     */
+    @Operation(
+            summary = "Version history of a parameter (bare array)",
+            description = "Without page and size, returns the whole history as a JSON array from newest to "
+                    + "oldest, as before the paginated contract. Sending page or size returns the "
+                    + "paginated envelope instead. Role: ADMIN only.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = HTTP_OK, description = "Whole version history, newest first"),
+            @ApiResponse(
+                    responseCode = HTTP_FORBIDDEN,
+                    description = "Forbidden: requires ADMIN role",
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_NOT_FOUND,
+                    description = NOT_FOUND_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class))),
+            @ApiResponse(
+                    responseCode = HTTP_SERVER_ERROR,
+                    description = SERVER_ERROR_DESCRIPTION,
+                    content = @Content(schema = @Schema(implementation = ErrorApi.class)))
+    })
+    @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
+    @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
+    @GetMapping(value = "/{key}/history", params = {"!page", "!size"})
+    public List<ParameterHistoryResponseDto> findHistoryByKey(
+            @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
+            @PathVariable String key) {
+        return parameterService.findHistoryByKey(key);
+    }
+
+    /**
+     * Gets one page of the historical audit log of a parameter.
      * @param key parameter identifier, e.g. PARAM_KEY_EXAMPLE
      * @param query page and size of the history page
      * @return page of versions and change reasons, from newest to oldest
      */
     @Operation(
-            summary = "Version history of a parameter",
-            description = "Returns a page of the immutable change history with previous values, reason and "
-                    + "author, from newest to oldest. The default size is 10; iterate pages while "
-                    + "total_pages is greater than 1. Role: ADMIN only.")
+            summary = "Version history of a parameter (paginated)",
+            description = "With page or size, returns a page of the immutable change history with previous "
+                    + "values, reason and author, from newest to oldest. The default size is 10; iterate "
+                    + "pages while total_pages is greater than 1. Role: ADMIN only.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = HTTP_OK, description = "Page of the version history, newest first"),
             @ApiResponse(
@@ -246,7 +310,7 @@ public class ParameterController {
     @PreAuthorize(SecurityExpressions.PERSONS_ONLY)
     @RequirePermission(value = BackofficePermissions.PARAMETERS_WRITE, legacyRoles = {"ADMIN"})
     @GetMapping("/{key}/history")
-    public PageDto<ParameterHistoryResponseDto> findHistoryByKey(
+    public PageDto<ParameterHistoryResponseDto> findHistoryPage(
             @Parameter(description = PARAM_KEY_DESCRIPTION, example = PARAM_KEY_EXAMPLE)
             @PathVariable String key,
             @Valid @ParameterObject PageQueryDto query) {

@@ -701,6 +701,38 @@ class ParameterDefinitionCatalogIntegrationTest {
     }
 
     @Test
+    @DisplayName("A consumer reading the bare array gets exactly the entries of every page of the envelope")
+    void listParameters_bareArrayAndAllPages_holdTheSameEntriesInOrder() throws Exception {
+        // GIVEN a catalog with one more definition, read by a consumer service
+        String key = uniqueKey("it.pages.");
+        ObjectNode request = drawerPayload(key, "INTEGER", objectMapper.getNodeFactory().numberNode(7),
+                objectMapper.nullNode());
+        mockMvc.perform(asAdmin(post(BASE_URL)).content(request.toString())).andExpect(status().isCreated());
+
+        // WHEN the consumer reads the array, then walks every page of size 3
+        JsonNode array = body(mockMvc.perform(asService(get(BASE_URL), READ_SCOPE))
+                .andExpect(status().isOk()).andReturn());
+        List<JsonNode> walked = new ArrayList<>();
+        int totalPages = 1;
+        long totalElements = -1;
+        for (int page = 0; page < totalPages; page++) {
+            JsonNode envelope = body(mockMvc.perform(asService(get(BASE_URL), READ_SCOPE)
+                            .param("page", String.valueOf(page)).param("size", "3"))
+                    .andExpect(status().isOk()).andReturn());
+            totalPages = envelope.path("total_pages").asInt();
+            totalElements = envelope.path("total_elements").asLong();
+            envelope.path("content").forEach(walked::add);
+        }
+
+        // THEN nothing is lost, repeated or reordered between both shapes, over several pages
+        assertThat(array.isArray()).isTrue();
+        assertThat(totalPages).isGreaterThan(1);
+        assertThat(totalElements).isEqualTo(array.size());
+        assertThat(walked).containsExactlyElementsOf(array);
+        assertThat(walked).anySatisfy(entry -> assertThat(entry.path("key").asText()).isEqualTo(key));
+    }
+
+    @Test
     @DisplayName("The rules declared at creation decide the later value changes of the parameter")
     void updateValue_afterCreation_followsTheRulesOfTheDefinition() throws Exception {
         // GIVEN an INTEGER definition between 1 and 10 whose default is 5

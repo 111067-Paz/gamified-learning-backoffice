@@ -14,6 +14,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -198,7 +200,7 @@ public class ParameterControllerSecurityTest {
         when(parameterService.findAll(query)).thenReturn(PageDto.of(List.of(), 0, 100));
 
         // WHEN
-        PageDto<ParameterResponseDto> result = controller.findAll(query);
+        PageDto<ParameterResponseDto> result = controller.findPage(query);
 
         // THEN
         assertNotNull(result);
@@ -235,7 +237,7 @@ public class ParameterControllerSecurityTest {
         when(parameterService.findAll(query)).thenReturn(PageDto.of(List.of(), 0, 100));
 
         // WHEN
-        PageDto<ParameterResponseDto> result = controller.findAll(query);
+        PageDto<ParameterResponseDto> result = controller.findPage(query);
 
         // THEN
         assertNotNull(result);
@@ -252,7 +254,7 @@ public class ParameterControllerSecurityTest {
         authenticateAs("STUDENT");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.findAll(new PageQueryDto()));
+        assertThrows(AccessDeniedException.class, () -> controller.findPage(new PageQueryDto()));
         verifyNoInteractions(parameterService);
     }
 
@@ -282,7 +284,7 @@ public class ParameterControllerSecurityTest {
         when(parameterService.findAll(query)).thenReturn(PageDto.of(List.of(), 0, 100));
 
         // WHEN
-        PageDto<ParameterResponseDto> result = controller.findAll(query);
+        PageDto<ParameterResponseDto> result = controller.findPage(query);
 
         // THEN
         assertNotNull(result);
@@ -332,7 +334,7 @@ public class ParameterControllerSecurityTest {
         authenticateWith("ROLE_MS");
 
         // WHEN / THEN
-        assertThrows(AccessDeniedException.class, () -> controller.findAll(new PageQueryDto()));
+        assertThrows(AccessDeniedException.class, () -> controller.findPage(new PageQueryDto()));
         verifyNoInteractions(parameterService);
     }
 
@@ -348,7 +350,7 @@ public class ParameterControllerSecurityTest {
         when(parameterService.findHistoryByKey("PAR-13", query)).thenReturn(PageDto.of(List.of(), 0, 10));
 
         // WHEN
-        PageDto<ParameterHistoryResponseDto> result = controller.findHistoryByKey("PAR-13", query);
+        PageDto<ParameterHistoryResponseDto> result = controller.findHistoryPage("PAR-13", query);
 
         // THEN
         assertNotNull(result);
@@ -366,7 +368,7 @@ public class ParameterControllerSecurityTest {
 
         // WHEN / THEN
         assertThrows(PermissionDeniedException.class,
-                () -> controller.findHistoryByKey("PAR-13", new PageQueryDto()));
+                () -> controller.findHistoryPage("PAR-13", new PageQueryDto()));
         verifyNoInteractions(parameterService);
     }
 
@@ -381,7 +383,7 @@ public class ParameterControllerSecurityTest {
 
         // WHEN / THEN
         assertThrows(PermissionDeniedException.class,
-                () -> controller.findHistoryByKey("PAR-13", new PageQueryDto()));
+                () -> controller.findHistoryPage("PAR-13", new PageQueryDto()));
         verifyNoInteractions(parameterService);
     }
 
@@ -396,7 +398,98 @@ public class ParameterControllerSecurityTest {
 
         // WHEN / THEN
         assertThrows(AccessDeniedException.class,
-                () -> controller.findHistoryByKey("PAR-13", new PageQueryDto()));
+                () -> controller.findHistoryPage("PAR-13", new PageQueryDto()));
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * The bare array catalog keeps the read matrix of the paginated one.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"PROFESSOR", "ADMIN"})
+    @DisplayName("findAll without paging delegates to the service for PROFESSOR and ADMIN")
+    void findAllArray_readerRole_delegatesToService(String role) {
+        // GIVEN
+        authenticateAs(role);
+        List<ParameterResponseDto> expected =
+                List.of(ParameterResponseDto.builder().key("PAR-13").value(3).version(2).build());
+        when(parameterService.findAll()).thenReturn(expected);
+
+        // WHEN
+        List<ParameterResponseDto> result = controller.findAll();
+
+        // THEN
+        assertEquals(expected, result);
+        verify(parameterService).findAll();
+    }
+
+    /**
+     * A service caller with MS and the read scope reads the bare array catalog.
+     */
+    @Test
+    @DisplayName("findAll without paging delegates to the service for a service caller with MS and the read scope")
+    void findAllArray_serviceWithMsAndReadScope_delegatesToService() {
+        // GIVEN
+        authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
+        when(parameterService.findAll()).thenReturn(List.of());
+
+        // WHEN
+        List<ParameterResponseDto> result = controller.findAll();
+
+        // THEN
+        assertNotNull(result);
+        verify(parameterService).findAll();
+    }
+
+    /**
+     * The bare array catalog stays closed to a STUDENT and to a service without the scope.
+     */
+    @Test
+    @DisplayName("findAll without paging throws AccessDenied for a STUDENT and for MS without the read scope")
+    void findAllArray_studentOrServiceWithoutScope_throwsAccessDenied() {
+        // GIVEN
+        authenticateAs("STUDENT");
+
+        // WHEN / THEN
+        assertThrows(AccessDeniedException.class, () -> controller.findAll());
+        authenticateWith("ROLE_MS");
+        assertThrows(AccessDeniedException.class, () -> controller.findAll());
+        verifyNoInteractions(parameterService);
+    }
+
+    /**
+     * An ADMIN reads the bare array history.
+     */
+    @Test
+    @DisplayName("findHistoryByKey without paging delegates to the service when the role is ADMIN")
+    void findHistoryArray_adminRole_delegatesToService() {
+        // GIVEN
+        authenticateAs("ADMIN");
+        when(parameterService.findHistoryByKey("PAR-13")).thenReturn(List.of());
+
+        // WHEN
+        List<ParameterHistoryResponseDto> result = controller.findHistoryByKey("PAR-13");
+
+        // THEN
+        assertNotNull(result);
+        verify(parameterService).findHistoryByKey("PAR-13");
+    }
+
+    /**
+     * The bare array history stays ADMIN only.
+     */
+    @Test
+    @DisplayName("findHistoryByKey without paging is denied to PROFESSOR, STUDENT and microservices")
+    void findHistoryArray_nonAdminCallers_areDenied() {
+        // GIVEN
+        authenticateAs("PROFESSOR");
+
+        // WHEN / THEN
+        assertThrows(PermissionDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
+        authenticateAs("STUDENT");
+        assertThrows(PermissionDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
+        authenticateWith("ROLE_MS", "SCOPE_READ_PARAMS");
+        assertThrows(AccessDeniedException.class, () -> controller.findHistoryByKey("PAR-13"));
         verifyNoInteractions(parameterService);
     }
 }
