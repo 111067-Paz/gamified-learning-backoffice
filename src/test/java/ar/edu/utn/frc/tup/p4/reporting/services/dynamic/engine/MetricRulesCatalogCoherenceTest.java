@@ -31,15 +31,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MetricRulesCatalogCoherenceTest {
 
     /** Themes a metric of the allow-list may depend on. */
-    private static final List<String> SOURCE_TEAMS = List.of("T02", "T03", "T05", "T10");
+    private static final List<String> SOURCE_TEAMS = List.of("T02", "T03", "T05");
 
     /**
      * Accepted: the catalog can offer these once their contract is agreed,
-     * but the engine has no strategy for their family yet (the survey one has it). A run answers
+     * but the engine has no strategy for their family yet (the survey and the academic outcome ones have it). A run answers
      * them in unavailableMetrics, never with a value.
      */
     private static final Set<ReportMetric> OFFERED_BEFORE_THE_ENGINE_COMPUTES_THEM = EnumSet.of(
-            ReportMetric.PROMOTION_RATE, ReportMetric.DROPOUT_RATE, ReportMetric.LATE_SUBMISSIONS);
+            ReportMetric.LATE_SUBMISSIONS);
 
     /**
      * Accepted: the catalog names who signs the contract (T12, our own read
