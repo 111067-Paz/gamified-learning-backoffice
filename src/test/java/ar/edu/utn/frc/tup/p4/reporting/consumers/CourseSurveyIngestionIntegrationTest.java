@@ -286,7 +286,9 @@ class CourseSurveyIngestionIntegrationTest {
         assertThat(processedEventRepository.existsByConsumerAndEventId(CONSUMER, eventId)).isTrue();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM reporting.ingested_event WHERE event_id = ?", Long.class, eventId)).isEqualTo(1L);
-        assertThat(counter().getEventsProcessed()).isZero();
+        // The counter row is created lazily on the first increment, so a replay leaves it absent
+        assertThat(counterRepository.findById(SOURCE_TEAM).map(IngestionCounter::getEventsProcessed).orElse(0L))
+                .isZero();
     }
 
     @Test

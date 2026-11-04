@@ -12,7 +12,9 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
+// The repeated literal is the bind name each @Param must match in its query.
 /** Course-scoped observation windows, serialized before alert creation. */
+@SuppressWarnings("PMD.AvoidDuplicateLiterals")
 public interface AlertBreachRepository extends JpaRepository<AlertBreach, UUID> {
     /**
      * Starts a window once; concurrent evaluations retain the original start.

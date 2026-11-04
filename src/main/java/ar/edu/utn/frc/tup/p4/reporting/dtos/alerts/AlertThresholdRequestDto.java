@@ -15,9 +15,12 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 
+// The builder default of enabled is true, while the Jackson creator leaves it
+// null on purpose so an update can tell an absent field from a sent one.
 /**
  * Request payload to create or update an alert threshold (HU14).
  */
+@SuppressWarnings({"PMD.UnusedAssignment", "PMD.NullAssignment"})
 @Getter
 @Setter
 @Builder

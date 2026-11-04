@@ -20,8 +20,9 @@ import java.util.stream.Stream;
  */
 public interface ReportAttemptEventRepository extends Repository<IngestedEvent, UUID> {
 
+    // Streams the events that close an attempt inside [start, end).
     /**
-     * Streams the events that close an attempt inside [start, end).
+     * @param organizationId organization of the events; null reads every one
      * @param sourceTeams teams that publish the events
      * @param eventTypes event types that close an attempt
      * @param periodStart first instant of the period, inclusive
@@ -45,7 +46,12 @@ public interface ReportAttemptEventRepository extends Repository<IngestedEvent, 
             @Param("periodEnd") OffsetDateTime periodEnd);
 
     /**
-     * Default convenience overload streaming attempts without organization filtering.
+     * Streams the attempts of every organization.
+     * @param sourceTeams teams that publish the events
+     * @param eventTypes event types that close an attempt
+     * @param periodStart first instant of the period, inclusive
+     * @param periodEnd first instant after the period, exclusive
+     * @return the events; the caller closes the stream in its transaction
      */
     default Stream<AttemptEventRow> streamAttempts(Collection<String> sourceTeams,
             Collection<String> eventTypes,
