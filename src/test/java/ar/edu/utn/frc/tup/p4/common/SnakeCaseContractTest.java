@@ -50,7 +50,8 @@ class SnakeCaseContractTest {
     /** Packages that hold the HTTP request and response bodies. */
     private static final String[] HTTP_DTO_PACKAGES = {
             "ar.edu.utn.frc.tup.p4.administration.dtos",
-            "ar.edu.utn.frc.tup.p4.reporting.dtos"
+            "ar.edu.utn.frc.tup.p4.reporting.dtos",
+            "ar.edu.utn.frc.tup.p4.common.dtos"
     };
 
     /** HTTP bodies outside the DTO packages: the error contract of the course. */

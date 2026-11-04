@@ -9,6 +9,9 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseD
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.provider.LlmProviderException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderClient;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +27,11 @@ import org.springframework.stereotype.Service;
 public class LlmProviderServiceImpl implements LlmProviderService {
 
     /**
+     * Page size of the provider and credential lists when the caller sends none.
+     */
+    private static final int DEFAULT_PAGE_SIZE = 10;
+
+    /**
      * Outbound client to the upstream LLM service.
      */
     private final LlmProviderClient client;
@@ -32,24 +40,32 @@ public class LlmProviderServiceImpl implements LlmProviderService {
      * {@inheritDoc}
      */
     @Override
-    public List<ProviderSummaryDto> getProviders() {
+    public PageDto<ProviderSummaryDto> getProviders(PageQueryDto query) {
         List<ProviderSummaryDto> providers = client.listInstalledProviders();
         if (providers == null) {
-            return List.of();
+            providers = List.of();
         }
-        return providers;
+        List<ProviderSummaryDto> ordered = providers.stream()
+                .sorted(Comparator.comparing(ProviderSummaryDto::getProviderKey,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        return PageDto.of(ordered, query.resolvedPage(), query.resolvedSize(DEFAULT_PAGE_SIZE));
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public List<ProviderCredentialSummaryDto> getCredentials() {
+    public PageDto<ProviderCredentialSummaryDto> getCredentials(PageQueryDto query) {
         List<ProviderCredentialSummaryDto> credentials = client.listProviderCredentials();
         if (credentials == null) {
-            return List.of();
+            credentials = List.of();
         }
-        return credentials;
+        List<ProviderCredentialSummaryDto> ordered = credentials.stream()
+                .sorted(Comparator.comparing(ProviderCredentialSummaryDto::getCredentialId,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        return PageDto.of(ordered, query.resolvedPage(), query.resolvedSize(DEFAULT_PAGE_SIZE));
     }
 
     /**

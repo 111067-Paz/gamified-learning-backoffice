@@ -8,7 +8,10 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelRequestDt
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.TestModelResponseDto;
 import ar.edu.utn.frc.tup.p4.administration.exceptions.llm.provider.LlmProviderException;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderClient;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -24,6 +27,8 @@ import org.springframework.http.HttpStatus;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -46,43 +51,84 @@ public class LlmProviderServiceImplTest {
     private LlmProviderServiceImpl service;
 
     @Test
-    @DisplayName("getProviders returns list when providers exist")
-    public void getProviders_whenProvidersExist_shouldReturnList() {
+    @DisplayName("getProviders orders by provider key ascending and wraps the envelope")
+    public void getProviders_whenProvidersUnordered_shouldReturnOrderedEnvelope() {
         // GIVEN
-        List<ProviderSummaryDto> expected = List.of(
+        List<ProviderSummaryDto> unordered = List.of(
+                ProviderSummaryDto.builder().providerKey("openai").displayName("OpenAI").status("ACTIVE").build(),
                 ProviderSummaryDto.builder().providerKey("anthropic").displayName("Anthropic").status("ACTIVE").build(),
-                ProviderSummaryDto.builder().providerKey("openai").displayName("OpenAI").status("ACTIVE").build()
+                ProviderSummaryDto.builder().providerKey("google").displayName("Google").status("ACTIVE").build()
         );
-        when(client.listInstalledProviders()).thenReturn(expected);
+        when(client.listInstalledProviders()).thenReturn(unordered);
 
         // WHEN
-        List<ProviderSummaryDto> actual = service.getProviders();
+        PageDto<ProviderSummaryDto> actual = service.getProviders(new PageQueryDto());
 
         // THEN
-        assertNotNull(actual);
-        assertEquals(2, actual.size());
-        assertEquals("anthropic", actual.get(0).getProviderKey());
+        assertEquals(3, actual.getContent().size());
+        assertEquals("anthropic", actual.getContent().get(0).getProviderKey());
+        assertEquals("google", actual.getContent().get(1).getProviderKey());
+        assertEquals("openai", actual.getContent().get(2).getProviderKey());
+        assertEquals(0, actual.getPage());
+        assertEquals(10, actual.getSize());
+        assertEquals(3L, actual.getTotalElements());
+        assertEquals(1, actual.getTotalPages());
         verify(client).listInstalledProviders();
     }
 
     @Test
-    @DisplayName("getProviders returns empty list when client returns null")
-    public void getProviders_whenClientReturnsNull_shouldReturnEmptyList() {
+    @DisplayName("getProviders puts a null provider key last")
+    public void getProviders_whenProviderKeyIsNull_shouldPlaceItLast() {
+        // GIVEN
+        List<ProviderSummaryDto> providers = List.of(
+                ProviderSummaryDto.builder().displayName("No key").build(),
+                ProviderSummaryDto.builder().providerKey("openai").build()
+        );
+        when(client.listInstalledProviders()).thenReturn(providers);
+
+        // WHEN
+        PageDto<ProviderSummaryDto> actual = service.getProviders(new PageQueryDto());
+
+        // THEN
+        assertEquals("openai", actual.getContent().get(0).getProviderKey());
+        assertNull(actual.getContent().get(1).getProviderKey());
+    }
+
+    @Test
+    @DisplayName("getProviders returns an empty envelope when client returns null")
+    public void getProviders_whenClientReturnsNull_shouldReturnEmptyEnvelope() {
         // GIVEN
         when(client.listInstalledProviders()).thenReturn(null);
 
         // WHEN
-        List<ProviderSummaryDto> actual = service.getProviders();
+        PageDto<ProviderSummaryDto> actual = service.getProviders(new PageQueryDto());
 
         // THEN
         assertNotNull(actual);
-        assertTrue(actual.isEmpty());
+        assertTrue(actual.getContent().isEmpty());
+        assertEquals(0L, actual.getTotalElements());
+        assertEquals(0, actual.getTotalPages());
         verify(client).listInstalledProviders();
     }
 
     @Test
-    @DisplayName("getCredentials returns list when credentials exist")
-    public void getCredentials_whenCredentialsExist_shouldReturnList() {
+    @DisplayName("getProviders propagates the upstream error with valid paging")
+    public void getProviders_whenClientThrows_shouldPropagateException() {
+        // GIVEN
+        LlmProviderException failure = new LlmProviderException(HttpStatus.SERVICE_UNAVAILABLE, "upstream down");
+        when(client.listInstalledProviders()).thenThrow(failure);
+
+        // WHEN
+        LlmProviderException thrown = assertThrows(LlmProviderException.class,
+                () -> service.getProviders(new PageQueryDto()));
+
+        // THEN
+        assertEquals(failure, thrown);
+    }
+
+    @Test
+    @DisplayName("getCredentials returns the envelope when credentials exist")
+    public void getCredentials_whenCredentialsExist_shouldReturnEnvelope() {
         // GIVEN
         UUID credentialId = UUID.randomUUID();
         List<ProviderCredentialSummaryDto> expected = List.of(
@@ -97,28 +143,133 @@ public class LlmProviderServiceImplTest {
         when(client.listProviderCredentials()).thenReturn(expected);
 
         // WHEN
-        List<ProviderCredentialSummaryDto> actual = service.getCredentials();
+        PageDto<ProviderCredentialSummaryDto> actual = service.getCredentials(new PageQueryDto());
 
         // THEN
         assertNotNull(actual);
-        assertEquals(1, actual.size());
-        assertEquals(credentialId, actual.get(0).getCredentialId());
+        assertEquals(1, actual.getContent().size());
+        assertEquals(credentialId, actual.getContent().get(0).getCredentialId());
+        assertEquals(10, actual.getSize());
+        assertEquals(1L, actual.getTotalElements());
         verify(client).listProviderCredentials();
     }
 
     @Test
-    @DisplayName("getCredentials returns empty list when client returns null")
-    public void getCredentials_whenClientReturnsNull_shouldReturnEmptyList() {
+    @DisplayName("getCredentials slices 12 credentials ordered by id: page 2 of size 5 has 2 items")
+    public void getCredentials_whenTwelveCredentialsPageTwo_shouldReturnLastTwoOrderedById() {
+        // GIVEN
+        List<ProviderCredentialSummaryDto> credentials = twelveCredentialsDescendingById();
+        when(client.listProviderCredentials()).thenReturn(credentials);
+        PageQueryDto query = PageQueryDto.builder().page(2).size(5).build();
+
+        // WHEN
+        PageDto<ProviderCredentialSummaryDto> actual = service.getCredentials(query);
+
+        // THEN
+        assertEquals(2, actual.getContent().size());
+        assertEquals(new UUID(0L, 10L), actual.getContent().get(0).getCredentialId());
+        assertEquals(new UUID(0L, 11L), actual.getContent().get(1).getCredentialId());
+        assertEquals(2, actual.getPage());
+        assertEquals(5, actual.getSize());
+        assertEquals(12L, actual.getTotalElements());
+        assertEquals(3, actual.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("getCredentials returns empty content with real totals past the last page")
+    public void getCredentials_whenPagePastEnd_shouldReturnEmptyContentWithTotals() {
+        // GIVEN
+        when(client.listProviderCredentials()).thenReturn(twelveCredentialsDescendingById());
+        PageQueryDto query = PageQueryDto.builder().page(3).size(5).build();
+
+        // WHEN
+        PageDto<ProviderCredentialSummaryDto> actual = service.getCredentials(query);
+
+        // THEN
+        assertTrue(actual.getContent().isEmpty());
+        assertEquals(12L, actual.getTotalElements());
+        assertEquals(3, actual.getTotalPages());
+    }
+
+    @Test
+    @DisplayName("getCredentials puts a null credential id last")
+    public void getCredentials_whenCredentialIdIsNull_shouldPlaceItLast() {
+        // GIVEN
+        UUID credentialId = UUID.randomUUID();
+        List<ProviderCredentialSummaryDto> credentials = List.of(
+                ProviderCredentialSummaryDto.builder().providerKey("no-id").build(),
+                ProviderCredentialSummaryDto.builder().credentialId(credentialId).providerKey("with-id").build()
+        );
+        when(client.listProviderCredentials()).thenReturn(credentials);
+
+        // WHEN
+        PageDto<ProviderCredentialSummaryDto> actual = service.getCredentials(new PageQueryDto());
+
+        // THEN
+        assertEquals(credentialId, actual.getContent().get(0).getCredentialId());
+        assertNull(actual.getContent().get(1).getCredentialId());
+    }
+
+    @Test
+    @DisplayName("getCredentials keeps the secret masking: the summary has no secret material")
+    public void getCredentials_whenCredentialsExist_shouldNotAlterSummaries() {
+        // GIVEN
+        ProviderCredentialSummaryDto summary = ProviderCredentialSummaryDto.builder()
+                .credentialId(UUID.randomUUID())
+                .providerKey("anthropic")
+                .displayName("Masked")
+                .status("ACTIVE")
+                .build();
+        when(client.listProviderCredentials()).thenReturn(List.of(summary));
+
+        // WHEN
+        PageDto<ProviderCredentialSummaryDto> actual = service.getCredentials(new PageQueryDto());
+
+        // THEN
+        assertSame(summary, actual.getContent().get(0));
+    }
+
+    @Test
+    @DisplayName("getCredentials returns an empty envelope when client returns null")
+    public void getCredentials_whenClientReturnsNull_shouldReturnEmptyEnvelope() {
         // GIVEN
         when(client.listProviderCredentials()).thenReturn(null);
 
         // WHEN
-        List<ProviderCredentialSummaryDto> actual = service.getCredentials();
+        PageDto<ProviderCredentialSummaryDto> actual = service.getCredentials(new PageQueryDto());
 
         // THEN
         assertNotNull(actual);
-        assertTrue(actual.isEmpty());
+        assertTrue(actual.getContent().isEmpty());
+        assertEquals(0L, actual.getTotalElements());
+        assertEquals(0, actual.getTotalPages());
         verify(client).listProviderCredentials();
+    }
+
+    @Test
+    @DisplayName("getCredentials propagates the upstream error with valid paging")
+    public void getCredentials_whenClientThrows_shouldPropagateException() {
+        // GIVEN
+        LlmProviderException failure = new LlmProviderException(HttpStatus.BAD_GATEWAY, "upstream failure");
+        when(client.listProviderCredentials()).thenThrow(failure);
+
+        // WHEN
+        LlmProviderException thrown = assertThrows(LlmProviderException.class,
+                () -> service.getCredentials(new PageQueryDto()));
+
+        // THEN
+        assertEquals(failure, thrown);
+    }
+
+    private static List<ProviderCredentialSummaryDto> twelveCredentialsDescendingById() {
+        List<ProviderCredentialSummaryDto> credentials = new ArrayList<>();
+        for (long index = 11L; index >= 0L; index--) {
+            credentials.add(ProviderCredentialSummaryDto.builder()
+                    .credentialId(new UUID(0L, index))
+                    .providerKey("anthropic")
+                    .build());
+        }
+        return credentials;
     }
 
     @Test

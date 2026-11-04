@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.DeployModelRequestDto
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.model.LlmModelDto;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmAdminClient;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.model.LlmModelService;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageDto;
+import ar.edu.utn.frc.tup.p4.common.dtos.PageQueryDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -21,6 +23,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class LlmModelServiceImpl implements LlmModelService {
 
+    /** Page size of the model list when the caller sends none. */
+    private static final int DEFAULT_PAGE_SIZE = 10;
+
     /** Outbound client to the LLM service admin endpoints. */
     private final LlmAdminClient client;
 
@@ -28,12 +33,9 @@ public class LlmModelServiceImpl implements LlmModelService {
      * {@inheritDoc}
      */
     @Override
-    public List<LlmModelDto> getModels() {
+    public PageDto<LlmModelDto> getModels(PageQueryDto query) {
         List<LlmModelDto> models = client.listEvaluatorModels();
-        if (models == null) {
-            return List.of();
-        }
-        return models;
+        return PageDto.of(models, query.resolvedPage(), query.resolvedSize(DEFAULT_PAGE_SIZE));
     }
 
     /**
