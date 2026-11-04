@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine;
 
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotEmpty;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -10,6 +11,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.ZoneId;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * Limits and defaults of the dynamic report engine (US-15), bound to
@@ -40,6 +43,12 @@ public class ReportEngineProperties {
     /** Default of the most facts a single run may read. */
     private static final int DEFAULT_MAX_FACTS = 20_000;
 
+    /** Default final academic status that counts as a promotion. */
+    private static final String DEFAULT_PROMOTED_STATUS = "PROMOTED";
+
+    /** Default final academic status that counts as a dropout. */
+    private static final String DEFAULT_DROPOUT_STATUS = "DROPPED_OUT";
+
     /** Longest period a report may cover, in days, both ends included. */
     @Min(1)
     private int maxPeriodDays = DEFAULT_MAX_PERIOD_DAYS;
@@ -58,6 +67,28 @@ public class ReportEngineProperties {
     /** Most facts a single run may read before it is rejected. */
     @Min(1)
     private int maxFacts = DEFAULT_MAX_FACTS;
+
+    /**
+     * Final academic status codes of Courses that count as a promotion.
+     * Courses sends the counts by literal code and does not classify
+     * them: which ones are a promotion is decided here.
+     */
+    @NotEmpty
+    private Set<String> promotedStatuses = new LinkedHashSet<>(Set.of(DEFAULT_PROMOTED_STATUS));
+
+    /** Final status codes of Courses that count as a dropout. */
+    @NotEmpty
+    private Set<String> dropoutStatuses = new LinkedHashSet<>(Set.of(DEFAULT_DROPOUT_STATUS));
+
+    /**
+     * Tells whether no status counts as both a promotion and a dropout.
+     *
+     * @return false when a code is in both lists
+     */
+    @AssertTrue(message = "promoted-statuses and dropout-statuses must not share a code")
+    public boolean isPromotionAndDropoutDisjoint() {
+        return promotedStatuses.stream().noneMatch(dropoutStatuses::contains);
+    }
 
     /**
      * Tells whether a report without dates fits in the longest period.

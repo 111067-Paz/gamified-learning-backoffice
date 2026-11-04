@@ -35,6 +35,9 @@ public class DynamicReportExecutor {
     /** Strategy of the survey family. */
     private final SurveyQueryStrategy surveyStrategy;
 
+    /** Strategy of the academic outcome family (promotion and dropout). */
+    private final AcademicOutcomeQueryStrategy outcomeStrategy;
+
     /** Null-safe comparator for dimension string values. */
     private static final Comparator<String> NULL_SAFE_DIMENSION_COMPARATOR =
             Comparator.nullsFirst(Comparator.naturalOrder());
@@ -44,25 +47,30 @@ public class DynamicReportExecutor {
      *
      * @param plan validated plan with the executable metrics
      * @param scope data the caller may read, already resolved
-     * @param minimumSample minimum people to show a survey (PAR-18)
+     * @param minimumSample minimum people to show a survey or an outcome
      * @return the rows of the report, ordered by its dimensions
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public List<ReportRowDto> execute(ReportPlan plan, ReportScope scope, int minimumSample) {
         List<ReportRowDto> activityRows = activityStrategy.execute(plan, scope);
-        if (!SurveyQueryStrategy.runsAny(plan)) {
+        boolean runsSurveys = SurveyQueryStrategy.runsAny(plan);
+        boolean runsOutcomes = AcademicOutcomeQueryStrategy.runsAny(plan);
+        if (!runsSurveys && !runsOutcomes) {
             return activityRows;
         }
-        return join(plan, activityRows, surveyStrategy.execute(plan, scope, minimumSample));
+        List<ReportRowDto> surveyRows = runsSurveys ? surveyStrategy.execute(plan, scope, minimumSample) : List.of();
+        List<ReportRowDto> outcomeRows =
+                runsOutcomes ? outcomeStrategy.execute(plan, scope, minimumSample) : List.of();
+        return join(plan, activityRows, surveyRows, outcomeRows);
     }
 
-    // A survey metric is only grouped by course, so a group is a course or the
-    // whole scope. A group one family does not have keeps its cells empty, even
-    // when no survey exists at all: a cell per metric of the plan, always.
+    // A survey or an outcome metric is only grouped by course, so a group
+    // is a course or the whole scope. A group one family does not have
+    // keeps its cells empty: a cell per metric of the plan, always.
     private static List<ReportRowDto> join(ReportPlan plan, List<ReportRowDto> activityRows,
-                                           List<ReportRowDto> surveyRows) {
+                                           List<ReportRowDto> surveyRows, List<ReportRowDto> outcomeRows) {
         Map<Map<ReportDimension, String>, Map<ReportMetric, BigDecimal>> groups = new HashMap<>();
-        Stream.concat(activityRows.stream(), surveyRows.stream()).forEach(row ->
+        Stream.of(activityRows, surveyRows, outcomeRows).flatMap(List::stream).forEach(row ->
                 groups.computeIfAbsent(row.getDimensions(), key -> new HashMap<>()).putAll(row.getValues()));
         return groups.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey(groupOrder(plan.groupBy())))

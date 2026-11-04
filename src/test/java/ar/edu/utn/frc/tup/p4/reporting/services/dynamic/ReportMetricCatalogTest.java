@@ -42,7 +42,7 @@ class ReportMetricCatalogTest {
     private static final Set<ReportMetric> SURVEY_METRICS = EnumSet.of(ReportMetric.CSAT_SATISFIED_PCT,
             ReportMetric.CSAT_DETRACTOR_PCT, ReportMetric.SURVEY_RESPONSES, ReportMetric.SURVEY_ABSTENTIONS);
 
-    private static final Set<ReportMetric> T10_METRICS = EnumSet.of(ReportMetric.PROMOTION_RATE,
+    private static final Set<ReportMetric> OUTCOME_METRICS = EnumSet.of(ReportMetric.PROMOTION_RATE,
             ReportMetric.DROPOUT_RATE);
 
     private static Map<ReportMetric, ReportMetricInfoDto> byMetric(Map<String, ContractStatus> contracts) {
@@ -194,21 +194,23 @@ class ReportMetricCatalogTest {
     }
 
     @Test
-    @DisplayName("Promotion and dropout follow the T10 contract")
-    void describeAll_t10Metrics_followTheT10Contract() {
-        // GIVEN: T10 is still in progress, then agreed
-        Map<String, ContractStatus> inProgressContracts = Map.of("T10", ContractStatus.IN_PROGRESS);
-        Map<String, ContractStatus> agreedContracts = Map.of("T10", ContractStatus.AGREED);
+    @DisplayName("Promotion and dropout follow the T02 contract: the final academic status comes from Courses")
+    void describeAll_outcomeMetrics_followTheT02Contract() {
+        // GIVEN: T02 is still in progress, then agreed
+        Map<String, ContractStatus> inProgressContracts = Map.of("T02", ContractStatus.IN_PROGRESS);
+        Map<String, ContractStatus> agreedContracts = Map.of("T02", ContractStatus.AGREED);
 
         // WHEN
         Map<ReportMetric, ReportMetricInfoDto> inProgress = byMetric(inProgressContracts);
         Map<ReportMetric, ReportMetricInfoDto> agreed = byMetric(agreedContracts);
 
         // THEN
-        T10_METRICS.forEach(metric -> {
-            assertEquals("T10", inProgress.get(metric).getSourceTeam());
+        OUTCOME_METRICS.forEach(metric -> {
+            assertEquals("T02", inProgress.get(metric).getSourceTeam());
             assertEquals(MetricAvailability.AWAITING_CONTRACT, inProgress.get(metric).getAvailability());
             assertEquals(MetricAvailability.AVAILABLE, agreed.get(metric).getAvailability());
+            assertTrue(agreed.get(metric).getNote().contains("archived"),
+                    "The note must say that only archived cohorts have data");
         });
     }
 

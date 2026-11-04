@@ -18,4 +18,7 @@ public class SurveyIngestionProperties {
 
     /** Whether the proposed SURVEY_SUBMITTED payload is processed. */
     private boolean t02SurveyEnabled;
+
+    /** Whether COURSE_COHORT_ARCHIVED counts are stored (tpi-course#289). */
+    private boolean t02CohortArchivedEnabled;
 }

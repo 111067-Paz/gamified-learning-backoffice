@@ -43,8 +43,8 @@ class MetricRulesTest {
         "CSAT_DETRACTOR_PCT,  SURVEY,      T02, COURSE,                                     , true",
         "SURVEY_RESPONSES,    SURVEY,      T02, COURSE,                                     , true",
         "SURVEY_ABSTENTIONS,  SURVEY,      T02, COURSE,                                     , true",
-        "PROMOTION_RATE,      ROADMAP,     T10, COURSE,                                     , false",
-        "DROPOUT_RATE,        ROADMAP,     T10, COURSE,                                     , false",
+        "PROMOTION_RATE,      ACADEMIC_OUTCOME, T02, COURSE,                                , true",
+        "DROPOUT_RATE,        ACADEMIC_OUTCOME, T02, COURSE,                                , true",
         "LATE_SUBMISSIONS,    ASSIGNMENTS, T05, WEEK+COURSE,                                , false"
     })
     @DisplayName("ruleOf - every metric matches its row of the design table")
@@ -67,7 +67,8 @@ class MetricRulesTest {
         "ACTIVITY,    true,  true",
         "ACTIVITY,    false, false",
         "SURVEY,      true,  true",
-        "ROADMAP,     true,  false",
+        "ACADEMIC_OUTCOME, true, true",
+        "ACADEMIC_OUTCOME, false, false",
         "ASSIGNMENTS, true,  false",
         "SURVEY,      false, false"
     })
