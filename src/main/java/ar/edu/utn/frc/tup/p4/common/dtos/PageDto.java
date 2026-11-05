@@ -11,8 +11,9 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * Envelope of one page of a list endpoint. Every paginated list answers this
- * object; a bare array is never returned.
+ * Envelope of one page of a list endpoint. The LLM lists always answer it.
+ * The parameter catalog and history answer it when page or size arrives;
+ * without both they still answer the transitional bare array.
  *
  * @param <T> element type on the page
  */

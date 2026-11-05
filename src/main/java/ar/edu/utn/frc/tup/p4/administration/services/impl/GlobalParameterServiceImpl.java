@@ -68,7 +68,10 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
     static final Set<String> SYSTEM_SETTING_PARAMETERS =
             Set.of(INSTITUTIONAL_DOMAINS_PARAMETER);
 
-    /** Default page size of the catalog, so a call without size returns it whole. */
+    /**
+     * Default page size of the paginated catalog, used when page arrives without size.
+     * The catalog can outgrow it, so a consumer of the envelope walks every page.
+     */
     private static final int DEFAULT_CATALOG_PAGE_SIZE = 100;
 
     /** Default page size of the version history. */
@@ -561,8 +564,8 @@ public class GlobalParameterServiceImpl implements GlobalParameterService {
         return response;
     }
 
-    // Normalizes (1000.0 to 1000) and validates a value; PLATFORM keys refuse it.
     /**
+     * Normalizes (1000.0 to 1000) and validates a value; PLATFORM keys refuse it.
      * @param key parameter key
      * @param definitionOpt platform definition, if any
      * @param organizationDefinition definition the organization owns, or null
