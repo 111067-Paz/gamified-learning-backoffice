@@ -77,6 +77,21 @@ final class ExcelReportCover {
     /** Group of the pattern that holds the bytes of the logo. */
     private static final int BYTES_GROUP = 2;
 
+    /** Row of the spacer under the brand line. */
+    private static final int BRAND_SPACER_ROW = 2;
+
+    /** Row of the title. */
+    private static final int TITLE_ROW = 3;
+
+    /** Row of the description. */
+    private static final int DESCRIPTION_ROW = 4;
+
+    /** Row of the spacer under the description. */
+    private static final int HEADING_SPACER_ROW = 5;
+
+    /** First row after the heading: the cards, or the table when there are none. */
+    private static final int FIRST_BODY_ROW = 6;
+
     /** Mark that opens the note. */
     private static final String NOTE_MARK = "ℹ  ";
 
@@ -100,12 +115,12 @@ final class ExcelReportCover {
         final int last = Math.max(columns, 1) - 1;
         brandLine(meta, last);
         placeLogo(meta.organization().logoDataUrl());
-        row(2, SPACER_POINTS);
-        textRow(3, TITLE_POINTS, meta.title(), last, styles.title());
-        textRow(4, DESCRIPTION_POINTS, meta.description(), last,
+        row(BRAND_SPACER_ROW, SPACER_POINTS);
+        textRow(TITLE_ROW, TITLE_POINTS, meta.title(), last, styles.title());
+        textRow(DESCRIPTION_ROW, DESCRIPTION_POINTS, meta.description(), last,
                 styles.description());
-        row(5, SPACER_POINTS);
-        int next = 6;
+        row(HEADING_SPACER_ROW, SPACER_POINTS);
+        int next = FIRST_BODY_ROW;
         if (!meta.info().isEmpty()) {
             cards(next, meta.info(), last);
             next += 2;

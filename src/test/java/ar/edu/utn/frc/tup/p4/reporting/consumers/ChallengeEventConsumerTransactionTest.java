@@ -11,6 +11,8 @@ import ar.edu.utn.frc.tup.p4.reporting.services.IngestionRecorder;
 import ar.edu.utn.frc.tup.p4.reporting.services.impl.JpaProcessedEventRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,13 +55,19 @@ class ChallengeEventConsumerTransactionTest {
             + "\"event_type\":\"CHALLENGE_COMPLETED\",\"event_version\":1,\"producer\":\"tema-03-challenges-service\","
             + "\"payload\":\"not-an-object\"}";
 
-    /** Mapper able to read the Instant timestamp, as the production bean. */
+    /** Mapper able to read the Instant timestamp, as the production bean, and the meter registry. */
     @TestConfiguration
     static class MapperConfig {
 
         @Bean
         ObjectMapper objectMapper() {
             return new ObjectMapper().registerModule(new JavaTimeModule());
+        }
+
+        // The consumer counts dropped records by cause (#372); @DataJpaTest has no Actuator registry
+        @Bean
+        MeterRegistry meterRegistry() {
+            return new SimpleMeterRegistry();
         }
     }
 

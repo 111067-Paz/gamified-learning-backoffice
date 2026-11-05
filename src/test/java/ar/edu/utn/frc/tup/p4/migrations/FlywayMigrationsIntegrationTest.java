@@ -132,15 +132,15 @@ class FlywayMigrationsIntegrationTest {
     }
 
     @Test
-    @DisplayName("Every migration applies on an empty database, up to V172")
-    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV172() {
+    @DisplayName("Every migration applies on an empty database, up to V173")
+    void migrate_onEmptyDatabase_appliesEveryMigrationUpToV173() {
         // GIVEN: the empty database was migrated in @BeforeAll
 
         // WHEN: nothing else to run, the migration is the action under test
 
         // THEN
         assertTrue(migrateResult.success);
-        assertEquals("172", migrateResult.targetSchemaVersion);
+        assertEquals("173", migrateResult.targetSchemaVersion);
     }
 
     @Test
