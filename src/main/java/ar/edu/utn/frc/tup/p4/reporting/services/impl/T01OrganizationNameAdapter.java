@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01OrganizationClientProperties;
+import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01UsersClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.organization.T01OrganizationDto;
 import ar.edu.utn.frc.tup.p4.reporting.services.OrganizationNamePort;
 import lombok.RequiredArgsConstructor;
@@ -48,6 +49,9 @@ public class T01OrganizationNameAdapter implements OrganizationNamePort {
     /** Route, scope and cache times of the lookup. */
     private final T01OrganizationClientProperties properties;
 
+    /** Base path and token audience of users-service. */
+    private final T01UsersClientProperties users;
+
     /** Source of the instant, so the cache can be tested. */
     private final Clock clock;
 
@@ -85,7 +89,7 @@ public class T01OrganizationNameAdapter implements OrganizationNamePort {
                     + "check the scope {} and the route {}{}; the report "
                     + "has no organization name", organizationId,
                     rejected.getStatusCode().value(), properties.getScope(),
-                    properties.getBasePath(), properties.getOrganizationPath());
+                    users.getBasePath(), properties.getOrganizationPath());
             return Optional.empty();
         } catch (RestClientException unavailable) {
             log.warn("T01 is unavailable for organization {}, the report has"
@@ -104,7 +108,7 @@ public class T01OrganizationNameAdapter implements OrganizationNamePort {
         try {
             return ask(organizationId);
         } catch (HttpClientErrorException.Unauthorized expired) {
-            tokenProvider.invalidateForOrganization(properties.getAudience(),
+            tokenProvider.invalidateForOrganization(users.getAudience(),
                     properties.getScope(), organizationId);
             return ask(organizationId);
         }
@@ -112,7 +116,7 @@ public class T01OrganizationNameAdapter implements OrganizationNamePort {
 
     private T01OrganizationDto ask(final UUID organizationId) {
         final String token = tokenProvider.tokenForOrganization(
-                properties.getAudience(), properties.getScope(),
+                users.getAudience(), properties.getScope(),
                 organizationId);
         return t01OrganizationRestClient.get()
                 .uri(properties.getOrganizationPath(), organizationId)

@@ -132,15 +132,16 @@ public class ReportDatasetFormatter {
             return List.of();
         }
         return switch (type) {
-            case COHORT_SUMMARY, TEACHER_PANEL -> buildCohortRows(courseId, false);
-            case STUDENTS_AT_RISK -> buildCohortRows(courseId, true);
+            case COHORT_SUMMARY, TEACHER_PANEL -> buildCohortRows(courseId, false, organizationId);
+            case STUDENTS_AT_RISK -> buildCohortRows(courseId, true, organizationId);
             case PARAMETERS_AUDIT -> parameterAuditRows.build(auditFilter, organizationId);
             case AI_CONSUMPTION_METRICS -> throw new UnsupportedOperationException(AI_NOT_AVAILABLE);
             case DYNAMIC_METRICS -> throw new UnsupportedOperationException(DYNAMIC_NEEDS_DEFINITION);
         };
     }
 
-    private List<List<String>> buildCohortRows(final String courseId, final boolean onlyAtRisk) {
+    private List<List<String>> buildCohortRows(final String courseId, final boolean onlyAtRisk,
+                                               final UUID organizationId) {
         final List<List<String>> rows = new ArrayList<>();
         if (courseId == null) {
             return rows;
@@ -149,7 +150,7 @@ public class ReportDatasetFormatter {
         if (summaries == null) {
             return rows;
         }
-        final Map<String, String> studentNames = lookUpStudentNames(summaries);
+        final Map<String, String> studentNames = lookUpStudentNames(summaries, organizationId);
         final Map<String, String> courseLabels = new HashMap<>();
         int position = 1;
         for (StudentActivitySummaryDto s : summaries) {
@@ -168,7 +169,8 @@ public class ReportDatasetFormatter {
         return rows;
     }
 
-    private Map<String, String> lookUpStudentNames(final List<StudentActivitySummaryDto> summaries) {
+    private Map<String, String> lookUpStudentNames(final List<StudentActivitySummaryDto> summaries,
+                                                   final UUID organizationId) {
         final Set<String> studentIds = new LinkedHashSet<>();
         for (StudentActivitySummaryDto s : summaries) {
             if (s.getStudentId() != null) {
@@ -178,7 +180,7 @@ public class ReportDatasetFormatter {
         if (studentIds.isEmpty()) {
             return Map.of();
         }
-        final Map<String, String> names = nameResolver.studentNames(studentIds);
+        final Map<String, String> names = nameResolver.studentNames(studentIds, organizationId);
         return names != null ? names : Map.of();
     }
 

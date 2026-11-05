@@ -7,10 +7,12 @@ import org.springframework.stereotype.Component;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
- * Name resolver used until an adapter to the services that own the names is
- * switched on. It knows nobody, so the exports fall back to anonymous labels.
+ * Name resolver used while reporting.export.names-enabled is off; on,
+ * {@link DirectoryExportNameResolver} takes its place (#254). It knows nobody,
+ * so the exports fall back to anonymous labels.
  */
 @Component
 @NoArgsConstructor
@@ -20,7 +22,7 @@ public class NoOpExportNameResolver implements ExportNameResolver {
      * {@inheritDoc}
      */
     @Override
-    public Map<String, String> studentNames(final Collection<String> studentIds) {
+    public Map<String, String> studentNames(final Collection<String> studentIds, final UUID organizationId) {
         return Map.of();
     }
 

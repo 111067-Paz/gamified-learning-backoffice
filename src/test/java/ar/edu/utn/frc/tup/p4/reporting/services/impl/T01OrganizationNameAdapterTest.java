@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01OrganizationClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01OrganizationRestClientFactory;
+import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01UsersClientProperties;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,6 +59,7 @@ class T01OrganizationNameAdapterTest {
     private WireMockServer gateway;
     private ServiceTokenProvider tokenProvider;
     private T01OrganizationClientProperties properties;
+    private T01UsersClientProperties users;
     private MutableClock clock;
     private T01OrganizationNameAdapter adapter;
 
@@ -68,12 +70,13 @@ class T01OrganizationNameAdapterTest {
         tokenProvider = mock(ServiceTokenProvider.class);
         when(tokenProvider.tokenForOrganization(AUDIENCE, SCOPE, ORGANIZATION_ID)).thenReturn("tok-1");
         properties = new T01OrganizationClientProperties();
-        properties.setRetryBackoffMs(1);
-        properties.setMaxReadAttempts(1);
+        users = new T01UsersClientProperties();
+        users.setRetryBackoffMs(1);
+        users.setMaxReadAttempts(1);
         clock = new MutableClock(Instant.parse("2026-11-04T12:00:00Z"));
         RestClient client = T01OrganizationRestClientFactory.create(
-                RestClient.builder(), gateway.baseUrl(), properties);
-        adapter = new T01OrganizationNameAdapter(client, tokenProvider, properties, clock);
+                RestClient.builder(), gateway.baseUrl(), users);
+        adapter = new T01OrganizationNameAdapter(client, tokenProvider, properties, users, clock);
     }
 
     @AfterEach

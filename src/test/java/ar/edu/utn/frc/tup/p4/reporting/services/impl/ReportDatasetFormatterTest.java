@@ -46,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -337,7 +338,7 @@ class ReportDatasetFormatterTest {
         // GIVEN
         when(organizationHistoryRepository.findAll(anySpecification(), any(Sort.class)))
                 .thenReturn(organizational(List.of(auditRow(ADMIN_UUID))));
-        when(nameResolver.studentNames(Set.of(ADMIN_UUID))).thenReturn(Map.of(ADMIN_UUID, "Laura Gómez"));
+        when(nameResolver.studentNames(Set.of(ADMIN_UUID), TestOrganizations.ORGANIZATION_ID)).thenReturn(Map.of(ADMIN_UUID, "Laura Gómez"));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
@@ -416,7 +417,7 @@ class ReportDatasetFormatterTest {
         formatter.getRows(ExportType.PARAMETERS_AUDIT, null, GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
-        verify(nameResolver, times(1)).studentNames(Set.of(ADMIN_UUID, otherAdmin));
+        verify(nameResolver, times(1)).studentNames(Set.of(ADMIN_UUID, otherAdmin), TestOrganizations.ORGANIZATION_ID);
     }
 
     @Test
@@ -643,7 +644,7 @@ class ReportDatasetFormatterTest {
         StudentActivitySummaryDto summary = StudentActivitySummaryDto.builder()
                 .studentId(STUDENT_UUID).courseId(COURSE_UUID).build();
         when(cohortSummaryQuery.getCohortSummary(COURSE_UUID)).thenReturn(List.of(summary));
-        when(nameResolver.studentNames(anyCollection())).thenReturn(Map.of(STUDENT_UUID, "Ana Pérez"));
+        when(nameResolver.studentNames(anyCollection(), eq(TestOrganizations.ORGANIZATION_ID))).thenReturn(Map.of(STUDENT_UUID, "Ana Pérez"));
         when(nameResolver.courseName(COURSE_UUID)).thenReturn(Optional.of("Programación IV 2026"));
 
         // WHEN
@@ -677,7 +678,7 @@ class ReportDatasetFormatterTest {
         // GIVEN
         StudentActivitySummaryDto summary = StudentActivitySummaryDto.builder().studentId(STUDENT_UUID).build();
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(List.of(summary));
-        when(nameResolver.studentNames(anyCollection())).thenReturn(Map.of(STUDENT_UUID, name));
+        when(nameResolver.studentNames(anyCollection(), eq(TestOrganizations.ORGANIZATION_ID))).thenReturn(Map.of(STUDENT_UUID, name));
 
         // WHEN
         List<List<String>> rows = formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
@@ -780,7 +781,7 @@ class ReportDatasetFormatterTest {
         formatter.getRows(ExportType.COHORT_SUMMARY, "C-1", GENERATED_AT, AuditHistoryFilter.NONE, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
-        verify(nameResolver, times(1)).studentNames(anyCollection());
+        verify(nameResolver, times(1)).studentNames(anyCollection(), eq(TestOrganizations.ORGANIZATION_ID));
         verify(nameResolver, times(1)).courseName("C-1");
     }
 
