@@ -1,13 +1,16 @@
 package ar.edu.utn.frc.tup.p4.reporting.configs.names;
 
+import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import org.springframework.web.client.RestClient;
 
 /**
- * The two HTTP clients the export names adapter uses, each with the service
- * token of its own audience and scope.
- *
- * @param users client of users-service, for the batch name lookup
- * @param courses client of course-service, for the read of a cohort
+ * Clients of the export names adapter, and how to sign each call.
+ * @param users client of users-service
+ * @param usersAudience audience of its token
+ * @param courses client of course-service
+ * @param coursesAudience audience of its token
+ * @param tokens provider of the per-organization tokens
  */
-public record ExportNameClients(RestClient users, RestClient courses) {
+public record ExportNameClients(RestClient users, String usersAudience, RestClient courses,
+                                String coursesAudience, ServiceTokenProvider tokens) {
 }

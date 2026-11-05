@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.p4.reporting.services.impl;
 
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenException;
+import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
+import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNameClients;
 import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNamesProperties;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.names.T02CohortNameDto;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
@@ -9,7 +11,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.util.Collection;
@@ -21,15 +22,16 @@ import java.util.UUID;
 
 /**
  * Names of courses from course-service (T02), one read of the cohort each,
- * with the organization the course is registered under (#254). A course
- * without one is not asked; a 401, 403 or an outage stops the lookup.
+ * with the organization the course is registered under (#254), which the
+ * token of each call asserts. A course without one is not asked; a 401, 403
+ * or an outage stops the lookup.
  */
 @Slf4j
 @RequiredArgsConstructor
 final class CohortCourseNameLookup {
 
-    /** Client of course-service, with its service token. */
-    private final RestClient courses;
+    /** Client of course-service, its token audience and the token provider. */
+    private final ExportNameClients clients;
 
     /** Path and scope of the read of a cohort. */
     private final ExportNamesProperties properties;
@@ -72,19 +74,27 @@ final class CohortCourseNameLookup {
         if (organizationId == null) {
             return CohortLookup.NONE;
         }
+        final String scope = properties.getCohortScope();
         try {
-            final T02CohortNameDto cohort = courses.get()
+            final String token = clients.tokens().tokenForOrganization(clients.coursesAudience(), scope,
+                    organizationId);
+            final T02CohortNameDto cohort = clients.courses().get()
                     .uri(builder -> builder.path(properties.getCohortPath())
-                            .queryParam("organization_id", organizationId)
+                            .queryParam(OrganizationContext.ORGANIZATION_QUERY_PARAM, organizationId)
                             .build(courseId))
+                    .headers(headers -> headers.setBearerAuth(token))
                     .retrieve()
                     .body(T02CohortNameDto.class);
             final String name = cohort == null || cohort.getCourseBaseName() == null
                     ? "" : cohort.getCourseBaseName().trim();
             return name.isEmpty() ? CohortLookup.NONE : CohortLookup.found(name);
         } catch (HttpClientErrorException rejected) {
+            if (rejected.getStatusCode().isSameCodeAs(HttpStatus.UNAUTHORIZED)) {
+                // A rejected token is not reused for the next export of this organization.
+                clients.tokens().invalidateForOrganization(clients.coursesAudience(), scope, organizationId);
+            }
             log.warn("Courses answered {} to the name of a course (scope {}): its neutral label stays",
-                    rejected.getStatusCode().value(), properties.getCohortScope());
+                    rejected.getStatusCode().value(), scope);
             // A missing cohort is about that course; a 401 or 403 would repeat for every one.
             return isRejectedService(rejected) ? CohortLookup.STOP : CohortLookup.NONE;
         } catch (RestClientException unavailable) {

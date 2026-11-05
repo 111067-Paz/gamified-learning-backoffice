@@ -510,7 +510,7 @@ class ReportExportCsvIntegrationTest {
         knownStudents(Map.of(redStudent, new String[] {"Ana", "Pérez"}));
 
         // WHEN the resolver that the application runs with is asked for a student of the course
-        Map<String, String> names = wiredNameResolver.studentNames(List.of(redStudent));
+        Map<String, String> names = wiredNameResolver.studentNames(List.of(redStudent), TestOrganizations.ORGANIZATION_ID);
 
         // THEN it is the real lookup, and it gives a name, which lets the export show it instead of "Alumno N"
         assertThat(wiredNameResolver).isInstanceOf(DirectoryExportNameResolver.class);
@@ -548,7 +548,9 @@ class ReportExportCsvIntegrationTest {
         List<String> rows = new ArrayList<>();
         students.forEach((id, name) -> rows.add("{\"user_id\":\"" + id + "\",\"found\":true,\"first_names\":\""
                 + name[0] + "\",\"last_names\":\"" + name[1] + "\",\"role\":\"STUDENT\",\"account_status\":\"ACTIVE\"}"));
+        // Only an asked organization gets names: the route is tenant-scoped.
         GATEWAY.stubFor(WireMock.post(urlPathEqualTo("/api/users/by-ids"))
+                .withQueryParam("organization_id", WireMock.equalTo(TestOrganizations.ORGANIZATION_ID_VALUE))
                 .withRequestBody(containing(students.keySet().iterator().next()))
                 .atPriority(1)
                 .willReturn(json("[" + String.join(",", rows) + "]")));

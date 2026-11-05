@@ -28,6 +28,7 @@ import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
 
@@ -93,7 +94,7 @@ class ExportCsvSanitizationTest {
             names.put(id, HOSTILE_NAMES.get(i));
         }
         when(cohortSummaryQuery.getCohortSummary("C-1")).thenReturn(students);
-        when(nameResolver.studentNames(anyCollection())).thenReturn(names);
+        when(nameResolver.studentNames(anyCollection(), any())).thenReturn(names);
         when(nameResolver.courseName("C-1")).thenReturn(Optional.of("=1+1"));
 
         // WHEN

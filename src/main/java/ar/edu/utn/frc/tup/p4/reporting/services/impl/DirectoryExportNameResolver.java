@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Names for the exports from Users (students, authors) and Courses (#254),
@@ -40,16 +41,16 @@ public class DirectoryExportNameResolver implements ExportNameResolver {
      */
     public DirectoryExportNameResolver(final ExportNameClients clients, final ExportNamesProperties properties,
                                        final CourseOrganizationRepository courseOrganizationRepository) {
-        this.users = new UserDirectoryNameLookup(clients.users(), properties);
-        this.courses = new CohortCourseNameLookup(clients.courses(), properties, courseOrganizationRepository);
+        this.users = new UserDirectoryNameLookup(clients, properties);
+        this.courses = new CohortCourseNameLookup(clients, properties, courseOrganizationRepository);
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public Map<String, String> studentNames(final Collection<String> studentIds) {
-        return users.namesOf(studentIds);
+    public Map<String, String> studentNames(final Collection<String> studentIds, final UUID organizationId) {
+        return users.namesOf(studentIds, organizationId);
     }
 
     /**

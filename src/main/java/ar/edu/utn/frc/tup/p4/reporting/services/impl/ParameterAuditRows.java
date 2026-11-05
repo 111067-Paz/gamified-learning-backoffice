@@ -85,7 +85,7 @@ public class ParameterAuditRows {
                 .reversed()
                 .thenComparing(GlobalParameterHistory::getParamKey)
                 .thenComparing(Comparator.comparing(GlobalParameterHistory::getVersion).reversed()));
-        final Map<String, String> authorNames = lookUpAuthorNames(histories);
+        final Map<String, String> authorNames = lookUpAuthorNames(histories, organizationId);
         final List<List<String>> rows = new ArrayList<>(histories.size());
         for (GlobalParameterHistory h : histories) {
             rows.add(buildRow(h, authorNames));
@@ -123,7 +123,8 @@ public class ParameterAuditRows {
     // Pending: authors are staff, not students; they need their own name port.
     // updated_by holds the X-User-Id UUID of the author, or a system marker
     // such as SYSTEM_ALIGN; only the UUIDs are looked up, all in one call.
-    private Map<String, String> lookUpAuthorNames(final List<GlobalParameterHistory> histories) {
+    private Map<String, String> lookUpAuthorNames(final List<GlobalParameterHistory> histories,
+                                                  final UUID organizationId) {
         final Set<String> authorIds = new LinkedHashSet<>();
         for (GlobalParameterHistory h : histories) {
             if (ExportCells.isIdentifier(h.getUpdatedBy())) {
@@ -133,7 +134,7 @@ public class ParameterAuditRows {
         if (authorIds.isEmpty()) {
             return Map.of();
         }
-        final Map<String, String> names = nameResolver.studentNames(authorIds);
+        final Map<String, String> names = nameResolver.studentNames(authorIds, organizationId);
         return names != null ? names : Map.of();
     }
 

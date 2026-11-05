@@ -42,6 +42,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyIterable;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -82,8 +83,9 @@ class DirectoryExportNameResolverTest {
         gateway = new WireMockServer(options().dynamicPort());
         gateway.start();
         tokenProvider = mock(ServiceTokenProvider.class);
-        when(tokenProvider.tokenFor(USERS_AUDIENCE, USERS_SCOPE)).thenReturn("tok-users");
-        when(tokenProvider.tokenFor(COURSES_AUDIENCE, COURSES_SCOPE)).thenReturn("tok-courses");
+        when(tokenProvider.tokenForOrganization(USERS_AUDIENCE, USERS_SCOPE, TestOrganizations.ORGANIZATION_ID)).thenReturn("tok-users");
+        when(tokenProvider.tokenForOrganization(COURSES_AUDIENCE, COURSES_SCOPE, TestOrganizations.ORGANIZATION_ID))
+                .thenReturn("tok-courses");
         courseOrganizations = mock(CourseOrganizationRepository.class);
         properties = new ExportNamesProperties();
     }
@@ -97,7 +99,7 @@ class DirectoryExportNameResolverTest {
         T02ClientProperties t02 = new T02ClientProperties();
         t02.setRetryBackoffMs(0);
         ExportNameClients clients = ExportNamesRestClientFactory.create(RestClient::builder,
-                gateway.baseUrl() + "/", properties, new T01UsersClientProperties(), t02, tokenProvider);
+                gateway.baseUrl() + "/", new T01UsersClientProperties(), t02, tokenProvider);
         return new DirectoryExportNameResolver(clients, properties, courseOrganizations);
     }
 
@@ -142,11 +144,12 @@ class DirectoryExportNameResolverTest {
         usersAnswer(userRow(ANA, "Ana", "Pérez"), userRow(BRUNO, " teammate ", " Díaz "));
 
         // WHEN
-        Map<String, String> names = newResolver().studentNames(List.of(ANA, BRUNO));
+        Map<String, String> names = newResolver().studentNames(List.of(ANA, BRUNO), TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertThat(names).containsExactlyInAnyOrderEntriesOf(Map.of(ANA, "Ana Pérez", BRUNO, "teammate Díaz"));
         gateway.verify(1, postRequestedFor(urlPathEqualTo(BY_IDS))
+                .withQueryParam("organization_id", equalTo(TestOrganizations.ORGANIZATION_ID_VALUE))
                 .withHeader("Authorization", equalTo("Bearer tok-users"))
                 .withRequestBody(equalToJson("{\"user_ids\":[\"" + ANA + "\",\"" + BRUNO + "\"]}")));
     }
@@ -159,7 +162,7 @@ class DirectoryExportNameResolverTest {
         usersAnswer(userRow(ANA, "Ana", "Pérez"));
 
         // WHEN
-        Map<String, String> names = newResolver().studentNames(List.of(asked));
+        Map<String, String> names = newResolver().studentNames(List.of(asked), TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertThat(names).containsExactly(Map.entry(asked, "Ana Pérez"));
@@ -172,7 +175,7 @@ class DirectoryExportNameResolverTest {
         usersAnswer(userRow(ANA, "Ana", "Pérez"), notFound(BRUNO), userRow(CARLA, " ", ""));
 
         // WHEN
-        Map<String, String> names = newResolver().studentNames(List.of(ANA, BRUNO, CARLA));
+        Map<String, String> names = newResolver().studentNames(List.of(ANA, BRUNO, CARLA), TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertThat(names).containsExactly(Map.entry(ANA, "Ana Pérez"));
@@ -186,7 +189,7 @@ class DirectoryExportNameResolverTest {
         usersAnswer(userRow(ANA, "Ana", "Pérez"), userRow(BRUNO, "teammate", "Díaz"), userRow(CARLA, "Carla", "Ruiz"));
 
         // WHEN
-        Map<String, String> names = newResolver().studentNames(List.of(ANA, BRUNO, CARLA, ANA));
+        Map<String, String> names = newResolver().studentNames(List.of(ANA, BRUNO, CARLA, ANA), TestOrganizations.ORGANIZATION_ID);
 
         // THEN two calls for three distinct ids, the second one with the third id only
         assertThat(names).hasSize(3);
@@ -203,7 +206,7 @@ class DirectoryExportNameResolverTest {
         List<String> ids = Arrays.asList("alu-42", null, "", "a1a1a1a1-1111-4111-8111", ANA);
 
         // WHEN
-        Map<String, String> names = newResolver().studentNames(ids);
+        Map<String, String> names = newResolver().studentNames(ids, TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertThat(names).containsOnlyKeys(ANA);
@@ -218,15 +221,40 @@ class DirectoryExportNameResolverTest {
         DirectoryExportNameResolver resolver = newResolver();
 
         // WHEN
-        Map<String, String> none = resolver.studentNames(null);
-        Map<String, String> empty = resolver.studentNames(List.of());
-        Map<String, String> legacy = resolver.studentNames(List.of("alu-1", "alu-2"));
+        Map<String, String> none = resolver.studentNames(null, TestOrganizations.ORGANIZATION_ID);
+        Map<String, String> empty = resolver.studentNames(List.of(), TestOrganizations.ORGANIZATION_ID);
+        Map<String, String> legacy = resolver.studentNames(List.of("alu-1", "alu-2"), TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertThat(none).isEmpty();
         assertThat(empty).isEmpty();
         assertThat(legacy).isEmpty();
         gateway.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    @DisplayName("studentNames asks nobody for an export without organization: the route needs one")
+    void studentNames_noOrganization_callsNobody() {
+        // GIVEN / WHEN
+        Map<String, String> names = newResolver().studentNames(List.of(ANA), null);
+
+        // THEN
+        assertThat(names).isEmpty();
+        gateway.verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    @DisplayName("studentNames drops the token of the organization when Users answers 401")
+    void studentNames_tokenRejected_invalidatesTheTokenOfThatOrganization() {
+        // GIVEN
+        gateway.stubFor(post(urlPathEqualTo(BY_IDS)).willReturn(aResponse().withStatus(HttpStatus.UNAUTHORIZED.value())));
+
+        // WHEN
+        Map<String, String> names = newResolver().studentNames(List.of(ANA), TestOrganizations.ORGANIZATION_ID);
+
+        // THEN
+        assertThat(names).isEmpty();
+        verify(tokenProvider).invalidateForOrganization(USERS_AUDIENCE, USERS_SCOPE, TestOrganizations.ORGANIZATION_ID);
     }
 
     @ParameterizedTest(name = "Users answering {0} leaves the neutral labels")
@@ -238,7 +266,7 @@ class DirectoryExportNameResolverTest {
                 .withHeader("Content-Type", "application/problem+json").withBody("{\"type\":\"access-denied\"}")));
 
         // WHEN
-        Map<String, String> names = newResolver().studentNames(List.of(ANA));
+        Map<String, String> names = newResolver().studentNames(List.of(ANA), TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertThat(names).isEmpty();
@@ -252,7 +280,7 @@ class DirectoryExportNameResolverTest {
         gateway.stubFor(post(urlPathEqualTo(BY_IDS)).willReturn(aResponse().withStatus(HttpStatus.FORBIDDEN.value())));
 
         // WHEN
-        Map<String, String> names = newResolver().studentNames(List.of(ANA, BRUNO, CARLA));
+        Map<String, String> names = newResolver().studentNames(List.of(ANA, BRUNO, CARLA), TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertThat(names).isEmpty();
@@ -266,7 +294,7 @@ class DirectoryExportNameResolverTest {
         gateway.stubFor(post(urlPathEqualTo(BY_IDS)).willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
 
         // WHEN
-        Map<String, String> names = newResolver().studentNames(List.of(ANA));
+        Map<String, String> names = newResolver().studentNames(List.of(ANA), TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertThat(names).isEmpty();
@@ -277,11 +305,11 @@ class DirectoryExportNameResolverTest {
     @DisplayName("studentNames answers no names, and calls nobody, when there is no service token")
     void studentNames_noToken_returnsNoNames() {
         // GIVEN
-        when(tokenProvider.tokenFor(USERS_AUDIENCE, USERS_SCOPE))
+        when(tokenProvider.tokenForOrganization(USERS_AUDIENCE, USERS_SCOPE, TestOrganizations.ORGANIZATION_ID))
                 .thenThrow(new ServiceTokenException(HttpStatus.BAD_GATEWAY, "no token", null));
 
         // WHEN
-        Map<String, String> names = newResolver().studentNames(List.of(ANA));
+        Map<String, String> names = newResolver().studentNames(List.of(ANA), TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertThat(names).isEmpty();
@@ -422,7 +450,7 @@ class DirectoryExportNameResolverTest {
     void courseNames_noToken_returnsNoNames() {
         // GIVEN
         registered(COURSE);
-        when(tokenProvider.tokenFor(anyString(), anyString()))
+        when(tokenProvider.tokenForOrganization(anyString(), anyString(), any()))
                 .thenThrow(new ServiceTokenException(HttpStatus.BAD_GATEWAY, "no token", null));
 
         // WHEN
@@ -441,7 +469,8 @@ class DirectoryExportNameResolverTest {
         UUID ana = UUID.fromString(ANA);
 
         // WHEN
-        Map<String, String> names = newResolver().studentNames(List.of(ana.toString(), ANA.toUpperCase(Locale.ROOT)));
+        Map<String, String> names = newResolver().studentNames(List.of(ana.toString(), ANA.toUpperCase(Locale.ROOT)),
+                TestOrganizations.ORGANIZATION_ID);
 
         // THEN
         assertThat(names).containsExactly(Map.entry(ANA, "Ana Pérez"));

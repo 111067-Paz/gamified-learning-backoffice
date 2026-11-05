@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Name resolver used while reporting.export.names-enabled is off; on,
@@ -21,7 +22,7 @@ public class NoOpExportNameResolver implements ExportNameResolver {
      * {@inheritDoc}
      */
     @Override
-    public Map<String, String> studentNames(final Collection<String> studentIds) {
+    public Map<String, String> studentNames(final Collection<String> studentIds, final UUID organizationId) {
         return Map.of();
     }
 

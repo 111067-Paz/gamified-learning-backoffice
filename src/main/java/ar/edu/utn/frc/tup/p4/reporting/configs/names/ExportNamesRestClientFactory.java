@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.p4.reporting.configs.names;
 
 import ar.edu.utn.frc.tup.p4.common.integration.IdempotentRetryInterceptor;
 import ar.edu.utn.frc.tup.p4.common.integration.RequestIdPropagationInterceptor;
-import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenInterceptor;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01UsersClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
@@ -14,9 +13,9 @@ import java.util.function.Supplier;
 
 /**
  * Builds the clients of the export names adapter (#254): both go through the
- * Gateway with a service token of their own audience and scope, propagate
- * X-Request-Id and retry only reads, so the batch lookup of users (a POST) is
- * sent once.
+ * Gateway, propagate X-Request-Id and retry only reads, so the batch lookup of
+ * users (a POST) is sent once. They add no token: the lookups put one on each
+ * call, because it asserts the organization of that call.
  */
 // The @param of every factory argument exceeds PMD CommentSize; Checkstyle requires them.
 @SuppressWarnings("PMD.CommentSize")
@@ -31,15 +30,13 @@ public final class ExportNamesRestClientFactory {
      *
      * @param builders source of a new builder per client
      * @param gatewayBaseUrl base URL of the Gateway
-     * @param names scopes, routes and batch size of the names lookup
      * @param t01 settings of users-service: base path, audience and timeouts
      * @param t02 settings of course-service: base path, audience, timeouts and retries
      * @param tokenProvider provider of the service tokens
      * @return the users and courses clients
      */
     public static ExportNameClients create(Supplier<RestClient.Builder> builders, String gatewayBaseUrl,
-            ExportNamesProperties names, T01UsersClientProperties t01, T02ClientProperties t02,
-            ServiceTokenProvider tokenProvider) {
+            T01UsersClientProperties t01, T02ClientProperties t02, ServiceTokenProvider tokenProvider) {
         String gateway = stripTrailingSlash(gatewayBaseUrl);
         IdempotentRetryInterceptor retry = new IdempotentRetryInterceptor(
                 t02.getMaxReadAttempts(), Duration.ofMillis(t02.getRetryBackoffMs()));
@@ -47,18 +44,14 @@ public final class ExportNamesRestClientFactory {
                 .baseUrl(gateway + stripTrailingSlash(t01.getBasePath()))
                 .requestFactory(requestFactory(t01.getConnectTimeoutMs(), t01.getReadTimeoutMs()))
                 .requestInterceptor(new RequestIdPropagationInterceptor())
-                .requestInterceptor(new ServiceTokenInterceptor(tokenProvider, t01.getAudience(),
-                        names.getUsersDirectoryScope()))
                 .build();
         RestClient courses = builders.get()
                 .baseUrl(gateway + stripTrailingSlash(t02.getBasePath()))
                 .requestFactory(requestFactory(t02.getConnectTimeoutMs(), t02.getReadTimeoutMs()))
                 .requestInterceptor(new RequestIdPropagationInterceptor())
-                .requestInterceptor(new ServiceTokenInterceptor(tokenProvider, t02.getAudience(),
-                        names.getCohortScope()))
                 .requestInterceptor(retry)
                 .build();
-        return new ExportNameClients(users, courses);
+        return new ExportNameClients(users, t01.getAudience(), courses, t02.getAudience(), tokenProvider);
     }
 
     private static SimpleClientHttpRequestFactory requestFactory(long connectTimeoutMs, long readTimeoutMs) {

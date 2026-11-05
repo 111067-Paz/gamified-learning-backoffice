@@ -30,7 +30,6 @@ public class ExportNamesClientConfig {
      * Clients of users-service and course-service; fails without a service client.
      * @param builders managed RestClient builders
      * @param gateway Gateway settings
-     * @param names scopes, routes and batch size of the names lookup
      * @param t01 settings of users-service
      * @param t02 settings of course-service
      * @param tokenProvider provider of the service tokens
@@ -39,13 +38,12 @@ public class ExportNamesClientConfig {
     @Bean
     @ConditionalOnProperty(name = ENABLED_PROPERTY, havingValue = "true")
     public ExportNameClients exportNameClients(ManagedRestClientBuilders builders, T01ClientProperties gateway,
-            ExportNamesProperties names, T01UsersClientProperties t01, T02ClientProperties t02,
-            ServiceTokenProvider tokenProvider) {
+            T01UsersClientProperties t01, T02ClientProperties t02, ServiceTokenProvider tokenProvider) {
         if (!tokenProvider.isProvisioned()) {
             throw new IllegalStateException("app.integration.service-client.client-id and client-secret "
                     + "must be set when " + ENABLED_PROPERTY + "=true");
         }
-        return ExportNamesRestClientFactory.create(builders::create, gateway.getBaseUrl(), names, t01, t02,
+        return ExportNamesRestClientFactory.create(builders::create, gateway.getBaseUrl(), t01, t02,
                 tokenProvider);
     }
 }
