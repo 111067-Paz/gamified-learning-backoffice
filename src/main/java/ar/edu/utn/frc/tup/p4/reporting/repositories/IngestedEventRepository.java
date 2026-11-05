@@ -90,13 +90,16 @@ public interface IngestedEventRepository
     List<SourceEventTypeCount> countBySourceTeamAndEventTypeForOrganization(@Param("from") OffsetDateTime from,
             @Param("to") OffsetDateTime to, @Param("organizationId") UUID organizationId);
 
+    // The four finders below sort by id after received_at: the events of one
+    // Kafka batch share the instant, and without the id a page can repeat or
+    // skip an event when the database breaks the tie differently each time.
     /**
      * Latest events of every source team, newest first.
      *
      * @param limit page holding the maximum number of events to return
      * @return the events, empty when none was ingested
      */
-    List<IngestedEvent> findAllByOrderByReceivedAtDesc(Pageable limit);
+    List<IngestedEvent> findAllByOrderByReceivedAtDescIdDesc(Pageable limit);
 
     /**
      * Latest events of one source team, newest first.
@@ -105,7 +108,7 @@ public interface IngestedEventRepository
      * @param limit page holding the maximum number of events to return
      * @return the events, empty when the team never published
      */
-    List<IngestedEvent> findBySourceTeamOrderByReceivedAtDesc(String sourceTeam, Pageable limit);
+    List<IngestedEvent> findBySourceTeamOrderByReceivedAtDescIdDesc(String sourceTeam, Pageable limit);
 
     // Backed by idx_ingested_event_org_received_at (V150).
     /**
@@ -115,7 +118,7 @@ public interface IngestedEventRepository
      * @param limit page holding the maximum number of events to return
      * @return the events, empty when the organization has none
      */
-    List<IngestedEvent> findByOrganizationIdOrderByReceivedAtDesc(UUID organizationId, Pageable limit);
+    List<IngestedEvent> findByOrganizationIdOrderByReceivedAtDescIdDesc(UUID organizationId, Pageable limit);
 
     /**
      * Latest events of one organization and source team, newest first.
@@ -125,7 +128,7 @@ public interface IngestedEventRepository
      * @param limit page holding the maximum number of events to return
      * @return the events, empty when none matches
      */
-    List<IngestedEvent> findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(UUID organizationId,
+    List<IngestedEvent> findByOrganizationIdAndSourceTeamOrderByReceivedAtDescIdDesc(UUID organizationId,
             String sourceTeam, Pageable limit);
 
     // One grouped query for every team, backed by the received_at index

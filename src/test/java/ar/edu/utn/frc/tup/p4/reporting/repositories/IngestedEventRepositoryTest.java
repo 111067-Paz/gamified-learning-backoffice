@@ -11,9 +11,13 @@ import org.springframework.data.domain.PageRequest;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,6 +39,9 @@ class IngestedEventRepositoryTest {
     private static final String CHALLENGES_TOPIC = "challenges.events";
     private static final String COURSES_TOPIC = "courses.events";
     private static final OffsetDateTime BASE = OffsetDateTime.of(2026, 9, 26, 12, 0, 0, 0, ZoneOffset.UTC);
+    private static final int PAGE_SIZE = 10;
+    // More events received at the same instant than a page holds.
+    private static final int TIED_EVENTS = 25;
 
     @Autowired
     private IngestedEventRepository repository;
@@ -55,14 +62,14 @@ class IngestedEventRepositoryTest {
 
     @Test
 @DisplayName("Latest events come newest to oldest and respect the limit")
-    void findAllByOrderByReceivedAtDesc_severalEvents_returnsNewestFirstUpToLimit() {
+    void findAllByOrderByReceivedAtDescIdDesc_severalEvents_returnsNewestFirstUpToLimit() {
         // GIVEN
         repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
         repository.saveAndFlush(event("e-2", COURSES_TEAM, COURSES_TOPIC, 3));
         repository.saveAndFlush(event("e-3", CHALLENGES_TEAM, CHALLENGES_TOPIC, 2));
 
         // WHEN
-        List<IngestedEvent> latest = repository.findAllByOrderByReceivedAtDesc(PageRequest.of(0, 2));
+        List<IngestedEvent> latest = repository.findAllByOrderByReceivedAtDescIdDesc(PageRequest.of(0, 2));
 
         // THEN
         assertEquals(List.of("e-2", "e-3"), latest.stream().map(IngestedEvent::getEventId).toList());
@@ -70,14 +77,14 @@ class IngestedEventRepositoryTest {
 
     @Test
     @DisplayName("The topic filter only returns the events of that team")
-    void findBySourceTeamOrderByReceivedAtDesc_otherTeamsPresent_returnsOnlyThatTeam() {
+    void findBySourceTeamOrderByReceivedAtDescIdDesc_otherTeamsPresent_returnsOnlyThatTeam() {
         // GIVEN
         repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
         repository.saveAndFlush(event("e-2", COURSES_TEAM, COURSES_TOPIC, 2));
         repository.saveAndFlush(event("e-3", CHALLENGES_TEAM, CHALLENGES_TOPIC, 3));
 
         // WHEN
-        List<IngestedEvent> challenges = repository.findBySourceTeamOrderByReceivedAtDesc(
+        List<IngestedEvent> challenges = repository.findBySourceTeamOrderByReceivedAtDescIdDesc(
                 CHALLENGES_TEAM, PageRequest.of(0, 50));
 
         // THEN
@@ -86,7 +93,7 @@ class IngestedEventRepositoryTest {
 
     @Test
     @DisplayName("The organization filter only returns the events of that organization, newest first")
-    void findByOrganizationIdOrderByReceivedAtDesc_otherOrganizationPresent_returnsOnlyItsEvents() {
+    void findByOrganizationIdOrderByReceivedAtDescIdDesc_otherOrganizationPresent_returnsOnlyItsEvents() {
         // GIVEN
         UUID organizationA = UUID.randomUUID();
         UUID organizationB = UUID.randomUUID();
@@ -95,9 +102,9 @@ class IngestedEventRepositoryTest {
         repository.saveAndFlush(eventOf(organizationA, "e-3", COURSES_TEAM, COURSES_TOPIC, 3));
 
         // WHEN
-        List<IngestedEvent> latest = repository.findByOrganizationIdOrderByReceivedAtDesc(
+        List<IngestedEvent> latest = repository.findByOrganizationIdOrderByReceivedAtDescIdDesc(
                 organizationA, PageRequest.of(0, 50));
-        List<IngestedEvent> courses = repository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDesc(
+        List<IngestedEvent> courses = repository.findByOrganizationIdAndSourceTeamOrderByReceivedAtDescIdDesc(
                 organizationA, COURSES_TEAM, PageRequest.of(0, 50));
 
         // THEN
@@ -112,14 +119,118 @@ class IngestedEventRepositoryTest {
         return ingestedEvent;
     }
 
+    // Saves more events received at the very same instant than a page holds,
+    // between an older and a newer one, as a Kafka batch does.
+    private List<IngestedEvent> saveBatchOfTiedEvents(UUID organizationId, String sourceTeam, String topic) {
+        repository.saveAndFlush(eventOf(organizationId, "old", sourceTeam, topic, -1));
+        List<IngestedEvent> tied = new ArrayList<>();
+        for (int index = 0; index < TIED_EVENTS; index++) {
+            tied.add(repository.saveAndFlush(eventOf(organizationId, "tied-" + index, sourceTeam, topic, 0)));
+        }
+        repository.saveAndFlush(eventOf(organizationId, "new", sourceTeam, topic, 1));
+        return tied;
+    }
+
+    // Reads the pages one after the other until one comes back shorter than
+    // the page size, as a caller navigating with `page` does.
+    private List<IngestedEvent> readAllPages(Function<PageRequest, List<IngestedEvent>> reader) {
+        List<IngestedEvent> all = new ArrayList<>();
+        int page = 0;
+        List<IngestedEvent> current;
+        do {
+            current = reader.apply(PageRequest.of(page, PAGE_SIZE));
+            all.addAll(current);
+            page++;
+        } while (current.size() == PAGE_SIZE);
+        return all;
+    }
+
+    private void assertEveryEventOnceInOrder(List<IngestedEvent> pages, List<IngestedEvent> tied) {
+        List<UUID> ids = pages.stream().map(IngestedEvent::getId).toList();
+        assertEquals(TIED_EVENTS + 2, ids.size(), "no event may be skipped");
+        assertEquals(ids.size(), Set.copyOf(ids).size(), "no event may be repeated");
+        assertEquals("new", pages.get(0).getEventId());
+        assertEquals("old", pages.get(pages.size() - 1).getEventId());
+        List<UUID> tiedInPageOrder = pages.stream().filter(found -> found.getEventId().startsWith("tied-"))
+                .map(IngestedEvent::getId).toList();
+        // The database compares a UUID byte by byte, which is the order of its text; UUID.compareTo
+        // compares signed longs and would put the ids that start with 8 to f last.
+        List<UUID> tiedByIdDesc = tied.stream().map(IngestedEvent::getId)
+                .sorted(Comparator.comparing(UUID::toString).reversed()).toList();
+        assertEquals(tiedByIdDesc, tiedInPageOrder, "events of the same instant go by id, highest first");
+    }
+
+    @Test
+    @DisplayName("Consecutive pages of every team never repeat nor skip events received at the same instant")
+    void findAllByOrderByReceivedAtDescIdDesc_moreTiedEventsThanAPage_everyEventOnceAndInOrder() {
+        // GIVEN
+        List<IngestedEvent> tied = saveBatchOfTiedEvents(TestOrganizations.ORGANIZATION_ID, CHALLENGES_TEAM,
+                CHALLENGES_TOPIC);
+
+        // WHEN
+        List<IngestedEvent> pages = readAllPages(page -> repository.findAllByOrderByReceivedAtDescIdDesc(page));
+
+        // THEN
+        assertEveryEventOnceInOrder(pages, tied);
+    }
+
+    @Test
+    @DisplayName("Consecutive pages of one team never repeat nor skip events received at the same instant")
+    void findBySourceTeamOrderByReceivedAtDescIdDesc_moreTiedEventsThanAPage_everyEventOnceAndInOrder() {
+        // GIVEN: another team publishes at the same instant and must not appear
+        List<IngestedEvent> tied = saveBatchOfTiedEvents(TestOrganizations.ORGANIZATION_ID, CHALLENGES_TEAM,
+                CHALLENGES_TOPIC);
+        repository.saveAndFlush(event("other-team", COURSES_TEAM, COURSES_TOPIC, 0));
+
+        // WHEN
+        List<IngestedEvent> pages = readAllPages(
+                page -> repository.findBySourceTeamOrderByReceivedAtDescIdDesc(CHALLENGES_TEAM, page));
+
+        // THEN
+        assertEveryEventOnceInOrder(pages, tied);
+    }
+
+    @Test
+    @DisplayName("Consecutive pages of one organization never repeat nor skip events received at the same instant")
+    void findByOrganizationIdOrderByReceivedAtDescIdDesc_moreTiedEventsThanAPage_everyEventOnceAndInOrder() {
+        // GIVEN: another organization receives an event at the same instant and must not appear
+        UUID organization = UUID.randomUUID();
+        List<IngestedEvent> tied = saveBatchOfTiedEvents(organization, CHALLENGES_TEAM, CHALLENGES_TOPIC);
+        repository.saveAndFlush(eventOf(UUID.randomUUID(), "other-organization", CHALLENGES_TEAM,
+                CHALLENGES_TOPIC, 0));
+
+        // WHEN
+        List<IngestedEvent> pages = readAllPages(
+                page -> repository.findByOrganizationIdOrderByReceivedAtDescIdDesc(organization, page));
+
+        // THEN
+        assertEveryEventOnceInOrder(pages, tied);
+    }
+
+    @Test
+    @DisplayName("Consecutive pages of one organization and team never repeat nor skip events received at the same instant")
+    void findByOrganizationIdAndSourceTeamOrderByReceivedAtDescIdDesc_moreTiedEventsThanAPage_everyEventOnceAndInOrder() {
+        // GIVEN: the same organization publishes from another team at the same instant
+        UUID organization = UUID.randomUUID();
+        List<IngestedEvent> tied = saveBatchOfTiedEvents(organization, CHALLENGES_TEAM, CHALLENGES_TOPIC);
+        repository.saveAndFlush(eventOf(organization, "other-team", COURSES_TEAM, COURSES_TOPIC, 0));
+
+        // WHEN
+        List<IngestedEvent> pages = readAllPages(page -> repository
+                .findByOrganizationIdAndSourceTeamOrderByReceivedAtDescIdDesc(organization, CHALLENGES_TEAM, page));
+
+        // THEN
+        assertEveryEventOnceInOrder(pages, tied);
+    }
+
     @Test
 @DisplayName("A team that never published returns an empty list")
-    void findBySourceTeamOrderByReceivedAtDesc_teamWithoutEvents_returnsEmptyList() {
+    void findBySourceTeamOrderByReceivedAtDescIdDesc_teamWithoutEvents_returnsEmptyList() {
         // GIVEN
         repository.saveAndFlush(event("e-1", CHALLENGES_TEAM, CHALLENGES_TOPIC, 1));
 
         // WHEN
-        List<IngestedEvent> courses = repository.findBySourceTeamOrderByReceivedAtDesc(
+        List<IngestedEvent> courses = repository.findBySourceTeamOrderByReceivedAtDescIdDesc(
                 COURSES_TEAM, PageRequest.of(0, 50));
 
         // THEN

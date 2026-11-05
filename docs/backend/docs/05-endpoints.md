@@ -256,7 +256,7 @@ Los cuerpos se retransmiten tal como los devuelve T07: sus claves **no** se norm
 |---|---|---|---|---|
 | GET | `/reports/contracts` | `ADMIN` | — | `List<ReadContractResponseDto>` |
 | GET | `/reports/health/freshness` | `ADMIN` | — | `List<SourceIngestionStatsDto>` |
-| GET | `/reports/ingestion/events` | `ADMIN` | `sourceTeam`, `limit` (1..200, 50) | `List<IngestedEventDto>` |
+| GET | `/reports/ingestion/events` | `ADMIN` | `sourceTeam`, `limit` (1..200, 50), `page` (0..1000, 0) | `List<IngestedEventDto>` |
 
 `SourceIngestionStatsDto`: `source_team`, `last_event_at`, `events_processed`,
 `duplicates_discarded`, `dead_lettered`, `stale`, `minutes_since_last_event`,

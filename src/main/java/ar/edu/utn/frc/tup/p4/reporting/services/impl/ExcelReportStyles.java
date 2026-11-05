@@ -15,9 +15,6 @@ import org.apache.poi.xssf.usermodel.XSSFFont;
  */
 final class ExcelReportStyles {
 
-    /** Sides of a cell that get a border: top, right, bottom and left. */
-    private static final int CELL_SIDES = 4;
-
     /** Dark navy of the title. */
     private static final int TITLE_COLOR = 0x1B253D;
 
@@ -53,6 +50,9 @@ final class ExcelReportStyles {
 
     /** Bits to the right of the green byte of a colour. */
     private static final int GREEN_SHIFT = 8;
+
+    /** Sides of a boxed cell that get a hairline: top, bottom, left, right. */
+    private static final int BORDER_SIDES = 4;
 
     /** The workbook the styles belong to. */
     private final SXSSFWorkbook workbook;
@@ -188,7 +188,7 @@ final class ExcelReportStyles {
 
     private XSSFCellStyle boxed(final XSSFFont font) {
         final XSSFCellStyle style = base(font);
-        for (int side = 0; side < CELL_SIDES; side++) {
+        for (int side = 0; side < BORDER_SIDES; side++) {
             setBorder(style, side);
         }
         return style;
