@@ -96,7 +96,7 @@ class IngestionReportControllerTest {
 @DisplayName("GET /ingestion/events without parameters requests 50 events of all topics")
     void findLatestEvents_withoutParams_usesDefaults() throws Exception {
         // GIVEN
-        when(ingestedEventQuery.findLatestEvents(null, 50)).thenReturn(List.of(IngestedEventDto.builder()
+        when(ingestedEventQuery.findLatestEvents(null, 50, 0)).thenReturn(List.of(IngestedEventDto.builder()
                 .eventId("evt-1").sourceTeam("T03").topic("challenges.events")
                 .eventType("CHALLENGE_COMPLETED").producer("tema-03-desafios")
                 .courseId("cur-1").scope(IngestionScope.COURSE).build()));
@@ -111,19 +111,20 @@ class IngestionReportControllerTest {
                 .andExpect(jsonPath("$[0].producer").value("tema-03-desafios"))
                 .andExpect(jsonPath("$[0].course_id").value("cur-1"))
                 .andExpect(jsonPath("$[0].scope").value("COURSE"));
-        verify(ingestedEventQuery).findLatestEvents(isNull(), eq(50));
+        verify(ingestedEventQuery).findLatestEvents(isNull(), eq(50), eq(0));
     }
 
     @Test
-@DisplayName("GET /ingestion/events passes through the received topic and limit")
+@DisplayName("GET /ingestion/events passes through the received topic, limit and page")
     void findLatestEvents_withParams_passesThem() throws Exception {
         // GIVEN
-        when(ingestedEventQuery.findLatestEvents("T02", 10)).thenReturn(List.of());
+        when(ingestedEventQuery.findLatestEvents("T02", 10, 3)).thenReturn(List.of());
 
         // WHEN / THEN
-        mockMvc.perform(get("/api/reports/ingestion/events").param("sourceTeam", "T02").param("limit", "10"))
+        mockMvc.perform(get("/api/reports/ingestion/events").param("sourceTeam", "T02").param("limit", "10")
+                        .param("page", "3"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
-        verify(ingestedEventQuery).findLatestEvents("T02", 10);
+        verify(ingestedEventQuery).findLatestEvents("T02", 10, 3);
     }
 }
