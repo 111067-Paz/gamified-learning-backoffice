@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -21,7 +22,7 @@ class NoOpExportNameResolverTest {
     @DisplayName("studentNames knows no student")
     void studentNames_anyStudents_returnsNoNames() {
         // GIVEN / WHEN
-        Map<String, String> names = resolver.studentNames(List.of("std-1", "std-2"));
+        Map<String, String> names = resolver.studentNames(List.of("std-1", "std-2"), UUID.randomUUID());
 
         // THEN
         assertTrue(names.isEmpty());
@@ -31,7 +32,7 @@ class NoOpExportNameResolverTest {
     @DisplayName("studentNames with no students returns no names")
     void studentNames_noStudents_returnsNoNames() {
         // GIVEN / WHEN
-        Map<String, String> names = resolver.studentNames(List.of());
+        Map<String, String> names = resolver.studentNames(List.of(), null);
 
         // THEN
         assertTrue(names.isEmpty());

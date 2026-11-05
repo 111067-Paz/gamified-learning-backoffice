@@ -83,7 +83,7 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     /** Entity to DTO mapping. */
     private final ModelMapper modelMapper;
 
-    /** Course of each event: it tells course events from platform ones. */
+    /** Course and challenge of each event: the course tells course events from platform ones. */
     private final EventCourseResolver eventCourseResolver;
 
     // Deliberately not @Transactional: a missing PAR-23 makes findByKey throw
@@ -224,13 +224,14 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
      * Maps an event and tells if it is of a course or the platform (S3-19).
      *
      * @param event accepted event
-     * @return the event without its payload, with its course and scope
+     * @return the event without its payload, with its course, scope and challenge
      */
     private IngestedEventDto toDto(IngestedEvent event) {
         IngestedEventDto dto = modelMapper.map(event, IngestedEventDto.class);
         String courseId = eventCourseResolver.courseIdOf(event.getPayload());
         dto.setCourseId(courseId);
         dto.setScope(courseId == null ? IngestionScope.PLATFORM : IngestionScope.COURSE);
+        dto.setChallengeId(eventCourseResolver.challengeIdOf(event.getPayload()));
         return dto;
     }
 

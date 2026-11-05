@@ -47,7 +47,7 @@ Rutas anónimas: `/ping`, `/api/backoffice/public/**`, `/actuator/health*`,
 
 | Grupo | Base | Operaciones | Rol mínimo |
 |---|---|---:|---|
-| Parámetros | `/parameters` | 12 | Lectura: `PARAMETER_READERS`; escritura: `ADMIN` con `@RequirePermission` |
+| Parámetros | `/parameters` | 15 | Lectura: `PARAMETER_READERS`; escritura y descarga: `ADMIN` con `@RequirePermission` |
 | Sistema | `/system-settings` | 2 | Lectura: autenticado; escritura: `ADMIN` con `backoffice.settings.write` |
 | Git por organización | `/git-integrations/organization-repository` | 4 + callback | `ADMIN` con contexto de organización; resolución M2M con scope |
 | Auditoría | `/audit` | 1 | `ADMIN` |
@@ -81,6 +81,19 @@ Base: `/api/backoffice/parameters` (alias `/api/administration/parameters`).
 | GET | `/parameters/course-defaults/effective` | `PARAMETER_READERS` | `X-Organization-Id` obligatorio | `List<CourseParameterDefaultDto>` efectivo | 200 / 403 |
 | GET | `/parameters/course-defaults/{key}` | `PARAMETER_READERS` | — | `CourseParameterDefaultDto` | 200 / 404 |
 | POST | `/parameters/{key}/validate` | `PARAMETER_READERS` | `ValidateParameterRequestDto` (body opcional) | `ValidationResult` | 200 |
+| GET | `/parameters/export` | `ADMIN` (`backoffice.parameter.read`) | `type` obligatorio (`SYSTEM` o `COURSE`), `format` (`csv` por defecto, `pdf`, `xlsx`) | archivo | 200 / 400 / 403 |
+
+`GET /parameters/export` descarga una pestaña del catálogo: las mismas filas que `GET /parameters`
+(valores efectivos de la organización del header, o los de plataforma sin él), filtradas por
+`parameter_type`, sin importar su estado. Un parámetro dado de baja sale con estado `Inactivo` y
+cualquier otro con `Activo`, como el filtro de la pantalla. Columnas: Clave, Nombre, Descripción,
+Valor, Versión (numérica en Excel), Estado, Consumidores y Actualizado; el valor que no es texto se
+escribe como el JSON guardado y las filas siguen el orden de la pantalla (el número de la clave). El
+archivo no lleva quién cambió un parámetro. Se llama `export_parameters_{system|course}_<yyyyMMdd_HHmmss>.<ext>`,
+sale sin caché, y un `type` ausente o desconocido y un `format` desconocido responden 400. Usa los
+mismos escritores CSV/PDF/XLSX que el resto de las descargas (`ExportFileWriters`); el JSON de la
+pantalla se arma en el navegador y no pasa por este endpoint. El literal `/export` precede a
+`/{key}`, así que una clave que se llame `export` no se puede leer por clave.
 
 `GET /parameters` omite PAR-26 (se administra desde SYS-06). La lectura/escritura por clave,
 el historial y las definiciones se conservan. El owner canónico de T08 es `T08_ACCOUNTING`.

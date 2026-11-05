@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.p4.common.exceptions.BusinessRuleViolationException;
 import ar.edu.utn.frc.tup.p4.configs.ExportNotificationProperties;
 import ar.edu.utn.frc.tup.p4.configs.security.BackofficePermissions;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReadyEventPayload;
+import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportTable;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportStatus;
@@ -206,9 +207,10 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
         // thread has no request, so it is the one of the job's organization.
         final int minimumSample = job.getExportType() == ExportType.DYNAMIC_METRICS
                 ? minimumSampleProvider.getMinimumSample(job.getOrganizationId()) : 0;
-        // The logo is in the administration schema too: ask for it
-        // outside of that transaction as well.
-        final String logo = reportMetaFactory.findLogo(job);
+        // The logo is in the administration schema and the name comes from
+        // T01: ask for both outside of that transaction as well.
+        final ExportReportMeta.Organization organization =
+                reportMetaFactory.findOrganization(job);
         return readTx.execute(status -> {
             tenantContext.apply(scope);
             final ExportTable table = job.getExportType() == ExportType.DYNAMIC_METRICS
@@ -217,7 +219,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                     : ExportTable.of(datasetFormatter.getHeaders(job.getExportType()),
                             datasetFormatter.getRows(job.getExportType(), job.getCourseId(), generatedAt,
                                     filterCodec.toFilter(job.getFilters()), job.getOrganizationId()));
-            return table.withMeta(reportMetaFactory.build(job, generatedAt, table.rows().size(), logo));
+            return table.withMeta(reportMetaFactory.build(job, generatedAt, table.rows().size(),
+                    organization));
         });
     }
 
@@ -233,7 +236,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .expiresAt(job.getExpiresAt())
                 .build();
 
-        final String partitionKey = job.getCourseId() != null ? job.getCourseId() : job.getId().toString();
+        // Key = recipient (#182): the requester, the same value as student_id.
+        final String partitionKey = job.getRequesterId();
 
         domainEventOutbox.append(OutboxEventRequestDto.builder()
                 .aggregateType("ReportExport")

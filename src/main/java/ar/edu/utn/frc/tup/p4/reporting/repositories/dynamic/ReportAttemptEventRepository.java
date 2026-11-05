@@ -18,10 +18,12 @@ import java.util.stream.Stream;
  * Its only query is constant text: every value travels as a bind parameter
  * and none of them comes from the request.
  */
+@SuppressWarnings("PMD.CommentSize") // Checkstyle requires one @param per argument
 public interface ReportAttemptEventRepository extends Repository<IngestedEvent, UUID> {
 
     /**
      * Streams the events that close an attempt inside [start, end).
+     * @param organizationId organization read; null reads every organization
      * @param sourceTeams teams that publish the events
      * @param eventTypes event types that close an attempt
      * @param periodStart first instant of the period, inclusive
@@ -43,14 +45,4 @@ public interface ReportAttemptEventRepository extends Repository<IngestedEvent, 
             @Param("eventTypes") Collection<String> eventTypes,
             @Param("periodStart") OffsetDateTime periodStart,
             @Param("periodEnd") OffsetDateTime periodEnd);
-
-    /**
-     * Default convenience overload streaming attempts without organization filtering.
-     */
-    default Stream<AttemptEventRow> streamAttempts(Collection<String> sourceTeams,
-            Collection<String> eventTypes,
-            OffsetDateTime periodStart,
-            OffsetDateTime periodEnd) {
-        return streamAttempts(null, sourceTeams, eventTypes, periodStart, periodEnd);
-    }
 }

@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.p4.reporting.dtos.export;
 
 import java.util.List;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.ToString;
@@ -15,6 +17,7 @@ import lombok.experimental.Accessors;
 @Accessors(fluent = true)
 @EqualsAndHashCode
 @ToString
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ExportReportMeta {
 
     /** Name of the report. */
@@ -23,8 +26,8 @@ public final class ExportReportMeta {
     /** One sentence on what the report holds. */
     private final String description;
 
-    /** Organization logo as a base64 data URL, or empty. */
-    private final String logoDataUrl;
+    /** Name and logo of the organization. */
+    private final Organization organization;
 
     /** Generation date and time, formatted, for the footer. */
     private final String generatedAt;
@@ -32,26 +35,78 @@ public final class ExportReportMeta {
     /** Labelled facts of this run, in the order they are shown. */
     private final List<Item> info;
 
+    /** Short name of the sheet of a spreadsheet, or empty. */
+    private final String sheetName;
+
+    /** Note shown under the table of a spreadsheet, or empty. */
+    private final String note;
+
     /**
      * Missing parts become empty, so a writer never sees a null.
-     * The logo may stay null: it means "no logo".
-     *
      * @param reportTitle name of the report
      * @param reportDescription one sentence on what the report holds
-     * @param logo organization logo as a base64 data URL, or null
+     * @param reportOrganization name and logo of the organization
      * @param generated generation date and time, formatted
      * @param facts labelled facts of this run
      */
     public ExportReportMeta(final String reportTitle,
                             final String reportDescription,
-                            final String logo,
+                            final Organization reportOrganization,
                             final String generated,
                             final List<Item> facts) {
-        this.title = Objects.requireNonNullElse(reportTitle, "");
-        this.description = Objects.requireNonNullElse(reportDescription, "");
-        this.logoDataUrl = logo;
-        this.generatedAt = Objects.requireNonNullElse(generated, "");
-        this.info = List.copyOf(Objects.requireNonNullElse(facts, List.of()));
+        this(orEmpty(reportTitle), orEmpty(reportDescription),
+                Objects.requireNonNullElse(reportOrganization,
+                        Organization.NONE),
+                orEmpty(generated),
+                List.copyOf(Objects.requireNonNullElse(facts, List.of())),
+                "", "");
+    }
+
+    /**
+     * The same report with the sheet name and the note of a spreadsheet.
+     * @param sheet short name of the sheet, or null
+     * @param footnote note under the table, "Label: text", or null
+     * @return a copy that carries them
+     */
+    public ExportReportMeta withSheet(final String sheet,
+                                      final String footnote) {
+        return new ExportReportMeta(title, description, organization,
+                generatedAt, info, orEmpty(sheet), orEmpty(footnote));
+    }
+
+    private static String orEmpty(final String text) {
+        return Objects.requireNonNullElse(text, "");
+    }
+
+    /**
+     * The organization a report belongs to, as its header shows it. Either
+     * part is null when it is not known. Immutable.
+     */
+    @Getter
+    @Accessors(fluent = true)
+    @EqualsAndHashCode
+    @ToString
+    public static final class Organization {
+
+        /** An organization of which nothing is known. */
+        public static final Organization NONE = new Organization(null, null);
+
+        /** Name the organization shows to its users, or null. */
+        private final String name;
+
+        /** Logo as a base64 data URL, or null. */
+        private final String logoDataUrl;
+
+        /**
+         * Builds the organization of a report.
+         *
+         * @param organizationName name the organization shows, or null
+         * @param logo logo as a base64 data URL, or null
+         */
+        public Organization(final String organizationName, final String logo) {
+            this.name = organizationName;
+            this.logoDataUrl = logo;
+        }
     }
 
     /** One labelled fact of a report run. Immutable. */

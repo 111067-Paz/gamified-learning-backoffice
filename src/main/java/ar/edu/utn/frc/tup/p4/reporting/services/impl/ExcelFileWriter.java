@@ -51,6 +51,9 @@ public class ExcelFileWriter implements ExportFileWriter {
      */
     @Override
     public byte[] write(final ExportTable table) {
+        if (table.meta() != null) {
+            return excelStreamGenerator.generateExcelBytes(table);
+        }
         // Without numeric columns, the all-text path the reports used before.
         if (table.numericColumns().isEmpty()) {
             return excelStreamGenerator.generateExcelBytes(table.headers(), table.rows());

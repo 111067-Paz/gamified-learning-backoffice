@@ -179,8 +179,13 @@ class PdfStreamGeneratorImplTest {
             + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
     private static ExportReportMeta meta(final String logo) {
+        return meta(null, logo);
+    }
+
+    private static ExportReportMeta meta(final String organizationName, final String logo) {
         return new ExportReportMeta("Reporte de intentos y desafíos por alumno",
-                "Resumen de intentos, desafíos y nivel de riesgo de los estudiantes.", logo,
+                "Resumen de intentos, desafíos y nivel de riesgo de los estudiantes.",
+                new ExportReportMeta.Organization(organizationName, logo),
                 "20/10/2026 16:41", List.of(
                         new ExportReportMeta.Item("Fecha de generación", "20/10/2026 16:41"),
                         new ExportReportMeta.Item("Total de alumnos", "5"),
@@ -205,6 +210,34 @@ class PdfStreamGeneratorImplTest {
         assertTrue(text.contains("Generado el 20/10/2026 16:41"), "generation date missing in: " + text);
         assertTrue(text.contains("Pág. 1 de"), "page number missing in: " + text);
         assertTrue(text.contains("Ana Pérez"), "data cell missing in: " + text);
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes with the name of the organization writes it in the header next to the word Reporte")
+    void generatePdfBytes_withOrganizationName_writesItInTheHeader() throws IOException {
+        // GIVEN
+        ExportReportMeta meta = meta("Tecnológica Universitaria Provincial", null);
+
+        // WHEN
+        String text = extractText(generator.generatePdfBytes(meta, List.of("Alumno"), List.of(List.of("Ana"))));
+
+        // THEN
+        assertTrue(text.contains("Tecnológica Universitaria Provincial"), "name missing in: " + text);
+        assertTrue(text.contains("Reporte"), "word missing in: " + text);
+    }
+
+    @Test
+    @DisplayName("generatePdfBytes without a name writes only the word Reporte in the header")
+    void generatePdfBytes_withoutOrganizationName_writesNoName() throws IOException {
+        // GIVEN
+        ExportReportMeta meta = meta(null, null);
+
+        // WHEN
+        String text = extractText(generator.generatePdfBytes(meta, List.of("Alumno"), List.of(List.of("Ana"))));
+
+        // THEN
+        assertFalse(text.contains("|   Reporte"), "unexpected separator in: " + text);
+        assertTrue(text.contains("Reporte"), "word missing in: " + text);
     }
 
     @Test

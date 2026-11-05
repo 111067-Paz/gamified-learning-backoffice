@@ -331,6 +331,35 @@ El panel docente (`GET .../reports/courses/{courseId}/teacher`) devuelve `lives_
 
 Usa además `T02_BASE_PATH`, `T02_AUDIENCE`, los timeouts y los reintentos de la tabla anterior.
 
+### Nombres en los exports (HU22, #254)
+
+Con el flag apagado, que es el valor por defecto, los CSV muestran «Alumno N», «Usuario sin nombre» y «Curso sin nombre», y no se llama a nadie. Encendido, `DirectoryExportNameResolver` reemplaza a `NoOpExportNameResolver`:
+
+- **Alumnos y autores de la auditoría de parámetros:** `POST /api/users/by-ids?organization_id=` de Usuarios, con el scope `users.directory.by-ids`, en lotes de hasta 200 ids. Es una ruta por organización: el token de cada llamada afirma la organización del export (`tokenForOrganization`), y un export sin organización no consulta. Solo se mandan UUID canónicos, así que un `alu-*` no sale. El nombre es `first_names` + `last_names`, y un usuario con `found: false` o sin nombre queda con la etiqueta neutra.
+- **Cursos:** `GET /api/course/course-cohorts/{id}?organization_id=` de Cursos, con `course.cohorts.read`. Toma `course_base_name`. La organización sale de `reporting.course_organization`, el token la afirma, y un curso que no está registrado ahí no se consulta.
+- **Fallas:** un export nunca falla por los nombres. Sin token, con un 4xx, un 5xx o un timeout, quedan las etiquetas neutras. Un 401 o 403, o una caída de Cursos, cortan las consultas siguientes. El POST de Usuarios no se reintenta; el GET de Cursos usa los reintentos de `app.integration.t02`. Los logs llevan el status y la cantidad, nunca un id ni un nombre.
+- **Para encenderlo:** los dos scopes ya están en los `needs` de `tpi-integration.yml`, pero tienen que llegar al registro de la plataforma, en `organization_assert` de `users-service` y `course-service` (pedido en `tpi-system-compose#354`), y al grant del cliente en cada entorno. Además hace falta el secreto del cliente de servicio: con el flag en `true` y sin secreto, el arranque falla.
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `REPORTING_EXPORT_NAMES_ENABLED` | `false` | Enciende la búsqueda de nombres |
+| `EXPORT_NAMES_USERS_SCOPE` | `users.directory.by-ids` | Scope del token de Usuarios |
+| `EXPORT_NAMES_USERS_BATCH_SIZE` | `200` | Ids por lote (1 a 200) |
+| `EXPORT_NAMES_COHORT_SCOPE` | `course.cohorts.read` | Scope del token de Cursos |
+
+Dónde viven Usuarios y Cursos, la audiencia de cada token y los timeouts son los bloques comunes: `app.integration.t01` (abajo) y `app.integration.t02`.
+
+### Cliente común de Usuarios (T01)
+
+Todos los clientes de reportes hacia Usuarios comparten `app.integration.t01`: el nombre de la organización en los PDF (`app.integration.t01-organization`) y los nombres de los exports (`app.integration.export-names`). Cada uso guarda solo su scope, su ruta y, en el de la organización, la caché. Es el mismo criterio que `app.integration.t02` para Cursos.
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `T01_BASE_PATH` | `/api/users` | Base de Usuarios detrás del Gateway |
+| `T01_AUDIENCE` | `users-service` | Audiencia del token de servicio |
+| `T01_CONNECT_TIMEOUT_MS` / `T01_READ_TIMEOUT_MS` | `2000` / `3000` | Timeouts (los 3 s de la skill de llamadas entre servicios) |
+| `T01_MAX_READ_ATTEMPTS` / `T01_RETRY_BACKOFF_MS` | `2` / `200` | Reintentos de un GET; un POST nunca se reintenta |
+
 ### Vidas actuales de cada alumno desde T08 (HU24, C3-03, V51)
 
 El panel docente agrega a cada alumno `current_lives` (aditivo: `lives_exhausted` y `lives_config` no cambian). Es `null` cuando no hay dato, y el front sigue mostrando "veces agotadas". Puede superar `max_lives` del `PAR-12` (si se bajó el máximo, T08 conserva las vidas de más) y se muestra tal cual.

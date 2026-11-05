@@ -71,6 +71,7 @@ class SnakeCaseContractTest {
             CohortRosterDto.class,
             ExportDownloadDto.class,
             ExportReportMeta.class,
+            ExportReportMeta.Organization.class,
             ExportTable.class,
             OutboxEventRequestDto.class);
 

@@ -721,7 +721,7 @@ class IngestionReportServiceImplTest {
         event.setProducer("tema-03-desafios");
         event.setOccurredAt(NOW.minusSeconds(5));
         event.setReceivedAt(NOW);
-        event.setPayload("{\"courseId\":\"cur-1\"}");
+        event.setPayload("{\"courseId\":\"cur-1\",\"challenge_id\":\"ch-1\"}");
         when(ingestedEventRepository.findAllByOrderByReceivedAtDescIdDesc(PageRequest.of(0, 50)))
                 .thenReturn(List.of(event));
 
@@ -738,6 +738,7 @@ class IngestionReportServiceImplTest {
         assertEquals(NOW, dto.getReceivedAt());
         assertEquals("cur-1", dto.getCourseId());
         assertEquals(IngestionScope.COURSE, dto.getScope());
+        assertEquals("ch-1", dto.getChallengeId());
     }
 
     @Test
@@ -756,6 +757,7 @@ class IngestionReportServiceImplTest {
         // THEN
         assertNull(dto.getCourseId());
         assertEquals(IngestionScope.PLATFORM, dto.getScope());
+        assertNull(dto.getChallengeId());
     }
 
     @Test
@@ -774,5 +776,6 @@ class IngestionReportServiceImplTest {
         // THEN
         assertNull(dto.getCourseId());
         assertEquals(IngestionScope.PLATFORM, dto.getScope());
+        assertNull(dto.getChallengeId());
     }
 }

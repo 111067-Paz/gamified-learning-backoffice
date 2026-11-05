@@ -180,6 +180,7 @@ Para las métricas del constructor alcanza con el resumen cerrado de cada cohort
 | `REPORTING_T08_LIVES_NO_ACCOUNT_RETRY_AFTER` | `10m` | Reconsulta de alumnos sin cuenta |
 | `REPORTING_T08_LIVES_FAILURE_BACKOFF` | `5m` | Pausa del curso ante falla de T08 |
 | `REPORTING_T02_COURSE_CONFIG_ENABLED` | `false` | PAR-12 efectivo por cohorte desde T02 |
+| `REPORTING_EXPORT_NAMES_ENABLED` | `false` | Nombres de alumnos, autores y cursos en los exports, desde Usuarios y Cursos (#254); necesita `users.directory.by-ids` y `course.cohorts.read` |
 | `SERVICE_CLIENT_ID` / `APP_CLIENT_ID` | `backoffice-service` | Client credentials |
 | `SERVICE_CLIENT_SECRET` / `APP_CLIENT_SECRET` | vacío | Secreto de servicio (Vault) |
 | `T07_CLIENT_ENABLED` | `false` | Cliente real de T07 en vez de stubs |

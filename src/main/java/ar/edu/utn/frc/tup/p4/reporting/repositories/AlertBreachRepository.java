@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Course-scoped observation windows, serialized before alert creation. */
+@SuppressWarnings("PMD.AvoidDuplicateLiterals")
 public interface AlertBreachRepository extends JpaRepository<AlertBreach, UUID> {
     /**
      * Starts a window once; concurrent evaluations retain the original start.

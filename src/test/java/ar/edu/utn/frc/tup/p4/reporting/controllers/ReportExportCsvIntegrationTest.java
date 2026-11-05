@@ -4,12 +4,16 @@ import ar.edu.utn.frc.tup.p4.TestOrganizations;
 import ar.edu.utn.frc.tup.p4.configs.OrganizationContext;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.services.access.TeacherMembershipPort;
+import ar.edu.utn.frc.tup.p4.reporting.services.impl.DirectoryExportNameResolver;
 import ar.edu.utn.frc.tup.p4.reporting.support.ReportingPostgresTestProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
+import com.github.tomakehurst.wiremock.client.WireMock;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -42,6 +46,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
+import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -57,8 +66,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * the sanitization fix each piece with hand-made data; this class checks what they cannot see: the real
  * rows read from the database with UUID identifiers, the bytes that really reach the download, and the
  * wiring of the name resolver, which is the one the application runs with (not a mock).
- * The hostile names of students and courses are covered by ExportCsvSanitizationTest, because a name only
- * reaches the CSV through the resolver and the only adapter wired today knows none.
+ * The names lookup is on (#254), against a WireMock Gateway standing in for Users and Courses: by default
+ * it knows no name, so every export keeps its neutral labels, and the tests of the names stub the ones
+ * they need. The hostile names of students and courses are covered by ExportCsvSanitizationTest.
  */
 @SpringBootTest
 @Testcontainers(disabledWithoutDocker = true)
@@ -97,6 +107,9 @@ class ReportExportCsvIntegrationTest {
     private static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"));
 
+    /** Gateway standing in for Users (names of students and authors) and Courses (name of a course). */
+    private static final WireMockServer GATEWAY = startGateway();
+
     /** T02 membership: not used by an ADMIN, but the context needs the bean. */
     @MockitoBean
     private TeacherMembershipPort teacherMembershipPort;
@@ -125,10 +138,32 @@ class ReportExportCsvIntegrationTest {
     @DynamicPropertySource
     static void registerPostgres(DynamicPropertyRegistry registry) {
         ReportingPostgresTestProperties.register(registry, POSTGRES);
+        registry.add("reporting.export.names-enabled", () -> "true");
+        registry.add("app.integration.gateway.base-url", GATEWAY::baseUrl);
+        registry.add("app.integration.service-client.client-id", () -> "backoffice-service");
+        registry.add("app.integration.service-client.client-secret", () -> "it-secret");
+    }
+
+    private static WireMockServer startGateway() {
+        WireMockServer gateway = new WireMockServer(options().dynamicPort());
+        gateway.start();
+        return gateway;
+    }
+
+    @AfterAll
+    static void stopGateway() {
+        GATEWAY.stop();
     }
 
     @BeforeEach
     void setUp() {
+        // The token of the service client, and peers that know no name unless a test says otherwise.
+        GATEWAY.resetAll();
+        GATEWAY.stubFor(WireMock.post(urlPathEqualTo("/api/users/public/auth/token")).willReturn(json(
+                "{\"access_token\":\"it-token\",\"token_type\":\"Bearer\",\"expires_in\":300}")));
+        GATEWAY.stubFor(WireMock.post(urlPathEqualTo("/api/users/by-ids")).willReturn(json("[]")));
+        GATEWAY.stubFor(WireMock.get(urlPathMatching("/api/course/course-cohorts/.*"))
+                .willReturn(aResponse().withStatus(404)));
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
         clean();
         jdbcTemplate.update("INSERT INTO reporting.course_organization (course_id, organization_id) "
@@ -469,16 +504,60 @@ class ReportExportCsvIntegrationTest {
     // ------------------------------------------------------------------
 
     @Test
-    @Disabled("Finding of the cross-testing of S3-23: NoOpExportNameResolver is the only ExportNameResolver wired, "
-            + "so it answers an empty map and every cohort export shows \"Alumno N\" and \"Curso sin nombre\"; "
-            + "HU22 asks for names instead of ids. Tracked in #254. "
-            + "Enable it when an adapter that resolves names is wired.")
     @DisplayName("The resolver the application is wired with knows the name of a student")
     void wiredNameResolver_knowsTheNameOfAStudent() {
-        // GIVEN the acceptance criterion of HU22: the CSV shows names instead of ids
+        // GIVEN the acceptance criterion of HU22: the CSV shows names instead of ids, and Users knows the student
+        knownStudents(Map.of(redStudent, new String[] {"Ana", "Pérez"}));
+
         // WHEN the resolver that the application runs with is asked for a student of the course
-        // THEN it gives a name, which is what lets the export show it instead of "Alumno N"
-        assertThat(wiredNameResolver.studentNames(List.of(redStudent))).containsKey(redStudent);
+        Map<String, String> names = wiredNameResolver.studentNames(List.of(redStudent), TestOrganizations.ORGANIZATION_ID);
+
+        // THEN it is the real lookup, and it gives a name, which lets the export show it instead of "Alumno N"
+        assertThat(wiredNameResolver).isInstanceOf(DirectoryExportNameResolver.class);
+        assertThat(names).containsEntry(redStudent, "Ana Pérez");
+    }
+
+    @Test
+    @DisplayName("A cohort export shows the names of the students and of the course, and still no UUID")
+    void cohortExport_namesKnownByThePeers_showsThemInsteadOfTheLabels() throws Exception {
+        // GIVEN Users knows the three students and Courses knows the course of the organization
+        knownStudents(Map.of(redStudent, new String[] {"Ana", "Pérez"},
+                yellowStudent, new String[] {"teammate", "Díaz"},
+                greenStudent, new String[] {"Carla", "Ruiz"}));
+        GATEWAY.stubFor(WireMock.get(urlPathEqualTo("/api/course/course-cohorts/" + courseId))
+                .withQueryParam("organization_id", WireMock.equalTo(TestOrganizations.ORGANIZATION_ID_VALUE))
+                .atPriority(1)
+                .willReturn(json("{\"id\":\"" + courseId + "\",\"course_base_name\":\"Programación IV\"}")));
+
+        // WHEN an ADMIN exports the cohort and downloads the file
+        MockHttpServletResponse download = exportAndDownload("COHORT_SUMMARY", courseId);
+        List<String> rows = linesOf(download).subList(1, linesOf(download).size());
+
+        // THEN every row names its student and the course
+        assertThat(rows).hasSize(3);
+        assertThat(rows).allSatisfy(row -> assertThat(row).contains("Programación IV"));
+        assertThat(rows).anySatisfy(row -> assertThat(row).startsWith("Ana Pérez,"));
+        assertThat(rows).anySatisfy(row -> assertThat(row).startsWith("teammate Díaz,"));
+        assertThat(rows).anySatisfy(row -> assertThat(row).startsWith("Carla Ruiz,"));
+        // THEN no UUID reaches the file
+        assertThat(textOf(download)).doesNotContainPattern(UUID_SHAPE.pattern());
+    }
+
+    /** Users answers the batch lookup with these students, by id: first and last names. */
+    private static void knownStudents(Map<String, String[]> students) {
+        List<String> rows = new ArrayList<>();
+        students.forEach((id, name) -> rows.add("{\"user_id\":\"" + id + "\",\"found\":true,\"first_names\":\""
+                + name[0] + "\",\"last_names\":\"" + name[1] + "\",\"role\":\"STUDENT\",\"account_status\":\"ACTIVE\"}"));
+        // Only an asked organization gets names: the route is tenant-scoped.
+        GATEWAY.stubFor(WireMock.post(urlPathEqualTo("/api/users/by-ids"))
+                .withQueryParam("organization_id", WireMock.equalTo(TestOrganizations.ORGANIZATION_ID_VALUE))
+                .withRequestBody(containing(students.keySet().iterator().next()))
+                .atPriority(1)
+                .willReturn(json("[" + String.join(",", rows) + "]")));
+    }
+
+    private static ResponseDefinitionBuilder json(String body) {
+        return aResponse().withStatus(200).withHeader("Content-Type", "application/json").withBody(body);
     }
 
     // ------------------------------------------------------------------

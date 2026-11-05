@@ -41,6 +41,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -110,7 +111,7 @@ class ReportExportRlsIntegrationTest {
         registerCourse(COURSE_B, ORGANIZATION_B);
         insertStudent(COURSE_A, "student-a1", TestOrganizations.ORGANIZATION_ID);
         insertStudent(COURSE_B, "student-b1", ORGANIZATION_B);
-        when(nameResolver.studentNames(anyCollection()))
+        when(nameResolver.studentNames(anyCollection(), any()))
                 .thenReturn(Map.of("student-a1", "Ana Alfa", "student-b1", "Beto Beta"));
     }
 
