@@ -15,12 +15,14 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Unit tests of the course lookup of the ingestion monitor (HU21, S3-19).
+ * Unit tests of the course and challenge lookup of the ingestion monitor (HU21, S3-19; #223).
  */
 @Tag("unit")
 class EventCourseResolverTest {
 
     private static final String COHORT = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+
+    private static final String CHALLENGE = "3b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
 
     private final EventCourseResolver resolver = new EventCourseResolver(new ObjectMapper());
 
@@ -131,5 +133,74 @@ class EventCourseResolverTest {
 
         // THEN
         assertThat(courseId).isEqualTo("42");
+    }
+
+    @ParameterizedTest(name = "reads the challenge from the parser pointer {0}")
+    @MethodSource("challengePointers")
+    @DisplayName("challengeIdOf reads every pointer ChallengeField.CHALLENGE declares, so the two lists never drift")
+    void challengeIdOf_challengeUnderAChallengeFieldPointer_returnsIt(String pointer) {
+        // GIVEN
+        String payload = "{\"" + pointer.substring(1) + "\": \" " + CHALLENGE + " \", "
+                + "\"course_id\": \"" + COHORT + "\"}";
+
+        // WHEN
+        String challengeId = resolver.challengeIdOf(payload);
+
+        // THEN
+        assertThat(challengeId).isEqualTo(CHALLENGE);
+    }
+
+    static Stream<String> challengePointers() {
+        return ChallengeField.CHALLENGE.paths(true).stream();
+    }
+
+    @Test
+    @DisplayName("challengeIdOf prefers the contratos-kafka v8 name when an event carries two")
+    void challengeIdOf_severalNames_prefersTheV8One() {
+        // GIVEN
+        String payload = "{\"challengeId\": \"old\", \"challenge_id\": \"" + CHALLENGE + "\"}";
+
+        // WHEN
+        String challengeId = resolver.challengeIdOf(payload);
+
+        // THEN
+        assertThat(challengeId).isEqualTo(CHALLENGE);
+    }
+
+    @ParameterizedTest(name = "payload {0} names no challenge")
+    @ValueSource(strings = {
+        "{\"course_id\": \"c-1\"}",
+        "{\"challenge_id\": null}",
+        "{\"challenge_id\": \"   \"}",
+        "{\"challenge_id\": {\"id\": \"x\"}}",
+        "{\"challenge_id\": false}",
+        "[\"challenge_id\"]",
+        "{not json",
+        "   "
+    })
+    @NullAndEmptySource
+    @DisplayName("challengeIdOf answers null, without failing, when there is no usable challenge")
+    void challengeIdOf_noUsableChallenge_returnsNull(String payload) {
+        // GIVEN a stored payload without a usable challenge (the parameter)
+        String stored = payload;
+
+        // WHEN
+        String challengeId = resolver.challengeIdOf(stored);
+
+        // THEN
+        assertThat(challengeId).isNull();
+    }
+
+    @Test
+    @DisplayName("challengeIdOf reads a numeric challenge id as text")
+    void challengeIdOf_numericChallenge_returnsItsText() {
+        // GIVEN
+        String payload = "{\"id_challenge\": 7}";
+
+        // WHEN
+        String challengeId = resolver.challengeIdOf(payload);
+
+        // THEN
+        assertThat(challengeId).isEqualTo("7");
     }
 }

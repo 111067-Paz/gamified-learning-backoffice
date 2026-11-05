@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNameClients;
 import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNamesProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.names.ExportNamesRestClientFactory;
+import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01UsersClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.entities.CourseOrganization;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
@@ -96,7 +97,7 @@ class DirectoryExportNameResolverTest {
         T02ClientProperties t02 = new T02ClientProperties();
         t02.setRetryBackoffMs(0);
         ExportNameClients clients = ExportNamesRestClientFactory.create(RestClient::builder,
-                gateway.baseUrl() + "/", properties, t02, tokenProvider);
+                gateway.baseUrl() + "/", properties, new T01UsersClientProperties(), t02, tokenProvider);
         return new DirectoryExportNameResolver(clients, properties, courseOrganizations);
     }
 

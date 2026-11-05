@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.configs.names;
 import ar.edu.utn.frc.tup.p4.common.integration.ManagedRestClientBuilders;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
 import ar.edu.utn.frc.tup.p4.configs.T01ClientProperties;
+import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01UsersClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
 import lombok.NoArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -18,7 +19,7 @@ import org.springframework.context.annotation.Configuration;
 // The @param of every bean dependency exceeds PMD CommentSize; Checkstyle requires them.
 @SuppressWarnings("PMD.CommentSize")
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(ExportNamesProperties.class)
+@EnableConfigurationProperties({ExportNamesProperties.class, T01UsersClientProperties.class})
 @NoArgsConstructor
 public class ExportNamesClientConfig {
 
@@ -29,7 +30,8 @@ public class ExportNamesClientConfig {
      * Clients of users-service and course-service; fails without a service client.
      * @param builders managed RestClient builders
      * @param gateway Gateway settings
-     * @param names settings of the names lookup
+     * @param names scopes, routes and batch size of the names lookup
+     * @param t01 settings of users-service
      * @param t02 settings of course-service
      * @param tokenProvider provider of the service tokens
      * @return the two clients
@@ -37,12 +39,13 @@ public class ExportNamesClientConfig {
     @Bean
     @ConditionalOnProperty(name = ENABLED_PROPERTY, havingValue = "true")
     public ExportNameClients exportNameClients(ManagedRestClientBuilders builders, T01ClientProperties gateway,
-            ExportNamesProperties names, T02ClientProperties t02, ServiceTokenProvider tokenProvider) {
+            ExportNamesProperties names, T01UsersClientProperties t01, T02ClientProperties t02,
+            ServiceTokenProvider tokenProvider) {
         if (!tokenProvider.isProvisioned()) {
             throw new IllegalStateException("app.integration.service-client.client-id and client-secret "
                     + "must be set when " + ENABLED_PROPERTY + "=true");
         }
-        return ExportNamesRestClientFactory.create(builders::create, gateway.getBaseUrl(), names, t02,
+        return ExportNamesRestClientFactory.create(builders::create, gateway.getBaseUrl(), names, t01, t02,
                 tokenProvider);
     }
 }

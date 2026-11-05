@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.p4.common.integration.IdempotentRetryInterceptor;
 import ar.edu.utn.frc.tup.p4.common.integration.RequestIdPropagationInterceptor;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenInterceptor;
 import ar.edu.utn.frc.tup.p4.common.integration.ServiceTokenProvider;
+import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01UsersClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientProperties;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
@@ -30,26 +31,28 @@ public final class ExportNamesRestClientFactory {
      *
      * @param builders source of a new builder per client
      * @param gatewayBaseUrl base URL of the Gateway
-     * @param names settings of the names lookup
-     * @param t02 settings of course-service: base path, audience and retries
+     * @param names scopes, routes and batch size of the names lookup
+     * @param t01 settings of users-service: base path, audience and timeouts
+     * @param t02 settings of course-service: base path, audience, timeouts and retries
      * @param tokenProvider provider of the service tokens
      * @return the users and courses clients
      */
     public static ExportNameClients create(Supplier<RestClient.Builder> builders, String gatewayBaseUrl,
-            ExportNamesProperties names, T02ClientProperties t02, ServiceTokenProvider tokenProvider) {
+            ExportNamesProperties names, T01UsersClientProperties t01, T02ClientProperties t02,
+            ServiceTokenProvider tokenProvider) {
         String gateway = stripTrailingSlash(gatewayBaseUrl);
         IdempotentRetryInterceptor retry = new IdempotentRetryInterceptor(
                 t02.getMaxReadAttempts(), Duration.ofMillis(t02.getRetryBackoffMs()));
         RestClient users = builders.get()
-                .baseUrl(gateway + stripTrailingSlash(names.getUsersBasePath()))
-                .requestFactory(requestFactory(names))
+                .baseUrl(gateway + stripTrailingSlash(t01.getBasePath()))
+                .requestFactory(requestFactory(t01.getConnectTimeoutMs(), t01.getReadTimeoutMs()))
                 .requestInterceptor(new RequestIdPropagationInterceptor())
-                .requestInterceptor(new ServiceTokenInterceptor(tokenProvider, names.getUsersAudience(),
+                .requestInterceptor(new ServiceTokenInterceptor(tokenProvider, t01.getAudience(),
                         names.getUsersDirectoryScope()))
                 .build();
         RestClient courses = builders.get()
                 .baseUrl(gateway + stripTrailingSlash(t02.getBasePath()))
-                .requestFactory(requestFactory(names))
+                .requestFactory(requestFactory(t02.getConnectTimeoutMs(), t02.getReadTimeoutMs()))
                 .requestInterceptor(new RequestIdPropagationInterceptor())
                 .requestInterceptor(new ServiceTokenInterceptor(tokenProvider, t02.getAudience(),
                         names.getCohortScope()))
@@ -58,10 +61,10 @@ public final class ExportNamesRestClientFactory {
         return new ExportNameClients(users, courses);
     }
 
-    private static SimpleClientHttpRequestFactory requestFactory(ExportNamesProperties names) {
+    private static SimpleClientHttpRequestFactory requestFactory(long connectTimeoutMs, long readTimeoutMs) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
-        requestFactory.setConnectTimeout(Duration.ofMillis(names.getConnectTimeoutMs()));
-        requestFactory.setReadTimeout(Duration.ofMillis(names.getReadTimeoutMs()));
+        requestFactory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
+        requestFactory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
         return requestFactory;
     }
 

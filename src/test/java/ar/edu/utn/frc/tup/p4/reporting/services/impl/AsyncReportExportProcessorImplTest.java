@@ -206,11 +206,13 @@ class AsyncReportExportProcessorImplTest {
         verify(domainEventOutbox).append(outboxCaptor.capture());
         OutboxEventRequestDto event = outboxCaptor.getValue();
         assertEquals("EXPORT_READY", event.getEventType());
-        assertEquals(COURSE_ID, event.getPartitionKey());
+        assertEquals("user-1", event.getPartitionKey());
         assertEquals(TOPIC, event.getTopic());
         assertTrue(event.getPayload() instanceof ExportReadyEventPayload);
         ExportReadyEventPayload payload = (ExportReadyEventPayload) event.getPayload();
         assertEquals("user-1", payload.getStudentId());
+        // #182: the Kafka key is the recipient the payload names
+        assertEquals(payload.getStudentId(), event.getPartitionKey());
         assertEquals("CSV", payload.getExportType());
         assertEquals("/api/backoffice/reports/exports/" + jobId + "/download", payload.getFileUrl());
     }
@@ -473,8 +475,8 @@ class AsyncReportExportProcessorImplTest {
     }
 
     @Test
-    @DisplayName("processExportAsync for a platform job uses the job id as partition key")
-    void processExportAsync_jobWithoutCourse_usesJobIdAsPartitionKey() {
+    @DisplayName("processExportAsync for a platform job uses the requester as partition key")
+    void processExportAsync_jobWithoutCourse_usesRequesterAsPartitionKey() {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
@@ -494,7 +496,7 @@ class AsyncReportExportProcessorImplTest {
         // THEN
         ArgumentCaptor<OutboxEventRequestDto> outboxCaptor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
         verify(domainEventOutbox).append(outboxCaptor.capture());
-        assertEquals(jobId.toString(), outboxCaptor.getValue().getPartitionKey());
+        assertEquals("user-1", outboxCaptor.getValue().getPartitionKey());
         assertEquals("EXPORT_READY", outboxCaptor.getValue().getEventType());
     }
 
@@ -533,7 +535,7 @@ class AsyncReportExportProcessorImplTest {
     }
 
     @Test
-    @DisplayName("processExportAsync reads the logo before the read opens and hands the report information to the PDF writer")
+    @DisplayName("processExportAsync reads the organization before the read opens and hands the report information to the PDF writer")
     void processExportAsync_pdfFormat_passesTheReportInformationToTheGenerator() {
         // GIVEN
         UUID jobId = UUID.randomUUID();
@@ -545,16 +547,18 @@ class AsyncReportExportProcessorImplTest {
         job.setFormat(ExportFormat.PDF);
         job.setStatus(ExportStatus.PENDING);
         job.setExpiresAt(OffsetDateTime.now(ZoneOffset.UTC).plusHours(24));
+        ExportReportMeta.Organization organization =
+                new ExportReportMeta.Organization("TUP", "data:image/png;base64,AAAA");
         ExportReportMeta meta = new ExportReportMeta("Auditoría de parámetros globales", "Historial de cambios",
-                "data:image/png;base64,AAAA", "04/11/2026 03:50",
+                organization, "04/11/2026 03:50",
                 List.of(new ExportReportMeta.Item("Registros", "1")));
         when(exportJobRepository.findById(jobId)).thenReturn(Optional.of(job));
         when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(datasetFormatter.getHeaders(ExportType.PARAMETERS_AUDIT)).thenReturn(List.of("Col1"));
         when(datasetFormatter.getRows(eq(ExportType.PARAMETERS_AUDIT), eq(null), any(OffsetDateTime.class),
                 eq(AuditHistoryFilter.NONE), any())).thenReturn(List.of(List.of("Val1")));
-        when(reportMetaFactory.findLogo(job)).thenReturn("data:image/png;base64,AAAA");
-        when(reportMetaFactory.build(eq(job), any(OffsetDateTime.class), eq(1), eq("data:image/png;base64,AAAA")))
+        when(reportMetaFactory.findOrganization(job)).thenReturn(organization);
+        when(reportMetaFactory.build(eq(job), any(OffsetDateTime.class), eq(1), eq(organization)))
                 .thenReturn(meta);
         when(pdfStreamGenerator.generatePdfBytes(eq(meta), anyList(), anyList()))
                 .thenReturn("%PDF-1.4 test".getBytes(StandardCharsets.UTF_8));

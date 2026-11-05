@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.p4.reporting.configs.names;
 import ar.edu.utn.frc.tup.p4.common.integration.ManagedRestClientBuilders;
 import ar.edu.utn.frc.tup.p4.configs.ServiceTokenConfig;
 import ar.edu.utn.frc.tup.p4.configs.T01ClientConfig;
+import ar.edu.utn.frc.tup.p4.reporting.configs.t01.T01UsersClientProperties;
 import ar.edu.utn.frc.tup.p4.reporting.configs.t02.T02ClientConfig;
 import ar.edu.utn.frc.tup.p4.reporting.repositories.CourseOrganizationRepository;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
@@ -88,15 +89,17 @@ class ExportNamesClientConfigTest {
         runner.run(context -> {
             // THEN
             ExportNamesProperties properties = context.getBean(ExportNamesProperties.class);
-            assertThat(properties.getUsersBasePath()).isEqualTo("/api/users");
-            assertThat(properties.getUsersAudience()).isEqualTo("users-service");
             assertThat(properties.getUsersDirectoryScope()).isEqualTo("users.directory.by-ids");
             assertThat(properties.getUsersDirectoryPath()).isEqualTo("/by-ids");
             assertThat(properties.getUsersBatchSize()).isEqualTo(200);
             assertThat(properties.getCohortScope()).isEqualTo("course.cohorts.read");
             assertThat(properties.getCohortPath()).isEqualTo("/course-cohorts/{courseCohortId}");
-            assertThat(properties.getConnectTimeoutMs()).isEqualTo(2_000L);
-            assertThat(properties.getReadTimeoutMs()).isEqualTo(3_000L);
+            // Where Users lives, its audience and the timeouts are the shared T01 settings
+            T01UsersClientProperties users = context.getBean(T01UsersClientProperties.class);
+            assertThat(users.getBasePath()).isEqualTo("/api/users");
+            assertThat(users.getAudience()).isEqualTo("users-service");
+            assertThat(users.getConnectTimeoutMs()).isEqualTo(2_000L);
+            assertThat(users.getReadTimeoutMs()).isEqualTo(3_000L);
         });
     }
 

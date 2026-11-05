@@ -343,12 +343,22 @@ Con el flag apagado, que es el valor por defecto, los CSV muestran «Alumno N»,
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `REPORTING_EXPORT_NAMES_ENABLED` | `false` | Enciende la búsqueda de nombres |
-| `EXPORT_NAMES_USERS_BASE_PATH` | `/api/users` | Base de Usuarios detrás del Gateway |
-| `EXPORT_NAMES_USERS_AUDIENCE` | `users-service` | Audiencia del token de Usuarios |
 | `EXPORT_NAMES_USERS_SCOPE` | `users.directory.by-ids` | Scope del token de Usuarios |
 | `EXPORT_NAMES_USERS_BATCH_SIZE` | `200` | Ids por lote (1 a 200) |
 | `EXPORT_NAMES_COHORT_SCOPE` | `course.cohorts.read` | Scope del token de Cursos |
-| `EXPORT_NAMES_CONNECT_TIMEOUT_MS` / `EXPORT_NAMES_READ_TIMEOUT_MS` | `2000` / `3000` | Timeouts de los dos clientes |
+
+Dónde viven Usuarios y Cursos, la audiencia de cada token y los timeouts son los bloques comunes: `app.integration.t01` (abajo) y `app.integration.t02`.
+
+### Cliente común de Usuarios (T01)
+
+Todos los clientes de reportes hacia Usuarios comparten `app.integration.t01`: el nombre de la organización en los PDF (`app.integration.t01-organization`) y los nombres de los exports (`app.integration.export-names`). Cada uso guarda solo su scope, su ruta y, en el de la organización, la caché. Es el mismo criterio que `app.integration.t02` para Cursos.
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `T01_BASE_PATH` | `/api/users` | Base de Usuarios detrás del Gateway |
+| `T01_AUDIENCE` | `users-service` | Audiencia del token de servicio |
+| `T01_CONNECT_TIMEOUT_MS` / `T01_READ_TIMEOUT_MS` | `2000` / `3000` | Timeouts (los 3 s de la skill de llamadas entre servicios) |
+| `T01_MAX_READ_ATTEMPTS` / `T01_RETRY_BACKOFF_MS` | `2` / `200` | Reintentos de un GET; un POST nunca se reintenta |
 
 ### Vidas actuales de cada alumno desde T08 (HU24, C3-03, V51)
 

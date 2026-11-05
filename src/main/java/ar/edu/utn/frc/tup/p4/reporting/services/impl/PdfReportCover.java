@@ -93,13 +93,13 @@ final class PdfReportCover {
         header.setWidthPercentage(PdfStyle.FULL_WIDTH);
         final PdfPCell left = new PdfPCell();
         styleHeaderCell(left);
-        final Image logo = decodeLogo(meta.logoDataUrl());
+        final Image logo = decodeLogo(meta.organization().logoDataUrl());
         if (logo != null) {
             logo.scaleToFit(LOGO_MAX_WIDTH, LOGO_MAX_HEIGHT);
             left.addElement(logo);
         }
         header.addCell(left);
-        final PdfPCell right = new PdfPCell(new Phrase(BRAND_WORD,
+        final PdfPCell right = new PdfPCell(new Phrase(headerText(meta),
                 FontFactory.getFont(FontFactory.HELVETICA, BRAND_FONT_SIZE,
                         PdfStyle.MUTED_TEXT_COLOR)));
         styleHeaderCell(right);
@@ -107,6 +107,13 @@ final class PdfReportCover {
         right.setVerticalAlignment(Element.ALIGN_MIDDLE);
         header.addCell(right);
         return header;
+    }
+
+    // "<organization>   |   Reporte", or just "Reporte" without a name.
+    private static String headerText(final ExportReportMeta meta) {
+        final String name = meta.organization().name();
+        return name == null || name.isBlank()
+                ? BRAND_WORD : name + "   |   " + BRAND_WORD;
     }
 
     private static void styleHeaderCell(final PdfPCell cell) {

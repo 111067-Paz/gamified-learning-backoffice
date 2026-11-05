@@ -224,7 +224,8 @@ public class StudentRiskRecomputationServiceImpl implements StudentRiskRecomputa
         OutboxEventRequestDto outboxEvent = OutboxEventRequestDto.builder()
                 .aggregateType(AGGREGATE_TYPE_STUDENT_RISK)
                 .aggregateId(summary.getCourseId() + ":" + summary.getStudentId())
-                .partitionKey(summary.getCourseId())
+                // Key = recipient (#182): every notification of a student stays in order.
+                .partitionKey(summary.getStudentId())
                 .eventType(EVENT_TYPE_STUDENT_AT_HIGH_RISK)
                 .topic(riskProperties.getNotificationEventsTopic())
                 .payload(payload)

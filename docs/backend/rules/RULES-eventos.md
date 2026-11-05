@@ -10,8 +10,8 @@
    y la auditoría se escriben en la **misma transacción** en `administration.outbox_message`.
    Prohibido publicar a Kafka después del commit sin outbox.
 4. **La key es la partición.** Para parámetros, `param_key`; para auditoría, `actor_id`; para
-   exportaciones, `course_id` (o `export_id` si no hay curso); para riesgo y avisos, `course_id` /
-   `student_id`. El orden solo se garantiza por key.
+   `notifications.events`, el destinatario del aviso: `requester_id` en exportaciones y `student_id`
+   en riesgo y avisos manuales (#182). El orden solo se garantiza por key.
 5. **Topics existentes, no inventados.** El Backoffice **publica** en:
    - `administration.events`: `GLOBAL_CONFIGURATION_CHANGED`, `PARAMETER_DEFINITION_CREATED`
    - `identity.audit.events`: `PARAMETER_CHANGED`, `SYSTEM_SETTING_CHANGED`

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.p4.configs;
 
 import java.nio.charset.StandardCharsets;
 import ar.edu.utn.frc.tup.p4.administration.controllers.ParameterController;
+import ar.edu.utn.frc.tup.p4.administration.controllers.ParameterExportController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.audit.AdministrativeAuditController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration.LlmActiveCalibrationController;
 import ar.edu.utn.frc.tup.p4.administration.controllers.llm.calibration.LlmCalibrationProfileController;
@@ -11,6 +12,7 @@ import ar.edu.utn.frc.tup.p4.administration.dtos.llm.calibration.ActiveModelCali
 import ar.edu.utn.frc.tup.p4.administration.dtos.llm.provider.ProviderCredentialSummaryDto;
 import ar.edu.utn.frc.tup.p4.administration.services.AdministrativeAuditQueryService;
 import ar.edu.utn.frc.tup.p4.administration.services.GlobalParameterService;
+import ar.edu.utn.frc.tup.p4.administration.services.ParameterExportService;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmActiveCalibrationService;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.calibration.LlmCalibrationService;
 import ar.edu.utn.frc.tup.p4.administration.services.llm.provider.LlmProviderService;
@@ -126,6 +128,10 @@ class AuthorizationMatrixIntegrationTest {
                 200, 403, 200, 403, 200, 403, 403, 401),
         PARAMETER_HISTORY(HttpMethod.GET, ParameterController.class, "/PAR-13/history", null,
                 200, 403, 403, 403, 403, 403, 403, 401),
+        // Parameters download: ADMIN only. A PROFESSOR reads the catalog but
+        // does not download it, and a service has no use for a file.
+        PARAMETERS_EXPORT(HttpMethod.GET, ParameterExportController.class, "/export?type=SYSTEM", null,
+                200, 403, 403, 403, 403, 403, 403, 401),
         PARAMETER_UPDATE(HttpMethod.PUT, ParameterController.class, "/PAR-13",
                 "{\"value\": 4, \"reason\": \"Adjusted after teacher feedback\"}",
                 200, 403, 403, 403, 403, 403, 403, 401),
@@ -234,6 +240,9 @@ class AuthorizationMatrixIntegrationTest {
     private GlobalParameterService parameterService;
 
     @MockitoBean
+    private ParameterExportService parameterExportService;
+
+    @MockitoBean
     private AdministrativeAuditQueryService administrativeAuditQueryService;
 
     @MockitoBean
@@ -292,6 +301,8 @@ class AuthorizationMatrixIntegrationTest {
                 .fileName("export_csat_kpis.csv").contentType("text/csv; charset=UTF-8").content(new byte[0]).build();
         when(csatKpiExportService.exportCourse(any(), any())).thenReturn(kpiFile);
         when(csatKpiExportService.exportPlatform(any())).thenReturn(kpiFile);
+        // The parameters download builds its headers from the file the service returns.
+        when(parameterExportService.export(any(), any())).thenReturn(kpiFile);
         // An active model answers 200; without one the endpoint answers 204.
         when(llmActiveCalibrationService.getActiveModelCalibration())
                 .thenReturn(Optional.of(ActiveModelCalibrationDto.builder().build()));
@@ -338,9 +349,10 @@ class AuthorizationMatrixIntegrationTest {
         result.andExpect(status().is(expected));
         if (expected >= 400) {
             result.andExpect(jsonPath("$.status").value(expected));
-            verifyNoInteractions(parameterService, administrativeAuditQueryService, ingestionStatsQuery,
-                    ingestedEventQuery, llmProviderService, llmCalibrationService, readContractService,
-                    csatKpiService, reportMetricCatalogService, reportTemplateService, platformTeacherPanelService);
+            verifyNoInteractions(parameterService, parameterExportService, administrativeAuditQueryService,
+                    ingestionStatsQuery, ingestedEventQuery, llmProviderService, llmCalibrationService,
+                    readContractService, csatKpiService, reportMetricCatalogService, reportTemplateService,
+                    platformTeacherPanelService);
         }
     }
 }
