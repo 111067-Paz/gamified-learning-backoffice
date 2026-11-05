@@ -17,6 +17,7 @@ import org.springframework.web.client.RestClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 
@@ -139,6 +140,51 @@ public class ClientCredentialsTokenProviderTest {
                 .withRequestBody(matchingJsonPath("$.on_behalf_of", equalTo(firstActor))));
         gateway.verify(1, postRequestedFor(urlEqualTo(TOKEN_PATH))
                 .withRequestBody(matchingJsonPath("$.on_behalf_of", equalTo(secondActor))));
+    }
+
+    @Test
+    @DisplayName("tokenForOrganization sends organization_id and caches a token per organization")
+    void tokenForOrganization_organization_usesOrganizationSpecificCacheEntries() {
+        // GIVEN
+        UUID first = UUID.fromString("10000000-0000-4000-8000-000000000001");
+        UUID second = UUID.fromString("20000000-0000-4000-8000-000000000002");
+        stubToken("{\"access_token\":\"tok-org\",\"expires_in\":600}");
+
+        // WHEN
+        provider.tokenForOrganization(LLM_AUDIENCE, LLM_SCOPE, first);
+        provider.tokenForOrganization(LLM_AUDIENCE, LLM_SCOPE, first);
+        provider.tokenForOrganization(LLM_AUDIENCE, LLM_SCOPE, second);
+
+        // THEN
+        gateway.verify(2, postRequestedFor(urlEqualTo(TOKEN_PATH)));
+        gateway.verify(1, postRequestedFor(urlEqualTo(TOKEN_PATH))
+                .withRequestBody(matchingJsonPath("$.organization_id", equalTo(first.toString()))));
+        gateway.verify(1, postRequestedFor(urlEqualTo(TOKEN_PATH))
+                .withRequestBody(matchingJsonPath("$.organization_id", equalTo(second.toString()))));
+    }
+
+    @Test
+    @DisplayName("invalidateForOrganization makes the next call of that organization request a new token")
+    void invalidateForOrganization_cachedToken_requestsNewTokenOnNextCall() {
+        // GIVEN
+        UUID organization = UUID.fromString("10000000-0000-4000-8000-000000000001");
+        stubToken("{\"access_token\":\"tok-org\",\"expires_in\":600}");
+        provider.tokenForOrganization(LLM_AUDIENCE, LLM_SCOPE, organization);
+
+        // WHEN
+        provider.invalidateForOrganization(LLM_AUDIENCE, LLM_SCOPE, organization);
+        provider.tokenForOrganization(LLM_AUDIENCE, LLM_SCOPE, organization);
+
+        // THEN
+        gateway.verify(2, postRequestedFor(urlEqualTo(TOKEN_PATH)));
+    }
+
+    @Test
+    @DisplayName("tokenForOrganization without an organization is a programming error")
+    void tokenForOrganization_nullOrganization_throwsWithoutCall() {
+        // GIVEN / WHEN / THEN
+        assertThrows(NullPointerException.class, () -> provider.tokenForOrganization(LLM_AUDIENCE, LLM_SCOPE, null));
+        gateway.verify(0, postRequestedFor(urlEqualTo(TOKEN_PATH)));
     }
 
     @Test

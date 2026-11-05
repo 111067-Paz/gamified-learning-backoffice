@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.p4.common.integration;
 
+import java.util.UUID;
+
 /**
  * Supplies the Backoffice's own client_credentials token to call a peer
  * service through the Gateway. The caller's identity is never forwarded.
@@ -25,6 +27,29 @@ public interface ServiceTokenProvider {
      */
     default String tokenFor(String audience, String scope, String onBehalfOf) {
         return tokenFor(audience, scope);
+    }
+
+    /**
+     * Returns a token that asserts an organization (organization_id of the
+     * token request), so the peer sees it as the context of the call.
+     * @param audience service the token is issued for
+     * @param scope operation the token allows
+     * @param organizationId organization the token asserts
+     * @return the raw access token, without the Bearer prefix
+     */
+    default String tokenForOrganization(String audience, String scope, UUID organizationId) {
+        throw new UnsupportedOperationException("This provider cannot assert an organization");
+    }
+
+    /**
+     * Drops the cached token of an organization so the next call renews it.
+     *
+     * @param audience service the token was issued for
+     * @param scope operation the token allows
+     * @param organizationId organization the token asserts
+     */
+    default void invalidateForOrganization(String audience, String scope, UUID organizationId) {
+        throw new UnsupportedOperationException("This provider cannot assert an organization");
     }
 
     /**

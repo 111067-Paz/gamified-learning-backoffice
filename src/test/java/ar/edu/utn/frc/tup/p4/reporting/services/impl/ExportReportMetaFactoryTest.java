@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.p4.reporting.dtos.export.ExportReportMeta;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportJob;
 import ar.edu.utn.frc.tup.p4.reporting.entities.ExportType;
 import ar.edu.utn.frc.tup.p4.reporting.services.ExportNameResolver;
+import ar.edu.utn.frc.tup.p4.reporting.services.OrganizationNamePort;
 import ar.edu.utn.frc.tup.p4.reporting.services.dynamic.engine.ReportEngineProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -41,11 +42,15 @@ class ExportReportMetaFactoryTest {
     @Mock
     private SystemSettingService systemSettingService;
 
+    @Mock
+    private OrganizationNamePort organizationNamePort;
+
     private ExportReportMetaFactory factory;
 
     @BeforeEach
     void setUp() {
-        factory = new ExportReportMetaFactory(nameResolver, systemSettingService, new ReportEngineProperties());
+        factory = new ExportReportMetaFactory(nameResolver, systemSettingService, organizationNamePort,
+                new ReportEngineProperties());
     }
 
     private static ExportJob job(final ExportType type, final String courseId) {
@@ -69,12 +74,14 @@ class ExportReportMetaFactoryTest {
         when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.of("Programación IV"));
 
         // WHEN
-        ExportReportMeta meta = factory.build(job(ExportType.COHORT_SUMMARY, COURSE_ID), GENERATED_AT, 5, "logo");
+        ExportReportMeta meta = factory.build(job(ExportType.COHORT_SUMMARY, COURSE_ID), GENERATED_AT, 5,
+                new ExportReportMeta.Organization("TUP", "logo"));
 
         // THEN
         assertEquals("Reporte de intentos y desafíos por alumno", meta.title());
         assertTrue(meta.description().contains("intentos, desafíos y nivel de riesgo"));
-        assertEquals("logo", meta.logoDataUrl());
+        assertEquals("logo", meta.organization().logoDataUrl());
+        assertEquals("TUP", meta.organization().name());
         assertEquals("5", valueOf(meta, ExportReportMetaFactory.LABEL_TOTAL_STUDENTS));
         assertEquals("Programación IV", valueOf(meta, ExportReportMetaFactory.LABEL_COURSE));
         assertEquals("20/10/2026 16:41", valueOf(meta, ExportReportMetaFactory.LABEL_GENERATED_AT));
@@ -88,7 +95,7 @@ class ExportReportMetaFactoryTest {
         ExportJob job = job(ExportType.PARAMETERS_AUDIT, null);
 
         // WHEN
-        ExportReportMeta meta = factory.build(job, GENERATED_AT, 1, null);
+        ExportReportMeta meta = factory.build(job, GENERATED_AT, 1, ExportReportMeta.Organization.NONE);
 
         // THEN
         assertEquals("20/10/2026 16:41", meta.generatedAt());
@@ -101,7 +108,7 @@ class ExportReportMetaFactoryTest {
         when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.empty());
 
         // WHEN
-        ExportReportMeta meta = factory.build(job(ExportType.TEACHER_PANEL, COURSE_ID), GENERATED_AT, 3, null);
+        ExportReportMeta meta = factory.build(job(ExportType.TEACHER_PANEL, COURSE_ID), GENERATED_AT, 3, ExportReportMeta.Organization.NONE);
 
         // THEN
         assertEquals(ExportReportMetaFactory.COURSE_FALLBACK, valueOf(meta, ExportReportMetaFactory.LABEL_COURSE));
@@ -114,7 +121,7 @@ class ExportReportMetaFactoryTest {
         when(nameResolver.courseName(COURSE_ID)).thenReturn(Optional.of("Programación IV"));
 
         // WHEN
-        ExportReportMeta meta = factory.build(job(ExportType.STUDENTS_AT_RISK, COURSE_ID), GENERATED_AT, 2, null);
+        ExportReportMeta meta = factory.build(job(ExportType.STUDENTS_AT_RISK, COURSE_ID), GENERATED_AT, 2, ExportReportMeta.Organization.NONE);
 
         // THEN
         assertEquals("Reporte de alumnos en riesgo académico", meta.title());
@@ -126,7 +133,7 @@ class ExportReportMetaFactoryTest {
     @DisplayName("build for a dynamic report of an organization without course names the whole organization")
     void build_dynamicMetricsOfAnOrganizationWithoutCourse_namesTheWholeOrganization() {
         // GIVEN / WHEN
-        ExportReportMeta meta = factory.build(job(ExportType.DYNAMIC_METRICS, null), GENERATED_AT, 12, null);
+        ExportReportMeta meta = factory.build(job(ExportType.DYNAMIC_METRICS, null), GENERATED_AT, 12, ExportReportMeta.Organization.NONE);
 
         // THEN
         assertEquals("Reporte de métricas personalizado", meta.title());
@@ -152,7 +159,7 @@ class ExportReportMetaFactoryTest {
     @DisplayName("build for the parameters audit shows the records and no course nor students")
     void build_parametersAudit_hasNoCourseAndNoStudents() {
         // GIVEN / WHEN
-        ExportReportMeta meta = factory.build(job(ExportType.PARAMETERS_AUDIT, null), GENERATED_AT, 40, null);
+        ExportReportMeta meta = factory.build(job(ExportType.PARAMETERS_AUDIT, null), GENERATED_AT, 40, ExportReportMeta.Organization.NONE);
 
         // THEN
         assertEquals("Auditoría de parámetros globales", meta.title());
@@ -169,40 +176,76 @@ class ExportReportMetaFactoryTest {
 
         // WHEN / THEN
         for (ExportType type : ExportType.values()) {
-            ExportReportMeta meta = factory.build(job(type, COURSE_ID), GENERATED_AT, 1, null);
+            ExportReportMeta meta = factory.build(job(type, COURSE_ID), GENERATED_AT, 1, ExportReportMeta.Organization.NONE);
             assertFalse(meta.title().isBlank(), "no title for " + type);
             assertFalse(meta.description().isBlank(), "no description for " + type);
         }
     }
 
     @Test
-    @DisplayName("findLogo returns the logo of the organization of the job")
-    void findLogo_organizationWithLogo_returnsIt() {
+    @DisplayName("findOrganization returns the name and the logo of the organization of the job")
+    void findOrganization_nameAndLogo_returnsBoth() {
         // GIVEN
         when(systemSettingService.findOrganizationLogo(ORGANIZATION_ID))
                 .thenReturn(Optional.of("data:image/png;base64,AAAA"));
+        when(organizationNamePort.displayName(ORGANIZATION_ID))
+                .thenReturn(Optional.of("Tecnológica Universitaria Provincial"));
 
-        // WHEN / THEN
-        assertEquals("data:image/png;base64,AAAA", factory.findLogo(job(ExportType.COHORT_SUMMARY, COURSE_ID)));
+        // WHEN
+        ExportReportMeta.Organization organization =
+                factory.findOrganization(job(ExportType.COHORT_SUMMARY, COURSE_ID));
+
+        // THEN
+        assertEquals("Tecnológica Universitaria Provincial", organization.name());
+        assertEquals("data:image/png;base64,AAAA", organization.logoDataUrl());
     }
 
     @Test
-    @DisplayName("findLogo answers null when the organization has no logo")
-    void findLogo_noLogo_returnsNull() {
+    @DisplayName("findOrganization leaves out what the organization does not have")
+    void findOrganization_nothingKnown_returnsNulls() {
         // GIVEN
         when(systemSettingService.findOrganizationLogo(ORGANIZATION_ID)).thenReturn(Optional.empty());
+        when(organizationNamePort.displayName(ORGANIZATION_ID)).thenReturn(Optional.empty());
 
-        // WHEN / THEN
-        assertNull(factory.findLogo(job(ExportType.COHORT_SUMMARY, COURSE_ID)));
+        // WHEN
+        ExportReportMeta.Organization organization =
+                factory.findOrganization(job(ExportType.COHORT_SUMMARY, COURSE_ID));
+
+        // THEN
+        assertNull(organization.name());
+        assertNull(organization.logoDataUrl());
     }
 
     @Test
-    @DisplayName("findLogo answers null instead of failing the report when the setting cannot be read")
-    void findLogo_settingFails_returnsNull() {
+    @DisplayName("findOrganization keeps the name when the logo setting cannot be read")
+    void findOrganization_logoFails_keepsTheName() {
         // GIVEN
         when(systemSettingService.findOrganizationLogo(ORGANIZATION_ID)).thenThrow(new IllegalStateException("down"));
+        when(organizationNamePort.displayName(ORGANIZATION_ID)).thenReturn(Optional.of("TUP"));
 
-        // WHEN / THEN
-        assertNull(factory.findLogo(job(ExportType.COHORT_SUMMARY, COURSE_ID)));
+        // WHEN
+        ExportReportMeta.Organization organization =
+                factory.findOrganization(job(ExportType.COHORT_SUMMARY, COURSE_ID));
+
+        // THEN
+        assertEquals("TUP", organization.name());
+        assertNull(organization.logoDataUrl());
+    }
+
+    @Test
+    @DisplayName("findOrganization keeps the logo when the name cannot be read")
+    void findOrganization_nameFails_keepsTheLogo() {
+        // GIVEN
+        when(systemSettingService.findOrganizationLogo(ORGANIZATION_ID))
+                .thenReturn(Optional.of("data:image/png;base64,AAAA"));
+        when(organizationNamePort.displayName(ORGANIZATION_ID)).thenThrow(new IllegalStateException("down"));
+
+        // WHEN
+        ExportReportMeta.Organization organization =
+                factory.findOrganization(job(ExportType.COHORT_SUMMARY, COURSE_ID));
+
+        // THEN
+        assertNull(organization.name());
+        assertEquals("data:image/png;base64,AAAA", organization.logoDataUrl());
     }
 }
