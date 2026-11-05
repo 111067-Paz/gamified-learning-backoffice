@@ -80,6 +80,21 @@ final class ExcelReportCover {
     /** Mark that opens the note. */
     private static final String NOTE_MARK = "ℹ  ";
 
+    /** Spacer row between the brand line (rows 0 and 1) and the title. */
+    private static final int BRAND_GAP_ROW = 2;
+
+    /** Row of the report title. */
+    private static final int TITLE_ROW = 3;
+
+    /** Row of the report description. */
+    private static final int DESCRIPTION_ROW = 4;
+
+    /** Spacer row between the description and what follows it. */
+    private static final int DESCRIPTION_GAP_ROW = 5;
+
+    /** First row after the fixed header: the cards, or else the table. */
+    private static final int FIRST_FREE_ROW = 6;
+
     /** Workbook being written, which owns the pictures. */
     private final SXSSFWorkbook workbook;
 
@@ -100,12 +115,12 @@ final class ExcelReportCover {
         final int last = Math.max(columns, 1) - 1;
         brandLine(meta, last);
         placeLogo(meta.organization().logoDataUrl());
-        row(2, SPACER_POINTS);
-        textRow(3, TITLE_POINTS, meta.title(), last, styles.title());
-        textRow(4, DESCRIPTION_POINTS, meta.description(), last,
+        row(BRAND_GAP_ROW, SPACER_POINTS);
+        textRow(TITLE_ROW, TITLE_POINTS, meta.title(), last, styles.title());
+        textRow(DESCRIPTION_ROW, DESCRIPTION_POINTS, meta.description(), last,
                 styles.description());
-        row(5, SPACER_POINTS);
-        int next = 6;
+        row(DESCRIPTION_GAP_ROW, SPACER_POINTS);
+        int next = FIRST_FREE_ROW;
         if (!meta.info().isEmpty()) {
             cards(next, meta.info(), last);
             next += 2;
