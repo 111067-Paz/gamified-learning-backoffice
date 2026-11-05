@@ -66,6 +66,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -175,6 +176,27 @@ class ReportExportServiceImplTest {
         assertEquals(ExportStatus.PENDING, response.getStatus());
         assertEquals(ExportType.DYNAMIC_METRICS, response.getExportType());
         verify(asyncProcessor).processExportAsync(any(UUID.class));
+    }
+
+    @Test
+    @DisplayName("requestExport keeps the language of the request in the job, and Spanish when it names none")
+    void requestExport_language_isKeptInTheJob() {
+        // GIVEN
+        setAuth(USER_ADMIN, "ROLE_ADMIN");
+        stubDefinition(USER_ADMIN, definition(null));
+        when(exportJobRepository.save(any(ExportJob.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        // WHEN
+        reportExportService.requestExport(ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS)
+                .format(ExportFormat.CSV).language("en").build());
+        reportExportService.requestExport(ExportRequestDto.builder().exportType(ExportType.DYNAMIC_METRICS)
+                .format(ExportFormat.CSV).build());
+
+        // THEN
+        ArgumentCaptor<ExportJob> saved = ArgumentCaptor.forClass(ExportJob.class);
+        verify(exportJobRepository, times(2)).save(saved.capture());
+        assertEquals("en", saved.getAllValues().get(0).getLanguage());
+        assertEquals("es", saved.getAllValues().get(1).getLanguage());
     }
 
     @Test

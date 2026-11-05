@@ -44,6 +44,9 @@ POST /api/backoffice/reports/exports
 - `format`: `CSV` (default), `PDF`, `XLSX`.
 - `course_id` es obligatorio salvo en los tipos de plataforma.
 - El job nace `PENDING` con `requester_id` y `requester_role` del contexto.
+- `language` (`es` por defecto, `en`, `pt`) elige el idioma de los textos que rodean la tabla en PDF y Excel
+  (`ReportTexts`, `reports/export_texts*.properties`). El job lo guarda en `export_job.language`. Los
+  encabezados y valores de la tabla siguen en español.
 - Si el reporte no tiene filas, el pedido se rechaza con **422 `BACKOFFICE_EXPORT_NO_DATA`** antes de crear el
   job (`ExportDataPrecheck`), en cualquier formato. El front lo muestra como aviso; no se genera ni se descarga
   ningún archivo vacío.

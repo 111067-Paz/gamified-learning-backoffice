@@ -238,6 +238,7 @@ public class ReportExportServiceImpl implements ReportExportService {
         job.setDownloadUrl(downloadUrl);
         job.setExpiresAt(expiresAt);
         job.setCreatedAt(now);
+        job.setLanguage(ReportTexts.normalize(request.getLanguage()));
         job.setFilters(filterCodec.toColumn(request.getFilters()));
         job.setReportDefinition(definitionCodec.toColumn(definition));
         return job;

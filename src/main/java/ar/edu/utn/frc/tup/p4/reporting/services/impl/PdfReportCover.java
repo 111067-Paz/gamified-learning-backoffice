@@ -62,9 +62,6 @@ final class PdfReportCover {
     /** Space under the card of facts, in points. */
     private static final float CARD_SPACE_AFTER = 6f;
 
-    /** Word at the right of the page header. */
-    private static final String BRAND_WORD = "Reporte";
-
     /** Logo as the system setting stores it: a base64 data URL. */
     private static final Pattern LOGO_DATA_URL =
             Pattern.compile("^data:image/([a-z+]+);base64,([A-Za-z0-9+/=]+)$");
@@ -112,8 +109,9 @@ final class PdfReportCover {
     // "<organization>   |   Reporte", or just "Reporte" without a name.
     private static String headerText(final ExportReportMeta meta) {
         final String name = meta.organization().name();
+        final String word = ReportTexts.of(meta.language()).get("brand.word");
         return name == null || name.isBlank()
-                ? BRAND_WORD : name + "   |   " + BRAND_WORD;
+                ? word : name + "   |   " + word;
     }
 
     private static void styleHeaderCell(final PdfPCell cell) {

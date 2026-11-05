@@ -34,9 +34,6 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 final class ExcelReportCover {
 
-    /** Word of the brand line, after the name of the organization. */
-    private static final String BRAND_WORD = "Reporte";
-
     /** Logo as a base64 data URL: only the formats Excel draws from bytes. */
     private static final Pattern LOGO_DATA_URL = Pattern.compile(
             "^data:image/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$");
@@ -156,8 +153,9 @@ final class ExcelReportCover {
 
     private static String brandText(final ExportReportMeta meta) {
         final String name = meta.organization().name();
+        final String word = ReportTexts.of(meta.language()).get("brand.word");
         return name == null || name.isBlank()
-                ? BRAND_WORD : name + "   |   " + BRAND_WORD;
+                ? word : name + "   |   " + word;
     }
 
     private void textRow(final int index, final float points,

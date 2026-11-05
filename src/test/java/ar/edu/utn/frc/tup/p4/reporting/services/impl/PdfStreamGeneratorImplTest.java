@@ -345,4 +345,20 @@ class PdfStreamGeneratorImplTest {
         // THEN
         assertFalse(text.contains("Pág."), "unexpected footer in: " + text);
     }
+
+    @Test
+    @DisplayName("generatePdfBytes writes the brand word and the footer in the language of the report")
+    void generatePdfBytes_withEnglishMeta_writesTheBrandAndFooterInEnglish() throws IOException {
+        // GIVEN
+        ExportReportMeta english = meta("UTN FRC", null).withLanguage("en");
+
+        // WHEN
+        String text = extractText(generator.generatePdfBytes(english, List.of("Alumno"), List.of(List.of("Ana"))));
+
+        // THEN
+        assertTrue(text.contains("UTN FRC   |   Report"), "brand missing in: " + text);
+        assertTrue(text.contains("Generated on 20/10/2026 16:41"), "generation date missing in: " + text);
+        assertTrue(text.contains("Page 1 of"), "page number missing in: " + text);
+        assertFalse(text.contains("Generado el"), "Spanish footer in: " + text);
+    }
 }

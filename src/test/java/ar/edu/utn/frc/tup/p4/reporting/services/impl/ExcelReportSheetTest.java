@@ -190,4 +190,18 @@ class ExcelReportSheetTest {
             assertEquals("Alumno", text(workbook.getSheetAt(0), 0, 0));
         }
     }
+
+    @Test
+    @DisplayName("It writes the brand line and the page footer in the language of the report")
+    void generateExcelBytes_withPortugueseMeta_writesTheBrandAndFooterInPortuguese() throws IOException {
+        // GIVEN
+        ExportReportMeta portuguese = meta("UTN FRC", null, null).withLanguage("pt");
+
+        // WHEN
+        try (XSSFWorkbook workbook = workbookOf(portuguese)) {
+            // THEN
+            assertEquals("UTN FRC   |   Relatório", text(workbook.getSheetAt(0), 0, 1));
+            assertEquals("Pág. &P de &N", workbook.getSheetAt(0).getFooter().getRight());
+        }
+    }
 }
