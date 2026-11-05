@@ -236,7 +236,8 @@ public class AsyncReportExportProcessorImpl implements AsyncReportExportProcesso
                 .expiresAt(job.getExpiresAt())
                 .build();
 
-        final String partitionKey = job.getCourseId() != null ? job.getCourseId() : job.getId().toString();
+        // Key = recipient (#182): the requester, the same value as student_id.
+        final String partitionKey = job.getRequesterId();
 
         domainEventOutbox.append(OutboxEventRequestDto.builder()
                 .aggregateType("ReportExport")

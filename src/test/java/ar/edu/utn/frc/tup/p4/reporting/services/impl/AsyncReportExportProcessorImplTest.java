@@ -206,11 +206,13 @@ class AsyncReportExportProcessorImplTest {
         verify(domainEventOutbox).append(outboxCaptor.capture());
         OutboxEventRequestDto event = outboxCaptor.getValue();
         assertEquals("EXPORT_READY", event.getEventType());
-        assertEquals(COURSE_ID, event.getPartitionKey());
+        assertEquals("user-1", event.getPartitionKey());
         assertEquals(TOPIC, event.getTopic());
         assertTrue(event.getPayload() instanceof ExportReadyEventPayload);
         ExportReadyEventPayload payload = (ExportReadyEventPayload) event.getPayload();
         assertEquals("user-1", payload.getStudentId());
+        // #182: the Kafka key is the recipient the payload names
+        assertEquals(payload.getStudentId(), event.getPartitionKey());
         assertEquals("CSV", payload.getExportType());
         assertEquals("/api/backoffice/reports/exports/" + jobId + "/download", payload.getFileUrl());
     }
@@ -473,8 +475,8 @@ class AsyncReportExportProcessorImplTest {
     }
 
     @Test
-    @DisplayName("processExportAsync for a platform job uses the job id as partition key")
-    void processExportAsync_jobWithoutCourse_usesJobIdAsPartitionKey() {
+    @DisplayName("processExportAsync for a platform job uses the requester as partition key")
+    void processExportAsync_jobWithoutCourse_usesRequesterAsPartitionKey() {
         // GIVEN
         UUID jobId = UUID.randomUUID();
         ExportJob job = new ExportJob();
@@ -494,7 +496,7 @@ class AsyncReportExportProcessorImplTest {
         // THEN
         ArgumentCaptor<OutboxEventRequestDto> outboxCaptor = ArgumentCaptor.forClass(OutboxEventRequestDto.class);
         verify(domainEventOutbox).append(outboxCaptor.capture());
-        assertEquals(jobId.toString(), outboxCaptor.getValue().getPartitionKey());
+        assertEquals("user-1", outboxCaptor.getValue().getPartitionKey());
         assertEquals("EXPORT_READY", outboxCaptor.getValue().getEventType());
     }
 
