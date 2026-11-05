@@ -83,7 +83,8 @@ public class EventCourseResolver {
         return null;
     }
 
-    // The payload as a JSON object, or null when it is missing, unreadable or not an object.
+    // The payload as a JSON object, or null when it is missing, unreadable or
+    // not an object.
     private JsonNode readObject(String payload) {
         if (payload == null || payload.isBlank()) {
             return null;

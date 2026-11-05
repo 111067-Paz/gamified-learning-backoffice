@@ -80,7 +80,7 @@ public class IngestionReportServiceImpl implements IngestionStatsQuery, Ingested
     /** Entity to DTO mapping. */
     private final ModelMapper modelMapper;
 
-    /** Course and challenge of each event: the course tells course events from platform ones. */
+    /** Course and challenge of each event; no course means a platform event. */
     private final EventCourseResolver eventCourseResolver;
 
     // Deliberately not @Transactional: a missing PAR-23 makes findByKey throw
